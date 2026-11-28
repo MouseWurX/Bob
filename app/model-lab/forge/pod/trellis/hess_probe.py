@@ -74,7 +74,12 @@ def main():
               f"then forward only finite {after}, weights not finite: {bw or 'none'}", flush=True)
         if cuda: torch.cuda.empty_cache()
 
+    if cuda and a.devices > 1: print(f"probe: card-to-card copy test (peer access, copies right): {H.p2p_check(50)}", flush=True)
     report(0, "forward only, nothing changed")
+    for r in (1, 2): report(f"1.{r}", "forward and backward, nothing changed, again", fwd_bwd())
+    if cuda and a.devices > 1:
+        H.host_copies()
+        for r in (1, 2, 3): report(f"H{r}", "card-to-card copies through the processor, forward and backward", fwd_bwd())
     report(1, "forward and backward, nothing changed", fwd_bwd())
     print(f"probe: expert backward patched: {H.no_expert_weight_grads()}", flush=True)
     report(2, "+ expert backward without weight gradients", fwd_bwd())

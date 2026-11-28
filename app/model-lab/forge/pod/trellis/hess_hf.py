@@ -182,6 +182,37 @@ def no_expert_weight_grads():
         print(f"hess_hf: expert backward left as it is ({type(ex).__name__})", flush=True); return False
 
 
+def p2p_check(n=20, mb=64):
+    """copy random data card to card and back, compare on the processor: some rented multi-card machines expose peer
+    access that returns zeros or garbage (Inkling tries 7-8 and probe 2: odds went NaN, on and off between identical
+    runs, from layer 12, the first layer on card 1, whose input read as all zero or NaN). Returns (peer access, copies right)."""
+    if torch.cuda.device_count() < 2: return None, True
+    peer = torch.cuda.can_device_access_peer(0, 1)
+    ok = True
+    for i in range(n):
+        x = torch.randn(mb * 2**18, device="cuda:0")
+        y = x.to("cuda:1"); z = y.to("cuda:0"); torch.cuda.synchronize(0); torch.cuda.synchronize(1)
+        if not (torch.equal(x.cpu(), y.cpu()) and torch.equal(x.cpu(), z.cpu())): ok = False; break
+    return peer, ok
+
+
+_orig_to = torch.Tensor.to
+def host_copies():
+    """every card-to-card .to() goes through the processor's memory (slower, but never through peer access)"""
+    def to(self, *args, **kwargs):
+        try: dev = torch._C._nn._parse_to(*args, **kwargs)[0]
+        except Exception: dev = None
+        if dev is not None and dev.type == "cuda" and self.is_cuda and dev != self.device:
+            if dev.index is None: dev = torch.device("cuda", torch.cuda.current_device())
+            if dev != self.device:
+                rest = {k: v for k, v in kwargs.items() if k not in ("device", "non_blocking")}
+                args2 = [a for a in args if not isinstance(a, (torch.device, str, int))]
+                t = _orig_to(self, "cpu"); t = _orig_to(t, dev)
+                return _orig_to(t, *args2, **rest) if (args2 or rest) else t
+        return _orig_to(self, *args, **kwargs)
+    torch.Tensor.to = to
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True); ap.add_argument("--text", required=True); ap.add_argument("--out", required=True)
@@ -193,6 +224,7 @@ def main():
     ap.add_argument("--no-out", action="store_true", help="H_in only (LDLQ/GPTQ), no backward pass")
     ap.add_argument("--attn", default="sdpa", help="attention: sdpa (fused, little memory) or eager")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--copies", default="auto", choices=["auto", "direct", "host"], help="card-to-card copies: auto = through the processor when the peer test fails")
     ap.add_argument("--same-process", action="store_true", help="every expert pass in this process (default: passes after the first in a fresh one each)")
     ap.add_argument("--group-names", default=None, help=argparse.SUPPRESS)  # a fresh process for one later pass: these expert blocks only, no dense sums
     a = ap.parse_args()
@@ -206,6 +238,9 @@ def main():
     # "balanced": the same share of the brain on every card, so the first card keeps room for the backward pass and
     # the expert sums ("auto" fills card 0 first; Inkling try 2 ran out of memory there)
     if cuda and a.devices > 1: kw["device_map"] = "balanced"; kw["max_memory"] = {i: int(torch.cuda.mem_get_info(i)[0] * 0.7) for i in range(a.devices)}
+    if cuda and a.devices > 1 and a.copies != "direct":
+        peer, ok = p2p_check(); print(f"hess_hf: card-to-card copies: peer access {peer}, copies right {ok}", flush=True)
+        if a.copies == "host" or not ok: host_copies(); print("hess_hf: card-to-card copies go through the processor", flush=True)
     m = load_model(a.model, kw, a.attn)
     if cuda and a.devices <= 1: m = m.to("cuda:0")
     m.eval(); [p.requires_grad_(False) for p in m.parameters()]
