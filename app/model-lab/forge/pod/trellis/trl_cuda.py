@@ -25,10 +25,14 @@ __device__ __forceinline__ float trl_grid(uint32_t s) {
 // one block per tile; X [T, 256] targets in grid units; start [T] (-1: free ends); states [T, 256] out; cost [T] out
 template <int K, int NT, int MINB>
 __global__ void __launch_bounds__(NT, MINB) viterbi_kernel(const float * __restrict__ X, const int * __restrict__ start, int16_t * __restrict__ states,
-                               float * __restrict__ cost_out, uint8_t * __restrict__ back_all, float * __restrict__ cost_all) {
+                               float * __restrict__ cost_out, uint8_t * __restrict__ back_all, float * __restrict__ cost_all, const int sh) {
     constexpr int LO = 16 - K, NJ = 1 << LO, NH = 1 << K, PER = NJ / NT;
     extern __shared__ float c_shm[];  // one cost array (64 KB at k = 2): each step's new costs wait in registers
-    float * c_old = K == 1 ? cost_all + (size_t) blockIdx.x * NJ : c_shm;  // k = 1: 128 KB, in global scratch
+    // k = 1: 2^15 costs (128 KB) don't fit shared memory below sm_90; the first sh of them do, the rest sit in a global
+    // scratch row per tile (in L2). k >= 2: sh = NJ, all in shared memory. Canary 2 (28 Nov, A40): costs all in global
+    // ran 1-bit coding at ~1.3 k tiles/s against ~50 k at 2 bits.
+    float * c_glob = cost_all + (size_t) blockIdx.x * NJ - sh;
+#define C_AT(i) (*((i) < sh ? c_shm + (i) : c_glob + (i)))
     __shared__ float xs[256];
     __shared__ float red_v[32]; __shared__ int red_i[32];
     const int t = blockIdx.x, tid = threadIdx.x, nt = NT;
@@ -45,7 +49,7 @@ __global__ void __launch_bounds__(NT, MINB) viterbi_kernel(const float * __restr
             const float d = xs[0] - trl_grid(s), v = d * d;
             if (v < best) { best = v; bh = h; }
         }
-        c_old[j] = best; back[j] = (uint8_t) bh;
+        C_AT(j) = best; back[j] = (uint8_t) bh;
     }
     __syncthreads();
     for (int p = 1; p < 256; ++p) {
@@ -58,20 +62,20 @@ __global__ void __launch_bounds__(NT, MINB) viterbi_kernel(const float * __restr
             #pragma unroll
             for (int h = 0; h < NH; ++h) {
                 const uint32_t s = ((uint32_t) h << LO) | j;
-                const float d = x - trl_grid(s), v = c_old[s >> K] + d * d;
+                const float d = x - trl_grid(s), v = C_AT((int) (s >> K)) + d * d;
                 if (v < best) { best = v; bh = h; }
             }
             nv[q] = best; back[(size_t) p * NJ + j] = (uint8_t) bh;
         }
         __syncthreads();
         #pragma unroll
-        for (int q = 0; q < PER; ++q) c_old[tid + q * NT] = nv[q];
+        for (int q = 0; q < PER; ++q) C_AT(tid + q * NT) = nv[q];
         __syncthreads();
     }
     // the end: free, or the last state's low LO bits = c
     float best = INFINITY; int bj = 0;
-    if (c >= 0) { if (tid == 0) { best = c_old[c]; bj = c; } }
-    else for (int j = tid; j < NJ; j += nt) if (c_old[j] < best) { best = c_old[j]; bj = j; }
+    if (c >= 0) { if (tid == 0) { best = C_AT(c); bj = c; } }
+    else for (int j = tid; j < NJ; j += nt) if (C_AT(j) < best) { best = C_AT(j); bj = j; }
     for (int o = 16; o; o >>= 1) {
         const float ov = __shfl_down_sync(0xffffffff, best, o); const int oj = __shfl_down_sync(0xffffffff, bj, o);
         if (ov < best || (ov == best && oj < bj)) { best = ov; bj = oj; }
@@ -94,10 +98,17 @@ template <int K, int NT, int MINB>
 static void run_k(torch::Tensor X, torch::Tensor start, torch::Tensor states, torch::Tensor cost, torch::Tensor back, torch::Tensor cscr) {
     const int T = X.size(0);
     auto stream = c10::cuda::getCurrentCUDAStream();
-    const size_t shm = K == 1 ? 0 : (1 << (16 - K)) * sizeof(float);
+    const int NJ = 1 << (16 - K);
+    int sh = NJ;
+    if (K == 1) {  // as many of the costs in shared memory as the card allows (the rest in global)
+        int dev = 0, mx = 0; cudaGetDevice(&dev); cudaDeviceGetAttribute(&mx, cudaDevAttrMaxSharedMemoryPerBlockOptin, dev);
+        const int fit = mx > 4096 ? (mx - 4096) / (int) sizeof(float) / 32 * 32 : 0;
+        sh = fit < NJ ? fit : NJ;
+    }
+    const size_t shm = (size_t) sh * sizeof(float);
     cudaFuncSetAttribute(viterbi_kernel<K, NT, MINB>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) shm);
     viterbi_kernel<K, NT, MINB><<<T, NT, shm, stream>>>(X.data_ptr<float>(), start.data_ptr<int>(), (int16_t *) states.data_ptr<int16_t>(),
-        cost.data_ptr<float>(), back.data_ptr<uint8_t>(), cscr.data_ptr<float>());
+        cost.data_ptr<float>(), back.data_ptr<uint8_t>(), cscr.data_ptr<float>(), sh);
 }
 
 // variant v: 0 = 512 threads, 1 = 1024 threads, 2 = 256 threads x 2 blocks, 3 = 512 threads x 2 blocks

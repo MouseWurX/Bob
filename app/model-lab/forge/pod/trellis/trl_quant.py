@@ -103,18 +103,25 @@ DAMP_RAISED = [0]  # how many Hessians needed more damping to factor
 def ldl_lower(H, b=16):
     """block-unit lower L - I with H = L D L^T, D block diagonal (16 x 16 blocks; L - I has zero diagonal blocks)"""
     n = H.shape[0]; H = (H + H.mT) / 2
-    Lc, info = torch.linalg.cholesky_ex(H)
-    if info.item():  # not positive definite: a rarely-picked expert's H, low rank and stored as bfloat16 (Inkling
-        # canary, 28 Nov: "leading minor of order 342"); add more of the identity until it factors (as GPTQ does)
-        md = H.diagonal().mean().abs().clamp_min(1e-30)
+    md = H.diagonal().mean().abs().clamp_min(1e-30); I = torch.eye(n, dtype=H.dtype, device=H.device)
+    def factors(M):  # a Cholesky factor whose pivots are all clearly above zero, or None
+        Lc, info = torch.linalg.cholesky_ex(M)
+        if info.item(): return None
+        dg = Lc.diagonal()
+        return Lc if bool(torch.isfinite(dg).all()) and float(dg.min()) > 1e-6 * float(md.sqrt()) else None
+    Lc = factors(H)
+    if Lc is None:  # not (clearly) positive definite: a rarely-picked expert's H, low rank and stored as bfloat16
+        # (Inkling canaries, 28 Nov: "leading minor of order 342", then a zero pivot); add more of the identity until it
+        # factors cleanly, as GPTQ does
         for rel in (1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0):
-            Lc, info = torch.linalg.cholesky_ex(H + rel * md * torch.eye(n, dtype=H.dtype, device=H.device))
-            if not info.item(): break
+            Lc = factors(H + rel * md * I)
+            if Lc is not None: break
         else: raise RuntimeError("ldl_lower: the Hessian does not factor even with 10x its mean diagonal added")
         DAMP_RAISED[0] += 1
-    inv = torch.zeros_like(H)
-    for i in range(0, n, b):
-        inv[i:i + b, i:i + b] = torch.linalg.inv(Lc[i:i + b, i:i + b])
+    nb = n // b  # the diagonal blocks' inverses at once (triangular solves)
+    Db = Lc.reshape(nb, b, nb, b).diagonal(dim1=0, dim2=2).permute(2, 0, 1)
+    inv_b = torch.linalg.solve_triangular(Db, torch.eye(b, dtype=H.dtype, device=H.device).expand(nb, b, b), upper=False)
+    inv = torch.block_diag(*inv_b)
     return Lc @ inv - torch.eye(n, dtype=H.dtype, device=H.device)
 
 
