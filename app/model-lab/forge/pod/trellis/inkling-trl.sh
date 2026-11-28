@@ -16,7 +16,7 @@
 #   bash inkling-trl.sh            -> the whole brain
 # Env: OUT, W, KEEP (where the finished files go, default /workspace/keep), CHUNKS x CTX (Hessian text), KLD_CHUNKS,
 #      NGPU, EXPERT_GB (expert sums per card in the Hessian pass), EMB_TYPE (q4_K), HEAD_TYPE (q6_K), STOCK (1: the
-#      IQ2_XXS row), STEP_MIN (hard minutes per long step). Ends with "INK DONE" (or "INK FAILED <step>") in summary.txt.
+#      IQ2_XXS row), STEP_MIN (hard minutes per long step; 0 = none, the default: only the rental cap stops a run). Ends with "INK DONE" (or "INK FAILED <step>") in summary.txt.
 set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
@@ -25,7 +25,7 @@ if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:
 else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; fi
 # Hessian chunks of 512 tokens (try 2: 2048 ran out of card memory in the backward pass); the KLD reads 2048
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # less memory lost to fragments
-CTX=${CTX:-512}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-240}; EXPERT_GB=${EXPERT_GB:-0}
+CTX=${CTX:-512}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}; EXPERT_GB=${EXPERT_GB:-0}
 EMB_TYPE=${EMB_TYPE:-q4_K}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
 BOB_SHA=${BOB_SHA:?set BOB_SHA to the MouseWurX/Bob commit with pod/trellis}
 ENGINE_SHA=${ENGINE_SHA:-de773f034d040f8b46aad012672bae352d06c102}     # engine patches with coded experts (PR #387)
