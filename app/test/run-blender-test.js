@@ -41,6 +41,27 @@ check('off unless turned on', !blenderOn({}) && !blenderOn({ blenderTools: 'yes'
 
 // ---- the change list: checked before Blender starts, errors show what to send ----
 check('every op the job script knows is offered, and only those', OPS.every((op) => read('src/blender-job.py').includes(`'${op}'`)));
+
+// Nov 28 Blender A/B: fields the brains really sent, which the tool used to drop while saying "Done"
+const nc = checkChanges([
+  { op: 'set_material', object: 'Crate', name: 'Crate_Red', color: 'red', settings: { roughness: 0.8 } },
+  { op: 'set_light', object: 'Key', kind: 'light', settings: { power: 1500 } },
+  { op: 'set_frames', start: 1, settings: { end: 48 } },
+  { op: 'set_camera', object: 'Camera', to: 'Statue' },
+  { op: 'duplicate', object: 'Post', name: 'Post2' },
+  { op: 'add_modifier', to: 'Post', kind: 'array', settings: { count: 10, offset: [1, 0, 0] } },
+  { op: 'add_object', kind: 'cube', name: 'Top', dimensions: [1.2, 0.8, 0.04] },
+  { op: 'apply_scale', object: 'Chair' }]);
+check('a material name sent as name is the material', nc[0].material === 'Crate_Red' && nc[0].roughness === 0.8, JSON.stringify(nc[0]));
+check('settings are folded in (power, end)', nc[1].power === 1500 && nc[2].end === 48 && nc[2].start === 1, JSON.stringify(nc.slice(1, 3)));
+check('a field another step uses is dropped and named', JSON.stringify(nc[1].ignored) === '["kind"]', JSON.stringify(nc[1]));
+check('set_camera "to" means look_at', nc[3].look_at === 'Statue', JSON.stringify(nc[3]));
+check('duplicate "name" means new_name', nc[4].new_name === 'Post2', JSON.stringify(nc[4]));
+check('array count and offset come out of settings; "to" means object', nc[5].object === 'Post' && nc[5].count === 10 && JSON.stringify(nc[5].offset) === '[1,0,0]', JSON.stringify(nc[5]));
+check('dimensions and apply_scale are steps', nc[6].dimensions?.length === 3 && nc[7].op === 'apply_scale' && OPS.includes('apply_scale'));
+check('a field no step knows is refused with the fields that step takes', throws(() => checkChanges([{ op: 'add_modifier', object: 'P', kind: 'array', relative_offset: [1, 0, 0] }]), /add_modifier has no "relative_offset"\. It takes: object, kind, .*count, offset/));
+check('the card says where the camera aims', /aimed at Statue/.test(sayChange(nc[3])));
+
 check('no changes: says the shape', throws(() => checkChanges([]), /needs changes, like \[\{"op": "add_object"/));
 check('unknown op: lists them', throws(() => checkChanges([{ op: 'teleport' }]), /op is one of add_object, move/));
 check('an op on an object with no object: says how', throws(() => checkChanges([{ op: 'move', location: [0, 0, 1] }]), /change 1 \(move\) needs object: .*\{"op": "move", "object": "Cube", "location": \[0, 0, 1\]\}/));

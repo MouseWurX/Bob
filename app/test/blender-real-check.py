@@ -64,6 +64,50 @@ r = go({'job': 'edit', 'file': s, 'save_to': os.path.join(box, 's3.blend'), 'cha
     {'op': 'set_light', 'object': 'Light', 'power': 2, 'color': 'orange'},
     {'op': 'delete', 'object': 'Light'}]})
 check('the rest of the steps', r['ok'] and len(r['done']) == 11, r)
+
+# Nov 28 Blender A/B: the jobs the tools failed in every brain family, with the fields the brains sent (after
+# blender-tools.js normalises them), on real Blender.
+f2 = os.path.join(box, 'ab.blend')
+r = go({'job': 'edit', 'new': True, 'save_to': f2, 'changes': [
+    {'op': 'add_object', 'kind': 'cube', 'name': 'Grey_A', 'material': 'Grey', 'color': [0.5, 0.5, 0.5]},
+    {'op': 'add_object', 'kind': 'cube', 'name': 'Crate', 'material': 'Grey', 'location': [3, 0, 0]},
+    {'op': 'add_object', 'kind': 'cube', 'name': 'TableTop', 'dimensions': [1.2, 0.8, 0.04], 'location': [0, 3, 0.73]},
+    {'op': 'add_object', 'kind': 'cube', 'name': 'Chair', 'dimensions': [45, 50, 90]},
+    {'op': 'apply_scale', 'object': 'Chair'},
+    {'op': 'add_object', 'kind': 'cube', 'name': 'Post', 'dimensions': [0.1, 0.1, 1], 'location': [0, -3, 0.5]},
+    {'op': 'add_object', 'kind': 'light', 'name': 'Key', 'location': [3, -3, 3]},
+    {'op': 'add_object', 'kind': 'light', 'name': 'Fill', 'location': [-3, -2, 2]},
+    {'op': 'add_object', 'kind': 'cube', 'name': 'Statue', 'location': [0, 0, 1], 'material': 'Grey'},
+    {'op': 'add_object', 'kind': 'camera', 'name': 'Cam', 'location': [1, 8, 1]}]})
+check('A/B scene made (dimensions on add_object)', r['ok'], r)
+r = go({'job': 'edit', 'file': f2, 'save_to': f2, 'changes': [
+    {'op': 'set_material', 'object': 'Crate', 'material': 'Crate_Red', 'color': 'red', 'roughness': 0.8},
+    {'op': 'move', 'object': 'Chair', 'scale': [0.01, 0.01, 0.01]},
+    {'op': 'apply_scale', 'object': 'Chair'},
+    {'op': 'add_modifier', 'object': 'Post', 'kind': 'array', 'count': 10, 'offset': [1, 0, 0]},
+    {'op': 'set_light', 'object': 'Key', 'power': 1500},
+    {'op': 'set_light', 'object': 'Fill', 'power': 400, 'light': 'area'},
+    {'op': 'set_camera', 'object': 'Cam', 'look_at': 'Statue'}]})
+check('the A/B steps run', r['ok'], r)
+import bpy, mathutils
+bpy.ops.wm.open_mainfile(filepath=f2, load_ui=False, use_scripts=False)
+O = bpy.data.objects
+check('a named material is made and used', O['Crate'].active_material and O['Crate'].active_material.name == 'Crate_Red' and abs(O['Crate'].active_material.roughness - 0.8) < 1e-3, O['Crate'].active_material)
+check('the shared Grey stays grey', tuple(round(x, 2) for x in bpy.data.materials['Grey'].diffuse_color[:3]) == (0.5, 0.5, 0.5))
+check('dimensions make an exact table top', [round(x, 3) for x in O['TableTop'].dimensions] == [1.2, 0.8, 0.04], list(O['TableTop'].dimensions))
+check('apply_scale: 1, 1, 1 and real size', [round(x, 3) for x in O['Chair'].scale] == [1, 1, 1] and [round(x, 2) for x in O['Chair'].dimensions] == [0.45, 0.5, 0.9], (list(O['Chair'].scale), list(O['Chair'].dimensions)))
+bpy.context.view_layer.update()
+check('array count and offset: 10 posts 1 m apart is 9.1 m', round(O['Post'].dimensions[0], 2) == 9.1, list(O['Post'].dimensions))
+check('light power and type are set', round(O['Key'].data.energy) == 1500 and round(O['Fill'].data.energy) == 400 and O['Fill'].data.type == 'AREA')
+fwd = O['Cam'].matrix_world.to_quaternion() @ mathutils.Vector((0, 0, -1))
+want = (O['Statue'].location - O['Cam'].location).normalized()
+check('the camera looks at the statue', fwd.dot(want) > 0.999, (fwd, want))
+r = go({'job': 'edit', 'file': f2, 'save_to': os.path.join(box, 'y.blend'), 'changes': [{'op': 'add_object', 'kind': 'cube', 'name': 'Crate'}]})
+check('a name that is taken is refused, not made .001', not r['ok'] and 'already an object called "Crate"' in r['error'], r)
+r = go({'job': 'edit', 'file': f2, 'save_to': os.path.join(box, 'y.blend'), 'changes': [{'op': 'set_material', 'object': 'Grey_A', 'color': 'blue'}]})
+bpy.ops.wm.open_mainfile(filepath=os.path.join(box, 'y.blend'), load_ui=False, use_scripts=False)
+check('a colour with no name on a shared material makes its own', r['ok'] and bpy.data.objects['Grey_A'].active_material.name == 'Grey_A colour' and tuple(round(x, 2) for x in bpy.data.materials['Grey'].diffuse_color[:3]) == (0.5, 0.5, 0.5), r)
+
 png = os.path.join(box, 'r.png')
 r = go({'job': 'render', 'file': s, 'png': png, 'width': 320, 'height': 180, 'engine': 'cycles', 'samples': 8})
 check('render with Cycles on the processor', r['ok'] and os.path.getsize(png) > 1000, r)

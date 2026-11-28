@@ -30,7 +30,7 @@ export const blenderOn = (cfg) => cfg?.blenderTools === true;
 export const JOB_SCRIPT = fileURLToPath(new URL('./blender-job.py', import.meta.url));
 export const SECONDS = { look: 120, edit: 180, render: 600, export: 300 };
 export const EXPORTS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'usd', 'usdz', 'ply'];
-export const OPS = ['add_object', 'move', 'set_material', 'add_modifier', 'remove_modifier', 'delete', 'rename', 'duplicate', 'parent', 'shade', 'set_render', 'set_frames', 'set_camera', 'set_light', 'set_text', 'keyframe'];
+export const OPS = ['add_object', 'move', 'set_material', 'add_modifier', 'remove_modifier', 'delete', 'rename', 'duplicate', 'parent', 'shade', 'set_render', 'set_frames', 'set_camera', 'set_light', 'set_text', 'keyframe', 'apply_scale'];
 export const MAX_CHANGES = 60;
 export const BLENDER_MISSING = 'Blender isn\'t on this replicant matrix (or I can\'t find it). It\'s free from blender.org (or Steam). Once it\'s installed, ask again. If it\'s somewhere unusual, its full path can go in Settings, How Bob works, Blender tools.';
 
@@ -114,7 +114,80 @@ const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 // The change list, checked in Node before Blender starts: known ops, an object named where one is needed. Throws a
 // message that shows the shape to send.
-const NEEDS_OBJECT = new Set(['move', 'set_material', 'add_modifier', 'remove_modifier', 'delete', 'rename', 'duplicate', 'parent', 'shade', 'set_camera', 'set_light', 'set_text', 'keyframe']);
+// Nov 28 Blender A/B (4 brain families, 2 rounds): the tools lost to raw Python mostly because fields the brains sent
+// were quietly ignored and the tool still said "Done": set_material's name (Crate_Red, 6 of 6), set_light's power
+// inside settings (every light stayed at 1000), set_frames' end inside settings, set_camera's "to": "Statue". So each
+// step is now normalised to the names brains use (settings folded in, common aliases), a field no step knows is
+// refused with the fields that step takes, and a field another step uses is dropped and named in the answer.
+const NEEDS_OBJECT = new Set(['move', 'set_material', 'add_modifier', 'remove_modifier', 'delete', 'rename', 'duplicate', 'parent', 'shade', 'set_camera', 'set_light', 'set_text', 'keyframe', 'apply_scale']);
+export const FIELDS = {
+  add_object: ['kind', 'name', 'location', 'rotation_deg', 'scale', 'dimensions', 'size', 'height', 'color', 'material', 'light', 'power', 'text'],
+  move: ['object', 'location', 'by', 'rotation_deg', 'scale', 'dimensions'],
+  set_material: ['object', 'material', 'color', 'metallic', 'roughness'],
+  add_modifier: ['object', 'kind', 'name', 'with', 'settings', 'count', 'offset', 'keep_cutter'],
+  remove_modifier: ['object', 'name'],
+  delete: ['object'],
+  rename: ['object', 'new_name'],
+  duplicate: ['object', 'new_name', 'location', 'by'],
+  parent: ['object', 'to'],
+  shade: ['object', 'how'],
+  set_render: ['engine', 'width', 'height', 'samples', 'fps'],
+  set_frames: ['start', 'end'],
+  set_camera: ['object', 'look_at', 'lens_mm', 'location'],
+  set_light: ['object', 'power', 'color', 'light'],
+  set_text: ['object', 'text'],
+  keyframe: ['object', 'frame', 'location', 'rotation_deg', 'scale'],
+  apply_scale: ['object']
+};
+const ANY_FIELD = new Set(['op', ...Object.values(FIELDS).flat(), 'description', 'note', 'comment', 'reason', 'id', 'type']);
+// alias -> the field it means, for each step ('*' = every step)
+const ALIASES = {
+  '*': { obj: 'object', target_object: 'object', object_name: 'object', position: 'location', loc: 'location', rotation: 'rotation_deg', rot: 'rotation_deg', rotation_degrees: 'rotation_deg', colour: 'color', base_color: 'color', dims: 'dimensions', size_xyz: 'dimensions' },
+  add_object: { object: 'name', type: 'kind', energy: 'power', strength: 'power', material_name: 'material', light_type: 'light' },
+  move: { offset: 'by', delta: 'by', translate: 'by', size: 'dimensions' },
+  set_material: { name: 'material', material_name: 'material', rough: 'roughness', metalness: 'metallic' },
+  add_modifier: { to: 'object', type: 'kind', modifier: 'kind', spacing: 'offset' },
+  remove_modifier: { modifier: 'name', kind: 'name' },
+  rename: { name: 'new_name', to: 'new_name', new: 'new_name' },
+  duplicate: { name: 'new_name', as: 'new_name', offset: 'by' },
+  parent: { parent: 'to', with: 'to' },
+  shade: { mode: 'how', type: 'how' },
+  set_render: { render_engine: 'engine', resolution_x: 'width', resolution_y: 'height', frame_rate: 'fps' },
+  set_frames: { frame_start: 'start', frame_end: 'end', start_frame: 'start', end_frame: 'end', first: 'start', last: 'end', frames: 'end', length: 'end', frame: 'end' },
+  set_camera: { to: 'look_at', target: 'look_at', point_at: 'look_at', aim_at: 'look_at', look: 'look_at', lens: 'lens_mm', focal_length: 'lens_mm' },
+  set_light: { energy: 'power', strength: 'power', watts: 'power', type: 'light', light_type: 'light' },
+  set_text: { body: 'text', words: 'text' },
+  keyframe: { at: 'frame', time: 'frame' }
+};
+export function normalizeChange(c, op) {
+  const out = { op };
+  const put = (k, v) => { if (v !== undefined && out[k] === undefined) out[k] = v; };
+  const al = { ...ALIASES['*'], ...(ALIASES[op] || {}) };
+  const own = new Set(FIELDS[op]);
+  const take = (src, fromSettings) => {
+    for (const [k0, v] of Object.entries(src || {})) {
+      if (k0 === 'op' || (k0 === 'settings' && !fromSettings)) continue;
+      const k = String(k0).toLowerCase();
+      if (own.has(k)) put(k, v);
+      else if (al[k] && own.has(al[k])) put(al[k], v);
+      else put(k, v);
+    }
+  };
+  take(c, false);
+  // settings: a modifier's own settings stay as they are (count and offset come out); every other step folds them in
+  const st = c.settings && typeof c.settings === 'object' && !Array.isArray(c.settings) ? c.settings : null;
+  if (op === 'add_modifier') {
+    if (st) { const rest = { ...st }; for (const k of ['count', 'offset', 'spacing']) if (k in rest) { put(k === 'spacing' ? 'offset' : k, rest[k]); delete rest[k]; } out.settings = rest; }
+  } else if (st) take(st, true);
+  if (op === 'add_modifier' && typeof out.offset === 'number') out.offset = [out.offset, 0, 0];
+  const unknown = [], ignored = [];
+  for (const k of Object.keys(out)) {
+    if (k === 'op' || own.has(k)) continue;
+    if (ANY_FIELD.has(k)) ignored.push(k); else unknown.push(k);
+    delete out[k];
+  }
+  return { change: out, unknown, ignored };
+}
 export function checkChanges(changes) {
   const list = [].concat(changes || []);
   if (!list.length) throw new Error('blender_edit needs changes, like [{"op": "add_object", "kind": "cube", "name": "Box", "location": [0, 0, 1]}].');
@@ -123,10 +196,15 @@ export function checkChanges(changes) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error(`change ${i + 1} is not an object. Each change is like {"op": "move", "object": "Cube", "location": [0, 0, 1]}.`);
     const op = String(c.op || '').toLowerCase();
     if (!OPS.includes(op)) throw new Error(`change ${i + 1}: op is one of ${OPS.join(', ')}.`);
-    if (NEEDS_OBJECT.has(op) && !clip(c.object, 60)) throw new Error(`change ${i + 1} (${op}) needs object: the name of the object, as blender_look lists it, like {"op": "${op}", "object": "Cube"${op === 'move' ? ', "location": [0, 0, 1]' : ''}}.`);
-    return { ...c, op };
+    const { change, unknown, ignored } = normalizeChange(c, op);
+    if (unknown.length) throw new Error(`change ${i + 1} (${op}): ${op} has no ${unknown.map((k) => `"${clip(k, 30)}"`).join(', ')}. It takes: ${FIELDS[op].join(', ')}. Nothing was changed.`);
+    if (NEEDS_OBJECT.has(op) && !clip(change.object, 60)) throw new Error(`change ${i + 1} (${op}) needs object: the name of the object, as blender_look lists it, like {"op": "${op}", "object": "Cube"${op === 'move' ? ', "location": [0, 0, 1]' : ''}}.`);
+    if (ignored.length) change.ignored = ignored;
+    return change;
   });
 }
+
+const ignoredNote = (list) => { const n = list.map((c, i) => (c.ignored ? `change ${i + 1} (${c.op}) has no ${c.ignored.join(', ')}` : '')).filter(Boolean); return n.length ? ` Left out (not part of that step): ${n.join('; ')}.` : ''; };
 
 // What the card says for each change.
 export function sayChange(c) {
@@ -144,10 +222,11 @@ export function sayChange(c) {
     case 'shade': return `Shade "${clip(c.object, 40)}" ${c.how === 'flat' ? 'flat' : 'smooth'}`;
     case 'set_render': return `Render settings${c.engine ? `: ${clip(c.engine, 12)}` : ''}${c.width && c.height ? `, ${c.width} x ${c.height}` : ''}`;
     case 'set_frames': return `Frames ${c.start ?? '…'} to ${c.end ?? '…'}`;
-    case 'set_camera': return `Use "${clip(c.object, 40)}" as the camera`;
+    case 'set_camera': return `Use "${clip(c.object, 40)}" as the camera${c.look_at ? `, aimed at ${at(c.look_at)}` : ''}`;
     case 'set_light': return `Light "${clip(c.object, 40)}"${c.power != null ? `, power ${c.power}` : ''}`;
     case 'set_text': return `Change the text of "${clip(c.object, 40)}"`;
     case 'keyframe': return `Key "${clip(c.object, 40)}" at frame ${c.frame}`;
+    case 'apply_scale': return `Apply the scale of "${clip(c.object, 40)}"`;
     default: return c.op;
   }
 }
@@ -228,12 +307,12 @@ export function blenderTools(brain, { find = findBlender, job = blenderJob } = {
   };
 
   t.blender_edit = {
-    schema: fn('blender_edit', 'Change a .blend file with steps (blender_look first for names). One wrong step saves nothing; a backup is kept. More fields: set_material metallic, roughness; shade how (smooth or flat); set_render engine, width, height, samples; set_frames start, end; set_camera look_at, lens_mm; set_light power. Metres and degrees.', {
+    schema: fn('blender_edit', 'Change a .blend file with steps (blender_look first for names). One wrong step saves nothing; a backup is kept. Fields: set_material material (its name), color, roughness; add_object, move dimensions [x, y, z] (exact size); apply_scale; set_light power; set_frames start, end; set_camera look_at (name or [x, y, z]), lens_mm; array count, offset [x, y, z]. Metres, degrees.', {
       path: str('Full path of the .blend file.'),
       changes: { type: 'array', description: 'The steps, in order.', items: { type: 'object', properties: {
         op: { type: 'string', enum: OPS },
         object: str('Its name from blender_look.'),
-        kind: str('add_object: cube, sphere, cylinder, cone, plane, torus, monkey, camera, light, text...; add_modifier: bevel, subdivision, mirror, array, boolean...'),
+        kind: str('add_object: cube, sphere, cylinder, plane, camera, light, text...; add_modifier: bevel, subdivision, mirror, array, boolean...'),
         name: { type: 'string' },
         new_name: { type: 'string' },
         location: xyz('[x, y, z] metres, z up.'),
@@ -243,11 +322,11 @@ export function blenderTools(brain, { find = findBlender, job = blenderJob } = {
         color: str('"red" or "#d62828".'),
         with: str('boolean: the cutter object.'),
         settings: { type: 'object', description: 'add_modifier, like {"levels": 2}.' },
-        to: str('parent: the parent ("" = none).'),
+        to: str('parent: the parent.'),
         frame: { type: 'number' },
         text: { type: 'string' }
       }, required: ['op'] } },
-      save_as: str('Optional: save as this new .blend; the original stays.'),
+      save_as: str('Optional: save as a new .blend.'),
       new: { type: 'boolean', description: 'true: start a new empty scene at path.' }
     }, ['path', 'changes']),
     approvalGroup: 'blender',
@@ -270,7 +349,7 @@ export function blenderTools(brain, { find = findBlender, job = blenderJob } = {
       if (!r.ok) return fail(r, 'blender_edit');
       if (ctx) ctx.made = [p.to];
       log('blender', `edited ${p.src || '(new)'} -> ${p.to}: ${(r.done || []).join('; ')}`);
-      return `Saved ${p.to} (${kb(sizeOf(p.to))}, ${r.objects} objects). Done: ${(r.done || []).join('; ')}.${saved ? ' (The original is backed up in the inn.)' : ''} To check it, blender_look or blender_render it.`;
+      return `Saved ${p.to} (${kb(sizeOf(p.to))}, ${r.objects} objects). Done: ${(r.done || []).join('; ')}.${ignoredNote(p.changes)}${saved ? ' (The original is backed up in the inn.)' : ''} To check it, blender_look or blender_render it.`;
     },
     summary: ({ path: p, changes }) => `Blender: ${[].concat(changes || []).length} change${[].concat(changes || []).length === 1 ? '' : 's'} to ${path.basename(String(p || 'a scene'))}`
   };

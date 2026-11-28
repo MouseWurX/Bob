@@ -19,7 +19,7 @@ import bpy
 KINDS = ['cube', 'sphere', 'ico_sphere', 'cylinder', 'cone', 'plane', 'torus', 'monkey', 'circle', 'camera', 'light', 'empty', 'text']
 LIGHTS = ['point', 'sun', 'spot', 'area']
 MODIFIERS = {'bevel': 'BEVEL', 'subdivision': 'SUBSURF', 'mirror': 'MIRROR', 'array': 'ARRAY', 'solidify': 'SOLIDIFY', 'boolean': 'BOOLEAN', 'decimate': 'DECIMATE', 'smooth': 'SMOOTH', 'wireframe': 'WIREFRAME', 'weld': 'WELD', 'triangulate': 'TRIANGULATE'}
-OPS = ['add_object', 'move', 'set_material', 'add_modifier', 'remove_modifier', 'delete', 'rename', 'duplicate', 'parent', 'shade', 'set_render', 'set_frames', 'set_camera', 'set_light', 'set_text', 'keyframe']
+OPS = ['add_object', 'move', 'set_material', 'add_modifier', 'remove_modifier', 'delete', 'rename', 'duplicate', 'parent', 'shade', 'set_render', 'set_frames', 'set_camera', 'set_light', 'set_text', 'keyframe', 'apply_scale']
 
 
 class Problem(Exception):
@@ -140,7 +140,25 @@ def look():
     }
 
 
+def set_dims(o, v):
+    d = vec(v, 'dimensions')
+    if any(x <= 0 for x in d):
+        raise Problem('dimensions are [x, y, z] in metres, each more than 0 (a flat plane takes a small z, like 0.001).')
+    bpy.context.view_layer.update()
+    have = list(o.dimensions)
+    if any(h == 0 for h in have):  # a plane has no thickness: scale only the sides that have size
+        o.scale = [o.scale[i] * (d[i] / have[i]) if have[i] else o.scale[i] for i in range(3)]
+    else:
+        o.dimensions = d
+
+
+def free_name(name, what='an object'):
+    if name and str(name)[:60] in bpy.data.objects:
+        raise Problem('There\'s already %s called "%s" (Blender would quietly call the new one "%s.001"). Pick another name, or change the one that is there.' % (what, str(name)[:60], str(name)[:60]))
+
+
 def add_object(ch):
+    free_name(ch.get('name'))
     kind = str(ch.get('kind') or '').lower()
     if kind not in KINDS:
         raise Problem('add_object needs kind: one of %s.' % ', '.join(KINDS))
@@ -197,6 +215,8 @@ def add_object(ch):
         o.rotation_euler = [math.radians(x) for x in vec(ch.get('rotation_deg'), 'rotation_deg')]
     if ch.get('scale') is not None:
         o.scale = vec(ch.get('scale'), 'scale')
+    if ch.get('dimensions') is not None:
+        set_dims(o, ch['dimensions'])
     if ch.get('color') is not None or ch.get('material'):
         set_material({'object': o.name, 'material': ch.get('material') or (o.name + ' colour'), 'color': ch.get('color')})
     return 'added %s "%s"' % (kind, o.name)
@@ -204,8 +224,8 @@ def add_object(ch):
 
 def move(ch):
     o = obj(ch.get('object'))
-    if all(ch.get(k) is None for k in ('location', 'rotation_deg', 'scale', 'by')):
-        raise Problem('move needs location, rotation_deg, scale or by, like {"op": "move", "object": "%s", "location": [0, 0, 1]}.' % o.name)
+    if all(ch.get(k) is None for k in ('location', 'rotation_deg', 'scale', 'by', 'dimensions')):
+        raise Problem('move needs location, rotation_deg, scale, dimensions or by, like {"op": "move", "object": "%s", "location": [0, 0, 1]}.' % o.name)
     if ch.get('location') is not None:
         o.location = vec(ch['location'], 'location')
     if ch.get('by') is not None:
@@ -215,7 +235,10 @@ def move(ch):
         o.rotation_euler = [math.radians(x) for x in vec(ch['rotation_deg'], 'rotation_deg')]
     if ch.get('scale') is not None:
         o.scale = vec(ch['scale'], 'scale')
-    return 'moved "%s" (now at %s)' % (o.name, r3(o.location))
+    if ch.get('dimensions') is not None:
+        set_dims(o, ch['dimensions'])
+    bpy.context.view_layer.update()
+    return 'moved "%s" (now at %s, %s m)' % (o.name, r3(o.location), ' x '.join('%g' % round(x, 4) for x in o.dimensions))
 
 
 def set_material(ch):
@@ -224,7 +247,13 @@ def set_material(ch):
         raise Problem('"%s" is a %s, which has no materials.' % (o.name, o.type.lower()))
     if ch.get('color') is None and not ch.get('material') and ch.get('metallic') is None and ch.get('roughness') is None:
         raise Problem('set_material needs color (or material, metallic, roughness), like {"op": "set_material", "object": "%s", "color": "red"}.' % o.name)
-    name = str(ch.get('material') or (o.active_material.name if o.active_material else o.name + ' colour'))[:60]
+    if ch.get('material'):
+        name = str(ch['material'])[:60]
+    elif o.active_material and o.active_material.users <= 1:
+        name = o.active_material.name
+    else:  # no name given and the material is shared (or there is none): a new one, so other objects stay as they are
+        name = o.name + ' colour'
+    made = name not in bpy.data.materials
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     try:
         if not mat.use_nodes:
@@ -249,7 +278,8 @@ def set_material(ch):
         o.data.materials[0] = mat
     else:
         o.data.materials.append(mat)
-    return 'gave "%s" the material "%s"' % (o.name, mat.name)
+    bc = [round(x, 3) for x in (bsdf.inputs['Base Color'].default_value[:3] if bsdf else mat.diffuse_color[:3])]
+    return 'gave "%s" the %smaterial "%s" (colour %s, roughness %g)' % (o.name, 'new ' if made else '', mat.name, bc, round(mat.roughness, 3))
 
 
 def add_modifier(ch):
@@ -263,6 +293,14 @@ def add_modifier(ch):
     s = ch.get('settings') or {}
     if not isinstance(s, dict):
         raise Problem('settings is an object, like {"levels": 2}.')
+    if kind == 'array':
+        if ch.get('count') is not None:
+            m.count = max(1, min(10000, int(ch['count'])))
+        if ch.get('offset') is not None:  # metres between copies, the plain way to say "1 m apart"
+            m.use_relative_offset = False
+            m.use_constant_offset = True
+            off = vec(ch['offset'], 'offset')  # in metres; Blender reads it in the object's own (scaled) space
+            m.constant_offset_displace = [off[i] / o.scale[i] if o.scale[i] else off[i] for i in range(3)]
     if kind == 'boolean':
         if not ch.get('with'):
             o.modifiers.remove(m)
@@ -277,12 +315,14 @@ def add_modifier(ch):
             continue
         if not hasattr(m, k):
             o.modifiers.remove(m)
-            raise Problem('a %s modifier has no setting "%s".' % (kind, k))
+            raise Problem('a %s modifier has no setting "%s".%s' % (kind, k, ' For copies a set distance apart, send count and offset, like {"op": "add_modifier", "object": "%s", "kind": "array", "count": 10, "offset": [1, 0, 0]}.' % o.name if kind == 'array' else ''))
         try:
             setattr(m, k, v.upper() if isinstance(v, str) and k in ('operation', 'offset_type', 'fit_type', 'decimate_type') else v)
         except Exception as e:
             o.modifiers.remove(m)
             raise Problem('%s: %s' % (k, str(e).split('\n')[0][:120]))
+    if kind == 'array':
+        return 'added an array modifier to "%s" (%d copies, %s)' % (o.name, m.count, ('%s m apart' % r3([m.constant_offset_displace[i] * o.scale[i] for i in range(3)])) if m.use_constant_offset else 'each one object-width along')
     return 'added a %s modifier to "%s"' % (kind, o.name)
 
 
@@ -307,12 +347,15 @@ def rename(ch):
     if not ch.get('new_name'):
         raise Problem('rename needs new_name, like {"op": "rename", "object": "%s", "new_name": "Table"}.' % o.name)
     old = o.name
+    if str(ch['new_name'])[:60] != old:
+        free_name(ch['new_name'])
     o.name = str(ch['new_name'])[:60]
     return 'renamed "%s" to "%s"' % (old, o.name)
 
 
 def duplicate(ch):
     o = obj(ch.get('object'))
+    free_name(ch.get('new_name'))
     c = o.copy()
     if o.data:
         c.data = o.data.copy()
@@ -389,16 +432,24 @@ def set_camera(ch):
     scene().camera = o
     if ch.get('lens_mm'):
         o.data.lens = float(ch['lens_mm'])
+    if ch.get('location') is not None:
+        o.location = vec(ch['location'], 'location')
     if ch.get('look_at') is not None:
         t = obj(ch['look_at']).location if isinstance(ch['look_at'], str) else vec(ch['look_at'], 'look_at')
         import mathutils
         d = mathutils.Vector(t) - o.location
         o.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
-    return 'the scene camera is "%s"' % o.name
+        return 'the scene camera is "%s", at %s, aimed at %s' % (o.name, r3(o.location), r3(t))
+    return 'the scene camera is "%s" (not aimed: send look_at, an object name or [x, y, z], to point it)' % o.name
 
 
 def set_light(ch):
     o = obj(ch.get('object'), ['LIGHT'])
+    if ch.get('light'):
+        lk = str(ch['light']).lower()
+        if lk not in LIGHTS:
+            raise Problem('light is one of %s.' % ', '.join(LIGHTS))
+        o.data.type = lk.upper()
     if ch.get('power') is not None:
         o.data.energy = max(0.0, float(ch['power']))
     c = color(ch.get('color'))
@@ -430,6 +481,23 @@ def keyframe(ch):
     if not done:
         raise Problem('keyframe needs location, rotation_deg or scale to key.')
     return 'keyed %s of "%s" at frame %d' % (', '.join(done), o.name, f)
+
+
+def apply_scale(ch):
+    o = obj(ch.get('object'))
+    sc = tuple(o.scale)
+    if o.data is not None and hasattr(o.data, 'transform'):
+        import mathutils
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        o.data.transform(mathutils.Matrix.Diagonal(mathutils.Vector(sc)).to_4x4())
+        for c in o.children:  # children keep their place
+            c.matrix_parent_inverse = mathutils.Matrix.Diagonal(mathutils.Vector(sc)).to_4x4() @ c.matrix_parent_inverse
+    elif o.type != 'EMPTY':
+        raise Problem('"%s" is a %s; its scale can\'t be applied.' % (o.name, o.type.lower()))
+    o.scale = (1.0, 1.0, 1.0)
+    bpy.context.view_layer.update()
+    return 'applied the scale of "%s" (it was %s; it is now 1, 1, 1 and %s m)' % (o.name, r3(sc), ' x '.join('%g' % round(x, 4) for x in o.dimensions))
 
 
 def open_file(path, new=False):
