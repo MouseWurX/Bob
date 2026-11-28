@@ -1,5 +1,6 @@
 // Running a tool call: limits, saving what it made, checking the result, offering a fix, and handing results back.
 // Methods of the Brain class. Split out of brain.js.
+import { planStep } from './loop-guard.js';
 import { FOLDER_REFUSED } from './folder-offer.js';
 import { SAVING_TOOLS, saysNoSave, noSaveLine } from './no-save.js';
 import { gate as qGate, after as qAfter, noteStrike } from './quarantine.js';
@@ -111,8 +112,8 @@ export const toolRunParts = {
       const hand = Object.entries(HANDS).find(([, h]) => h.tools.includes(name))?.[0];
       return { text: hand ? handOffWhy(this.cfg, hand) : `Error: ${name} can't be used on this replicant matrix right now.` };
     }
-    // Item 200: this tool failed three times in a row in this job, so it's set aside (no card, no run).
-    if (ctx && ctx.strikes?.blocked(name)) { this.log('tool', `${name} not run: it failed three times in this job`); return { text: STRUCK_OUT(name, this.cfg.userName || 'the user', ctx.strikes.lastError(name)), hinted: true, struck: true }; }
+    // Item 200: this tool failed STRIKES times in a row in this job, so it's set aside (no card, no run).
+    if (ctx && ctx.strikes?.blocked(name)) { this.log('tool', `${name} not run: it failed ${STRIKES} times in this job`); return { text: STRUCK_OUT(name, this.cfg.userName || 'the user', ctx.strikes.lastError(name)), hinted: true, struck: true }; }
     // 1.5.34 House style: what the call left out comes from the defaults set in Settings, House style, and the chat says so.
     const house = applyHouseStyle(name, args, this.cfg.houseStyle);
     args = house.args;
@@ -226,7 +227,7 @@ export const toolRunParts = {
       if (!v.declined && !(!ok && badAddress(text))) { // 1.5.210: a made-up or missing address isn't the tool's fault
         if (!ok) this.noteToolError(name); // item 206
         // Item 200: the third failure in a row of this tool in this job: it's set aside, and offered for fixing after.
-        if ((ctx.strikes ||= new ToolStrikes()).record(name, ok, text) === STRIKES) { strikeNote = STRIKE_NOTE(name, this.cfg.userName || 'the user'); this.log('tool', `${name} failed three times in this job; set aside for the rest of it`); }
+        if ((ctx.strikes ||= new ToolStrikes()).record(name, ok, text) === STRIKES) { strikeNote = STRIKE_NOTE(name, this.cfg.userName || 'the user'); this.log('tool', `${name} failed ${STRIKES} times in this job; set aside for the rest of it`); }
       }
       const hinted = Boolean(ctx.toolError?.hinted) || Boolean(strikeNote);
       ctx.toolError = null;
@@ -334,6 +335,7 @@ export const toolRunParts = {
   // Bob gets one more go (again = true) with the tools it needs; if it still didn't, the user is told plainly.
   // Returns true when the turn should go round once more.
   checkTurn(ctx, reply, again) {
+    if (planStep(ctx)) return false; // Max's plan step: the file or the action comes in the jobs after it (loop-guard.js)
     let v = null;
     try { v = afterTurn(ctx, reply?.content || ''); } catch (e) { this.brokenCheck(ctx, 'end-of-turn check', e); }
     if (!v) return false;

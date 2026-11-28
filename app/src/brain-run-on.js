@@ -27,8 +27,8 @@ import { cleanPersonality, personalityPrompt } from '../public/personality.js';
 import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
-import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote } from './loop-guard.js';
-import { tidyOld, LAST_ROUND_NOTE, onTrackNote, promisesAction, PROMISE_NUDGE, PROMISE_LOG, nearKey, errorHint } from './loop-help.js';
+import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING, extraSteps } from './loop-guard.js';
+import { tidyOld, LAST_ROUND_NOTE, onTrackNote, promisesAction, PROMISE_NUDGE, PROMISE_LOG, nearKey, errorHint, pastedText, PASTED_NOTE, PROMISE_UNDONE_LINE } from './loop-help.js';
 import { midJobOn } from './mid-job.js';
 import { systemPrompt } from './persona.js';
 import { lookPrompt } from './look.js';
@@ -39,13 +39,14 @@ import { noteStrike, maybeAsk as qAsk } from './quarantine.js';
 import { planGate } from './plan.js';
 import { stepThink, toolRanThisTurn } from './step-thinking.js';
 import { cantReason, markCant, settleCant } from './cant-retry.js';
+import { soloPrompt, lookOnly } from './solo-effort.js';
 import { askTogether } from './together.js';
 import { callKey, realState, linkKey, NOW_IN_NOTE, staleHandErrors, meanwhileNear, claimsPcAction, CLAIM_CORRECTION, CLAIM_NUDGE, claimsObservation, OBSERVE_CORRECTION, OBSERVE_NUDGE, LINK_NUDGE, EMPTY_NUDGE, CANT_NUDGE, EMPTY_NOTE, DOING_TOOLS, isLook, ALT_ROUTE_DONE, ALT_ROUTE_NUDGE, quickHandBack } from './brain-words.js';
 import { sidePick, apuRoom } from './brain-lanes.js';
 import { handOffPromise, HAND_OFF_LINE, HAND_OFF_LOG } from './hand-off-promise.js';
 import { switchFor } from './setup-offer.js';
 import { settleOld } from './stale-asks.js';
-import { MAX_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, HAND_TOOLS, repeatCheck, repeatNote, trailOf, REPEAT_STOP_LINE, REPEATS_THEN_ANSWER, ANSWER_NOW_NUDGE } from './brain.js';
+import { MAX_STEPS, GUEST_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, HAND_TOOLS, repeatCheck, repeatNote, trailOf, REPEAT_STOP_LINE, REPEATS_THEN_ANSWER, ANSWER_NOW_NUDGE } from './brain.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const runOnParts = {
@@ -75,8 +76,11 @@ export const runOnParts = {
     // 1.5.128: the same after a Hire it card (Hire it or Not now): the message that drew the card is in the chat already,
     // so the re-run adds only the hidden note (the PC saw the user's bubble twice after a reload).
     // Try again and Edit (redo.js): the message is already in the chat, changed in place, so the brain gets a hidden note only.
-    const again = (Boolean(job?.switchedTo) || Boolean(job?.rentAgain) || Boolean(job?.redo)) && Boolean(lastUser) && String(lastUser.text ?? lastUser.content ?? '').startsWith(text);
-    if (again) msgs.push({ role: 'system', content: job.switchedTo ? switchedNote(job.switchedTo) : job.redo && !job.carryOn ? (job.redo === 'edit' ? EDIT_NOTE : REDO_NOTE) : job.carryOn || '', hidden: true });
+    const again = (Boolean(job?.switchedTo) || Boolean(job?.rentAgain) || Boolean(job?.redo) || Boolean(job?.soloAgain)) && Boolean(lastUser) && String(lastUser.text ?? lastUser.content ?? '').startsWith(text);
+    // Effort on one brain (solo-effort.js): each part of a High or Max job is one more run of this loop on the same ask,
+    // with Bob's own note for that part (hidden; the chat shows only what he writes back).
+    const soloNote = job?.soloStep ? String(job.soloStep) : '';
+    if (again) msgs.push({ role: 'system', content: [job.soloAgain ? '' : job.switchedTo ? switchedNote(job.switchedTo) : job.redo && !job.carryOn ? (job.redo === 'edit' ? EDIT_NOTE : REDO_NOTE) : job.carryOn || '', soloNote].filter(Boolean).join('\n\n'), hidden: true });
     else { if (settleOld(msgs)) this.log('honesty', 'an old ask with no answer, or an old carry-on note, was set aside before the new message'); msgs.push(user); if (!job?.guest) emit({ type: 'asked', id: user.id }); } // Nov 18: stale-asks.js // the window marks your bubble, for Edit (redo.js)
     if (job) job.rentAgain = false;
     const turnStart = again ? msgs.map((m) => m.role).lastIndexOf('user') : msgs.length - 1;
@@ -92,7 +96,7 @@ export const runOnParts = {
       if (['image', 'video', 'audio'].includes(ev?.type) && ev.file && ctx?.wantType) this.autoSaveAs(ev, ctx); // 1.5.95 "a song as an mp3"
       return sent;
     };
-    const ctx = { emit: emitMade, signal, brain: this, cfg: this.cfg, allowAll: new Set(), pics, picNote, msgs, turnText: text, job, sessionId, wantsEdit, editFrom: wantsEdit ? recent : null, wantType: namedType(text), saves: [], savedAs: [], trace: [], askId: (again ? lastUser?.id : user.id) || null }; // askId: item 238
+    const ctx = { noTools: Boolean(job?.soloNoTools), ...(job?.soloPlanShown ? { planShown: true } : {}), ...(job?.soloSeen ? { callsSeen: job.soloSeen } : {}), emit: emitMade, signal, brain: this, cfg: this.cfg, allowAll: new Set(), pics, picNote, msgs, turnText: text, job, sessionId, wantsEdit, editFrom: wantsEdit ? recent : null, wantType: namedType(text), saves: [], savedAs: [], trace: [], askId: (again ? lastUser?.id : user.id) || null }; // askId: item 238
     // Item 171 (Nov 12): an action key for each action. After a restart, the last action that already finished is
     // remembered, so the same write or command asked for again first thing hands back its result instead of running twice.
     const lastDone = lastFinished(job?.before, this.tools);
@@ -101,6 +105,10 @@ export const runOnParts = {
     { const t = turnNow(); if (t && !t.ctx) t.ctx = ctx; } // item 249: the end of the turn reads why it stopped
     // The ledger (handoff.js): what was asked for, every load, tool and output this turn, kept by the system.
     ctx.ledger = new Ledger({ job, expect: expectFrom(text, { pics }), save: (now) => (now ? this.saveQueue() : this.saveQueueSoon()) }); // item 230
+    // Nov 16 (four-level tool test): at Magnus and Maximus each part of the job (a step, the answer, an improve round)
+    // is its own run. What the earlier parts really did is carried into this part's record, so the end-of-turn checks
+    // don't say "Bob didn't save the file" in the answer after a step saved it.
+    if (job && 'soloLedger' in job) { const prev = job.soloLedger; if (prev && job.soloAgain) { ctx.ledger.actions.unshift(...prev.actions); ctx.ledger.outputs.unshift(...prev.outputs); } job.soloLedger = ctx.ledger; }
     this.gate.track(signal, ctx.ledger);
     ctx.loaded = this.startGroups(sessionId, text); // toolbox groups this turn (use_tools adds more)
     // Assistant presets (presets.js, off unless switched on): this chat's preset, if it has one. Its tool groups are a
@@ -157,7 +165,7 @@ export const runOnParts = {
     // just before the latest message (meanwhileNear). A question about the job after it ended gets the no-job line.
     const meanwhile = !meanwhileOn(this.cfg) || job?.guest ? '' : job?.side && this.watch.job ? meanwhileLine(this.watch.job) : asksAboutJob(text) && !this.watch.job ? NO_JOB_LINE : '';
     ctx.meanwhile = job?.side ? meanwhile : '';
-    const extras = [state, meanwhile, presetPrompt(ctx.preset, this.cfg.userName || 'the user'), guestNote(job, this.cfg.userName || 'the user'), effortPrompt(job?.effort), jobHelpsPrompt(this.cfg, job), catPrompt({ cat: this.cfg.catName, turn: turnNo, dials: cleanPersonality(this.cfg.personality), user: this.cfg.userName || 'the user' })].filter(Boolean).map((x) => `\n\n${x.replaceAll('{{USER}}', this.cfg.userName || 'the user')}`).join('');
+    const extras = [state, meanwhile, presetPrompt(ctx.preset, this.cfg.userName || 'the user'), guestNote(job, this.cfg.userName || 'the user'), job?.solo ? soloPrompt(job.effort, '{{USER}}') : effortPrompt(job?.effort), jobHelpsPrompt(this.cfg, job), catPrompt({ cat: this.cfg.catName, turn: turnNo, dials: cleanPersonality(this.cfg.personality), user: this.cfg.userName || 'the user' })].filter(Boolean).map((x) => `\n\n${x.replaceAll('{{USER}}', this.cfg.userName || 'the user')}`).join('');
     const brainCtx = await this.fitCtx(model, wantCtx);
     // Nov 22 (Hermes Agent check): the time in the turn note is read once per turn. The note sits before the latest
     // message, so a time that changed between steps made the engine read every step of the job again each minute.
@@ -253,8 +261,10 @@ export const runOnParts = {
     // long job a short "where we are" note last. The last step has no tools, so he answers instead of running out.
     // Reliability 164: a job that runs again (session switch, rented-brain card, Gaming, restart) carries on with the
     // steps, sends-back and calls it has left, instead of a whole new budget each time.
-    const carried = carriedBudget(job, this.plainLoop || job?.guest ? MAX_STEPS : loopSteps(job?.effort));
-    const maxSteps = carried.maxSteps;
+    const carried = carriedBudget(job, job?.guest ? GUEST_STEPS : Number(this.cfg.stepCap) > 0 ? Number(this.cfg.stepCap) : this.plainLoop ? MAX_STEPS : loopSteps(job?.effort)); // stepCap: tests only, never set by the app
+    let maxSteps = carried.maxSteps; // can grow once by EXTRA_STEPS (loop-guard.js extraSteps)
+    // Max effort on one brain (solo-effort.js): each part gets only what's left of the whole job's budget (SOLO_CALLS).
+    if (job?.soloLeft != null) maxSteps = Math.max(2, Math.min(maxSteps, job.soloLeft));
     Object.assign(ctx, { carriedSteps: carried.steps, nudges: carried.nudges, callsRun: carried.calls, turnStartedAt: Date.now(), progress: new Progress() });
     if (carried.steps) this.log('loop', `carrying on: ${carried.steps} steps used before, ${maxSteps} left`);
     const log = (k, t) => this.log(k, t);
@@ -271,10 +281,16 @@ export const runOnParts = {
       const note = ctx.lastRound ? LAST_ROUND_NOTE(who) : this.helpOff('note') ? '' : onTrackNote({ ask: text, turn: out.slice(turnStart), step, max: maxSteps, who });
       return note ? [...out, { role: 'system', content: note }] : out;
     };
+    const planPhase = Boolean(job?.solo && job.soloPhase === 'plan');
     // Jobs, One question before a vague big job (job-helps.js): a hint to ask once with ask_user before starting.
     if (!again) { const ask = askFirstNote(this, ctx, text); if (ask) msgs.push({ role: 'system', content: ask, hidden: true }); }
+    // Nov 23: a long pasted text is answered from the message, not looked for on the PC (loop-help.js PASTED_NOTE).
+    if (!again && !ctx.noTools && !job?.guest && !this.helpOff('note') && pastedText(text)) { msgs.push({ role: 'system', content: PASTED_NOTE(whoFor()), hidden: true }); this.log('loop', 'a long pasted text: told to answer from the message itself'); }
     // Nov 13 (job-steps.js): two or more things asked in one message get one line naming them, and a check at the end.
-    if (!again && !ctx.noTools && !this.helpOff('plan') && !job?.guest) { ctx.stepsAsked = askedSteps(text); if (ctx.stepsAsked.length) { msgs.push({ role: 'system', content: planLine(ctx.stepsAsked), hidden: true }); this.log('loop', `${ctx.stepsAsked.length} things asked: a plan line, and a check at the end`); } }
+    // Max's plan step (solo-effort.js) skips it: the plan is his own list, and "this asks for 2 things" read as "do them now".
+    if (!again && !ctx.noTools && !this.helpOff('plan') && !job?.guest && !planPhase) { ctx.stepsAsked = askedSteps(text); if (ctx.stepsAsked.length) { msgs.push({ role: 'system', content: planLine(ctx.stepsAsked), hidden: true }); this.log('loop', `${ctx.stepsAsked.length} things asked: a plan line, and a check at the end`); } }
+    // 16 Nov rental: Bob's own note for the first part goes in last, so it is the newest thing the brain reads.
+    if (!again && soloNote) msgs.push({ role: 'system', content: soloNote, hidden: true });
     for (step = 0; step < maxSteps; step++) {
       if (signal?.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' }); // item 244: Stop during a card or a tool that didn't notice
       // Answer messages mid-job (mid-job.js): messages that came in during the last step come first, then the job goes on.
@@ -284,16 +300,21 @@ export const runOnParts = {
       // Reliability 161: an always-on ceiling per turn (card waits don't count), apart from the opt-in job time limit.
       // It uses the job time limit's minutes; when that switch is on for this job, its own card (which can give more
       // time) is in charge instead.
-      if (!ctx.lastRound && !ctx.noTools && step > 0 && !timeCardOwns && pastCeiling(ctx.turnStartedAt, signal, Date.now(), ceilingMs(this.cfg))) wrapUp(ctx, msgs, 'time', whoFor(), log, ceilingMins(this.cfg));
+      // Nov 23 (the owner's rule: no time caps): the always-on ceiling is gone; only the opt-in job time limit (its card) ends a turn on time.
+      if (!ctx.lastRound && !ctx.noTools && step > 0 && !timeCardOwns && ALWAYS_ON_CEILING && pastCeiling(ctx.turnStartedAt, signal, Date.now(), ceilingMs(this.cfg))) wrapUp(ctx, msgs, 'time', whoFor(), log, ceilingMins(this.cfg));
       // Jobs (job-helps.js): "Stop after this step" pressed, or the job's time limit used up: no more tools, he wraps up.
       if (!ctx.lastRound && step > 0) {
         const who = this.cfg.userName || 'the user';
         if (job?.stopAfter && !ctx.softStopped) { ctx.softStopped = true; ctx.endWhy = 'stop-after'; ctx.noTools = true; ctx.lastRound = true; msgs.push({ role: 'system', content: SOFT_STOP_NOTE(who, stepsRan(msgs, turnStart)), hidden: true }); emit({ type: 'announce', text: SOFT_STOP_LINE }); }
         else if (await timeCheck(this, ctx, { now: () => Date.now() - waitedFor(signal) }) === 'wrap') { ctx.endWhy = 'time'; ctx.noTools = true; ctx.lastRound = true; msgs.push({ role: 'system', content: TIME_UP_NOTE(who, cleanJobHelps(this.cfg.jobHelps).minutes), hidden: true }); }
       } else if (step === 0) await timeCheck(this, ctx, { now: () => Date.now() - waitedFor(signal) });
-      if (step === maxSteps - 1 && !this.helpOff('last') && !ctx.noTools && msgs.slice(turnStart).some((m) => m.role === 'tool')) { ctx.noTools = true; ctx.lastRound = true; ctx.endWhy ||= 'steps'; this.log('tool', 'the last step: no more tools, so he answers with what he has'); }
+      // Nov 16 (the owner): still finding new things at the last step: a couple more steps, once a turn (extraSteps).
+      if (step === maxSteps - 1 && !this.helpOff('last') && !ctx.noTools && !job?.guest && msgs.slice(turnStart).some((m) => m.role === 'tool')) { const more = extraSteps(ctx); if (more) { maxSteps += more; this.log('loop', `the last step, but the last round still found something new: ${more} more steps to finish (once a turn)`); } }
+      if (step === maxSteps - 1 && !this.helpOff('last') && !ctx.noTools && msgs.slice(turnStart).some((m) => m.role === 'tool')) { ctx.noTools = true; ctx.lastRound = true; ctx.endWhy ||= 'steps'; this.log('tool', 'the last step: no more tools, so he answers with what he has'); this.log('warn', `a guard stopped the tools: the ${maxSteps}-step limit (${model || 'brain'})`); emit({ type: 'announce', text: `(I stopped using tools: this chat's ${maxSteps}-step limit was reached. Here's what I have.)` }); }
       if (ctx.loaded) used.toolSet = ctx.loaded.toolSet = this.toolSetOf(model); // tool-sets.js: the family's wording
-      const tools = ctx.noTools ? [] : guestTools(job, this.withWatchTools(this.frontDeskTools(ctx.loaded), job)); // #57 stopgap: after repeats, answer
+      let tools = ctx.noTools ? [] : guestTools(job, this.withWatchTools(this.frontDeskTools(ctx.loaded), job)); // #57 stopgap: after repeats, answer
+      // Max's plan step (solo-effort.js) only looks: the tools that change things wait for the jobs (lookOnly).
+      if (job?.solo && job.soloPhase === 'plan') tools = tools.filter((t) => lookOnly(t?.function?.name, this.tools));
       // The big brain reads notes passed along to it at the start of each step, and its chat says so.
       if (!job?.side) this.readNotes(ctx, msgs);
       // 1.5.66: Bob's own one-more-go after a reply that missed. On Qwen3.6 (everyday chat answers without thinking)
@@ -310,7 +331,7 @@ export const runOnParts = {
       ctx.retrying = false;
       // step-thinking.js (15 Nov): think to plan and review, not on each step. After a tool has run this turn, the
       // next call is a doing step: no thinking. The last round (no tools) answers with the turn's own thinking.
-      const thinkNow = stepThink(this.cfg, { think, doing: toolRanThisTurn(msgs, turnStart) && !ctx.noTools, lastRound: Boolean(ctx.lastRound), retryThinks });
+      const thinkNow = stepThink(this.cfg, { think, doing: toolRanThisTurn(msgs, turnStart) && !ctx.noTools, lastRound: Boolean(ctx.lastRound), retryThinks, job });
       if (thinkNow !== think && !ctx.stepThinkSaid) { ctx.stepThinkSaid = true; this.log('chat', 'tool steps: no thinking (planning and the answer keep it)'); }
       const pub = Boolean(job?.guest?.public); // Bob on Discord: no memory, about-me or backstory of the owner's
       const hush = pub || isGuestId(sessionId); // a guest chat: no memory or about-me either (guest-chat.js)
@@ -559,6 +580,13 @@ export const runOnParts = {
         emit({ type: 'token', text: '\n\n' });
         nudged(); continue;
       }
+      // Nov 23 (Legion Go, gemma): sent back once, he promised again and still called nothing. Say plainly it wasn't
+      // done, instead of ending the turn as if it was (loud, like the guard rails).
+      if (!reply.tool_calls && !empty && ctx.promiseChecked && !ctx.handOffSaid && !ctx.promiseUndoneSaid && !ctx.noTools && promisesAction(reply.content)) {
+        ctx.promiseUndoneSaid = true;
+        emit({ type: 'token', text: PROMISE_UNDONE_LINE }); reply.content = String(reply.content || '') + PROMISE_UNDONE_LINE;
+        this.log('warn', 'he promised an action twice and called no tool; told the user it was not done');
+      }
       if (!reply.tool_calls && !job?.side && !ctx.noteRedo && this.watch.for(job)?.notes.length) { ctx.noteRedo = true; this.readNotes(ctx, msgs, noteAfterAnswer); continue; }
       if (!reply.tool_calls && !ctx.noTools && nudgeOk(ctx)) { // Jobs, Run tests after code edits (job-helps.js): before he says done
         const tests = testsNudge(this, ctx);
@@ -568,6 +596,16 @@ export const runOnParts = {
       let ended = false;
       ctx.painted = null; // what the painter made in this round (for the quick hand-back below)
       // 1.5.78: "Plan before big jobs": a big job waits for its plan card (plan.js).
+      // Max's plan step only looks (solo-effort.js lookOnly): a call that would change something isn't run, even when the
+      // brain writes one it wasn't offered (16 Nov effort-tools test: the plan step saved the file, then the job saved it again).
+      if (planPhase) {
+        const wait = reply.tool_calls.filter((c) => !lookOnly(c.function?.name, this.tools));
+        if (wait.length) {
+          for (const c of reply.tool_calls) msgs.push(toolMessage(c, wait.includes(c) ? 'Not done: this is the planning step, so you can only look. Put this in your plan as a step; it runs after the plan is checked.' : 'Not run: it came with a call that changes something. Ask for the looking on its own if you still need it.'));
+          this.log('effort', `plan step: ${wait.length} changing call${wait.length === 1 ? '' : 's'} held for the jobs`);
+          ctx.retrying = true; continue;
+        }
+      }
       const held = await planGate(this, reply.tool_calls, ctx);
       if (held) {
         for (const call of reply.tool_calls) msgs.push(toolMessage(call, held.hold));
@@ -639,6 +677,7 @@ export const runOnParts = {
           // action in between, counts as a repeat (the count no longer starts over after every action).
           ctx.callsRun = (ctx.callsRun || 0) + 1; round.ran++; ranIt = true;
           const was = ctx.progress.record(key, res.text);
+          ctx.progress.refusal(res.text); // Nov 23: refusals in a row end the tools (loop-guard.js REFUSED_IN_A_ROW)
           if (was === 'new') round.fresh++;
           if (/^Error:/.test(String(res.text))) round.failed++;
           if (was === 'same' && !isLook(name)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
@@ -692,11 +731,12 @@ export const runOnParts = {
       if ((ctx.repeatSkips || 0) >= REPEATS_THEN_ANSWER && !ctx.noTools) {
         ctx.noTools = true;
         msgs.push({ role: 'system', content: ANSWER_NOW_NUDGE, hidden: true });
+        emit({ type: 'announce', text: '(I stopped using tools: I kept asking for things I already had. Here\'s what I have.)' }); // Nov 23: loud
         this.log('tool', `${ctx.repeatSkips} repeat calls skipped this turn; the next round has no tools, so he answers`);
       }
       // Reliability 154, 155, 157, 159: no progress, going back and forth, too many calls, or every call failing twice:
       // the next round has no tools, with one line saying why.
-      if (!ctx.noTools) { const why = ctx.capHit ? 'calls' : ctx.progress.round(round); if (why) wrapUp(ctx, msgs, why, whoFor(), log); }
+      if (!ctx.noTools) { const why = ctx.capHit ? 'calls' : ctx.progress.round(round); if (why && wrapUp(ctx, msgs, why, whoFor(), log)) { emit({ type: 'announce', text: loudLine(why) }); this.log('warn', `a guard stopped the tools: ${why} (${model || 'brain'}, step ${step + 1})`); } }
       // 1.5.20: a picture or clip that was all the user asked for is shown with a short line, instead of loading the
       // brain back onto the card (6 s for the quick brain, 20-30 s for a big one) just to say "here it is".
       // The quick brain then loads again in the background once the turn lets go of the card (settle).
