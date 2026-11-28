@@ -11,7 +11,7 @@ out largest first to the least loaded card, so the cards finish together. A rest
 report.tsv per tensor: name, shape, mode, bits, layer loss (relative, on H_in), drift (the Kronecker estimate of the KL
 per word it adds, 1/2 n tr(H_out dW H_in dW^T) / words read; nan without H_out), seconds, card, bytes in the file.
 28 Nov 2026 (thread "Shrink Flash-Next with GPTQ and trellis")."""
-import argparse, os, re, sys, time
+import argparse, glob, os, re, sys, time
 
 import numpy as np
 import torch
@@ -173,9 +173,8 @@ def main():
         [p.start() for p in ps]; [p.join() for p in ps]
         if any(p.exitcode for p in ps): raise SystemExit("trl_run: a worker failed")
     with open(os.path.join(a.out, "report.tsv"), "a") as f:
-        for i in range(len(devs)):
-            p = os.path.join(a.out, f"report-{i}.tsv")
-            if os.path.exists(p): f.write(open(p).read()); os.remove(p)
+        for p in sorted(glob.glob(os.path.join(a.out, "report-*.tsv"))):  # every worker's, also one from a stopped run on more cards
+            f.write(open(p).read()); os.remove(p)
 
 
 if __name__ == "__main__":

@@ -73,7 +73,12 @@ fi
 P=$W/bob/app/model-lab/forge/pod; TP=$P/trellis
 
 step "trellis kernel self-test (first: the newest step), 1-4 bits (CUDA vs torch, timed)"
-python3 "$TP/trl_selftest.py" --bits 1,2,3,4 --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
+KSHA=$(cat "$TP/trl_cuda.py" "$TP/trl_selftest.py" | sha256sum | cut -c1-16); GPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+if [ -s "$OUT/tune.json" ] && [ "$(cat "$OUT/tune.sha" 2>/dev/null)" = "$KSHA $GPU" ]; then say "kernel unchanged since the last self-test on this card: kept"
+else  # a kept-alive pod reruns this only when the kernel code changed (28 Nov: stop repeating finished steps)
+  python3 "$TP/trl_selftest.py" --bits 1,2,3,4 --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
+  echo "$KSHA $GPU" > "$OUT/tune.sha"
+fi
 export TRL_TUNE="$OUT/tune.json"   # the fastest kernel shape per width that this card ran correctly
 
 step "Lamplight build (llama.cpp $TAG + every patch, CUDA $ARCH)"
@@ -151,7 +156,12 @@ step "frame: the BF16 brain at Q8_0 with token table $EMB_TYPE and head $HEAD_TY
 FRAME=$W/frame.gguf
 [ -s "$FRAME" ] || "$B/llama-quantize" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$FRAME" Q8_0 "$JOBS" > "$OUT/frame.log" 2>&1 || fail frame
 run() {  # run <codes dir> <bits> <mode> [--plan file]: one trl_run over every card
-  local C=$1 k=$2 m=$3; shift 3
+  local C=$1 k=$2 m=$3 cs; shift 3
+  # finished tensors are kept between runs (trl_run skips them); a git pull that changes the coding code or this
+  # step's settings starts the step again (stamp missing = made by this same code before stamps: kept)
+  cs=$( { cat "$TP/trl_quant.py" "$TP/trl_run.py" "$TP/trl_cuda.py"; echo "$k $m $* $MATCH"; cat "$H/info.json"; for x in "$@"; do [ -f "$x" ] && cat "$x"; done; } | sha256sum | cut -c1-16)
+  [ -d "$C" ] && [ -s "$C/.code-sha" ] && [ "$(cat "$C/.code-sha")" != "$cs" ] && { say "$(basename "$C"): code or settings changed, coding again"; rm -rf "$C"; }
+  mkdir -p "$C"; echo "$cs" > "$C/.code-sha"
   timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "$H" --out "$C" --bits "$k" --mode "$m" --devices "$NGPU" \
     --match "$MATCH" "$@" > "$OUT/$(basename "$C").log" 2>&1 || { tail -5 "$OUT/$(basename "$C").log"; fail "trellis $(basename "$C")"; }
   cp "$C/report.tsv" "$OUT/report-$(basename "$C").tsv"
@@ -167,7 +177,7 @@ step "by part + YAQA (the same widths)"; run "$W/codes-part-yaqa" 2 yaqa --plan 
 ROWS=()
 for nc in TRL2-LDLQ=codes-ldlq-2 PART-LDLQ=codes-part-ldlq PART-YAQA=codes-part-yaqa; do N=${nc%%=*}
   step "write $N"
-  [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$FRAME" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
+  [ -s "$KEEP/$N.gguf" ] && [ -z "$(find -L "$W/${nc#*=}" -newer "$KEEP/$N.gguf" -name '*.npz' | head -1)" ] || python3 "$TP/trl_write.py" --base "$FRAME" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
   ROWS+=("$N=$KEEP/$N.gguf")
 done
 if [ "$STOCK" = 1 ]; then
