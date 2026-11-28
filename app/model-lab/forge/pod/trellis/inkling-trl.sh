@@ -144,7 +144,7 @@ H=$W/hess
 [ -s "$H/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TR" --out "$H" --chunks "$CHUNKS" --ctx "$CTX" \
   --devices "$NGPU" --match-gguf "$REF" --expert-gb "$EXPERT_GB" --only "^blk\.($LAYERS)\." > "$OUT/hess.log" 2>&1 || { tail -5 "$OUT/hess.log"; fail hessians; }
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); d.pop('names'); print(json.dumps(d))" "$H/info.json" | tee "$OUT/hess-info.json" | tee -a "$S"
-grep -c "no GGUF tensor matches" "$OUT/hess.log" | xargs -I{} say "expert blocks with no match: {}"
+say "expert blocks with no match: $(grep -c "no GGUF tensor matches" "$OUT/hess.log" || true)"
 
 MATCH="^blk\.($LAYERS)\.(attn_(q|k|v|output|gate)|ffn_(gate_up|down)_exps)\.weight\$"
 step "frame: the BF16 brain at Q8_0 with token table $EMB_TYPE and head $HEAD_TYPE (the coded tensors are replaced)"

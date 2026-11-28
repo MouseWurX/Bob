@@ -97,9 +97,21 @@ def from_tiles(T, N, K):
     return out.reshape(N, K)
 
 
+DAMP_RAISED = [0]  # how many Hessians needed more damping to factor
+
+
 def ldl_lower(H, b=16):
     """block-unit lower L - I with H = L D L^T, D block diagonal (16 x 16 blocks; L - I has zero diagonal blocks)"""
-    Lc = torch.linalg.cholesky(H); n = H.shape[0]
+    n = H.shape[0]; H = (H + H.mT) / 2
+    Lc, info = torch.linalg.cholesky_ex(H)
+    if info.item():  # not positive definite: a rarely-picked expert's H, low rank and stored as bfloat16 (Inkling
+        # canary, 28 Nov: "leading minor of order 342"); add more of the identity until it factors (as GPTQ does)
+        md = H.diagonal().mean().abs().clamp_min(1e-30)
+        for rel in (1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0):
+            Lc, info = torch.linalg.cholesky_ex(H + rel * md * torch.eye(n, dtype=H.dtype, device=H.device))
+            if not info.item(): break
+        else: raise RuntimeError("ldl_lower: the Hessian does not factor even with 10x its mean diagonal added")
+        DAMP_RAISED[0] += 1
     inv = torch.zeros_like(H)
     for i in range(0, n, b):
         inv[i:i + b, i:i + b] = torch.linalg.inv(Lc[i:i + b, i:i + b])

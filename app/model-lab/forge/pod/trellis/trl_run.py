@@ -130,6 +130,7 @@ def work(rank, dev, jobs, a):
     flush()
     print(f"trl_run[{dev}]: {len(jobs)} tensors in {time.time() - t_all:.0f} s: loading {tm['load']:.0f} s, coding and saving "
           f"{tm['code']:.0f} s (the seconds column counts each tensor's whole shared batch)", flush=True)
+    if Q.DAMP_RAISED[0]: print(f"trl_run[{dev}]: {Q.DAMP_RAISED[0]} Hessians needed more damping to factor (rarely picked experts)", flush=True)
 
 
 def main():
