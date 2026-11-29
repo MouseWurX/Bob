@@ -1,4 +1,7 @@
 # stand-in for the editor's unreal module (only what Bob's scripts use)
+def _dirty():
+    try: EditorLoadingAndSavingUtils.dirty=True
+    except NameError: pass
 class Vector:
     def __init__(s,x=0,y=0,z=0): s.x,s.y,s.z=x,y,z
     def __add__(s,o): return Vector(s.x+o.x,s.y+o.y,s.z+o.z)
@@ -13,6 +16,8 @@ class Asset:
     def get_path_name(s): return s.p+'.'+s.p.split('/')[-1]
 class StaticMeshComponent:
     def __init__(s,mesh): s.static_mesh=mesh; s.mats=[None]
+    def set_static_mesh(s,m): s.static_mesh=m; return True
+    def get_num_materials(s): return len(s.mats)
     def get_materials(s): return s.mats
     def set_material(s,i,m): s.mats[i]=m
 class LinearColor:
@@ -31,29 +36,54 @@ class Actor:
     def get_folder_path(s): return s.folder
     def set_folder_path(s,f): s.folder=str(f)
     def get_actor_label(s): return s.label
-    def set_actor_label(s,l): s.label=l
+    def set_actor_label(s,l): s.label=l; _dirty()
     def get_class(s): return _Cls(s.cls)
     def get_actor_location(s): return s.loc
-    def set_actor_location(s,v,a,b): s.loc=v
+    def set_actor_location(s,v,a,b): s.loc=v; _dirty()
     def get_actor_rotation(s): return s.rot
-    def set_actor_rotation(s,r,a): s.rot=r
+    def set_actor_rotation(s,r,a): s.rot=r; _dirty()
     def get_actor_scale3d(s): return s.sc
-    def set_actor_scale3d(s,v): s.sc=v
+    def set_actor_scale3d(s,v): s.sc=v; _dirty()
     def get_component_by_class(s,c): return s.light if c is LightComponent else s.comp
+    @property
+    def static_mesh_component(s): return s.comp
+    @property
+    def light_component(s): return s.light
+    def get_name(s): return s.label
+    def get_editor_property(s,k): return {'static_mesh_component': s.comp, 'light_component': s.light}.get(k)
 LEVEL=[Actor('Floor','StaticMeshActor',Vector(0,0,0),Rotator(),Asset('/Engine/BasicShapes/Plane'))]
 class EditorActorSubsystem:
     def get_all_level_actors(s): return list(LEVEL)
     def get_selected_level_actors(s): return LEVEL[:1]
-    def spawn_actor_from_object(s,o,loc,rot): a=Actor(o.p.split('/')[-1],'StaticMeshActor',loc,rot,o); LEVEL.append(a); return a
-    def spawn_actor_from_class(s,c,loc,rot): a=Actor(c.__name__,c.__name__,loc,rot); LEVEL.append(a); return a
-    def destroy_actor(s,a): LEVEL.remove(a)
+    def spawn_actor_from_object(s,o,loc,rot): a=Actor(o.p.split('/')[-1],'StaticMeshActor',loc,rot,o); LEVEL.append(a); _dirty(); return a
+    def spawn_actor_from_class(s,c,loc,rot): a=Actor(c.__name__,c.__name__,loc,rot); LEVEL.append(a); _dirty(); return a
+    def destroy_actor(s,a): LEVEL.remove(a); _dirty(); return True
 class World:
     def get_name(s): return 'Main'
 class UnrealEditorSubsystem:
     def get_editor_world(s): return World()
 class LevelEditorSubsystem:
     saved=0
-    def save_current_level(s): LevelEditorSubsystem.saved+=1
+    def save_current_level(s): LevelEditorSubsystem.saved+=1; EditorLoadingAndSavingUtils.dirty=False; return True
+    def new_level(s,path): LEVEL.clear(); return True
+class EditorLoadingAndSavingUtils:
+    dirty=True
+    @staticmethod
+    def get_dirty_map_packages(): return ['/Game/Lab/Level'] if EditorLoadingAndSavingUtils.dirty else []
+class EditorLevelLibrary:
+    # the older calls brains still write (deprecated in UE5, but still there)
+    @staticmethod
+    def get_all_level_actors(): return list(LEVEL)
+    @staticmethod
+    def spawn_actor_from_object(o,loc,rot=None): return EditorActorSubsystem().spawn_actor_from_object(o,loc,rot or Rotator())
+    @staticmethod
+    def spawn_actor_from_class(c,loc,rot=None): return EditorActorSubsystem().spawn_actor_from_class(c,loc,rot or Rotator())
+    @staticmethod
+    def destroy_actor(a): EditorActorSubsystem().destroy_actor(a); return True
+    @staticmethod
+    def save_current_level(): return LevelEditorSubsystem().save_current_level()
+    @staticmethod
+    def get_selected_level_actors(): return LEVEL[:1]
 def get_editor_subsystem(c): return c()
 ASSETS={}
 class EditorAssetLibrary:
@@ -69,6 +99,8 @@ class MaterialEditingLibrary:
     def set_material_instance_parent(mi,parent): mi.parent=parent
     @staticmethod
     def set_material_instance_vector_parameter_value(mi,name,c): mi.vectors[name]=(c.r,c.g,c.b,c.a); return True
+    @staticmethod
+    def get_material_instance_vector_parameter_value(mi,name): v=getattr(mi,'vectors',{}).get(name); return LinearColor(*v) if v else LinearColor(0,0,0,0)
 class MathLibrary:
     @staticmethod
     def find_look_at_rotation(start,target):
@@ -97,3 +129,6 @@ class _Tools:
 class AssetToolsHelpers:
     @staticmethod
     def get_asset_tools(): return _Tools()
+class SystemLibrary:
+    @staticmethod
+    def get_engine_version(): return '0.0-stand-in'
