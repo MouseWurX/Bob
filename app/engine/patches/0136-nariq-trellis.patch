@@ -9117,7 +9117,7 @@ index 1b717c8..2878fba 100644
      vk_pipeline pipeline_cumsum_small_f32;
      vk_pipeline pipeline_cumsum_multipass1_f32;
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index 3c63a1f..2dd926f 100644
+index 3c63a1f..c70371d 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 @@ -4013,6 +4013,100 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
@@ -9221,7 +9221,7 @@ index 3c63a1f..2dd926f 100644
      // comb holds a token's 4x4 matrix in one 16-lane slice of a subgroup, so it
      // needs at least 16 lanes, pinned to a known size.
      if (device->subgroup_basic && device->subgroup_shuffle && device->subgroup_require_full_support && device->subgroup_size >= 16) {
-@@ -7878,6 +7972,467 @@ void ggml_vk_fwht(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_
+@@ -7878,6 +7972,472 @@ void ggml_vk_fwht(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_
      ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { src_buf, dst_buf }, pc, { workgroups_x, 1, 1 });
  }
  
@@ -9253,14 +9253,18 @@ index 3c63a1f..2dd926f 100644
 +}
 +
 +// Lamplight 0136: short batches and coded experts on integer dot products (trellis_mvq: int8 values, int8 input with
-+// one scale per 16 inputs), LAMPLIGHT_TRELLIS_VK_MVQ=1; off by default until a card shows the gain
-+static bool trellis_vk_mvq() {
-+    static const bool v = [] {
++// one scale per 16 inputs). Coded experts above 4 tokens take it by default (the owner, Nov 28, after runs 10-16 on an
++// RTX 4090: 16 tokens 98-106 us against 134-187 for plain experts, 3x the old path); short dense batches only with
++// LAMPLIGHT_TRELLIS_VK_MVQ=1 (run 15: no faster there than trellis_mv3/mv2); =0 turns it off for experts too
++static int trellis_vk_mvq_mode() {
++    static const int v = [] {
 +        const char * e = getenv("LAMPLIGHT_TRELLIS_VK_MVQ");
-+        return e != nullptr && atoi(e) == 1;
++        return e != nullptr ? atoi(e) : -1;
 +    }();
 +    return v;
 +}
++static bool trellis_vk_mvq() { return trellis_vk_mvq_mode() == 1; }
++static bool trellis_vk_mvq_experts() { return trellis_vk_mvq_mode() != 0; }
 +
 +static ggml_prec trellis_vk_prec() {
 +    static const ggml_prec v = [] {
@@ -9422,7 +9426,7 @@ index 3c63a1f..2dd926f 100644
 +    // Lamplight 0136: the integer-dot GEMV's int8 input, its scales and (experts) the sorted picks and runs
 +    const uint32_t E = (uint32_t) w->ne[2];
 +    // experts: run 10 had 1-4 tokens slower on it than on the plain expert GEMV (27 against 19 us), 16 and up faster
-+    const bool mvq = !mmp && trellis_vk_mvq() && device->pipeline_trellis_mvq[bits][0][0] != nullptr && (!ids || (E <= 2048 && ids->ne[1] > 4));
++    const bool mvq = !mmp && (ids ? trellis_vk_mvq_experts() : trellis_vk_mvq()) && device->pipeline_trellis_mvq[bits][0][0] != nullptr && (!ids || (E <= 2048 && ids->ne[1] > 4));
 +    const uint32_t mvq_nt = ids ? (ids->ne[1] == 1 ? 1u : 8u) : 0u;
 +    const uint32_t max_runs = ids ? CEIL_DIV(Tc, std::max(mvq_nt, 1u)) + std::min(E, Tc) : 0u;
 +    const uint64_t szQ = mvq ? ROUNDUP_POW2((uint64_t) Tc * K, align) : 0;
@@ -9635,11 +9639,12 @@ index 3c63a1f..2dd926f 100644
 +            ggml_vk_sync_buffers(ctx, subctx);
 +        } else {
 +            const uint32_t nt = tc == 1 ? 0 : tc == 2 ? 1 : tc <= 4 ? 2 : 3;
-+            // 2: the staged GEMV from 2 tokens (run 10: 10-30% faster at 4-16 tokens, slower at one: 109 against 92 us);
-+            // 3: the prefetching GEMV for one token, the staged one from 2
++            // 1: the first GEMV for every short batch; 2: the staged GEMV from 2 tokens (run 10: 10-30% faster at 4-16
++            // tokens, slower at one); 3, the default (the owner, Nov 28, after runs 13-16: one token 47-75 us against 52-141,
++            // 4-16 tokens up to 1.9x faster): the prefetching GEMV for one token, the staged one from 2
 +            static const int mv = [] {
 +                const char * e = getenv("LAMPLIGHT_TRELLIS_VK_MV");
-+                return e != nullptr ? atoi(e) : 1;
++                return e != nullptr ? atoi(e) : 3;
 +            }();
 +            // 4 (tests): the prefetching GEMV for every short batch
 +            vk_pipeline & p = mv == 4 ? device->pipeline_trellis_mv3[bits][nt]
@@ -9689,7 +9694,7 @@ index 3c63a1f..2dd926f 100644
  static uint32_t ggml_vk_nb_elem(const ggml_tensor * t, int i) {
      return (uint32_t)(t->nb[i] / ggml_type_size(t->type));
  }
-@@ -13581,6 +14136,10 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
+@@ -13581,6 +14141,10 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
      case GGML_OP_CUMSUM:
          ggml_vk_cumsum(ctx, compute_ctx, src0, node);
  
@@ -9700,7 +9705,7 @@ index 3c63a1f..2dd926f 100644
          break;
      case GGML_OP_DSV4_HC_COMB:
          ggml_vk_dsv4_hc_comb(ctx, compute_ctx, src0, src1, src2, node);
-@@ -16859,6 +17418,10 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
+@@ -16859,6 +17423,10 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
                  }
                  return false;
              }
@@ -12856,10 +12861,10 @@ index 0000000..5befb84
 +}
 diff --git a/tests/test-trellis.cpp b/tests/test-trellis.cpp
 new file mode 100644
-index 0000000..32c39a8
+index 0000000..19b4921
 --- /dev/null
 +++ b/tests/test-trellis.cpp
-@@ -0,0 +1,544 @@
+@@ -0,0 +1,550 @@
 +#include "ggml.h"
 +#include "ggml-backend.h"
 +
@@ -12912,6 +12917,12 @@ index 0000000..32c39a8
 +static bool vk_mvq() {
 +    const char * e = std::getenv("LAMPLIGHT_TRELLIS_VK_MVQ");
 +    return e != nullptr && std::atoi(e) == 1;
++}
++
++// coded experts take it by default above 4 tokens (=0 turns it off)
++static bool vk_mvq_experts() {
++    const char * e = std::getenv("LAMPLIGHT_TRELLIS_VK_MVQ");
++    return e == nullptr || std::atoi(e) != 0;
 +}
 +
 +// the bar on the normalized error of a device product: int8-input products as test-backend-ops' MUL_MAT bar
@@ -13292,7 +13303,7 @@ index 0000000..32c39a8
 +        ref += want[i] * want[i];
 +    }
 +    // CUDA's int8 products (q8_0 + MMQ, the fused kernel) hold 5e-4, as in test-backend-ops; the rest 1e-6
-+    const double bar = name.find("CUDA") == 0 || (name.find("Vulkan") == 0 && vk_mvq()) ? 5e-4 : 1e-6;
++    const double bar = name.find("CUDA") == 0 || (name.find("Vulkan") == 0 && vk_mvq_experts()) ? 5e-4 : 1e-6;
 +    if (verbose) { std::printf("  experts %s bits=%d mode=%d n_x=%d tokens=%d nmse %.3g\n", name.c_str(), bits, mode, n_x, tokens, err / (ref + 1e-30)); }
 +    check(std::isfinite(err) && err <= bar * ref, "trellis experts: normalized error too large");
 +    if (name.find("CPU") == 0) {
