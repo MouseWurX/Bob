@@ -14,7 +14,7 @@ import { kindOf, repeatSafe } from './tool-kinds.js';
 import { answerChecks } from './answer-checks.js'; // Nov 16: the real-jobs reads' most common mistakes
 import { stepsNudge } from './job-steps.js';
 import { todoNudge } from './todo.js';
-import { lookCloserOn, snippetNudge } from './look-closer.js'; // Nov 13: several things asked, fewer tool steps ran
+import { lookCloserOn, snippetNudge, codeWorkNudge } from './look-closer.js'; // Nov 13: several things asked, fewer tool steps ran
 import { PIC_CLAIM_FR_ES, FILE_CLAIM_FR_ES, admitsTrouble, plain } from './honest.js'; // Nov 12, items 182 and 185
 
 // ---------------------------------------------------------------- what was asked for
@@ -526,6 +526,8 @@ export function afterTurn(ctx = {}, replyText) {
   // words and this turn's tool record (answer-checks.js). They join the same one more go; never a loop.
   // 2c'. Nov 28 (look-closer.js, "Look closer before answering" on): searched, opened no page, answered from snippets.
   if (!nudges.length && !nudged && lookCloserOn(ctx.cfg)) { const n = snippetNudge({ actions, reply: said, who, usable }); if (n) push(n, ['web']); }
+  // 2c''. Nov 29 (look-closer.js 6): code changed, then no check after the last change, or files changed not named.
+  if (!nudges.length && !nudged && lookCloserOn(ctx.cfg)) { const n = codeWorkNudge({ actions, reply: said, usable, testsAsked: Boolean(ctx.testsNudged) }); if (n) push(n, ['run', 'documents']); }
   if (ctx.cfg?.toolHelp !== false && !nudged) {
     let more = [];
     try { more = answerChecks({ text: ctx.turnText || ex0?.words || '', reply: said, actions, usable, who, exists, already: nudges.join(' ') }); } catch {}

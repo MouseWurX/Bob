@@ -651,9 +651,15 @@ def do_edit(office, job):
                 raise RuntimeError('"%s" doesn\'t work on a %s document.' % (op, NAMES.get(kind, kind)))
         if kind == 'calc':
             doc.calculateAll()
+        order = None
+        if job.get('order') and kind == 'impress' and any(c.get('op') in ('add_slide', 'delete_slide') for c in job.get('changes') or []):
+            pages = doc.getDrawPages()
+            order = [((shape_texts(pages.getByIndex(i)) or [''])[0].split('\n')[0]) for i in range(pages.getCount())]
         out = job.get('out') or src
         res = save(doc, out, overwrite=(out == src))
         res['done'] = done
+        if order is not None:
+            res['order'] = order
         return res
     finally:
         doc.close(True)

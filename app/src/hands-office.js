@@ -13,6 +13,7 @@ import { handOn, handOffWhy, readOnlyRoots } from './hands-settings.js';
 import { handsRoots } from './hands-files.js';
 import { routeFor, extOf, kindName, docKindOf, DOC_KINDS, findOffice, findFfmpeg, officeJob, pictureJob, mediaJob, OFFICE_MISSING, FFMPEG_MISSING } from './office.js';
 import { fileSize, freeName } from './util.js';
+import { lookCloserOn, slideOrderLine } from './look-closer.js';
 
 const fn = (name, description, properties, required = Object.keys(properties)) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -326,13 +327,14 @@ export function officeTools(brain, { env = process.env } = {}) {
       const p = ctx?.officeEdit || planEdit(cfg, args);
       if (ctx) ctx.officeEdit = null;
       const job = { ...p.job };
+      if (lookCloserOn(cfg)) job.order = true; // Nov 29 (look-closer.js 7): the slides' order after adding or removing one
       if (job.out) job.out = canWrite(cfg, freeName(job.out));
       const saved = job.out ? '' : backup(cfg, job.src);
       const r = await officeJob(cfg, job, { signal: ctx?.signal, office: findOffice(cfg, env) });
       const out = job.out || job.src;
       if (ctx) ctx.made = [out];
       log('office', `edited ${job.src}${job.out ? ` -> ${job.out}` : ''}: ${(r.done || []).join('; ')}`);
-      return `Saved ${out} (${kb(sizeOf(out))}). Done: ${(r.done || []).join('; ') || 'nothing to change'}.${saved ? ' (The original is backed up in the inn.)' : ''}`;
+      return `Saved ${out} (${kb(sizeOf(out))}). Done: ${(r.done || []).join('; ') || 'nothing to change'}.${Array.isArray(r.order) ? slideOrderLine(r.order) : ''}${saved ? ' (The original is backed up in the inn.)' : ''}`;
     },
     summary: ({ path: p, changes }) => `change ${path.basename(String(p || ''))} (${[].concat(changes || []).length} change(s))`
   };

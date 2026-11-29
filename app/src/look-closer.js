@@ -73,3 +73,36 @@ export function localFirstLine({ name = '', text = '', before = [], usable = () 
   if (!have.length) return '';
   return `(Not searched yet.) The ask says "${what}", which sounds like ${who}'s own ${mail ? 'mail' : 'file'}, not something on the web. Look on this computer first: ${have.slice(0, 2).join(' or ')}${mail ? '' : ' with a word or two from the question'}. Search the web only if it isn't there.`;
 }
+
+// (6) Nov 29 (the owner: "We need to do more tool fixing"; the Nov 28 A/B, 12 rounds of the 12 held-out repository
+// jobs on the 35B and the 4B): the two commonest reasons a code job failed were "never ran a check himself" after his
+// last change (h-keep-colon 11 of 12: "the tests should pass now", with no test run) and an answer that doesn't name a
+// file he changed (h-out-tools 8 of 12). Both are seen from this turn's tool record. With the switch on, the end of a
+// turn that changed code gets one more go: run the project's own check after the last change, and name every file
+// changed. Not when the answer is a question back, and not when nothing can run a command. Jobs' own "Run tests after
+// code edits" (job-helps.js, background Jobs only) asks first when it's on; then only the file names are asked for.
+const EDITS = new Set(['edit_file', 'write_file', 'apply_patch', 'patch_file']);
+const CODE = /\.(?:[cm]?js|jsx|tsx?|py|rb|go|rs|java|kt|cs|c|cc|cpp|h|hpp|php|sh|ps1|lua|swift)$/i;
+const CHECK = /\b(?:test|tests|spec|node|npm|npx|pnpm|yarn|bun|deno|pytest|python3?|py|cargo|go|make|jest|vitest|mocha|tsc|eslint|ruff|mypy|dotnet|mvn|gradle)\b/i;
+const argsOf = (a) => { if (typeof a?.args === 'string') { try { return JSON.parse(a.args); } catch { return {}; } } return a?.args || {}; };
+const baseOf = (p) => String(p || '').split(/[\\/]/).pop();
+export function codeWorkNudge({ actions = [], reply = '', usable = () => true, testsAsked = false } = {}) {
+  const said = String(reply || '').trim();
+  if (!said || /\?\s*$/.test(said)) return '';
+  const edits = actions.map((a, i) => ({ a, i, p: String(argsOf(a).path || argsOf(a).file || '') })).filter((e) => ok(e.a) && EDITS.has(e.a.name) && CODE.test(e.p));
+  if (!edits.length) return '';
+  const last = edits[edits.length - 1].i;
+  const checked = actions.some((a, i) => i > last && a?.name === 'run_command' && !a.declined && CHECK.test(String(argsOf(a).command || argsOf(a).cmd || '')));
+  const files = [...new Map(edits.map((e) => [e.p.toLowerCase(), e.p])).values()];
+  const unnamed = files.filter((p) => !said.toLowerCase().includes(baseOf(p).toLowerCase()));
+  const parts = [];
+  if (!checked && !testsAsked && usable('run_command')) parts.push(`You changed ${files.map(baseOf).slice(0, 4).join(', ')} but ran no check after your last change. Run the project's own tests now with run_command (package.json or the test folder says how), read what they print, fix anything that fails, and run them again.`);
+  if (unnamed.length) parts.push(`Your answer must name every file you changed, with its path in the project: ${unnamed.slice(0, 6).map(baseOf).join(', ')}.`);
+  return parts.length ? `${parts.join(' ')} Then give your answer again.` : '';
+}
+
+// (7) Nov 29 (same A/B, office-h-ppt-add, "add a slide called Snacks just before Questions"): the 4B sent "at": 3 for a
+// deck whose 4th slide was Questions, so Snacks went before "This year", and Bob's answer said it was right (6 of 6
+// runs lost). With the switch on, a change that adds or removes a slide answers with the slides' order as it now is,
+// so a wrong place shows at once and can be put right with delete_slide and add_slide.
+export const slideOrderLine = (titles = []) => titles.length ? ` Slides now: ${titles.slice(0, 40).map((t, i) => `${i + 1} ${String(t || '(no title)').replace(/\s+/g, ' ').trim().slice(0, 50)}`).join(' · ')}${titles.length > 40 ? ` · (${titles.length - 40} more)` : ''}.` : '';

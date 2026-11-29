@@ -15,7 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-look-'));
 const conf = path.join(tmp, 'config.json');
 fs.copyFileSync(path.join(here, '..', 'config.example.json'), conf);
 process.env.BOB_CONFIG = conf; process.env.BOB_AGENT_DIR = tmp;
-const { lookCloserOn, snippetNudge, moreDangerLine, DECLINED_KEEP, isArgError, FIX_CALL_NUDGE, localFirstLine } = await import('../src/look-closer.js');
+const { lookCloserOn, snippetNudge, moreDangerLine, DECLINED_KEEP, isArgError, FIX_CALL_NUDGE, localFirstLine, codeWorkNudge, slideOrderLine } = await import('../src/look-closer.js');
 const { afterTurn } = await import('../src/verify.js');
 const { emailTool } = await import('../src/email-read.js');
 const { HELP } = await import('../public/help-content.js');
@@ -76,9 +76,39 @@ check('the note says to call the same tool again, not another', /Call office_edi
 check('wired: only with the switch on, instead of the other-route line', /const fixCall = failed && lookCloserOn\(this\.cfg\) && isArgError\(res\.text\)/.test(read('src/brain-run-on.js')) && /if \(failed && !fixCall && !ctx\.altTried\)/.test(read('src/brain-run-on.js')));
 check('add_slide with no title or points is refused, with the shape to send', /add_slide needs title and bullets[^`]*no blank slide was added\. Send the change again like \{"op": "add_slide"/.test(read('src/hands-office.js')));
 
+// (6) Nov 29: code changed, then no check after the last change, or a changed file not named in the answer
+{
+  const P = 'C:\\Users\\you\\Projects\\bob-tools\\src\\sort-names.js';
+  const edit = { name: 'edit_file', ok: true, args: JSON.stringify({ path: P, find: 'a', replace: 'b' }) };
+  const test = { name: 'run_command', ok: true, args: { command: 'node test/run.js' } };
+  const said = 'Fixed it in src/sort-names.js: colons now become " - ". The tests should pass now.';
+  const n = codeWorkNudge({ actions: [edit], reply: said });
+  check('a code change with no check after it gets one more go to run the tests', /ran no check after your last change/.test(n) && /run_command/.test(n) && /sort-names\.js/.test(n), n);
+  check('a check after the last change: nothing', codeWorkNudge({ actions: [edit, test], reply: said }) === '');
+  check('a check only before the last change still asks', /ran no check/.test(codeWorkNudge({ actions: [test, edit], reply: said })));
+  const unnamed = codeWorkNudge({ actions: [edit, test], reply: 'Done: colons now become " - " and the tests pass.' });
+  check('a changed file not named in the answer is asked for by name', /must name every file you changed/.test(unnamed) && /sort-names\.js/.test(unnamed) && !/ran no check/.test(unnamed), unnamed);
+  check('a failed edit, a non-code file or a question back: nothing', codeWorkNudge({ actions: [{ ...edit, ok: false }], reply: said }) === '' && codeWorkNudge({ actions: [{ name: 'write_file', ok: true, args: { path: 'C:\\notes\\todo.txt' } }], reply: 'Saved.' }) === '' && codeWorkNudge({ actions: [edit], reply: 'Should I run the tests too?' }) === '');
+  check('no run_command to use: only the names are asked for', codeWorkNudge({ actions: [edit], reply: said, usable: (t) => t !== 'run_command' }) === '' && /must name/.test(codeWorkNudge({ actions: [edit], reply: 'Done.', usable: (t) => t !== 'run_command' })));
+  check('Jobs\' own test nudge already asked: only the names', !/ran no check/.test(codeWorkNudge({ actions: [edit], reply: 'Done.', testsAsked: true })) && /must name/.test(codeWorkNudge({ actions: [edit], reply: 'Done.', testsAsked: true })));
+  const base = { brain: { usable: () => true }, ledger: { actions: [edit] } };
+  const on = afterTurn({ ...base, cfg: { lookCloser: true, userName: 'Sam' } }, said);
+  const off = afterTurn({ ...base, cfg: { userName: 'Sam' } }, said);
+  check('wired into the end-of-turn check, with the switch on only', /ran no check after your last change/.test(on?.nudge || '') && (on?.groups || []).includes('run') && !/ran no check/.test(off?.nudge || ''), JSON.stringify(on));
+}
+// (7) Nov 29: after a slide is added or removed, the slides' order as it now is
+{
+  const l = slideOrderLine(['Book club 2027', 'How it works', 'Snacks', 'This year', 'Questions']);
+  check('the slide order line lists every slide by number', l === ' Slides now: 1 Book club 2027 · 2 How it works · 3 Snacks · 4 This year · 5 Questions.', l);
+  check('a slide with no title says so, and none gives nothing', /2 \(no title\)/.test(slideOrderLine(['A', ''])) && slideOrderLine([]) === '');
+  const ho = read('src/hands-office.js'), py = read('src/office-uno.py');
+  check('office_edit asks for the order only with the switch on, and adds it to its answer', /if \(lookCloserOn\(cfg\)\) job\.order = true;/.test(ho) && /Array\.isArray\(r\.order\) \? slideOrderLine\(r\.order\) : ''/.test(ho));
+  check('the office script reads the order only after adding or removing a slide', /job\.get\('order'\) and kind == 'impress' and any\(c\.get\('op'\) in \('add_slide', 'delete_slide'\)/.test(py) && /res\['order'\] = order/.test(py));
+}
+
 // ---- Help and Settings ----
 const ids = new Set(HELP.map((e) => e.id));
-check('Help has its page and FAQ', ids.has('look-closer') && ids.has('faq-look-closer'));
+check('Help has its page and FAQs', ids.has('look-closer') && ids.has('faq-look-closer') && ids.has('faq-look-closer-code'));
 check('the glossary has it', /<dt>Look closer before answering<\/dt>/.test(HELP.find((e) => e.id === 'glossary')?.html || ''));
 // (5) Nov 29: a web search for "my <document>" before anything here was looked at is held back once
 {
