@@ -19,14 +19,14 @@
 #   bash inkling-trl.sh            -> the whole brain
 # Env: OUT, W, KEEP (where the finished files go, default /workspace/keep), CHUNKS x CTX (Hessian text), KLD_CHUNKS,
 #      NGPU, EXPERT_GB (expert sums per card in the Hessian pass), EMB_TYPE (q4_K), HEAD_TYPE (q6_K), STOCK (1: the
-#      IQ2_XXS row), CALIB (1), N_BLENDER / N_UNREAL (calibration requests), TOOL_SHARE (0.5), STEP_MIN (hard minutes per long step; 0 = none, the default: only the rental cap stops a run). Ends with "INK DONE" (or "INK FAILED <step>") in summary.txt.
+#      IQ2_XXS row), HEAL (1: the HEAL-PART-YAQA row, heal_trl.py), HEAL_CHUNKS, CALIB (1), N_BLENDER / N_UNREAL (calibration requests), TOOL_SHARE (0.5), STEP_MIN (hard minutes per long step; 0 = none, the default: only the rental cap stops a run). Ends with "INK DONE" (or "INK FAILED <step>") in summary.txt.
 set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-thinkingmachines/Inkling-2-Mini}
 if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}
 else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; fi
-CALIB=${CALIB:-1}; TOOL_SHARE=${TOOL_SHARE:-0.5}; NODE_V=${NODE_V:-v22.23.5}
+CALIB=${CALIB:-1}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; NODE_V=${NODE_V:-v22.23.5}
 # Hessian chunks of 512 tokens (try 2: 2048 ran out of card memory in the backward pass); the KLD reads 2048
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # less memory lost to fragments
 CTX=${CTX:-512}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}; EXPERT_GB=${EXPERT_GB:-0}
@@ -198,9 +198,21 @@ step "bits by part: widths within TRL2-LDLQ's bytes"
 python3 "$TP/trl_parts.py" --codes "$W"/codes-ldlq-{1,2,3,4} --same-as "$W/codes-ldlq-2" --out "$OUT/plan.tsv" --merge "$W/codes-part-ldlq" \
   --report "$OUT/parts.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail parts
 step "by part + YAQA (the same widths)"; run "$W/codes-part-yaqa" 2 yaqa --plan "$OUT/plan.tsv"
+NC="TRL2-LDLQ=codes-ldlq-2 PART-LDLQ=codes-part-ldlq PART-YAQA=codes-part-yaqa"
+if [ "$HEAL" = 1 ]; then  # the owner, 29 Nov: "heal it with real work": the coded file's side vectors learn the full brain's odds
+  step "heal by part + YAQA against the full brain (side vectors only: same size, same speed) on the calibration text"
+  HC=$W/codes-heal-part-yaqa
+  hs=$( { cat "$TP/heal_trl.py"; find "$W/codes-part-yaqa" -name '*.npz' -printf '%P %s %T@\n' 2>/dev/null | sort; sha256sum < "$TRH"; } | sha256sum | cut -c1-16)
+  [ -s "$HC/heal-report.json" ] && [ "$(cat "$HC/.heal-sha" 2>/dev/null)" = "$hs" ] || {
+    rm -rf "$HC"; python3 "$TP/heal_trl.py" --model "$HFB" --codes "$W/codes-part-yaqa" --gguf "$REF" --text "$TRH" --out "$HC" --devices "$NGPU" \
+      --ctx "$CTX" --chunks "$HEAL_CHUNKS" > "$OUT/heal.log" 2>&1 || { tail -5 "$OUT/heal.log"; fail heal; }
+    echo "$hs" > "$HC/.heal-sha"; }
+  cp "$HC/heal-report.json" "$OUT/heal-report.json"; say "$(grep '^heal_trl: \(healed\|NOT\)' "$OUT/heal.log" | tail -1)"
+  NC="$NC HEAL-PART-YAQA=codes-heal-part-yaqa"
+fi
 
 ROWS=()
-for nc in TRL2-LDLQ=codes-ldlq-2 PART-LDLQ=codes-part-ldlq PART-YAQA=codes-part-yaqa; do N=${nc%%=*}
+for nc in $NC; do N=${nc%%=*}
   step "write $N"
   [ -s "$KEEP/$N.gguf" ] && [ -z "$(find -L "$W/${nc#*=}" -newer "$KEEP/$N.gguf" -name '*.npz' | head -1)" ] || python3 "$TP/trl_write.py" --base "$FRAME" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
   ROWS+=("$N=$KEEP/$N.gguf")
