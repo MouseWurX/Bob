@@ -45,6 +45,15 @@ GL=$!; trap 'kill $GL 2>/dev/null' EXIT
 
 step tools
 command -v cmake >/dev/null && command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq cmake git build-essential >"$OUT/apt.log" 2>&1; } || fail tools
+# bpy (the calibration's test Blender) needs the X11 client libraries even with no screen, and the laptop packs with
+# zip; the PyTorch images have neither and ship with no apt lists (canary 4, 29 Nov: install without update gave exit
+# 100, so libXrender.so.1 was missing). Tested on runpod/pytorch:2.8.0-py3.11-cuda12.8.1-cudnn-devel-ubuntu22.04.
+if [ "$CALIB" = 1 ] && ! { ldconfig -p | grep -q libXrender.so.1 && ldconfig -p | grep -q libxkbcommon.so.0 && ldconfig -p | grep -q libGL.so.1 && command -v zip >/dev/null; }; then
+  { apt-get update -q || apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends zip unzip \
+      libx11-6 libxext6 libxrender1 libxfixes3 libxi6 libxxf86vm1 libxkbcommon0 libxcb1 libsm6 libice6 libgl1 libegl1 libglu1-mesa; } >>"$OUT/apt.log" 2>&1
+  for l in libXrender.so.1 libxkbcommon.so.0 libGL.so.1 libXi.so.6 libSM.so.6; do ldconfig -p | grep -q "$l" || { tail -5 "$OUT/apt.log"; fail "apt: $l missing (apt.log)"; }; done
+  command -v zip >/dev/null || fail "apt: zip missing (apt.log)"
+fi
 python3 -c 'import torch; assert torch.cuda.is_available()' 2>/dev/null || fail "torch with CUDA missing (use a PyTorch CUDA devel image)"
 command -v nvcc >/dev/null || fail "no nvcc (use a CUDA devel image: the trellis kernel and the engine are compiled here)"
 # keep the image's own torch (the first canary, 28 Nov: an unpinned pip pulled torch 2.15 for CUDA 13.2 onto a CUDA 12.4
@@ -158,7 +167,6 @@ if [ "$CALIB" = 1 ]; then
     [ -x "$W/node-$NODE_V-linux-x64/bin/node" ] || { curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node.tar.xz" && tar -xJf "$W/node.tar.xz" -C "$W"; } || fail node
     export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
   fi
-  apt-get install -y -qq libx11-6 libxrender1 libxfixes3 libxi6 libxkbcommon0 libxext6 libsm6 libice6 libgl1 libxcb1 >>"$OUT/apt.log" 2>&1 || true   # bpy's libraries
   if [ ! -s "$OUT/calib.txt" ]; then
     CUDA_VISIBLE_DEVICES=0 GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
       N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" PARALLEL=3 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
