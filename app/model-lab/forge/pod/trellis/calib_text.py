@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""The calibration text for hess_hf.py with Bob's tool work in it (Nov 29 2026; the owner: the Blender and Unreal work
+should be in what NariQ YAQA and bits by part take into consideration before the brain is made).
+
+The chats are what the brain itself saw and wrote while doing fresh Blender and Unreal requests with Bob's own tools
+(do-jobs.mjs --dump-chats, on requests from calib-ideas.mjs: never held-out test jobs), word for word: Bob's prompt,
+his tool list, the request, the brain's thinking and calls, the tools' answers. Each is written out with the brain's
+own chat template, so the Hessians see the same tokens the brain reads and writes in Bob. Plain text (wikitext) fills
+the rest, mixed in as it goes, because hess_hf.py reads the first --chunks x --ctx tokens: any start of the file has
+about the same share of tool work.
+
+  calib_text.py --tokenizer hf_dir --chats chats.jsonl[,more.jsonl] --plain wiki-train.txt --tokens 65536 \
+      --tool-share 0.5 --out calib.txt [--report calib.json]
+"""
+import argparse, json, sys
+
+
+def chats_in(paths):
+    for p in paths:
+        for line in open(p, encoding="utf-8"):
+            line = line.strip()
+            if not line: continue
+            r = json.loads(line)
+            for c in r.get("chats", []): yield r.get("id"), c
+
+
+def as_template(messages):
+    """OpenAI-shaped messages as chat templates take them: call arguments as objects, not JSON strings."""
+    out = []
+    for m in messages:
+        m = dict(m)
+        if m.get("tool_calls"):
+            calls = []
+            for c in m["tool_calls"]:
+                f = dict(c.get("function") or {}); a = f.get("arguments")
+                if isinstance(a, str):
+                    try: f["arguments"] = json.loads(a or "{}")
+                    except ValueError: pass
+                calls.append({**c, "type": c.get("type", "function"), "function": f})
+            m["tool_calls"] = calls
+        if isinstance(m.get("content"), list):  # parts: keep the words
+            m["content"] = "".join(p.get("text", "") for p in m["content"] if isinstance(p, dict))
+        out.append(m)
+    return out
+
+
+def render(tok, chat):
+    reply = chat.get("reply") or {}
+    msgs = as_template(chat["messages"]) + as_template([{"role": "assistant", "content": reply.get("content", ""),
+                                                          **({"reasoning_content": reply["reasoning_content"]} if reply.get("reasoning_content") else {}),
+                                                          **({"tool_calls": reply["tool_calls"]} if reply.get("tool_calls") else {})}])
+    tools = chat.get("tools") or None
+    full = tok.apply_chat_template(msgs, tools=tools, tokenize=False)
+    # Bob's prompt and tool list (the part before the first request) is most of every chat (18-28K tokens in the dry
+    # run) and nearly the same in each; hess_hf.py reads --ctx-token pieces on their own anyway, so it is kept apart
+    # and only a share of it goes in (--head-share), not once per chat
+    k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
+    head = tok.apply_chat_template(msgs[:k], tools=tools, tokenize=False) if k else ""
+    return full, head
+
+
+def split(full, head):
+    return (head, full[len(head):]) if head and full.startswith(head) else ("", full)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tokenizer", required=True); ap.add_argument("--chats", required=True); ap.add_argument("--plain", required=True)
+    ap.add_argument("--tokens", type=int, required=True); ap.add_argument("--tool-share", type=float, default=0.5)
+    ap.add_argument("--piece", type=int, default=1024, help="plain text is mixed in pieces of about this many tokens")
+    ap.add_argument("--head-share", type=float, default=0.25, help="share of the tool tokens that is Bob's prompt and tool lists")
+    ap.add_argument("--no-head-once", action="store_true", help="keep Bob's prompt and tool list in every chat")
+    ap.add_argument("--test-out", default=None, help="tool chats kept out of the calibration, for the KLD"); ap.add_argument("--test-every", type=int, default=5)
+    ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(a.tokenizer)
+    n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
+
+    docs, bad, seen = [], 0, set()
+    heads, head_list = set(), []
+    for jid, c in chats_in([p for p in a.chats.split(",") if p]):
+        try: head, t = split(*render(tok, c))
+        except Exception as e:  # a chat its template can't write (kept out, counted)
+            bad += 1; print(f"calib_text: {jid}: not written ({str(e)[:120]})", file=sys.stderr); continue
+        if a.no_head_once: t = head + t
+        elif head and head not in heads: heads.add(head); head_list.append(head)
+        if t in seen: continue
+        seen.add(t); docs.append((jid, t, n_tok(t)))
+    # every --test-every'th chat (by job) is kept out of the calibration as a tool-work test text for the KLD
+    test_docs = []
+    if a.test_out and a.test_every > 1:
+        ids = sorted({j for j, _, _ in docs}); out_ids = set(ids[a.test_every - 1::a.test_every])
+        test_docs = [d for d in docs if d[0] in out_ids]; docs = [d for d in docs if d[0] not in out_ids]
+        open(a.test_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in test_docs))
+    plain = open(a.plain, encoding="utf-8").read()
+    pids = tok(plain, add_special_tokens=False)["input_ids"]
+
+    # Bob's prompt and tool lists: up to --head-share of the tool tokens, a different one each time, each cut to
+    # its last part if it is longer than what is left (the tool lists come last in it)
+    head_room = int(a.tokens * a.tool_share * a.head_share); head_docs = []
+    for h in head_list:
+        if head_room <= 0: break
+        ids = tok(h, add_special_tokens=False)["input_ids"][-head_room:]
+        head_docs.append(("head", tok.decode(ids), len(ids))); head_room -= len(ids)
+    # mixed through the chats so a short read still sees one
+    step = max(1, len(docs) // max(1, len(head_docs)))
+    for i, hd in enumerate(head_docs): docs.insert(min(len(docs), i * (step + 1)), hd)
+    parts, tool_t, plain_t, di, pi = [], 0, 0, 0, 0
+    while tool_t + plain_t < a.tokens:
+        total = tool_t + plain_t
+        if di < len(docs) and (total == 0 or tool_t / total < a.tool_share):
+            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+        elif pi < len(pids):
+            take = pids[pi:pi + a.piece]; pi += a.piece; parts.append(tok.decode(take)); plain_t += len(take)
+        elif di < len(docs):
+            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+        else: break
+    open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
+    rep = {"tokens": tool_t + plain_t, "tool_tokens": tool_t, "plain_tokens": plain_t, "tool_share": round(tool_t / max(1, tool_t + plain_t), 3),
+           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
+    if rep["tool_share"] < a.tool_share - 0.05: rep["note"] = "not enough tool chats for the share asked: the rest is plain text"
+    print("calib_text: " + json.dumps(rep), flush=True)
+    if a.report: json.dump(rep, open(a.report, "w"), indent=1)
+
+
+if __name__ == "__main__":
+    main()

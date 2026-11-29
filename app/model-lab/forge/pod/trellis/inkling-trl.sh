@@ -10,19 +10,23 @@
 # the BF16 brain on wikitext-2 test (the drift); Bob's held-out jobs run after, on the files this leaves in $KEEP.
 # Source: thinkingmachines/Inkling-2-Mini (experts NVFP4, the rest MXFP8/BF16). transformers 5.24.1 unpacks it for the
 # Hessian pass; llama.cpp's own converter (UPSTREAM_SHA) makes the BF16 GGUF; Lamplight (ENGINE_SHA) runs every file.
-# Calibration = wikitext-2 train (never the test text, never Bob's held-out jobs, never text Claude wrote). Uploads nothing.
+# Calibration (CALIB=1, the default; the owner, Nov 29: the Blender and Unreal work must be in what NariQ YAQA and bits by
+# part take into account) = about half Bob's tool work, half wikitext-2 train (calib/calib-make.sh: the brain itself, at
+# Q8, writes fresh Blender and Unreal requests and does them as Bob with Bob's own tools; never the test text, never
+# Bob's held-out jobs, never text Claude wrote). CALIB=0: wikitext-2 train only, as before. Uploads nothing.
 #   CANARY=1 DIAG=1 bash inkling-trl.sh -> stops after the unpack with hess_probe.py's six stages (about 10 min)
 #   CANARY=1 bash inkling-trl.sh   -> every step once on two layers (0 and 6, one looped), few chunks, all timed
 #   bash inkling-trl.sh            -> the whole brain
 # Env: OUT, W, KEEP (where the finished files go, default /workspace/keep), CHUNKS x CTX (Hessian text), KLD_CHUNKS,
 #      NGPU, EXPERT_GB (expert sums per card in the Hessian pass), EMB_TYPE (q4_K), HEAD_TYPE (q6_K), STOCK (1: the
-#      IQ2_XXS row), STEP_MIN (hard minutes per long step; 0 = none, the default: only the rental cap stops a run). Ends with "INK DONE" (or "INK FAILED <step>") in summary.txt.
+#      IQ2_XXS row), CALIB (1), N_BLENDER / N_UNREAL (calibration requests), TOOL_SHARE (0.5), STEP_MIN (hard minutes per long step; 0 = none, the default: only the rental cap stops a run). Ends with "INK DONE" (or "INK FAILED <step>") in summary.txt.
 set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-thinkingmachines/Inkling-2-Mini}
-if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}
-else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; fi
+if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}
+else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; fi
+CALIB=${CALIB:-1}; TOOL_SHARE=${TOOL_SHARE:-0.5}; NODE_V=${NODE_V:-v22.23.5}
 # Hessian chunks of 512 tokens (try 2: 2048 ran out of card memory in the backward pass); the KLD reads 2048
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # less memory lost to fragments
 CTX=${CTX:-512}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}; EXPERT_GB=${EXPERT_GB:-0}
@@ -83,14 +87,14 @@ export TRL_TUNE="$OUT/tune.json"   # the fastest kernel shape per width that thi
 
 step "Lamplight build (llama.cpp $TAG + every patch, CUDA $ARCH)"
 B=$W/ll/build/bin
-if [ ! -x "$B/llama-perplexity" ]; then
+if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ]; then
   rm -rf "$W/ll"; git clone -q --depth 1 --branch "$TAG" https://github.com/ggml-org/llama.cpp.git "$W/ll" || fail llama-clone
   [ "$(git -C "$W/ll" rev-parse HEAD)" = "$LLAMA_SHA" ] || fail "llama.cpp $TAG is not $LLAMA_SHA"
   for p in "$W/eng/app/engine/patches/"*.patch; do git -C "$W/ll" apply "$p" || fail "patch $(basename "$p")"; done
   sed -i "s/set(BUILD_NUMBER \${COUNT})/set(BUILD_NUMBER ${TAG#b})/" "$W/ll/cmake/build-info.cmake"
   cmake -S "$W/ll" -B "$W/ll/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF \
     -DLLAMA_OPENSSL=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH >"$OUT/cmake.log" 2>&1 &&
-    cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
+    cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-server >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
 fi
 export LD_LIBRARY_PATH=$B:${LD_LIBRARY_PATH:-}; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}
 "$B/llama-perplexity" --list-devices 2>&1 | tee "$OUT/devices.txt" | grep -q CUDA || fail "the engine sees no CUDA card"
@@ -144,17 +148,38 @@ if [ "${DIAG:-0}" = 1 ]; then  # tries 7-8: odds went NaN after the first chunks
     --ctx 256 > "$OUT/probe.log" 2>&1; grep "^probe:" "$OUT/probe.log" | while read -r l; do say "$l"; done; tail -4 "$OUT/probe.log" | while read -r l; do say "probe.log: ${l:0:300}"; done
   step done; say "DIAG DONE"; exit 0
 fi
+step "frame: the BF16 brain at Q8_0 with token table $EMB_TYPE and head $HEAD_TYPE (the coded tensors are replaced)"
+FRAME=$W/frame.gguf
+[ -s "$FRAME" ] || "$B/llama-quantize" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$FRAME" Q8_0 "$JOBS" > "$OUT/frame.log" 2>&1 || fail frame
+TRH=$TR
+if [ "$CALIB" = 1 ]; then
+  step "calibration text: Bob's Blender and Unreal work, done by the brain itself (Q8 frame, one card), half and half with wikitext"
+  if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
+    [ -x "$W/node-$NODE_V-linux-x64/bin/node" ] || { curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node.tar.xz" && tar -xJf "$W/node.tar.xz" -C "$W"; } || fail node
+    export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
+  fi
+  apt-get install -y -qq libx11-6 libxrender1 libxfixes3 libxi6 libxkbcommon0 libxext6 libsm6 libice6 libgl1 libxcb1 >>"$OUT/apt.log" 2>&1 || true   # bpy's libraries
+  if [ ! -s "$OUT/calib.txt" ]; then
+    CUDA_VISIBLE_DEVICES=0 GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
+      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" PARALLEL=3 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+    grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
+    grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
+  else say "calibration text kept from the last run: $(cat "$OUT/calib.json" | tr -d '\n ' | head -c 300)"; fi
+  TRH=$OUT/calib.txt
+fi
+
 step "Hessians, both factors, every expert ($CHUNKS x $CTX tokens, layers over $NGPU cards)"
 H=$W/hess
-[ -s "$H/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TR" --out "$H" --chunks "$CHUNKS" --ctx "$CTX" \
+# Hessians from another text (wikitext only, or an older calibration) are made again
+TS=$( { sha256sum < "$TRH"; echo "$CHUNKS $CTX $LAYERS"; } | sha256sum | cut -c1-16)
+[ -s "$H/info.json" ] && [ "$(cat "$H/.text-sha" 2>/dev/null)" != "$TS" ] && { say "Hessians were from another text: made again"; rm -rf "$H"; }
+[ -s "$H/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --out "$H" --chunks "$CHUNKS" --ctx "$CTX" \
   --devices "$NGPU" --match-gguf "$REF" --expert-gb "$EXPERT_GB" --only "^blk\.($LAYERS)\." > "$OUT/hess.log" 2>&1 || { tail -5 "$OUT/hess.log"; fail hessians; }
+echo "$TS" > "$H/.text-sha"
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); d.pop('names'); print(json.dumps(d))" "$H/info.json" | tee "$OUT/hess-info.json" | tee -a "$S"
 say "expert blocks with no match: $(grep -c "no GGUF tensor matches" "$OUT/hess.log" || true)"
 
 MATCH="^blk\.($LAYERS)\.(attn_(q|k|v|output|gate)|ffn_(gate_up|down)_exps)\.weight\$"
-step "frame: the BF16 brain at Q8_0 with token table $EMB_TYPE and head $HEAD_TYPE (the coded tensors are replaced)"
-FRAME=$W/frame.gguf
-[ -s "$FRAME" ] || "$B/llama-quantize" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$FRAME" Q8_0 "$JOBS" > "$OUT/frame.log" 2>&1 || fail frame
 run() {  # run <codes dir> <bits> <mode> [--plan file]: one trl_run over every card
   local C=$1 k=$2 m=$3 cs; shift 3
   # finished tensors are kept between runs (trl_run skips them); a git pull that changes the coding code or this
@@ -203,6 +228,11 @@ done
 step "KLD against BF16 (the same positions as the reference)"
 bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
 cat "$OUT/kld/kld.tsv" | tee -a "$S"
+if [ -s "$OUT/calib-test.txt" ]; then  # the same rows on Bob's tool work the calibration never saw (every 5th calibration job)
+  step "KLD on Bob's tool work kept out of the calibration"
+  bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" ||
+    say "tool-work KLD did not run (kld-tools.log): $(tail -2 "$OUT/kld-tools.log" | tr '\n' ' ')"
+fi
 step "one greedy answer each"
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   A=$("$B/llama-completion" -m "$F" -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)

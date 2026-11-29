@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# The calibration text with Bob's Blender and Unreal work in it (Nov 29 2026; the owner: "I want the blender work and
+# unreal work to be something the nariq yaqa bit by part [takes] into consideration too before we make it").
+#
+#   1. Bob's Lab harness (HARNESS_SHA + lab-calib.patch: the Blender tools, the Unreal tools on a stand-in editor,
+#      calib-ideas.mjs and do-jobs --dump-chats).
+#   2. The brain being shrunk (served by Lamplight's llama-server from GGUF) writes fresh Blender and Unreal requests,
+#      each with its starting scene (built for real, or dropped); any too close to a held-out job is dropped.
+#   3. It does them as Bob, with Bob's own tools, in Bob's own loop (do-jobs.mjs), at Effort medium, with no clock
+#      (only the loop guard). Every request it was sent and every answer it wrote is kept word for word.
+#   4. calib_text.py writes those chats with the brain's chat template and mixes plain text through them.
+# Held-out jobs are never used: this is fresh work. Unreal runs on a stand-in editor (Unreal is unproven in our lab,
+# as we have yet to test it on a real editor), so its tool answers are the stand-in's.
+#
+# Env: GGUF (the brain), TOKENIZER (its Hugging Face folder), PLAIN (plain text), TOKENS, TOOL_SHARE (0.5), OUT, W,
+#      SERVER (llama-server), NODE (a Node 22 bin folder, optional), BPY (a Python with bpy, else installed),
+#      N_BLENDER (40), N_UNREAL (20), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
+# Writes $OUT/calib.txt, $OUT/calib-test.txt (every 5th job's chats, kept out: the tool-work KLD text), $OUT/calib.json, $OUT/calib-ideas.log, $OUT/calib-jobs.log; picks up where it stopped.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); TP=$(dirname "$HERE")
+: "${GGUF:?}" "${TOKENIZER:?}" "${PLAIN:?}" "${TOKENS:?}" "${OUT:?}" "${W:?}"
+TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; PARALLEL=${PARALLEL:-4}; SLOT_CTX=${SLOT_CTX:-131072}
+MOCK=${MOCK:-0}; PORT=${PORT:-8093}
+HARNESS_SHA=${HARNESS_SHA:-ced02c1c9facc937953afb476f07e828e197d919}   # the Lab harness the Blender A/B ran on (PR #275)
+mkdir -p "$OUT" "$W"
+say() { echo "calib: $*"; }
+die() { echo "calib FAILED: $*"; exit 1; }
+[ -n "${NODE:-}" ] && export PATH="$NODE:$PATH"
+case "$(node --version 2>/dev/null)" in v22.*) ;; *) die "Node 22 is needed (node --version: $(node --version 2>/dev/null || echo none))";; esac
+
+L=$W/lab-bob
+if [ ! -f "$L/app/model-lab/calib-ideas.mjs" ]; then
+  rm -rf "$L"; git init -q "$L" && git -C "$L" remote add origin https://github.com/MouseWurX/Bob.git &&
+    git -C "$L" fetch -q --depth 1 origin "$HARNESS_SHA" && git -C "$L" checkout -q FETCH_HEAD || die "harness fetch"
+  [ "$(git -C "$L" rev-parse HEAD)" = "$HARNESS_SHA" ] || die "harness sha"
+  git -C "$L" apply "$HERE/lab-calib.patch" || die "lab-calib.patch"
+fi
+say "Lab harness ${HARNESS_SHA:0:8} + lab-calib.patch $(sha256sum "$HERE/lab-calib.patch" | cut -c1-12)"
+if [ -z "${BPY:-}" ]; then
+  command -v uv >/dev/null 2>&1 || { curl -LsSf https://astral.sh/uv/install.sh | sh >>"$OUT/bpy.log" 2>&1; export PATH="$HOME/.local/bin:$PATH"; }
+  [ -x "$W/bpy/bin/python" ] || { uv venv -q -p 3.13 "$W/bpy" >>"$OUT/bpy.log" 2>&1 && uv pip install -q -p "$W/bpy/bin/python" bpy==5.3.0 >>"$OUT/bpy.log" 2>&1; } || die "bpy install (bpy.log)"
+  BPY=$W/bpy/bin/python
+fi
+"$BPY" "$L/app/test/blender-real-check.py" > "$OUT/blender-real-check.log" 2>&1 || { tail -5 "$OUT/blender-real-check.log"; die "the test Blender fails its real check"; }
+say "test Blender $("$BPY" -c 'import bpy; print(bpy.app.version_string)' 2>/dev/null | tail -1): $(grep -E '^[0-9]+ passed' "$OUT/blender-real-check.log" | tail -1)"
+
+# the brain, served (llama-server, --jinja: its own chat template, as Bob runs it)
+if [ "$MOCK" = 1 ]; then python3 "$L/app/model-lab/calib-mock-server.py" "$PORT" "$OUT/mock.log" & SRV=$!
+else "${SERVER:?}" -m "$GGUF" --host 127.0.0.1 --port "$PORT" --jinja --no-webui -ngl 99 -fa on -np "$PARALLEL" -c $((SLOT_CTX * PARALLEL)) > "$OUT/calib-server.log" 2>&1 & SRV=$!; fi
+trap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null' EXIT
+for _ in $(seq 600); do curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break; kill -0 $SRV 2>/dev/null || { tail -5 "$OUT/calib-server.log"; die "llama-server stopped"; }; sleep 2; done
+curl -sf "http://127.0.0.1:$PORT/health" >/dev/null || die "llama-server never answered"
+say "brain served: $(basename "$GGUF")"
+
+LAB=$L/app/model-lab; I=$W/calib-ideas; mkdir -p "$I"
+( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }
+grep -E "^(blender|unreal): " "$OUT/calib-ideas.log" | while read -r l; do say "$l"; done
+JOBS=""; for k in blender unreal; do [ -s "$I/calib-$k.jsonl" ] && JOBS="$JOBS${JOBS:+,}$I/calib-$k.jsonl"; done
+[ -n "$JOBS" ] || die "no requests were kept"
+# Bob's own loop, no clock (only the loop guard), Effort medium as in the Blender A/B
+( cd "$LAB" && node do-jobs.mjs --url "http://127.0.0.1:$PORT" --bob .. --jobs "$JOBS" --dir calib --out "$W/calib-lab" --family qwen --effort medium \
+    --parallel "$PARALLEL" --max bob --blender-python "$BPY" --blender-route tools --dump-chats "$W/calib-chats.jsonl" ) </dev/null > "$OUT/calib-jobs.log" 2>&1 || { tail -8 "$OUT/calib-jobs.log"; die "do-jobs"; }
+say "$(grep -E '^[0-9]+ runs\.' "$OUT/calib-jobs.log" | tail -1)"
+cp "$W/calib-lab/calib/runs.jsonl" "$OUT/calib-runs.jsonl" 2>/dev/null || true
+kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
+
+python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
+  --test-out "$OUT/calib-test.txt" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
+python3 - "$OUT/calib.json" <<'PY' || die "the chats could not be written with the brain's chat template"
+import json, sys
+r = json.load(open(sys.argv[1]))
+print(f"calib: {r['tokens']} tokens, {100 * r['tool_share']:.0f}% Bob's tool work ({r['chats_used']} pieces of {r['chats_written']}, "
+      f"{r['prompt_head_tokens']} of them his prompt and tool lists), {r['chats_not_written']} chats the template refused; {r['test_chats']} chats ({r['test_tokens']} tokens) kept out as the tool-work KLD text" + (f"; NOTE {r['note']}" if r.get("note") else ""))
+sys.exit(1 if r["chats_not_written"] > 0.2 * max(1, r["chats_written"] + r["chats_not_written"]) else 0)
+PY
+echo "CALIB DONE"
