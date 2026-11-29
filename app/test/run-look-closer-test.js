@@ -91,6 +91,8 @@ check('add_slide with no title or points is refused, with the shape to send', /a
   check('a failed edit, a non-code file or a question back: nothing', codeWorkNudge({ actions: [{ ...edit, ok: false }], reply: said }) === '' && codeWorkNudge({ actions: [{ name: 'write_file', ok: true, args: { path: 'C:\\notes\\todo.txt' } }], reply: 'Saved.' }) === '' && codeWorkNudge({ actions: [edit], reply: 'Should I run the tests too?' }) === '');
   check('no run_command to use: only the names are asked for', codeWorkNudge({ actions: [edit], reply: said, usable: (t) => t !== 'run_command' }) === '' && /must name/.test(codeWorkNudge({ actions: [edit], reply: 'Done.', usable: (t) => t !== 'run_command' })));
   check('Jobs\' own test nudge already asked: only the names', !/ran no check/.test(codeWorkNudge({ actions: [edit], reply: 'Done.', testsAsked: true })) && /must name/.test(codeWorkNudge({ actions: [edit], reply: 'Done.', testsAsked: true })));
+  const cut = { name: 'write_file', ok: true, args: JSON.stringify({ path: P, content: 'x'.repeat(3000) }).slice(0, 2000) };
+  check('a long write_file whose record was cut still counts', /ran no check/.test(codeWorkNudge({ actions: [cut], reply: said })));
   const base = { brain: { usable: () => true }, ledger: { actions: [edit] } };
   const on = afterTurn({ ...base, cfg: { lookCloser: true, userName: 'Sam' } }, said);
   const off = afterTurn({ ...base, cfg: { userName: 'Sam' } }, said);

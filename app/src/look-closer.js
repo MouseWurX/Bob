@@ -84,7 +84,15 @@ export function localFirstLine({ name = '', text = '', before = [], usable = () 
 const EDITS = new Set(['edit_file', 'write_file', 'apply_patch', 'patch_file']);
 const CODE = /\.(?:[cm]?js|jsx|tsx?|py|rb|go|rs|java|kt|cs|c|cc|cpp|h|hpp|php|sh|ps1|lua|swift)$/i;
 const CHECK = /\b(?:test|tests|spec|node|npm|npx|pnpm|yarn|bun|deno|pytest|python3?|py|cargo|go|make|jest|vitest|mocha|tsc|eslint|ruff|mypy|dotnet|mvn|gradle)\b/i;
-const argsOf = (a) => { if (typeof a?.args === 'string') { try { return JSON.parse(a.args); } catch { return {}; } } return a?.args || {}; };
+// The record keeps a call's inputs as JSON cut at 2,000 characters, so a long write_file may not parse: then the path is
+// read from the text itself.
+const argsOf = (a) => {
+  if (typeof a?.args !== 'string') return a?.args || {};
+  try { return JSON.parse(a.args); } catch {}
+  const m = /"(path|file|command|cmd)"\s*:\s*"((?:[^"\\]|\\.)*)"/g; const out = {};
+  for (const x of a.args.matchAll(m)) { try { out[x[1]] ??= JSON.parse(`"${x[2]}"`); } catch {} }
+  return out;
+};
 const baseOf = (p) => String(p || '').split(/[\\/]/).pop();
 export function codeWorkNudge({ actions = [], reply = '', usable = () => true, testsAsked = false } = {}) {
   const said = String(reply || '').trim();
