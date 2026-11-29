@@ -6,7 +6,7 @@
 #      calib-ideas.mjs and do-jobs --dump-chats).
 #   2. The brain being shrunk (served by Lamplight's llama-server from GGUF) writes fresh Blender and Unreal requests,
 #      each with its starting scene (built for real, or dropped); any too close to a held-out job is dropped.
-#   3. It does them as Bob, with Bob's own tools, in Bob's own loop (do-jobs.mjs), at Effort medium, with no clock
+#   3. It does them as Bob (Blender through his own Python, as he ships; Unreal with his Unreal tools), in Bob's own loop (do-jobs.mjs), at Effort medium, with no clock
 #      (only the loop guard). Every request it was sent and every answer it wrote is kept word for word.
 #   4. calib_text.py writes those chats with the brain's chat template and mixes plain text through them.
 # Held-out jobs are never used: this is fresh work. Unreal runs on a stand-in editor (Unreal is unproven in our lab,
@@ -14,13 +14,16 @@
 #
 # Env: GGUF (the brain), TOKENIZER (its Hugging Face folder), PLAIN (plain text), TOKENS, TOOL_SHARE (0.5), OUT, W,
 #      SERVER (llama-server), NODE (a Node 22 bin folder, optional), BPY (a Python with bpy, else installed),
-#      N_BLENDER (40), N_UNREAL (20), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
+#      BLENDER_ROUTE (mcp | tools), N_BLENDER (40), N_UNREAL (20), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
 # Writes $OUT/calib.txt, $OUT/calib-test.txt (every 5th job's chats, kept out: the tool-work KLD text), $OUT/calib.json, $OUT/calib-ideas.log, $OUT/calib-jobs.log; picks up where it stopped.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); TP=$(dirname "$HERE")
 : "${GGUF:?}" "${TOKENIZER:?}" "${PLAIN:?}" "${TOKENS:?}" "${OUT:?}" "${W:?}"
 TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; PARALLEL=${PARALLEL:-4}; SLOT_CTX=${SLOT_CTX:-131072}
 MOCK=${MOCK:-0}; PORT=${PORT:-8093}
+# mcp (default): Blender as Bob ships it, his own Python through the Connected apps hand (the owner, 28 Nov: "Python may be
+# the way to go"; Bob's own Blender tools stay off); tools: Bob's Blender tools
+BLENDER_ROUTE=${BLENDER_ROUTE:-mcp}
 HARNESS_SHA=${HARNESS_SHA:-ced02c1c9facc937953afb476f07e828e197d919}   # the Lab harness the Blender A/B ran on (PR #275)
 mkdir -p "$OUT" "$W"
 say() { echo "calib: $*"; }
@@ -59,7 +62,7 @@ JOBS=""; for k in blender unreal; do [ -s "$I/calib-$k.jsonl" ] && JOBS="$JOBS${
 [ -n "$JOBS" ] || die "no requests were kept"
 # Bob's own loop, no clock (only the loop guard), Effort medium as in the Blender A/B
 ( cd "$LAB" && node do-jobs.mjs --url "http://127.0.0.1:$PORT" --bob .. --jobs "$JOBS" --dir calib --out "$W/calib-lab" --family qwen --effort medium \
-    --parallel "$PARALLEL" --max bob --blender-python "$BPY" --blender-route tools --dump-chats "$W/calib-chats.jsonl" ) </dev/null > "$OUT/calib-jobs.log" 2>&1 || { tail -8 "$OUT/calib-jobs.log"; die "do-jobs"; }
+    --parallel "$PARALLEL" --max bob --blender-python "$BPY" --blender-route "$BLENDER_ROUTE" --dump-chats "$W/calib-chats.jsonl" ) </dev/null > "$OUT/calib-jobs.log" 2>&1 || { tail -8 "$OUT/calib-jobs.log"; die "do-jobs"; }
 say "$(grep -E '^[0-9]+ runs\.' "$OUT/calib-jobs.log" | tail -1)"
 cp "$W/calib-lab/calib/runs.jsonl" "$OUT/calib-runs.jsonl" 2>/dev/null || true
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT

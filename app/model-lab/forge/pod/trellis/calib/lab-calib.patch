@@ -13,10 +13,10 @@ index cba5e5a6..77094788 100644
    if (!b.after) return { ...base, verdict: 'fail', why: ['never used Blender'] };
 diff --git a/app/model-lab/calib-ideas.mjs b/app/model-lab/calib-ideas.mjs
 new file mode 100644
-index 00000000..fac9b25c
+index 00000000..be4ae6ca
 --- /dev/null
 +++ b/app/model-lab/calib-ideas.mjs
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,111 @@
 +// Calibration jobs written by the brain itself (Nov 29 2026; the owner: the Blender and Unreal work should be in what
 +// NariQ YAQA and bits by part "take into consideration" before the brain is made, and the brain healed with real work).
 +// The served brain (the full-size one being shrunk) writes fresh Blender and Unreal requests, each with the starting
@@ -99,7 +99,11 @@ index 00000000..fac9b25c
 +      try { jobs = await ask(prompt, Number(o.seed) * 1000 + k + tries * 7); } catch (e) { log(`${kind}: ${e.message}`); continue; }
 +      for (const j of jobs) {
 +        if (have.length >= want) break;
-+        const text = String(j?.text || '').trim();
++        let text = String(j?.text || '').trim();
++        // Bob finds his Blender hand (a connected app) and his Unreal tools by the words, as a person who names the
++        // program would: a request that doesn't name it says which program, as the held-out jobs do ("In Blender, ...")
++        if (text && kind === 'blender' && !/blender/i.test(text)) text = `In Blender: ${text}`;
++        if (text && kind === 'unreal' && !/unreal|\bue5\b/i.test(text)) text = `In Unreal: ${text}`;
 +        if (text.length < 15) { dropped.empty++; continue; }
 +        if (held.some((h) => close(h, text))) { dropped.held++; continue; }
 +        if (texts.some((h) => close(h, text))) { dropped.same++; continue; }
