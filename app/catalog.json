@@ -4099,7 +4099,7 @@
     },
     {
       "id": "hermes-4-14b",
-      "family": "Qwen",
+      "family": "Hermes",
       "category": "chat",
       "jobs": ["bob", "tinker", "office", "ledger", "scout", "deep"],
       "name": "Hermes 4 14B (Nous Research)",
@@ -4127,6 +4127,43 @@
           "verify": true,
           "bytes": 9001753536,
           "sha256": "7ad9be1e446e3da0c149fdf55284c90be666d3e13c6e2581587853f4f9538073"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model"
+        }
+      }
+    },
+    {
+      "id": "hermes-4.3-36b",
+      "family": "Hermes",
+      "category": "chat",
+      "jobs": ["bob", "deep", "scout", "office"],
+      "name": "Hermes 4.3 36B (Nous Research)",
+      "published": "2025-12-05",
+      "what": "Nous Research's Hermes 4.3, built on ByteDance's Seed-OSS 36B: thinks when you want it to, calls tools and writes tidy JSON. About 22 GB, so on a 16 GB card part of it sits in RAM and it runs slowly. Text only.",
+      "sizeGB": 21.8,
+      "vramGB": 24,
+      "params": 36,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "community": {
+        "by": "Nous Research",
+        "files": "bartowski",
+        "base": "Seed-OSS 36B",
+        "baseBy": "ByteDance Seed",
+        "kind": "fine-tuned"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/bartowski/NousResearch_Hermes-4.3-36B-GGUF/resolve/56b57c47136327060928c009c5164be185e4d4e9/NousResearch_Hermes-4.3-36B-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 21762146144,
+          "sha256": "e0d85db8f5cfff84cea7f6b76b1f646e263c07b58d0bf273c6ad88fb14466c74"
         }
       ],
       "use": {
@@ -4299,6 +4336,36 @@
           "verify": true,
           "bytes": 1099627808,
           "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
+        }
+      ],
+      "use": {
+        "models": {
+          "small": "$model"
+        }
+      }
+    },
+    {
+      "id": "smollm3-3b",
+      "family": "SmolLM",
+      "category": "chat",
+      "jobs": ["small", "office", "scout"],
+      "name": "SmolLM3 3B",
+      "published": "2025-07-08",
+      "what": "Hugging Face's small, fully open brain: thinks when you ask, keeps long chats in mind (64K, more with stretching) and fits a phone or a laptop with no graphics card. Text only.",
+      "sizeGB": 1.9,
+      "vramGB": 3,
+      "params": 3,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/resolve/4965cb60b150737b68a0408c36aeefb65078f894/SmolLM3-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 1915305312,
+          "sha256": "8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e"
         }
       ],
       "use": {
@@ -4501,6 +4568,68 @@
       "use": {
         "models": {
           "small": "$model"
+        }
+      }
+    },
+    {
+      "id": "phi-4-mini-reasoning",
+      "family": "Phi",
+      "category": "chat",
+      "jobs": ["small", "deep"],
+      "name": "Phi-4 mini reasoning 3.8B",
+      "published": "2025-04-30",
+      "what": "Microsoft's small Phi taught to work through maths step by step before it answers. About 2.5 GB, for a phone or a laptop. Text only, no tools.",
+      "sizeGB": 2.5,
+      "vramGB": 4,
+      "params": 3.8,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "thinks": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-reasoning-GGUF/resolve/519790c46093945c24bed49875702ad9126c721c/microsoft_Phi-4-mini-reasoning-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 2491874848,
+          "sha256": "ce8becd58f350d8ae0ec3bbb201ab36f750ffab17ab6238f39292d12ab68ea06"
+        }
+      ],
+      "use": {
+        "models": {
+          "deep": "$model"
+        }
+      }
+    },
+    {
+      "id": "phi-4-reasoning-plus",
+      "family": "Phi",
+      "category": "chat",
+      "jobs": ["deep", "reviewer", "office"],
+      "name": "Phi-4 reasoning plus 14B",
+      "published": "2025-04-30",
+      "what": "Microsoft's bigger thinking Phi: writes out its reasoning, strong at maths, science and checking work. About 9 GB, for a 12 to 16 GB card. Keeps 32K in mind. Text only.",
+      "sizeGB": 9.1,
+      "vramGB": 11,
+      "params": 14,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "thinks": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/unsloth/Phi-4-reasoning-plus-GGUF/resolve/80fff8542dc7b88dba725b660beefd80e91e80c9/Phi-4-reasoning-plus-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 9053117120,
+          "sha256": "faf720745e20df40f52ee218be14c72b33070f7aacc508b3fbc61d47f32b4ffe"
+        }
+      ],
+      "use": {
+        "models": {
+          "deep": "$model"
         }
       }
     },
@@ -4802,6 +4931,43 @@
       "use": {
         "models": {
           "deep": "$model"
+        }
+      }
+    },
+    {
+      "id": "glm-4.6v-flash",
+      "family": "GLM",
+      "category": "vision",
+      "jobs": ["eyes", "bob", "scout", "office"],
+      "name": "GLM-4.6V Flash 9B",
+      "published": "2025-12-08",
+      "what": "Z.ai's small brain that sees pictures and calls tools on its own. About 7 GB with its picture reader, so it suits an 8 GB card or the Legion Go.",
+      "sizeGB": 7.1,
+      "vramGB": 8,
+      "params": 9,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/GLM-4.6V-Flash-GGUF/resolve/8166025cb5d128bdeec59e03d624e5bf07295139/GLM-4.6V-Flash-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 6166577888,
+          "sha256": "10910372ab8a31a11b46d34cc54b1e8ff275e893c3d8787008497d000ac0e4e6"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/GLM-4.6V-Flash-GGUF/resolve/8166025cb5d128bdeec59e03d624e5bf07295139/mmproj-GLM-4.6V-Flash-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 980055680,
+          "sha256": "5d3af471d3a52020278528480f44b608592b42584e2e65828b40bc8851b653ac"
+        }
+      ],
+      "use": {
+        "models": {
+          "eyes": "$model"
         }
       }
     },
@@ -5190,7 +5356,7 @@
       "cardGB": 0
     }
   ],
-  "updated": "2026-11-26",
+  "updated": "2026-11-29",
   "bigBrains": [
     {
       "id": "mistral-large-4",
