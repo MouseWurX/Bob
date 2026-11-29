@@ -47,6 +47,13 @@ if [ -z "${BPY:-}" ]; then
   [ -x "$W/bpy/bin/python" ] || { uv venv -q -p 3.13 "$W/bpy" >>"$OUT/bpy.log" 2>&1 && uv pip install -q -p "$W/bpy/bin/python" bpy==5.3.0 >>"$OUT/bpy.log" 2>&1; } || die "bpy install (bpy.log)"
   BPY=$W/bpy/bin/python
 fi
+# bpy needs the X11 client libraries even with no screen (canary 4, 29 Nov: the pytorch image has none, so import bpy
+# failed on libXrender.so.1); installed only when import bpy fails and apt is there
+if ! "$BPY" -c 'import bpy' >>"$OUT/bpy.log" 2>&1 && command -v apt-get >/dev/null 2>&1; then
+  say "import bpy failed: installing the X11 client libraries it needs"
+  { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libglu1-mesa; } >>"$OUT/bpy.log" 2>&1 || die "apt install of bpy's libraries (bpy.log)"
+fi
+"$BPY" -c 'import bpy' >>"$OUT/bpy.log" 2>&1 || { tail -5 "$OUT/bpy.log"; die "import bpy (bpy.log)"; }
 "$BPY" "$L/app/test/blender-real-check.py" > "$OUT/blender-real-check.log" 2>&1 || { tail -5 "$OUT/blender-real-check.log"; die "the test Blender fails its real check"; }
 say "test Blender $("$BPY" -c 'import bpy; print(bpy.app.version_string)' 2>/dev/null | tail -1): $(grep -E '^[0-9]+ passed' "$OUT/blender-real-check.log" | tail -1)"
 
