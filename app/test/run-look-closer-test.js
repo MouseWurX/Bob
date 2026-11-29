@@ -88,6 +88,7 @@ check('the glossary has it', /<dt>Look closer before answering<\/dt>/.test(HELP.
   check('not once he has looked at something here', localFirstLine({ name: 'web_search', text: q, before: ['list_folder'] }) === '');
   check('help and tips calls before it still count as not looked', /Not searched yet/.test(localFirstLine({ name: 'web_search', text: q, before: ['bob_help', 'security_tips'] })));
   check('a plain web question goes ahead', localFirstLine({ name: 'web_search', text: 'What is the tallest building in Toronto?' }) === '' && localFirstLine({ name: 'web_search', text: 'Find a cheap flight for my trip to Paris' }) === '');
+  check('a file job on "the <document>" counts too', /Not searched yet/.test(localFirstLine({ name: 'web_search', text: 'Make a PDF of the Elm Court pet policy.' })) && localFirstLine({ name: 'web_search', text: 'Summarise the news today' }) === '');
   check('a file name in the question counts too', /Not searched yet/.test(localFirstLine({ name: 'web_search', text: 'What does Budget_2026.xlsx say for March?' })));
   check('a mail question points at the mail', /read_email/.test(localFirstLine({ name: 'web_search', text: 'Is anything in my inbox a scam?' })));
   check('only web searches, and only with a tool to look with', localFirstLine({ name: 'read_file', text: q }) === '' && localFirstLine({ name: 'web_search', text: q, usable: () => false }) === '');
