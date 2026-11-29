@@ -128,6 +128,17 @@ setServerOn(cfg, app.id, true);
   check('missing inputs are named', /needs: name/.test(await throwsLike(() => t.mcp_use.check({ app: 'blender', tool: 'add_object', inputs: {} }, ctx()), /./)));
   check('limits are checked on the card', /keys or passwords/.test(await throwsLike(() => t.mcp_use.check({ app: 'blender', tool: 'save_file', inputs: { path: path.join(tmp, 'id_rsa') } }, ctx()), /./)));
   check('and again right before it runs', /refused/.test(await throwsLike(() => t.mcp_use.run({ app: 'blender', tool: 'run_code', inputs: { code: 'shutdown /s' } }, ctx()), /./)));
+  // Blender Python help (blender-python.js): off, his code goes as it is; on, it goes with the helpers and the change list
+  const code = 'import bpy\nbpy.ops.mesh.primitive_cube_add()';
+  check('Blender Python help off: the code is sent as written', (await t.mcp_use.run({ app: 'blender', tool: 'run_code', inputs: { code } }, ctx())) === `ran ${code.length} chars`);
+  check('and the tool list has no helper line', !/bob\.box/.test(await t.mcp_tools.run({ app: 'blender' }, ctx())));
+  cfg.blenderPyHelp = true;
+  const wrapped = await t.mcp_use.run({ app: 'blender', tool: 'run_code', inputs: { code } }, ctx());
+  check('Blender Python help on: the code goes with the helpers around it', Number(/ran (\d+) chars/.exec(wrapped)?.[1]) > code.length + 2000, wrapped);
+  check('the card still shows his own code only', (await t.mcp_use.check({ app: 'blender', tool: 'run_code', inputs: { code } }, ctx())).mcp.code === code);
+  check('the tool list tells him about the helpers, under the code tool only', /- run_code[^\n]*\n[^\n]*\n  Your Blender Python has helpers/.test(await t.mcp_tools.run({ app: 'blender' }, ctx())));
+  check('other tools are sent as they are', (await t.mcp_use.run({ app: 'blender', tool: 'add_object', inputs: { name: 'Cone' } }, ctx())) === 'Added Cone');
+  delete cfg.blenderPyHelp;
   const c3 = ctx();
   const pic = await t.mcp_use.run({ app: 'blender', tool: 'screenshot' }, c3);
   check('a picture it sends back is saved and shown in the chat', /Picture saved/.test(pic) && c3.made?.length === 1 && fs.existsSync(c3.made[0]) && c3.made[0].startsWith(path.join(inn, 'connected-apps')), pic);

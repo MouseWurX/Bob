@@ -28,6 +28,7 @@ import { safeEnv, launchPlan, killTree, checkCommand, textProblem } from './hand
 import { exeName } from './platform.js';
 import { theBox, lockOn, sealCopy, openCopy, BoxStuck, ensureBox } from './secret-box.js';
 import { backoffMs, pause } from './retry.js'; // item 194
+import { blenderPyOn, isBlenderCode, wrapBlenderCode, HELP_LINE as BLENDER_PY_HELP } from './blender-python.js'; // Nov 29, off by default
 
 const WIN = process.platform === 'win32';
 export const IDLE_MS = 5 * 60_000; // a server Bob started stops after 5 minutes unused
@@ -661,8 +662,9 @@ export function mcpTools(brain, { track } = {}) {
       for (const x of shown) {
         const b = brief(x);
         const line = `- ${x.name}${b.readOnly ? ' (only looks)' : b.code ? ' (runs code)' : ''}: ${b.what || '(no description)'}\n  inputs: ${inputsLine(x.inputSchema)}\n`;
-        if (out.length + line.length > 7000) { out += `[...${shown.length - shown.indexOf(x)} more: ask again with find to narrow it]`; break; }
-        out += line;
+        const help = blenderPyOn(cfg) && isBlenderCode(s.name, x.name, { code: '' }) ? `  ${BLENDER_PY_HELP}\n` : ''; // Blender Python help
+        if (out.length + line.length + help.length > 7000) { out += `[...${shown.length - shown.indexOf(x)} more: ask again with find to narrow it]`; break; }
+        out += line + help;
       }
       return out.trim();
     },
@@ -722,7 +724,10 @@ export function mcpTools(brain, { track } = {}) {
         if (why) throw Object.assign(new Error(`That's refused: ${why}`), { appSaid: true }); // checked again right before it runs
         log('hands', `connected app ${s.name}: ${name} ${JSON.stringify(inputs).slice(0, 300)}`);
         const timeoutMs = handsSettings(cfg).timeoutMin * 60_000;
-        return conn.request('tools/call', { name, arguments: inputs }, { timeoutMs, signal: ctx?.signal });
+        // Blender Python help (blender-python.js): his code runs with the bob helpers and a list of what changed after it.
+        // The card and the hard limits saw his own code; the wrapper adds only Bob's fixed helpers around it.
+        const sent = blenderPyOn(cfg) && isBlenderCode(s.name, name, inputs) ? { ...inputs, code: wrapBlenderCode(inputs.code) } : inputs;
+        return conn.request('tools/call', { name, arguments: sent }, { timeoutMs, signal: ctx?.signal });
       }, log);
       touch(s.id);
       const saved = [];
