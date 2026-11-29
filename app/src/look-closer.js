@@ -49,3 +49,24 @@ export const DECLINED_KEEP = 'The user said no to that step, so it was not done.
 const ARG_ERROR = /^Error: (?:[\w ]{1,30} needs |Which messages?\?|Give |Please give |How should |A bulk act needs |bulk needs |[A-Z]{1,3}\d* isn't a cell name|No changes given)/;
 export const isArgError = (text) => ARG_ERROR.test(String(text || ''));
 export const FIX_CALL_NUDGE = (name) => ` (This call was missing something ${name} needs, and the error says what. Call ${name} again now with that added; don't send the same call again and don't switch to another tool.)`;
+
+// (5) Nov 29 (the owner: "Fix web search for brains"): "How much is the pet deposit in my Elm Court pet policy?" with
+// the policy saved in Documents. The 4B searched the web for it first in 6 of 6 runs (Nov 28 A/B, office-h-word-read),
+// the search pages were down, and it answered "I can't reach the web" without ever looking in the file. With the switch
+// on, a web search that comes before anything was looked at on this computer, for a question about "my <document>",
+// is held back once with a line saying where to look. If it isn't there, the next search runs as normal.
+const MINE = /\b(?:my|our)\s+((?:[\w'&.-]+\s+){0,4}?(?:policy|plan|lease|contract|agreement|notes?|sheet|spreadsheet|workbook|document|doc|docs|file|files|report|letter|invoice|receipt|budget|resume|cv|list|essay|draft|presentation|slides?|deck|manual|recipe|schedule|timetable|statement|bill|form|log|diary|journal|minutes|folder|photos?|pictures?|code|repo|repository|project|script|readme|spec|inbox|e-?mails?|mail|messages|calendar|spreadsheets|pdf))\b/i;
+const FILE_NAME = /\b[\w-]{2,}\.(?:docx?|xlsx?|csv|pdf|pptx?|txt|md|odt|ods|json|ya?ml|py|js|ts|html?)\b/i;
+const NOT_LOCAL = /^(web_search|news|search_news|deep_search|fetch_page|open_url|browser_read|browser_open|bob_help|security_tips|check_exposure|my_howtos|remember|notice_board|reminders|use_tools|ask_user|offer_setup)$/;
+export function localFirstLine({ name = '', text = '', before = [], usable = () => true, who = 'the user' } = {}) {
+  if (!SEARCHES.has(name)) return '';
+  if (before.some((n) => !NOT_LOCAL.test(String(n)))) return ''; // he already looked at something here
+  const m = MINE.exec(String(text)) || FILE_NAME.exec(String(text));
+  if (!m) return '';
+  const what = m[0].trim().slice(0, 80);
+  const mail = /inbox|e-?mails?|mail|messages/i.test(what);
+  const ways = mail ? ['read_email'] : ['search_files', 'list_folder', 'read_file', 'inspect_file'];
+  const have = ways.filter((t) => usable(t));
+  if (!have.length) return '';
+  return `(Not searched yet.) The question says "${what}", which sounds like ${who}'s own ${mail ? 'mail' : 'file'}, not something on the web. Look on this computer first: ${have.slice(0, 2).join(' or ')}${mail ? '' : ' with a word or two from the question'}. Search the web only if it isn't there.`;
+}

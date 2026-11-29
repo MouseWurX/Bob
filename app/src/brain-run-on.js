@@ -29,7 +29,7 @@ import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
 import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING } from './loop-guard.js';
-import { lookCloserOn, isArgError, FIX_CALL_NUDGE } from './look-closer.js';
+import { lookCloserOn, isArgError, FIX_CALL_NUDGE, localFirstLine } from './look-closer.js';
 import { tidyOld, LAST_ROUND_NOTE, onTrackNote, promisesAction, PROMISE_NUDGE, PROMISE_LOG, nearKey, errorHint, pastedText, PASTED_NOTE, PROMISE_UNDONE_LINE } from './loop-help.js';
 import { midJobOn } from './mid-job.js';
 import { systemPrompt } from './persona.js';
@@ -647,8 +647,14 @@ export const runOnParts = {
           res = { text: repeatNote(seen.get(key)?.text) };
           this.log('tool', `skipped a repeat of ${name}`);
           ctx.repeatSkips = (ctx.repeatSkips || 0) + 1;
+        } else if (lookCloserOn(this.cfg) && !ctx.localFirstSaid && (ctx.localFirst = localFirstLine({ name, text: ctx.turnText, before: ctx.namesRun || [], usable: (t) => Boolean(this.tools[t]) && this.usable(t), who: this.cfg.userName || 'the user' }))) {
+          // Nov 29 (look-closer.js 5): a web search for "my <document>" before anything here was looked at: held back once
+          ctx.localFirstSaid = true;
+          res = { text: ctx.localFirst };
+          this.log('tool', `${name}: held back once, the question is about the user's own file or mail`);
         } else {
           res = early.get(call) || await this.runTool(name, call.function?.arguments, ctx);
+          (ctx.namesRun ||= []).push(name);
           // Reliability 154-156 + 159: what this call added. The same call giving the same words again, even with an
           // action in between, counts as a repeat (the count no longer starts over after every action).
           ctx.callsRun = (ctx.callsRun || 0) + 1; round.ran++; ranIt = true;

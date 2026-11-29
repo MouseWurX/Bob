@@ -15,7 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-look-'));
 const conf = path.join(tmp, 'config.json');
 fs.copyFileSync(path.join(here, '..', 'config.example.json'), conf);
 process.env.BOB_CONFIG = conf; process.env.BOB_AGENT_DIR = tmp;
-const { lookCloserOn, snippetNudge, moreDangerLine, DECLINED_KEEP, isArgError, FIX_CALL_NUDGE } = await import('../src/look-closer.js');
+const { lookCloserOn, snippetNudge, moreDangerLine, DECLINED_KEEP, isArgError, FIX_CALL_NUDGE, localFirstLine } = await import('../src/look-closer.js');
 const { afterTurn } = await import('../src/verify.js');
 const { emailTool } = await import('../src/email-read.js');
 const { HELP } = await import('../public/help-content.js');
@@ -80,6 +80,19 @@ check('add_slide with no title or points is refused, with the shape to send', /a
 const ids = new Set(HELP.map((e) => e.id));
 check('Help has its page and FAQ', ids.has('look-closer') && ids.has('faq-look-closer'));
 check('the glossary has it', /<dt>Look closer before answering<\/dt>/.test(HELP.find((e) => e.id === 'glossary')?.html || ''));
+// (5) Nov 29: a web search for "my <document>" before anything here was looked at is held back once
+{
+  const q = 'How much is the pet deposit in my Elm Court pet policy, and how many pets can I have?';
+  const l = localFirstLine({ name: 'web_search', text: q, who: 'Sam' });
+  check('a web search for "my ... policy" first is held back with where to look', /Not searched yet/.test(l) && /my Elm Court pet policy/.test(l) && /search_files/.test(l) && /Sam's own file/.test(l), l);
+  check('not once he has looked at something here', localFirstLine({ name: 'web_search', text: q, before: ['list_folder'] }) === '');
+  check('help and tips calls before it still count as not looked', /Not searched yet/.test(localFirstLine({ name: 'web_search', text: q, before: ['bob_help', 'security_tips'] })));
+  check('a plain web question goes ahead', localFirstLine({ name: 'web_search', text: 'What is the tallest building in Toronto?' }) === '' && localFirstLine({ name: 'web_search', text: 'Find a cheap flight for my trip to Paris' }) === '');
+  check('a file name in the question counts too', /Not searched yet/.test(localFirstLine({ name: 'web_search', text: 'What does Budget_2026.xlsx say for March?' })));
+  check('a mail question points at the mail', /read_email/.test(localFirstLine({ name: 'web_search', text: 'Is anything in my inbox a scam?' })));
+  check('only web searches, and only with a tool to look with', localFirstLine({ name: 'read_file', text: q }) === '' && localFirstLine({ name: 'web_search', text: q, usable: () => false }) === '');
+  check('the turn loop holds it back once only, with the switch on', /lookCloserOn\(this\.cfg\) && !ctx\.localFirstSaid && \(ctx\.localFirst = localFirstLine\(/.test(read('src/brain-run-on.js')) && /ctx\.localFirstSaid = true/.test(read('src/brain-run-on.js')));
+}
 check('the switch is on the Settings page, off by default', /sswitch\('lookCloser', settings\.lookCloser === true, 'Look closer before answering'/.test(publicText('cellar-pages.js')));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
