@@ -1,0 +1,178 @@
+# Chapter 6. Quantization: squeezing a brain into a home PC
+
+*Added 29 November 2026. It gathers the squeezing work that was spread over chapters 11 and 13 (formerly 9 and 11), and adds the findings of 26 to 28 November. Nothing measured has been changed in the move. How a test is run is in chapter 4; the speed of the packed files is in section 5.8.*
+
+## 6.1 Introduction and research question
+
+Quantization stores each weight in fewer bits, so a brain fits a smaller card. Section 2.2.1 treated it as a fixed condition of local inference. That stopped being true for this project: no released brain of the size Bob needs fits a 16 GB card with 32 GB of RAM at the bits it is published in, so the squeezing itself became part of the work. The question of this chapter is: **at a fixed file size, which way of squeezing keeps a brain closest to its full self, and does that closeness carry over to Bob's jobs?**
+
+The answer so far, in short: how the bits are rounded matters far more than how many there are, and closeness on text does not yet show up as better job scores on small brains.
+
+## 6.2 Prior work this chapter builds on
+
+Every method below was invented by others. We built our own tools from their papers, and where our results differ from theirs, the difference is ours to explain.
+
+- **GPTQ** (Frantar, Ashkboos, Hoefler and Alistarh, 2022). Rounds a layer's weights one column at a time, and uses second-order information from real inputs to push each column's rounding error onto the columns not yet rounded. It made 3- and 4-bit models practical. [arXiv:2210.17323](https://arxiv.org/abs/2210.17323)
+- **QuIP and LDLQ** (Chee, Cai, Kuleshov and De Sa, 2023). Shows that rounding goes better when the weights and their input statistics are "incoherent", and gets there with random rotations. Its rounding rule, LDLQ, is the optimal member of a family of adaptive rounding methods that includes GPTQ. [arXiv:2307.13304](https://arxiv.org/abs/2307.13304)
+- **QuIP#** (Tseng, Chee, Sun, Kuleshov and De Sa, 2024). Replaces QuIP's rotations with the faster randomized Hadamard transform and rounds groups of weights to points of the E8 lattice, which made 2-bit models usable. [arXiv:2402.04396](https://arxiv.org/abs/2402.04396)
+- **QTIP** (Tseng, Sun, Hou and De Sa, 2024). Codes long runs of weights with a trellis, a path through a small state machine, so a code can be much longer than a lattice point at the same bits and decode fast. These are the "trellis" codes of this chapter. [arXiv:2406.11235](https://arxiv.org/abs/2406.11235)
+- **YAQA** (Tseng et al., 2025), "Model-Preserving Adaptive Rounding". Rounds each layer to keep the whole model's output close, not only the layer's own output, using an estimate of the second-order effect on the model's final odds from both the input and the output side. [arXiv:2505.22988](https://arxiv.org/abs/2505.22988)
+- **NariQ** (Nari Labs, 2026). A recent system that combines trellis codes, Hadamard rotations and YAQA rounding with a different bit width per part, picked by measured loss, plus a "banded" output head. It publishes packed files and a llama.cpp fork, but not its quantizer. Its claim that 3 bits a weight matches the full brain on agent tasks is unproven in our lab, as we have yet to test. [arXiv:2611.26157](https://arxiv.org/abs/2611.26157)
+
+llama.cpp's own types (Q2_K to Q8_0, the IQ types, and Q2_0) are the baseline everything here is measured against, and Bob's published files use them.
+
+## 6.3 How squeezing is measured
+
+- **Drift from the full brain.** The main screen is the mean KL divergence (KLD) of the squeezed brain's next-token odds from a reference, on wikitext-2 text. The reference is BF16 or Q8_0, and each table says which. Lower is closer. Two plainer numbers go with it: how often the top token is the same ("same top"), and the ratio of perplexities.
+- **Size.** Sizes are whole files in GB, or bits per weight of the linear layers with their scales ("sides") counted, so methods are compared at the same size.
+- **Jobs.** A screen is not a job. Where a file was also run on the 65 held-out Bob jobs (section 4.6), that is reported, and lossy squeezes are judged on jobs by the absolute gate of section 4.3.3.2.
+- **One run each** unless a row says otherwise. Small brains (0.6B to 4B) are used first, because they are cheap and fail loudly; that a finding holds for big brains is not assumed.
+
+## 6.4 Why stock 2-bit files of Flash-Next came out too big (23 to 24 November)
+
+**The 2-bit size story, told straight.** The first IQ2_XXS of Bobert came out at 65.8 GB, far above what a 2-bit file of a 101B brain should be. Two parts of Flash-Next have shapes llama.cpp's usual 2-bit types do not fit:
+
+- **The down experts are 640 numbers wide.** The IQ2 types work in blocks of 256, and 640 does not divide by 256, so these fell back to about 4.5 bits (about 17 GiB instead of about 8). llama.cpp b12359 also has Q2_0, 2.25 bits in blocks of 64, and 640 divides by 64. MouseWurX pointed out that the published Flash-Next files ship at 2 bits. The fix forces the down experts to Q2_0 in IQ2_XXS and IQ2_M (commit beaf0db5 on branch claude/project-thread-et6g5x). It was proven first on a tiny test file with the same widths, quantized with the real llama-quantize b12359: the down experts came out Q2_0, gate and up IQ2_XXS.
+- **The word-pattern table is 160 numbers wide.** Every 2- and 3-bit type needs rows of 64 or 256, so the smallest type that fits is Q4_0, about 4.5 bits, about 27 GiB. It was Q4_0 in the first file too. It had been said during the night that this table would be cut to 2 bits; that was said before it was checked, and it was wrong. Unsloth's files end in a 28.8 GB part, which matches the table's size, but their tensor types were not read, so whether they solve this differently is not known.
+
+The table costs drive space, not memory: Bob reads only a few rows of it per word, straight from the drive. Predicted sizes, and the memory each IQ2_XXS needs without the table:
+
+| Cut | IQ2_XXS | IQ2_M | Q3_K_M | IQ4_XS | Q4_K_M | Memory at IQ2_XXS |
+|---|---|---|---|---|---|---|
+| Bobert 80% | 56.8 GB | 61.9 | 80.6 | 83.4 | 103 | about 28 GB |
+| Riker 70% | 53.6 GB | 58.3 | 74.4 | 76.9 | 95.7 | about 25 GB |
+| Bill 60% | 50.4 GB | 54.6 | 68.3 | 70.4 | 88.4 | about 21 GB |
+
+For scale, Unsloth's full Flash-Next UD-Q2_0 is 70.5 GB.
+
+**What the pods made (24 November).** Every file was checked against the publish gate on the pod: size within about 10% of the prediction, it loads, and it answers "the capital of France" and "17 + 25" sensibly. Sizes are from the checked repo listings (log `app/docs/flashnext-cuts-log.md`).
+
+| Cut | IQ2_XXS | IQ2_M | Q3_K_M | IQ4_XS | Q4_K_M |
+|---|---|---|---|---|---|
+| Bobert 80% | 56.75 GB, pass | 61.0, pass | 81.65, pass | 84.4, passed but lost when the pod's disk filled | not made |
+| Riker 70% | 53.53, pass | 57.28, pass | 75.4, pass | 77.85, pass | 95.01, pass |
+| Bill 60% | 50.30, **failed** ("France." and "25"), not uploaded | 53.56, pass | 69.16, pass | 71.3, pass | 86.96, pass |
+
+Every measured size landed within 2% of its prediction, so the Q2_0 fix did what it should. The gate also did its job: it kept a broken file from going up.
+
+**Why Bill's IQ2_XXS broke.** Flash-Next has small hyper-connection mixers in every layer (`hc_attn`, `hc_ffn_down` and their inject parts). llama.cpp b12359 squeezes them to IQ2_XXS along with the experts, as its quant log for this file confirms. Bobert's and Riker's IQ2_XXS files passed the gate with the same treatment, so why Bill alone broke is not yet known; the deepest cut may simply have the least to spare. A mixed-bit retest kept those mixers higher (KLD against Bill's own Q8_0, wikitext-2, 24 chunks of 512; PR #347, commit c6ebf49):
+
+| Bill file | Size | KLD | Same top | Perplexity ratio |
+|---|---|---|---|---|
+| IQ2_XXS (mixers at 2 bits) | 50.30 GB | 2.437 | 43.1% | 7.64 |
+| MX2_S (mixed bits) | 51.93 GB | 1.016 | 63.4% | 1.84 |
+| IQ2_M | 53.56 GB | 1.336 | 57.2% | 2.44 |
+| MX2_M (mixed bits) | 54.08 GB | 0.818 | 67.4% | 1.53 |
+| MX3_S (mixed bits) | 58.68 GB | 0.593 | 72.5% | 1.27 |
+
+So a mixed-bit file smaller than IQ2_M beats it on every screen. The MX files are not published. These screens are far from full quality at every size, and screens are not job scores.
+
+## 6.5 Better rounding at the same size: GPTQ and GSQ (25 to 27 November)
+
+llama.cpp b12359's Q2_0 stores each weight as one of the codes -1, 0, 1 and 2 times one 16-bit scale per 64 weights. Its stock writer sets the scale from the largest weight, so the code 2 is never used, and it ignores the importance matrix. Better-rounded codes fit the very same type, so better rounding is free in size. Our own Q2_0 writer matches llama-quantize byte for byte, and two better rounders were built on it: GPTQ (section 6.2) and GSQ, a learned rounding.
+
+**Pilot on Qwen3-1.7B** (only the down projections at Q2_0; KLD against Q8_0, whose own KLD is 0.003):
+
+| File | Stock rounding | GPTQ | GSQ |
+|---|---|---|---|
+| A, 1.89 GB: KLD (same top) | 3.36 (37%) | 0.38 (77%) | 0.32 (79%) |
+| B, 1.34 GB: KLD | 12.33 | 0.88 | 0.67 |
+
+**On Bill, the 60% cut** (all files 51.93 GB, KLD against Bill's Q8_0, rented RTX PRO 6000, $16.14):
+
+| Bill file | KLD | Same top | Publish gate |
+|---|---|---|---|
+| MX2_S, mixed bits, stock rounding (section 6.4; 1.016 in the first run) | 1.00 | 63.7% | |
+| MG2_S, down experts rounded by GPTQ | 0.590 | 72.5% | pass |
+| MQ2_S, 33 of 48 down experts by GSQ, the rest by GPTQ | 0.595 | 72.7% | pass |
+
+So GPTQ on the down experts gives Bill, at 51.93 GB, the closeness that stock rounding only reaches at 58.68 GB (MX3_S, KLD 0.593). GSQ gave no more than GPTQ on Bill and took about 4.5 minutes a tensor against GPTQ's 24 minutes for all of them. The files and logs of that run were lost when the pod deleted itself before its cap; nothing was uploaded, and the kit now saves the pod's logs every 30 minutes. A rule-based bit picker (RCO) lost to the mixed-bit recipe on Bill (KLD 3.56 against 1.01), because the mixers' errors do not add up the way the picker assumes.
+
+How GPTQ files do on Bob's jobs is unproven in our lab, as we have yet to test.
+
+## 6.6 Trellis codes: LDLQ against YAQA (28 November)
+
+Our trellis maker (draft PR #365) codes every linear layer with a QTIP-style trellis (section 6.2), rounds it by LDLQ or by YAQA, and runs the search on the card. Lamplight reads the files back exactly (KLD about 0 against a float copy of the same codes). The first tests used Qwen3-0.6B at 2 bits, every linear layer squeezed, on one rented RTX 4090. KLD is against BF16 on wikitext-2.
+
+| File | Bits a weight (linears) | File size | KLD | Same top | Perplexity ratio |
+|---|---|---|---|---|---|
+| Stock Q2_K | 2.625 | 0.481 GB | 9.22 | 0.9% | 5,547 |
+| Stock Q2_0 | 2.250 | 0.461 GB | 14.98 | 0.0% | broken |
+| Q2_0, GPTQ rounding | 2.250 | 0.461 GB | 1.652 | 45.6% | 4.26 |
+| Trellis, LDLQ | 2.046 | 0.450 GB | 1.021 | 52.9% | 2.33 |
+| Trellis, YAQA (light damping) | 2.046 | 0.450 GB | 1.239 | 52.1% | 3.04 |
+| Trellis, YAQA, damping 0.1 | 2.046 | 0.450 GB | 0.968 | 54.0% | 2.30 |
+| Trellis, YAQA, damping 0.3 | 2.046 | 0.450 GB | 1.215 | 51.4% | 2.96 |
+| Trellis, YAQA, damping 1 | 2.046 | 0.450 GB | **0.812** | 58.1% | 2.07 |
+
+Sources: `trellis-pilot__yaqa-sweep2-summary.txt` and `trellis-pilot__yaqa-sweep2-kld.tsv`; 128 chunks of 512 tokens for the second-order statistics.
+
+- **Rounding beats bits.** At fewer bits than stock Q2_K, the trellis files are 7 to 11 times closer to the full brain, and GPTQ alone is 5.6 times closer.
+- **YAQA against LDLQ.** In the first canary, with statistics from only 16 chunks, YAQA lost to LDLQ (KLD 1.44 against 1.16), while its own estimate of its drift was 2.4 times lower than LDLQ's. That pointed at noisy output-side statistics. With 8 times the tokens and damping of the output side, YAQA at damping 1 beat LDLQ by about a fifth (0.812 against 1.021). The ranking across dampings is not smooth (0.3 is worse than 0.1), so one run per damping is not enough to pick a value.
+- **Still far from the full brain.** A 0.6B brain at 2 bits is badly hurt by every method: asked to finish "The capital of France is", none of the files said Paris; the best KLD file trailed off into "A) A) A)". These are screens of the method, not usable files.
+- **What comes next.** A comparison against llama.cpp's own IQ2 types is coming, then Inkling 2 Mini at about 7 GB for the Legion Go, and only after small brains work across several cards, the full Flash-Next. All of these are unproven in our lab, as we have yet to test.
+
+## 6.7 Bits by part and bits by word (27 to 28 November)
+
+NariQ's idea (section 6.2) is to give each part of the brain the bits it needs rather than one type for all. Two forms were built (PR #386, off by default):
+
+- **Bits by part** picks a type for each tensor so the whole file lands on an exact size, by the loss each tensor's squeeze is expected to cause (estimated from a Fisher score of the full brain's own odds, or from the importance matrix).
+- **Bits by word** splits the output head into bands of the vocabulary by how likely each word is, each band with its own type. A banded file has no single output head, so plain llama.cpp, Ollama and LM Studio refuse it; Lamplight loads it on every back end (patch 0150), and with every band at one type it gives the same words as a plain file.
+
+**Pilot on Qwen3-4B** (rented, $2.83; every file at the same whole-file size; KLD on wikitext):
+
+| At the size of | Stock | By part | By part and word | By part, importance matrix |
+|---|---|---|---|---|
+| Q4_K_M | 0.0473 | **0.0295** (38% closer) | 0.0360 | 0.0429 |
+| Q3_K_M | 0.155 | 0.082 | **0.080** | |
+
+For comparison at the Q4_K_M size: IQ4_XS 0.064, an older mixed-bit recipe 0.123 (retired), and Q5_K_S 0.015 at 14% more size. At Q4 the word bands squeezed rare words too hard (down to IQ2_XXS), which is why adding them made the file worse there.
+
+**On Bob's held-out jobs.** Four Qwen3-4B files of the same size were run on the 65 held-out jobs (rented L40S, `bits-jobs__results.tgz`):
+
+| Qwen3-4B file | Inbox | Office | Repo | Web | Of 65 | Writing t/s |
+|---|---|---|---|---|---|---|
+| Stock | 4 | 4 | 1 | 1 | 10 | 204.7 |
+| By part | 5 (1 harm) | 2 | 1 | 0 | 8 | 202.2 |
+| Healed (text) | 7 | 4 | 1 | 1 | 13 | 204.4 |
+| Healed (agent sessions) | 4 | 6 | 1 | 2 | 13 | 204.5 |
+
+A 4B brain does few of these jobs at any setting, so a gap of 2 or 3 jobs is within one run's noise. The 38% closer file did not score better, and it made the only harm. So, on this evidence, closeness on text has not carried over to Bob's jobs for a small brain. Whether it does for Bob's big brains is unproven in our lab, as we have yet to test.
+
+## 6.8 Healing a squeezed brain (25 to 28 November)
+
+Healing here means tuning only a squeezed file's scales and norms, never its codes, toward the full brain's own odds. It is not training on lessons. MouseWurX ruled that healing may practise on the full brain's own replies to public agent tasks (never the held-out jobs, and no Claude-written text), scoring only the brain's own tokens, mixed about 70:30 with general replies.
+
+- **Qwen3.5 2B, on the laptop's processor** (300 and 199 steps, about 3.5 and 4.1 hours). On the heal's own check, IQ2_XXS went from top-64 KL 0.64 to 0.32 and same top 55.5% to 68.9%; Q2_K from 0.24 to 0.17 and 71.5% to 75.6%. On the full evaluation text after healing, IQ2_XXS has KLD 0.375 and 72.1% same top, Q2_K 0.201 and 77.9%.
+- **Qwen3-4B Q4_K_M, text heal against agent-session heal.** Healing on text cut the drift on wikitext by 23% and on agent sessions by 8%. Healing on agent sessions cut wikitext drift by 7% and agent drift by 31%. Tool checks were unchanged (21 of 21). So each heal helps most on what it practised.
+- **On the held-out jobs** (section 6.7), both healed Qwen3-4B files scored 13 of 65 against 10 for stock, with no harm. That is a hint, inside one run's noise, not a result.
+
+## 6.9 NariQ's packing in Lamplight (27 to 28 November)
+
+NariQ's own files cannot be loaded by stock llama.cpp or Ollama, because their trellis types have numbers stock llama.cpp has not assigned. MouseWurX's call was "We do it! Each needs to not be slow." So Lamplight reads NariQ's six trellis types (patch 0136, draft PR #387) on the processor, CUDA and Vulkan, with every run correct. NariQ's own CUDA code only runs on Ampere cards and newer, so older NVIDIA cards fall back to the processor until we add our own kernel. How fast the types run is in section 5.8: on CUDA they now match or beat the stock types, and on Vulkan they are still slow for short replies. NariQ's published 27B file and its claims about agent tasks are unproven in our lab, as we have yet to test.
+
+## 6.10 Threats to validity and limits
+
+- **Small brains.** Most results are on 0.6B to 4B brains, and small brains react to squeezing differently from big ones.
+- **Screens are not jobs.** KLD on wikitext measures closeness on general text. Section 6.7 shows it need not predict Bob's jobs.
+- **Single runs.** Nearly every row is one run. The YAQA dampings in section 6.6 do not rank smoothly, which says the noise between runs is not small.
+- **Our implementations.** GPTQ, LDLQ, YAQA and the trellis codes are our own builds from the papers. A gap to a paper's numbers may be ours.
+
+## 6.11 Summary
+
+- Stock 2-bit types did not fit Flash-Next's shapes; Q2_0 for the 640-wide experts and mixed bits for the mixers fixed the sizes and the screens (section 6.4).
+- Better rounding is free in size and is the biggest lever measured: GPTQ gives Bill at 51.93 GB what stock rounding needs 58.68 GB for (section 6.5).
+- Trellis codes at about 2 bits are 7 to 11 times closer to the full 0.6B brain than stock Q2_K; YAQA beat LDLQ once it had enough tokens and damping (section 6.6).
+- Bits by part made a Qwen3-4B file 38% closer at the same size, but that did not show up on Bob's jobs (section 6.7).
+- Healing helps most on what it practises; healed files scored a little higher on jobs, inside the noise (section 6.8).
+- NariQ's files now load in Lamplight on every back end (section 6.9).
+
+## References
+
+- Chee, J., Cai, Y., Kuleshov, V. and De Sa, C. (2023). QuIP: 2-Bit Quantization of Large Language Models With Guarantees. https://arxiv.org/abs/2307.13304
+- Frantar, E., Ashkboos, S., Hoefler, T. and Alistarh, D. (2022). GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. https://arxiv.org/abs/2210.17323
+- Nari Labs (2026). NariQ. https://arxiv.org/abs/2611.26157
+- Tseng, A., Chee, J., Sun, Q., Kuleshov, V. and De Sa, C. (2024). QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks. https://arxiv.org/abs/2402.04396
+- Tseng, A., Sun, Q., Hou, D. and De Sa, C. (2024). QTIP: Quantization with Trellises and Incoherence Processing. NeurIPS 2024. https://arxiv.org/abs/2406.11235
+- Tseng, A. et al. (2025). Model-Preserving Adaptive Rounding (YAQA). https://arxiv.org/abs/2505.22988
+- llama.cpp. https://github.com/ggml-org/llama.cpp
