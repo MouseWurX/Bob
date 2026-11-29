@@ -26,7 +26,7 @@ rental. Input: an unsquished file (F32, F16 or BF16 experts are best; squished t
 Who can load a tied file: Lamplight with patch 0166 (Bob's engine). Plain llama.cpp refuses it: use the twin.
 Rules (Bob project): probe text comes from public, neutral text, never held-out jobs.
 """
-import argparse, json, os, sys
+import argparse, json, os, sys, time
 import numpy as np
 
 _lc = next((sys.argv[i + 1] for i, x in enumerate(sys.argv[:-1]) if x == '--llama-cpp'), None)
@@ -120,12 +120,15 @@ def silu(x):
 
 
 def hidden(gate, up, x):
-    """[E, N, n_ff] hidden activations of every expert for the probe inputs x [N, n_embd]."""
-    return silu(np.einsum('efd,nd->enf', gate, x)) * np.einsum('efd,nd->enf', up, x)
+    """[E, N, n_ff] hidden activations of every expert for the probe inputs x [N, n_embd] (BLAS products, all threads)."""
+    E, F, D = gate.shape
+    g = (x @ gate.reshape(E * F, D).T).reshape(len(x), E, F).transpose(1, 0, 2)
+    u = (x @ up.reshape(E * F, D).T).reshape(len(x), E, F).transpose(1, 0, 2)
+    return silu(g) * u
 
 
 def outputs(gate, up, down, x):
-    return np.einsum('edf,enf->end', down, hidden(gate, up, x))
+    return np.matmul(hidden(gate, up, x), down.transpose(0, 2, 1))  # [E, N, n_embd]
 
 
 def tie_map(n_layer, loop=None, mapping=None):
@@ -143,20 +146,39 @@ def tie_map(n_layer, loop=None, mapping=None):
     return m
 
 
+def load_acts(path):
+    """real expert inputs: an .npz ("blk.N" -> [tokens, n_embd]) or a llama-act-dump folder (pod patch 0015, with
+    --act-name hc_mixed --act-nth 2 on Flash-Next: layer-N.f16 files and info.json)."""
+    if not path: return None
+    if os.path.isdir(path):
+        info = json.load(open(os.path.join(path, 'info.json')))
+        out = {}
+        for l in info['layers']:
+            f = os.path.join(path, f'layer-{l}.f16')
+            if os.path.getsize(f) == 0:  # the last layer reads only the last word, so act-dump keeps none of it
+                print(f'layer {l}: no real inputs in {path}, random ones instead', flush=True); continue
+            out[f'blk.{l}'] = np.memmap(f, np.float16, 'r').reshape(-1, info['n_embd'])
+        return out
+    return np.load(path)
+
+
 def probes(acts, il, n, n_embd, seed):
     if acts is not None and f'blk.{il}' in acts:
-        x = np.asarray(acts[f'blk.{il}'], np.float32)
-        return x[:n] if len(x) > n else x
+        x = acts[f'blk.{il}']
+        if len(x) > n: x = x[np.sort(np.random.default_rng(seed + il).choice(len(x), n, replace=False))]
+        return np.asarray(x, np.float32)
     x = np.random.default_rng(seed + il).standard_normal((n, n_embd)).astype(np.float32)
     return x / np.sqrt(n_embd) * 4.0  # roughly the size of a normed hidden state times a norm weight near 1
 
 
 def sketch(y, k, seed):
-    """[E, N, D] outputs to [E, k] unit vectors (a random projection keeps the dot products, cheaply)."""
-    flat = y.reshape(y.shape[0], -1)
-    if flat.shape[1] > k:
-        rng = np.random.default_rng(seed)
-        flat = flat @ (rng.standard_normal((flat.shape[1], k)).astype(np.float32) / np.sqrt(k))
+    """[E, N, D] outputs to [E, ~k] unit vectors: each token's output is projected to k/N random directions (a random
+    projection keeps the dot products), so nothing as big as the outputs times k is ever made."""
+    E, N, D = y.shape
+    kd = max(1, min(D, k // N))
+    if kd < D:
+        y = y @ (np.random.default_rng(seed).standard_normal((D, kd)).astype(np.float32) / np.sqrt(kd))
+    flat = y.reshape(E, -1)
     return flat / (np.linalg.norm(flat, axis=1, keepdims=True) + 1e-12)
 
 
@@ -171,7 +193,8 @@ def plan(a):
     moe = set(b.moe_layers())
     for i, s in enumerate(m):
         if s != i and (i not in moe or s not in moe): sys.exit(f'layer {i} or {s} has no routed experts')
-    acts = np.load(a.acts) if a.acts else None
+    acts = load_acts(a.acts)
+    t0 = time.time()
     out = {'gguf': os.path.basename(a.gguf), 'arch': b.arch, 'map': m, 'probes': 'real' if acts is not None else 'random', 'layers': {}}
     groups = {}
     for i, s in enumerate(m):
@@ -179,7 +202,10 @@ def plan(a):
     for src, tied in groups.items():
         gs, us, ds = b.experts(src)
         E, n_ff, n_embd = gs.shape
-        x = probes(acts, src, a.probes, n_embd, a.seed)
+        # one set of inputs to compare the layers on: half the source layer's own, half each tied layer's (real ones
+        # differ by layer; random ones are the same for all)
+        parts = [probes(acts, l, max(1, a.probes // (1 + len(tied))), n_embd, a.seed) for l in [src] + tied]
+        x = np.concatenate(parts)[:a.probes] if acts is not None else probes(acts, src, a.probes, n_embd, a.seed)
         ys = outputs(gs, us, ds, x)
         ks = sketch(ys, a.sketch, a.seed)
         hs = zscore(hidden(gs, us, x).transpose(1, 0, 2).reshape(len(x), -1)).reshape(len(x), E, n_ff)
@@ -206,17 +232,38 @@ def plan(a):
                                       'match_same_index': float(np.diag(sim).mean()),
                                       'drift_stepwise': stepwise}
             print(f'layer {il} -> {src}: match {out["layers"][str(il)]["match_mean"]:.3f} (same number {np.diag(sim).mean():.3f}), '
-                  f'drift with layer {src} experts {stepwise:.3f}', flush=True)
+                  f'drift with layer {src} experts {stepwise:.3f} ({time.time() - t0:.0f} s)', flush=True)
+            del gt, ut, dt, ht, yt_own, ys_t
+        # the drift with the average start, for each layer of the group (the source too: it now shares the average)
+        g, u, d = shared_experts(b, src, tied, out, 'average')
+        for il in [src] + tied:
+            xt = probes(acts, il, a.probes, n_embd, a.seed)
+            own = outputs(*b.experts(il), xt)
+            perm = np.asarray(out['layers'][str(il)]['perm']) if il != src else np.arange(E)
+            avg = outputs(g, u, d, xt)[perm]
+            dr = float(np.linalg.norm(avg - own) / (np.linalg.norm(own) + 1e-12))
+            out.setdefault('drift_average', {})[str(il)] = dr
+            print(f'layer {il}: drift with the average of layers {[src] + tied} {dr:.3f}', flush=True)
+        del g, u, d, gs, us, ds, hs
+    for k in ('drift_stepwise',):
+        v = [L[k] for L in out['layers'].values()]
+        out['mean_' + k] = float(np.mean(v)) if v else 0.0
+    out['mean_drift_average'] = float(np.mean(list(out.get('drift_average', {}).values()) or [0.0]))
     with open(a.out, 'w') as f: json.dump(out, f)
-    print(f'plan: {sum(1 for i, s in enumerate(m) if s != i)} of {b.n_layer} layers tied -> {a.out}')
+    print(f'plan: {sum(1 for i, s in enumerate(m) if s != i)} of {b.n_layer} layers tied, mean drift stepwise '
+          f'{out["mean_drift_stepwise"]:.3f}, average {out["mean_drift_average"]:.3f} -> {a.out}')
 
 
-def to_dtype(a, ttype):
+def to_dtype(a, ttype, squished=Q.Q8_0):
+    """F32, F16 and BF16 stay as they were; a squished source type is written as `squished` (Q8_0: nearly lossless,
+    so the drift measured is the tying's, not a new rounding's), or F32 when a row doesn't fit its blocks."""
     if ttype == Q.F16: return a.astype(np.float16), Q.F16
     if ttype == Q.BF16:
-        u = a.astype(np.float32).view(np.uint32)
+        u = np.ascontiguousarray(a, np.float32).view(np.uint32)
         return ((u + 0x7FFF + ((u >> 16) & 1)) >> 16).astype(np.uint16), Q.BF16
-    return a.astype(np.float32), Q.F32
+    if ttype != Q.F32 and squished is not None and a.shape[-1] % gguf.GGML_QUANT_SIZES[squished][0] == 0:
+        return gguf.quants.quantize(np.ascontiguousarray(a, np.float32), squished), squished
+    return np.ascontiguousarray(a, np.float32), Q.F32
 
 
 def shared_experts(b, src, tied, P, init):
@@ -243,8 +290,22 @@ def apply(a):
     groups = {}
     for i, s in enumerate(m):
         if s != i: groups.setdefault(s, []).append(i)
-    shared = {src: shared_experts(b, src, tied, P, a.init) for src, tied in groups.items()}
-    fused = {il: b.has(f'blk.{il}.ffn_gate_up_exps.weight') for il in range(b.n_layer)}
+    squish = None if a.squish == 'f32' else Q[a.squish.upper()]
+    # the shared experts, made one group at a time and kept only in their written type (a whole Flash-Next in F32
+    # would not fit in RAM). stepwise: the source layer's own tensors, copied byte for byte.
+    conv = {}
+    t0 = time.time()
+    for src, tied in groups.items():
+        if a.init == 'stepwise': break
+        g, u, d = shared_experts(b, src, tied, P, a.init)
+        for kind in EXP:
+            name = f'blk.{src}.{kind}.weight'
+            if not b.has(name): continue
+            arr = {'ffn_gate_exps': g, 'ffn_up_exps': u, 'ffn_down_exps': d}.get(kind)
+            if kind == 'ffn_gate_up_exps': arr = np.concatenate([g, u], axis=1)
+            conv[src, kind] = to_dtype(arr, b.t[name].tensor_type, squish)
+        del g, u, d
+        print(f'shared experts for layers {[src] + tied} ({time.time() - t0:.0f} s)', flush=True)
 
     def router(il, name):
         """a tied layer's router (and its expert bias) reordered so its choice k lands on shared expert perm[k]."""
@@ -269,19 +330,19 @@ def apply(a):
             il = int(parts[1]) if parts[0] == 'blk' and parts[1].isdigit() else -1
             kind = parts[2] if il >= 0 else ''
             src = m[il] if 0 <= il < len(m) else il
-            if kind in EXP and (src in shared or (il in shared)):
+            if kind in EXP and src in groups or kind in EXP and il in groups:
                 if src != il and not twin:
                     continue  # tied: the engine points at the source layer
+                if a.init == 'stepwise':  # the source layer's own tensor, byte for byte (the twin copies it)
+                    st = b.t[t.name.replace(f'blk.{il}.', f'blk.{src}.', 1)]
+                    w.add_tensor(t.name, np.array(st.data), raw_dtype=st.tensor_type); continue
                 if parts[3] == 'scale':  # folded into the shared weights
                     w.add_tensor(t.name, np.ones([int(x) for x in reversed(t.shape)], np.float32)); continue
                 if parts[3] == 'input_scale':  # the source layer's, which every tied layer then uses
                     w.add_tensor(t.name, np.array(t.data), raw_dtype=t.tensor_type); continue
                 if parts[3] != 'weight':
                     sys.exit(f'{t.name}: expert biases are not tied yet')
-                g, u, d = shared[src if src in shared else il]
-                arr = {'ffn_gate_exps': g, 'ffn_up_exps': u, 'ffn_down_exps': d,
-                       'ffn_gate_up_exps': np.concatenate([g, u], axis=1) if fused[il] else None}[kind]
-                data, tt = to_dtype(arr, t.tensor_type)
+                data, tt = conv[src, kind]
                 w.add_tensor(t.name, data, raw_dtype=tt); continue
             if kind in ('ffn_gate_inp', 'exp_probs_b') and src != il and str(il) in P['layers']:
                 r_ = router(il, t.name)
@@ -308,6 +369,7 @@ def main():
     p = sp.add_parser('apply')
     p.add_argument('--gguf', required=True); p.add_argument('--plan', required=True); p.add_argument('--out', required=True)
     p.add_argument('--init', choices=['average', 'stepwise'], default='average'); p.add_argument('--twin')
+    p.add_argument('--squish', choices=['q8_0', 'f32'], default='q8_0', help='the type averaged experts of a squished source are written in')
     p.add_argument('--llama-cpp')
     a = ap.parse_args()
     {'plan': plan, 'apply': apply}[a.cmd](a)
