@@ -894,6 +894,16 @@ export class LlamaCpp {
     const res = await fetch(`${this.url}/slots/0?action=${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filename }), signal: AbortSignal.timeout(60000) });
     if (!res.ok) throw new Error(`slot ${action}: ${res.status}`);
   }
+  // Subagents (solo-effort.js, off unless switched on): when a subagent is done, its reading is dropped from the engine's
+  // slot (erase), so it isn't kept in the RAM cache of chats; the main chat's own reading comes back from that cache or
+  // its saved place on its next reply. Only when nothing else is answering and the engine takes slot actions (it was
+  // started with a folder for them); otherwise the reading simply gets replaced by the next request. Returns true when dropped.
+  async forgetReading() {
+    if (this.role === BESIDE || !this.slotDir || !this.child || this.child.exitCode !== null || this.active > 0) return false;
+    this.active++;
+    try { await this.slotAction('erase', ''); this.placeOther = true; this.log?.('engine', `${this.current}: a subagent finished, so its reading was dropped`); return true; }
+    finally { this.active--; }
+  }
 
   // Per-chat engine cache (chat-places.js, on unless switched off): before another chat's reply, the reading the
   // engine holds for the last chat is saved to disk, and the new chat's saved reading (if any) comes back.
