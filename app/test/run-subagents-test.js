@@ -98,7 +98,7 @@ check('without subagents the opening and result line are unchanged', !/subagent/
 {
   const all = HELP.map((h) => `${h.title} ${h.html}`).join('\n');
   check('Help, a glossary entry and an FAQ', HELP.some((h) => h.id === 'faq-subagents') && /<dt>Subagent<\/dt>/.test(all) && /Subagents at Maximus/.test(HELP.find((h) => h.id === 'effort')?.html || ''));
-  check('the FAQ says plainly it is unproven', /unproven in our lab, as we have yet to test/.test(HELP.find((h) => h.id === 'faq-subagents').html));
+  check('the FAQ says plainly it is unproven', /unproven in our lab, as we have yet to test/.test(HELP.find((h) => h.id === 'faq-subagents')?.html || ''));
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
