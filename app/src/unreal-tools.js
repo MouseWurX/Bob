@@ -11,6 +11,8 @@
 // the script checks every step before it changes anything, all inside one editor transaction (Ctrl+Z undoes it).
 //   unreal_look   the open level: actors (label, class, where, rotation, scale, mesh, materials), selected actors
 //   unreal_edit   spawn, move, delete, rename, set_material, import (fbx, glb, gltf, obj, usd into /Game/Bob), save_level
+//   unreal_python Nov 29: Bob's own Python for the editor, with helpers and the list of what changed (unreal-python.js).
+//                 This one does run the brain's code: the card shows all of it and always asks, and Run's blocklist applies.
 // Windows, Mac and Linux (wherever the Unreal Editor runs). Android and iPhone: no.
 import dgram from 'node:dgram';
 import net from 'node:net';
@@ -18,6 +20,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { canRead } from './hands-office.js';
+import { inputsProblem } from './mcp.js';
+import { wrapUnrealCode, readRun, HELP_LINE as UE_PY_HELP } from './unreal-python.js'; // Nov 29: Python first
 
 export const unrealOn = (cfg) => cfg?.unrealTools === true;
 export const GROUP = '239.0.0.1';
@@ -283,7 +287,7 @@ export function unrealTools(brain, { exec = remoteExec } = {}) {
       if (!r.ok) return `Error: ${r.error}`;
       const lines = (r.actors || []).map((a) => `- ${a.label} (${a.class}) at [${a.location.join(', ')}]${a.rotation_deg.some((x) => x) ? `, turned [${a.rotation_deg.join(', ')}]°` : ''}${a.scale.some((x) => x !== 1) ? `, scale [${a.scale.join(', ')}]` : ''}${a.mesh ? `, mesh ${a.mesh}` : ''}${a.materials?.length ? `, materials ${a.materials.join(', ')}` : ''}${a.selected ? ' (selected)' : ''}`);
       const proj = r.node?.project_name ? ` in ${r.node.project_name}` : '';
-      return `Level "${r.level}"${proj}: ${r.count} actor${r.count === 1 ? '' : 's'}.\n${lines.join('\n') || '(empty)'}${r.count > lines.length ? `\n(and ${r.count - lines.length} more)` : ''}\nLabels above are what unreal_edit's actor takes. Units are centimetres; z is up.`;
+      return `Level "${r.level}"${proj}: ${r.count} actor${r.count === 1 ? '' : 's'}.\n${lines.join('\n') || '(empty)'}${r.count > lines.length ? `\n(and ${r.count - lines.length} more)` : ''}\nLabels above are what unreal_edit's actor takes. Units are centimetres; z is up.${t.unreal_python ? `\nFor unreal_python: ${UE_PY_HELP}` : ''}`;
     },
     summary: () => 'Unreal: looking at the level'
   };
@@ -322,6 +326,33 @@ export function unrealTools(brain, { exec = remoteExec } = {}) {
       return `Done in the Unreal Editor: ${(r.done || []).join('; ')}.${steps.some((s) => s.op === 'save_level') ? '' : ' The level isn\'t saved yet (add a save_level step to save it).'} Ctrl+Z in the editor undoes it.`;
     },
     summary: ({ steps }) => `Unreal: ${[].concat(steps || []).length} step${[].concat(steps || []).length === 1 ? '' : 's'} in the level`
+  };
+
+  // Nov 29 (the owner: Python is probably how he talks to Unreal best): Bob's own Python, in one editor transaction,
+  // with the bob helpers before it and what changed in the level after it (unreal-python.js).
+  t.unreal_python = {
+    schema: fn('unreal_python', 'Run Python in the open Unreal Editor (the unreal module) to look at or change the level. {{USER}} sees the code on a card first. Ctrl+Z in the editor undoes it all. After it runs you see what you printed and what changed in the level. Work in small steps.', {
+      code: str('The Python (unreal module; centimetres, z up). Helpers: bob.spawn, bob.find, bob.move, bob.size, bob.material, bob.light, bob.aim, bob.folder, bob.save. unreal_look lists how to call them.'),
+      why: str('One short line: what this is for.')
+    }, ['code']),
+    approvalGroup: () => null, // code: asks every time
+    check(args) {
+      const code = String(args.code || '');
+      if (!code.trim()) throw new Error('unreal_python needs code, like {"code": "bob.spawn(\\"cube\\", \\"Crate\\", at=(0, 0, 50))"}.');
+      if (code.length > 20000) throw new Error('That code is over 20,000 characters: send it in smaller steps.');
+      const why = inputsProblem(cfg(), { code });
+      if (why) throw new Error(`That's refused: ${why}`);
+      return { text: `In the Unreal Editor: run this Python${args.why ? ` (${clip(args.why, 120)})` : ''}. It can change anything in the open project. Ctrl+Z in the editor undoes it.`, command: code.slice(0, 8000), where: 'In the Unreal Editor', button: 'Allow', mcp: { app: 'Unreal Editor', tool: 'unreal_python', code: code.slice(0, 8000), always: true } };
+    },
+    async run(args, ctx) {
+      const code = String(args.code || '');
+      const why = inputsProblem(cfg(), { code }); // again, right before it runs
+      if (why) return `Error: That's refused: ${why}`;
+      const r = await exec(wrapUnrealCode(code), { signal: ctx?.signal });
+      brain.log?.('unreal', `ran Python in the editor (${code.length} chars)`);
+      return readRun(r);
+    },
+    summary: ({ why }) => `Unreal: Python${why ? `, ${clip(why, 60)}` : ''}`
   };
   return t;
 }

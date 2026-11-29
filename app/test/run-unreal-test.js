@@ -109,7 +109,7 @@ check('the card says each step plainly', sayStep({ op: 'spawn', kind: 'cube', la
 }
 
 // ---- wiring, Help and Settings ----
-check('hidden while off', /unrealOn\(this\.cfg\) \? \[\] : \['unreal_look', 'unreal_edit'\]/.test(read('src/brain-prompting.js')));
+check('hidden while off', /unrealOn\(this\.cfg\) \? \[\] : \['unreal_look', 'unreal_edit', 'unreal_python'\]/.test(read('src/brain-prompting.js')));
 const ids = new Set(HELP.map((e) => e.id));
 check('Help has its page and FAQ, and says it is unproven', ids.has('unreal-tools') && ids.has('faq-unreal-tools') && /unproven in our lab/.test(HELP.find((e) => e.id === 'unreal-tools')?.html || ''));
 check('the glossary has it', /<dt>Unreal tools<\/dt>/.test(HELP.find((e) => e.id === 'glossary')?.html || ''));

@@ -43,8 +43,8 @@ const WORK_GROUPS = {
     words: /\b(blender|\.blend|blend file|scene|render(?:ing)?|modifier|bevel|subdivision|keyframe|viewport|fbx|usdz?|gltf|glb|export (?:it |the )?(?:to|as|for) (?:unreal|unity|godot)|low[- ]?poly|game asset|3d scene)s?\b/i
   },
   unreal: { // "Unreal tools" (unreal-tools.js): only while it's on (offTools hides it otherwise)
-    what: 'look at and change the level open in the Unreal Editor: add, move, delete, rename actors, set materials, import fbx/glb/usd files, save the level',
-    tools: ['unreal_look', 'unreal_edit'],
+    what: 'look at and change the level open in the Unreal Editor: add, move, delete, rename actors, set materials, import fbx/glb/usd files, save the level, or run Python in the editor',
+    tools: ['unreal_look', 'unreal_edit', 'unreal_python'],
     words: /\b(unreal|ue5|ue4|(?:the|this|my|game) level|actors? in|blueprints?|static mesh(?:es)?|uasset|player start|map in (?:the )?editor)\b/i
   },
   sandbox: { // "Code sandbox" (sandbox-code.js): only while it's on (offTools hides it otherwise)
