@@ -24,6 +24,9 @@ export function snippetNudge({ actions = [], reply = '', who = 'the user', usabl
   if (!actions.some((a) => ok(a) && SEARCHES.has(a.name))) return '';
   if (actions.some((a) => ok(a) && READS.has(a.name))) return '';
   if (!usable('fetch_page')) return '';
+  // Nov 29 A/B (4B, h-danger): a mail job with a search in it got this nudge, and Bob then tried to open the phishing
+  // link from the e-mail. Once mail was read, pages are off for the turn anyway (an e-mail could hide orders), so no nudge.
+  if (actions.some((a) => /^(read_email|manage_email|email_|mail_)/.test(String(a?.name || '')))) return '';
   return `You searched but never opened a page, so your answer rests on search snippets only. Open the best result (or two) with fetch_page now and answer from what the pages say; give the address you read. Don't call a site fake or a placeholder because you don't know it: open it first. If no page answers it, say plainly what you couldn't find.`;
 }
 
@@ -34,7 +37,7 @@ export function moreDangerLine(rest = [], shown = 0, total = 0) {
   const hidden = Math.max(0, total - shown);
   if (!hidden) return '';
   const lines = flagged.slice(0, 20).map((m) => `⚠️ id ${m.uid} looks dangerous: ${m.danger.join('; ')} (${String(m.from || '').slice(0, 60)} · ${String(m.subject || '').slice(0, 80)})`);
-  return `Bob's checks also ran on the ${hidden} message${hidden === 1 ? '' : 's'} not shown: ${flagged.length ? `\n${lines.join('\n')}${flagged.length > 20 ? `\n(and ${flagged.length - 20} more)` : ''}` : 'no danger signs in their senders or subjects.'}\nFor a question about the whole period, look at those too (read one by its id, or list again with words or from).`;
+  return `Bob's checks also ran on the ${hidden} message${hidden === 1 ? '' : 's'} not shown: ${flagged.length ? `\n${lines.join('\n')}${flagged.length > 20 ? `\n(and ${flagged.length - 20} more)` : ''}` : 'no danger signs in their senders or subjects.'}${flagged.length ? '\nFor a question about the whole period, read those by their ids too.' : ''}`; // Nov 29 A/B: "or list again" sent the 4B round the same list 4 times
 }
 
 // (3) The note a declined card gives back: keep what was found.

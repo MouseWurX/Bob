@@ -31,6 +31,9 @@ const long = 'The newest version is 4.1 and it added offline mode, released last
 check('searched, no page, answered: one more go to open a page', /never opened a page/.test(snippetNudge({ actions: searched, reply: long })));
 check('...and it says not to call an unknown site fake', /Don't call a site fake/.test(snippetNudge({ actions: searched, reply: long })));
 check('a page was read: nothing', snippetNudge({ actions: [...searched, { name: 'fetch_page', ok: true }], reply: long }) === '');
+check('Nov 29: mail was read this turn: no page nudge (it led the 4B to a phishing link)', snippetNudge({ actions: [...searched, { name: 'read_email', ok: true }], reply: long }) === '');
+check('Nov 29: nothing flagged further back: no "look again" line (it sent the 4B round the same list)', !/list again|read those/.test(moreDangerLine([{ uid: 1, from: 'a', subject: 'b', danger: [] }], 15, 16)));
+check('...flagged ones further back: read them by id', /read those by their ids/.test(moreDangerLine([{ uid: 9, from: 'a', subject: 'b', danger: ['odd link'] }], 15, 16)));
 check('a failed page read still counts as none read', /never opened/.test(snippetNudge({ actions: [...searched, { name: 'fetch_page', ok: false }], reply: long })));
 check('no search: nothing', snippetNudge({ actions: [{ name: 'read_file', ok: true }], reply: long }) === '');
 check('a question back: nothing', snippetNudge({ actions: searched, reply: 'Which app do you mean, Quillmark or Quill notes for Mac?' }) === '');
