@@ -1036,3 +1036,12 @@ Written Nov 22 before the borrowing work (scope: rebuild Avalon's ideas inside B
 
 ### 0134-named-tool-choice: `tool_choice` can name one tool (on)
 - Upstream #31564, in `common/chat*.cpp`. Lossless: a request that names no tool is unchanged. See 0128-0134 above.
+
+### 0167-grammar-any-order: a tool's optional JSON fields in any order (`LLAMA_GRAMMAR_ANY_ORDER=1`)
+- **Environment key (off unless set):** `LLAMA_GRAMMAR_ANY_ORDER=1`, read once per process. No Bob setting yet; Bob's A/B sets it by hand.
+- **Upstream files:** `common/json-schema-to-grammar.cpp` only (`_build_object_rule`, and `<cstdlib>`).
+- **Hook:** after the required fields (kept first, in their listed order), the optional ones become one rule `<name>-optional-kv` = any one optional field (and the additional-properties field `*`, when allowed), repeated with commas: `( "," space kv )*`, or `( kv ( "," space kv )* )?` when there are no required fields. Off, the old chain of `-rest` rules is built as before, so the grammar text is the same.
+- **Why:** the old rule only lets optional fields come in schema order. A brain that writes a later field first can never write an earlier one, and the grammar then forces a wrong call (Bob's office_edit add_slide with `at` but no title, 6 of 6 runs on Qwen3.6 35B). Qwen3-coder's XML parser already takes optional inputs in any order (`zero_or_more(choice(optional))`); this does the same for JSON.
+- **Words:** lossless. It only lets through calls the old grammar wrongly refused; a field may appear twice (the last wins in Bob's JSON reading).
+- **Re-check on rebase:** `_build_object_rule`'s signature, and that `prop_kv_rule_names` still holds each field's `"key": value` rule.
+- **Tests:** `engine/tests/grammar-any-order.sh <tree> <build>` 12 of 12 (Nov 29, cloud, processor build of lamplight-next): Bob's real office_edit `changes` schema, six calls, key off and on. Upstream's test-json-schema-to-grammar and test-grammar-integration pass with the key off. On a brain: unproven in our lab, as we have yet to test.
