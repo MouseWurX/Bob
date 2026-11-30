@@ -167,7 +167,7 @@
       "jobs": ["deep", "reviewer", "tinker", "bob", "office", "eyes", "scout"],
       "name": "Qwen3.6 27B",
       "published": "2026-04-22",
-      "what": "A careful, strong thinker for Deep thinking and reviews. All 27B of it works at once, so a little sits in RAM on a 16 GB card and replies are slower.",
+      "what": "A careful, strong thinker for Deep thinking and reviews. All 27B of it works at once, so a little sits in RAM on a 16 GB card and replies are slower. Tried Nov 27 on photos of a real frac blender screen: 53 of 56 stage totals in the right spreadsheet column, so it's my eyes on cards with room for it.",
       "sizeGB": 17.7,
       "vramGB": 18,
       "params": 27,
@@ -175,6 +175,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "bobPick": ["eyes"],
       "files": [
         {
           "url": "https://huggingface.co/unsloth/Qwen3.6-27B-GGUF/resolve/82d411acf4a06cfb8d9b073a5211bf410bfc29bf/Qwen3.6-27B-Q4_K_M.gguf",
@@ -195,6 +196,48 @@
       "use": {
         "models": {
           "reviewer": "$model"
+        }
+      }
+    },
+    {
+      "id": "qwen3.6-27b-q3",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["eyes", "deep", "reviewer", "tinker", "bob", "office", "scout"],
+      "name": "Qwen3.6 27B (16 GB card version)",
+      "published": "2026-04-22",
+      "what": "Qwen3.6 27B squeezed (unsloth's 3-bit UD-Q3_K_XL) so all of it fits whole on a 16 GB card, with 32K of chat memory. Tried Nov 27 on photos of a real frac blender screen: it put 54 of 56 stage totals in the right spreadsheet column, the best reader we've tested (the full 27B got 53, the everyday 35B-A3B 45), so it's my eyes on a 16 GB card. My everyday brain steps aside while it reads (it loads in about 20 seconds). On a bigger card I use the full version instead.",
+      "sizeGB": 15.7,
+      "vramGB": 16,
+      "params": 27,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "bobPick": ["eyes"],
+      "squeezedOf": "qwen3.6-27b",
+      "maxCardGB": 16,
+      "testedBest": "Nov 27 2026, the owner: results should be what we determined was best. Photo test: 54 of 56 at 3-bit against 53 of 56 for its Q4_K_M, and it fits a 16 GB card whole (q27-speed: 15.2 GB at 32K).",
+      "files": [
+        {
+          "url": "https://huggingface.co/unsloth/Qwen3.6-27B-MTP-GGUF/resolve/5cb35eb3dcbf52dbce5f87dbc64df6aaffadcace/Qwen3.6-27B-UD-Q3_K_XL.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 14787986560,
+          "sha256": "661a031ced3e048eeb6d831f8dccaa2020dee480fdd15d9fc9f0fc588e0851f6"
+        },
+        {
+          "url": "https://huggingface.co/unsloth/Qwen3.6-27B-MTP-GGUF/resolve/5cb35eb3dcbf52dbce5f87dbc64df6aaffadcace/mmproj-F16.gguf",
+          "role": "mmproj",
+          "saveAs": "Qwen3.6-27B-mmproj-F16.gguf",
+          "verify": true,
+          "bytes": 927607360,
+          "sha256": "eacf610d1ee4bd5ed0197a0777dd8f4fceb8eefa27009067c7d496cb68fbde45"
+        }
+      ],
+      "use": {
+        "models": {
+          "eyes": "$model"
         }
       }
     },
@@ -275,7 +318,7 @@
       "jobs": ["small", "bob", "eyes", "scout", "painter", "ledger"],
       "name": "Qwen3.5 4B",
       "published": "2026-03-02",
-      "what": "A tiny brain that also sees pictures. Fits 4 to 6 GB cards.",
+      "what": "A tiny brain that also sees pictures. Fits 4 to 6 GB cards. Tried Nov 27 on photos of a real frac blender screen: it put 33 of 56 stage totals in the right spreadsheet column, the best of the small brains (Gemma 4 E4B, NVIDIA's Bolt E4B, MiniCPM-V 4.6 and LFM2.5-VL 3B read none, Qwen3.5 2B one), so it's Bob's pick for Seeing pictures on smaller cards.",
       "sizeGB": 3.4,
       "vramGB": 4,
       "params": 4,
@@ -283,6 +326,7 @@
       "commercial": true,
       "pick": "tiny",
       "trial": true,
+      "bobPick": ["eyes"],
       "files": [
         {
           "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
@@ -2331,6 +2375,42 @@
           "verify": true,
           "bytes": 559875776,
           "sha256": "6e0602540b342560e0ec62b182e8ea3bf54cc8e352b5e912f20cbb7a847cf23d"
+        }
+      ],
+      "use": {
+        "models": {
+          "small": "$model"
+        }
+      }
+    },
+    {
+      "id": "nemotron-dory-4b",
+      "family": "Nemotron",
+      "category": "chat",
+      "jobs": [
+        "small",
+        "bob",
+        "office",
+        "phone"
+      ],
+      "name": "Dory 1.0 4B (NVIDIA)",
+      "published": "2026-10-16",
+      "what": "NVIDIA's looped 4B: a middle block of layers runs twice per word, so it thinks harder than its size. Thinks before it answers, 256K in mind; no pictures. Tried Nov 27 on Bob's held-out jobs on a rented card: 39 of 65 passed (inbox 16 of 28, office 12 of 14, code 3 of 12, web 8 of 11), the best of the phone-sized brains (Gemma 4 E2B 10, Qwen3.5 2B 22).",
+      "sizeGB": 3.7,
+      "vramGB": 5,
+      "params": 4,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "thinks": true,
+      "phoneFit": "Fits an 8 GB phone; the best phone brain at Bob's jobs, but slower than Gemma 4 E2B (about 8 words a second on 4 processor cores in our test) and no pictures.",
+      "files": [
+        {
+          "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-GGUF/resolve/df53755cb8741843af8e019e088819fbef17e29b/NVIDIA-Nemotron-Labs-Dory1.0-4B-Q5_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 3673288864,
+          "sha256": "96080be49ffd67b916018b7bdef8c484762576fb52780e10ab98ac4978a660e0"
         }
       ],
       "use": {
@@ -4601,6 +4681,41 @@
       }
     },
     {
+      "id": "ternary-bonsai-2.5-27b",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["deep", "reviewer", "bob", "tinker", "office"],
+      "name": "Ternary Bonsai 2.5 27B (PrismML)",
+      "published": "2026-11-24",
+      "what": "Qwen 3.8 27B retrained by PrismML so every weight is -1, 0 or +1. All 27B of it fits in 7.7 GB, so it runs on a 10 to 12 GB card. Thinks before it answers, 256K in mind. Tried Nov 26 on Bob's held-out jobs on a rented card: 57 of 65 passed (inbox 23 of 28, office 14 of 14, code 12 of 12, web 8 of 11), against 49 for Qwen3.6 35B-A3B, about 69 tokens a second there.",
+      "sizeGB": 7.7,
+      "vramGB": 10,
+      "params": 27,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "community": {
+        "by": "PrismML",
+        "base": "Qwen 3.8 27B",
+        "baseBy": "Alibaba",
+        "kind": "ternary"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 7673194848,
+          "sha256": "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa"
+        }
+      ],
+      "use": {
+        "models": {
+          "reviewer": "$model"
+        }
+      }
+    },
+    {
       "id": "saluki-27b",
       "family": "Qwen",
       "category": "chat",
@@ -5524,7 +5639,8 @@
         "gemma4-e4b",
         "whisper-base-en",
         "kokoro-v1",
-        "nomic-embed-text"
+        "nomic-embed-text",
+        "qwen3.6-27b-q3"
       ],
       "slots": {
         "qwen3.6-35b-a3b": [
@@ -5545,8 +5661,7 @@
           "video"
         ],
         "gemma4-e4b": [
-          "small",
-          "eyes"
+          "small"
         ],
         "whisper-base-en": [
           "voice"
@@ -5556,13 +5671,17 @@
         ],
         "nomic-embed-text": [
           "embed"
+        ],
+        "qwen3.6-27b-q3": [
+          "eyes"
         ]
       },
       "notes": {
         "qwen3.6-35b-a3b": "the everyday, coding and deep-thinking brain in one, so chat and code never swap: only 3B of it works at a time, so it stays quick with part of it in RAM, and it keeps up to 256K in mind",
-        "gemma4-e4b": "the quick brain, and it sees pictures",
+        "gemma4-e4b": "the quick brain",
         "whisper-base-en": "hears you (English), on the processor",
-        "gemma4-26b": "Office and Deep thinking"
+        "gemma4-26b": "Office and Deep thinking",
+        "qwen3.6-27b-q3": "reads pictures and screens best of all we tested (54 of 56 values off real blender screens, Nov 27); it loads only for that job"
       },
       "times": "Pictures take about 10 seconds each, clips a few minutes.",
       "cardGB": 16
@@ -5579,13 +5698,13 @@
         "nomic-embed-text",
         "z-image-turbo-q5",
         "flux2-klein-4b",
-        "wan2.2-ti2v-5b-q4"
+        "wan2.2-ti2v-5b-q4",
+        "qwen3.5-4b"
       ],
       "slots": {
         "gemma4-e4b": [
           "bob",
-          "small",
-          "eyes"
+          "small"
         ],
         "whisper-base-en": [
           "voice"
@@ -5607,6 +5726,9 @@
         ],
         "qwen3.6-35b-a3b-q3": [
           "tinker"
+        ],
+        "qwen3.5-4b": [
+          "eyes"
         ]
       },
       "tick": [
@@ -5618,7 +5740,8 @@
         "z-image-turbo-q5": "a version of the painter made to fit your card",
         "flux2-klein-4b": "a small, quick editor: change a picture with words or keep a look from references",
         "wan2.2-ti2v-5b-q4": "slow on this card: keep clips to a few seconds",
-        "qwen3.6-35b-a3b-q3": "the coder, squeezed for your card; most of it sits in your RAM, so replies are slower"
+        "qwen3.6-35b-a3b-q3": "the coder, squeezed for your card; most of it sits in your RAM, so replies are slower",
+        "qwen3.5-4b": "sees pictures and reads screens best of the small brains (Nov 27: 33 of 56 values off real blender screens, where Gemma 4 E4B read none); it loads only for that job"
       },
       "times": "Rough guesses, not yet measured on an 8 GB card: about 30 seconds to a minute a picture, a minute or two an edit, 10 minutes or more a short clip. Bob puts his brain away while he paints, so chat waits until the picture is done.",
       "cardGB": 8
@@ -5769,13 +5892,13 @@
         "gemma4-e4b",
         "whisper-base-en",
         "kokoro-v1",
-        "nomic-embed-text"
+        "nomic-embed-text",
+        "qwen3.5-4b"
       ],
       "slots": {
         "gemma4-e4b": [
           "bob",
-          "small",
-          "eyes"
+          "small"
         ],
         "whisper-base-en": [
           "voice"
@@ -5785,11 +5908,15 @@
         ],
         "nomic-embed-text": [
           "embed"
+        ],
+        "qwen3.5-4b": [
+          "eyes"
         ]
       },
       "notes": {
         "gemma4-e4b": "chats, plans, researches and sees pictures, all on the processor",
-        "whisper-base-en": "hears you (English), on the processor"
+        "whisper-base-en": "hears you (English), on the processor",
+        "qwen3.5-4b": "sees pictures and reads screens best of the small brains (Nov 27: 33 of 56 values off real blender screens, where Gemma 4 E4B read none); it loads only for that job"
       },
       "times": "Without a graphics card Bob can talk, plan, research, read pictures and speak, but not paint or film.",
       "cardGB": 0
