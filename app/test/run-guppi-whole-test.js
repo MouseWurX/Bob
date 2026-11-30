@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { placedWhole, wholeVerdict, loadShape, fitPlaced, covers, wholeAtLoad, placeWholeArgs, dropMtpArgs, wholeFlags } from '../src/guppi-whole.js';
+import { placedWhole, wholeVerdict, loadShape, fitPlaced, covers, wholeAtLoad, placeWholeArgs, dropMtpArgs, wholeFlags, devicesFree } from '../src/guppi-whole.js';
 import { wholeFor, settingsFromCmd, cleanRow, kvSize, readLocal } from '../src/measured-db.js';
 import { startGuppiCalibrate } from '../src/guppi-calibrate.js';
 import { pcNow, readProfile, saveProfile, profileFor } from '../src/guppi-profile.js';
@@ -90,6 +90,22 @@ check('the log doesn\'t say: null', placedWhole('') === null && placedWhole('som
   check('the shipped table has the 27B on 16 GB measured whole, with its peak', q27.some((x) => /27B/i.test(x.brain.file)), `${q27.length} rows`);
 }
 
+
+// ---------- the card's free memory on any backend ----------
+{
+  const amd = 'ggml_vulkan: Found 1 Vulkan devices:\nAvailable devices:\n  Vulkan0: AMD Radeon RX 7800 XT (16368 MiB, 15210 MiB free)\n';
+  check('AMD or Intel through Vulkan: the engine\'s own list gives the free memory', devicesFree(amd)?.freeMiB === 15210 && devicesFree(amd).totalMiB === 16368 && /Radeon/.test(devicesFree(amd).name));
+  check('CUDA, ROCm, SYCL and Metal lines read the same; no card: null', devicesFree('  CUDA0: NVIDIA GeForce RTX 5070 Ti (16302 MiB, 15012 MiB free)')?.freeMiB === 15012 && devicesFree('  ROCm0: AMD Radeon PRO W7900 (49136 MiB, 48000 MiB free)')?.freeMiB === 48000 && devicesFree('  SYCL0: Intel Arc A770 (16225 MiB, 15800 MiB free)')?.freeMiB === 15800 && devicesFree('  Metal: Apple M3 Max (98304 MiB, 98304 MiB free)')?.freeMiB === 98304 && devicesFree('Available devices:\n') === null);
+  const d = fs.mkdtempSync(path.join(tmp, 'dev'));
+  const e = new LlamaCpp({ agentDir: d, dataDir: d, llamacpp: { models: {} } }); clearInterval(e.idleTimer);
+  e.cardReaders = { card: async () => null, devices: async () => amd };
+  check('no NVIDIA reading: the load asks the engine, so the check works on every card', (await e.cardFreeMiB()) === 15210);
+  e.cardReaders = { card: async () => ({ freeMB: 9000 }), devices: async () => amd };
+  check('NVIDIA\'s own reading first where there is one', (await e.cardFreeMiB()) === 9000);
+  e.cardReaders = { card: async () => null, devices: async () => 'error' };
+  check('neither: unknown, so only this PC\'s own calibration counts', (await e.cardFreeMiB()) === null);
+}
+
 // ---------- GUPPI calibrates this PC: the pair ----------
 const dense = path.join(tmp, 'Dense-27B-Q3_K_M.gguf');
 { const buf = Buffer.alloc(4096); await writeGgufFrom(dense, { kvs: [{ key: 'general.architecture', type: 8, value: 'qwen35' }, { key: 'qwen35.block_count', type: 4, value: 4 }, { key: 'qwen35.attention.key_length', type: 4, value: 128 }, { key: 'qwen35.attention.head_count_kv', type: 4, value: 4 }], tensors: [{ name: 'blk.0.ffn_up.weight', dims: [32, 16, 2], type: 0, bytes: buf.length, data: async () => buf }] }); }
@@ -158,6 +174,25 @@ const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new
   check('built-in graphics: no pair (the card is the computer\'s memory there)', !r.started?.steps.some((s) => s.id === 'whole'));
 }
 
+{
+  const lab = mkLab(); let cur = null;
+  const serve = lab.guppiFns.serve; lab.guppiFns.serve = async (o) => { const s = await serve(o); cur = s.url.slice(5); const stop = s.stop; return { ...s, stop() { cur = null; stop(); } }; };
+  lab.guppiFns.health = async () => null; lab.guppiFns.card = async () => null; // an AMD or Intel card: no NVIDIA tool
+  lab.guppiFns.devFree = async () => (cur === 'whole' ? 1300 : cur ? 3000 : 16000);
+  await startGuppiCalibrate(lab, { model: 'q27', osKey: 'linux' }); await wait(lab);
+  const b = readProfile(lab.cfg).brains.q27;
+  const wRow = readLocal(lab.cfg).find((x) => x.settings.place === 'whole');
+  check('a card NVIDIA\'s tool can\'t read: the engine\'s own reading measures the peak, kept in the profile and the table', b.whole?.peakMiB === 14700 && b.whole.minFreeMiB === 1300 && wRow?.result.cardPeakMiB === 14700, JSON.stringify(b.whole));
+}
+{
+  const lab = mkLab(); let cur = null;
+  const serve = lab.guppiFns.serve; lab.guppiFns.serve = async (o) => { const s = await serve(o); cur = s.url.slice(5); const stop = s.stop; return { ...s, stop() { cur = null; stop(); } }; };
+  lab.guppiFns.health = async () => null; lab.guppiFns.card = async () => null;
+  lab.guppiFns.devFree = async () => (cur === 'whole' ? 200 : cur ? 3000 : 16000);
+  await startGuppiCalibrate(lab, { model: 'q27', osKey: 'linux' }); await wait(lab);
+  check('and under 512 MB free there stops it the same as on NVIDIA', !readProfile(lab.cfg).brains.q27.whole && /^card/.test(readProfile(lab.cfg).brains.q27.rows.find((x) => x.id === 'whole')?.trip || ''));
+}
+
 // ---------- at load ----------
 {
   const d = fs.mkdtempSync(path.join(tmp, 'load'));
@@ -188,7 +223,7 @@ const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new
   check('the try uses Bob\'s chat memory size and type and his picture reader', f.ctx === 49152 && f.flags.includes('-ctk') && f.mmproj === 'eyes.gguf' && f.mtp === false, JSON.stringify(f));
   check('the setting is off by default and saved', /'guppiWholeTable'/.test(read('src/config.js')) && /guppiWholeTable: cfg\.guppiWholeTable === true/.test(read('src/server.js')) && /sswitch\('guppiWholeTable', settings\.guppiWholeTable === true/.test(read('public/cellar-engines.js')));
   const help = read('public/help-content.js');
-  check('Help: the setting, an FAQ and a glossary entry, with where it doesn\'t run', /set\('Whole on the card from GUPPI\\'s table'/.test(help) && /id: 'faq-guppi-whole'/.test(help) && /<dt>Every layer on the card \(whole\)<\/dt>/.test(help) && /NVIDIA/.test(help.slice(help.indexOf('faq-guppi-whole'))));
+  check('Help: the setting, an FAQ and a glossary entry, with where it doesn\'t run', /set\('Whole on the card from GUPPI\\'s table'/.test(help) && /id: 'faq-guppi-whole'/.test(help) && /<dt>Every layer on the card \(whole\)<\/dt>/.test(help) && /AMD and Intel through Vulkan/.test(help.slice(help.indexOf('faq-guppi-whole'))) && !/NVIDIA for now|NVIDIA cards for now/.test(help));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

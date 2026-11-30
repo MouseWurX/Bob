@@ -210,7 +210,8 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
   const fx = {
     serve: (o) => startServer({ exe, log, ...o }), chat: chatOnce, health: () => readHealth(), throttle: () => readThrottle(), card,
     ram: () => (eng.freeRam ? eng.freeRam() : os.freemem()) / MiB, shared: winShared, sharedOf: winSharedOf,
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)), watchMs: WATCH_MS, ...fxs
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)), watchMs: WATCH_MS,
+    devFree: async () => (eng.cardFreeMiB ? eng.cardFreeMiB() : null), ...fxs // the card's free memory from the engine itself (any backend)
   };
   const show = name || model;
   const steps = [['pc', 'Measure this PC: card, RAM, temperature'], ...tries.map((t) => [t.id, t.label]), ['save', 'Save this PC\'s profile for GUPPI']];
@@ -222,6 +223,9 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
     const pc = { ...pcNow(lab.cfg, { beNo, osKey }), gpu: h0?.gpu || '', cardMiB: h0?.totalMiB ?? before?.totalMB ?? null, idleC: h0?.tempC ?? null, idleSmMHz: h0?.smMHz ?? null, idleThrottle: (await Promise.resolve(fx.throttle?.()).catch(() => null))?.ids || null, freeRamMiB: Math.round(await fx.ram()) };
     log(`GUPPI calibrate: ${show}, ${JSON.stringify(pc)}, tries ${tries.map((t) => t.id).join(' ')}`);
     set('pc', 'done'); tick();
+    // Nov 30: a card the driver tool can't read (AMD, Intel, any Vulkan card): its free memory from the engine itself,
+    // before and during the pair of tries, so the card's peak use is measured on every backend
+    const base0 = Number.isFinite(h0?.freeMiB) ? h0.freeMiB : wf ? await Promise.resolve(fx.devFree()).catch(() => null) : null;
     const rows = [];
     let edge = false, hot = false, refText = null;
     let fitTargetMiB = 0, roomTries = 0, wddm = false, srvMem = '', ubCap = 0, spareMiB = 0;
@@ -273,6 +277,10 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
           readNs.push(Number(long.timings?.prompt_n) || 0); reads.push(Number(long.timings?.prompt_per_second) || 0); firsts.push(long.timings?.prompt_ms ? long.timings.prompt_ms / 1000 : 0); writes.push(Number(short.timings?.predicted_per_second) || 0);
           if (i === 0) { if (refText == null) refText = short.text; else row.sameWords = short.text === refText; }
         }
+        if (t.kind && !samples.some((x) => Number.isFinite(x.freeMiB))) {
+          const f = await Promise.resolve(fx.devFree()).catch(() => null);
+          if (Number.isFinite(f)) { samples.push({ freeMiB: f }); if (f < SPILL_MARGIN_MIB) { trip = `card: only ${Math.round(f)} MB left free on the card, under the ${SPILL_MARGIN_MIB} MB margin`; throw Object.assign(new Error('trip'), { trip: true }); } }
+        }
         Object.assign(row, { readTps: round1(median(reads)), tps: round1(median(writes)), firstWordS: round1(median(firsts)), readN: median(readNs) || null });
         if (!(row.tps > 0)) row.failed = 'It answered, but gave no speed.';
       } catch (e) {
@@ -280,7 +288,7 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
         if (!trip && !e.skip) row.failed = 'Didn\'t start: too much for this PC this way.';
       } finally { if (timer) clearInterval(timer); try { srvMem = srv?.memLog?.() || ''; } catch {} try { await srv?.stop(); } catch {} }
       if (t.kind === 'fit') row.whole = placedWhole(srvMem); // the fit put every layer on the card (no layers or tensors left in RAM)
-      if (t.kind) { row.kind = t.kind; row.ctx = t.ctx; if (Number.isFinite(h0?.freeMiB) && Number.isFinite(row.minFreeMiB ?? heatOf(samples).minFreeMiB)) row.peakMiB = Math.round(h0.freeMiB - (row.minFreeMiB ?? heatOf(samples).minFreeMiB)); }
+      if (t.kind) { row.kind = t.kind; row.ctx = t.ctx; if (Number.isFinite(base0) && Number.isFinite(heatOf(samples).minFreeMiB)) row.peakMiB = Math.round(base0 - heatOf(samples).minFreeMiB); }
       if (trip) row.trip = trip;
       Object.assign(row, heatOf(samples));
       // Nov 27, the laptop: the engine's own fit (its default 1 GB target) left only 266 MB free. Then the same try

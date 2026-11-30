@@ -12,8 +12,8 @@
 //      typical job at least 5% faster. Measured on this PC, so it works on any card the engine runs on.
 //   2. (off by default, "Whole on the card from GUPPI's table") the test-results table: the same brain file ran whole on
 //      the card somewhere, with the card's peak use measured, at this chat memory size or bigger and this chat memory
-//      type or a bigger one, and this card has that much free now plus the 512 MB margin. This needs the card's free
-//      memory read now (NVIDIA cards); elsewhere only this PC's own calibration counts.
+//      type or a bigger one, and this card has that much free now plus the 512 MB margin. The free memory comes from
+//      NVIDIA's tool, else the engine's own --list-devices (Vulkan for AMD and Intel, ROCm, SYCL, any backend).
 // A load that still runs out of card memory this way is loaded again at once with the fit, and GUPPI doesn't try every
 // layer on the card again for that brain at that chat memory size until the engine restarts.
 import { SPILL_MARGIN_MIB } from './conductor.js';
@@ -129,4 +129,17 @@ export function dropMtpArgs(args = []) {
   const res = [];
   for (let i = 0; i < out.length; i++) { if (['--spec-draft-n-max', '--spec-draft-n-min', '--draft-max', '--draft-min'].includes(out[i])) { i++; continue; } res.push(out[i]); }
   return res;
+}
+
+// The card's free memory from the engine itself, on any backend (Nov 30, the owner's rule: every Lamplight feature on
+// every backend): "llama-server --list-devices" loads each card library (CUDA, Vulkan for AMD and Intel, ROCm, SYCL,
+// Metal...) and prints "  Vulkan0: AMD Radeon ... (16368 MiB, 15210 MiB free)". The first graphics device is the one
+// the brain loads on. A Vulkan driver without the memory budget extension says its whole size is free; then a whole
+// load that doesn't fit falls back to the fit at once, as on any card. -> { name, totalMiB, freeMiB } or null
+export function devicesFree(out = '') {
+  for (const l of String(out || '').split(/\r?\n/)) {
+    const m = /^\s*((?:CUDA|Vulkan|ROCm|HIP|SYCL|Metal|MTL|MUSA|CANN|OpenCL)\d*)\s*:\s*(.*?)\s*\((\d+)\s*MiB,\s*(\d+)\s*MiB free\)/i.exec(l);
+    if (m) return { name: `${m[1]}: ${m[2]}`, totalMiB: Number(m[3]), freeMiB: Number(m[4]) };
+  }
+  return null;
 }

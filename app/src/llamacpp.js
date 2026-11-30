@@ -30,7 +30,7 @@ import { safeSpawn, fallBackIfBlocked, libDirEnv } from './engine-blocked.js'; /
 import { apuNeed, apuPlace, apuKeepBytes, nextStep, stepWords } from './apu-fit.js'; // Nov 12: brains on built-in graphics, sized honestly
 import { readThrottle, heatStep, READ_EVERY_MS as HEAT_EVERY_MS } from './guppi-heat.js'; // Nov 26 GUPPI adjusts for the card's throttling
 import { readAll as measuredReadAll, speedsFor as measuredSpeedsFor } from './measured-db.js'; // Nov 27 the test-results database
-import { wholeAtLoad, placeWholeArgs, dropMtpArgs } from './guppi-whole.js'; // Nov 30 every layer on the card when GUPPI measured it fits
+import { wholeAtLoad, placeWholeArgs, dropMtpArgs, devicesFree } from './guppi-whole.js'; // Nov 30 every layer on the card when GUPPI measured it fits
 import { profileFor as guppiProfileFor, pcNow as guppiPcNow, calibrateSpeeds as guppiCalSpeeds } from './guppi-profile.js'; // Nov 26 GUPPI calibrates this PC (Settings, Engine tuning)
 import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
@@ -2043,10 +2043,22 @@ export class LlamaCpp {
     }
     try { return wholeAtLoad({ args, prof, rows, file: gguf, pc, cardFreeMiB, bad: this.wholeBad?.[model] || 0, table }); } catch { return null; }
   }
-  // the card's free memory now in MiB, or null where it can't be read (tests never read the real card)
+  // the card's free memory now in MiB, or null where it can't be read (tests never read the real card): NVIDIA's own
+  // reading first, else the engine's (--list-devices: Vulkan for AMD and Intel, ROCm, SYCL, Metal, any backend)
   async cardFreeMiB() {
     const c = await (this.cardReaders?.card || this.main?.cardReaders?.card || (process.env.BOB_TEST ? async () => null : readCard))().catch(() => null);
-    return Number.isFinite(c?.freeMB) ? c.freeMB : null;
+    if (Number.isFinite(c?.freeMB)) return c.freeMB;
+    const list = this.cardReaders?.devices || (process.env.BOB_TEST ? async () => '' : () => this.listDevices());
+    const d = devicesFree(await Promise.resolve(list()).catch(() => ''));
+    return Number.isFinite(d?.freeMiB) ? d.freeMiB : null;
+  }
+  // the engine's own list of devices and their free memory (it loads the card libraries and exits)
+  listDevices() {
+    const exe = this.exePath();
+    return new Promise((resolve) => {
+      try { execFile(exe, ['--list-devices'], { timeout: 20000, windowsHide: true, env: libDirEnv(exe), cwd: path.dirname(exe) }, (_e, out, err) => resolve(`${out || ''}\n${err || ''}`)); }
+      catch { resolve(''); }
+    });
   }
   // the fit places it after all: and the MTP kept on only for a whole load comes off again
   wholeOffArgs(args) { return this.condWholeMtp ? dropMtpArgs(args) : args.slice(); }
