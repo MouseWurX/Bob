@@ -13,7 +13,7 @@ import { traced, traceNow, replyText } from './trace-log.js'; // Nov 16 Monitori
 import { Ledger, doneBefore, doneBeforeNote } from './handoff.js';
 import { expectFrom } from './verify.js';
 import { presetFor, presetGroups, LimitedGroups, presetBrain, presetPrompt } from './presets.js';
-import { groupsFor, allToolsOn, saysCant, groupOf } from './toolbox.js';
+import { groupsFor, allToolsOn, saysCant, groupOf, quickFollowUpsOn } from './toolbox.js';
 import { bigThinker, draftBrain, effortPrompt, cleanEffort } from './moot.js';
 import { modelFor, currentSession, CTX_CHOICES, brainDefaults, quickOnCpu, LONG_CODER } from './sessions.js';
 import { webOn, linkTurn, findLinks, refersToLink } from './web.js';
@@ -42,7 +42,7 @@ import { cantReason, markCant, settleCant } from './cant-retry.js';
 import { soloPrompt, lookOnly } from './solo-effort.js';
 import { factsFirstFor, readFirstAsk, readFirstOn, RECALL_NOTE, CHECK_NOTE, SEARCH_FIRST_NUDGE, UNCHECKED_CORRECTION, READ_FIRST_NUDGE, LOOK_FIRST_NUDGE, READ_FIRST_BOUNCE, LOOK_FIRST_BOUNCE, lookedUpWeb, webSourceRead, lookedLocal, saysUnchecked, factsRecord } from './facts-first.js';
 import { askTogether } from './together.js';
-import { callKey, realState, linkKey, NOW_IN_NOTE, staleHandErrors, meanwhileNear, claimsPcAction, CLAIM_CORRECTION, CLAIM_NUDGE, claimsObservation, OBSERVE_CORRECTION, OBSERVE_NUDGE, LINK_NUDGE, EMPTY_NUDGE, CANT_NUDGE, EMPTY_NOTE, DOING_TOOLS, isLook, ALT_ROUTE_DONE, ALT_ROUTE_NUDGE, quickHandBack } from './brain-words.js';
+import { callKey, realState, linkKey, NOW_IN_NOTE, staleHandErrors, meanwhileNear, noteAfterAsk, claimsPcAction, CLAIM_CORRECTION, CLAIM_NUDGE, claimsObservation, OBSERVE_CORRECTION, OBSERVE_NUDGE, LINK_NUDGE, EMPTY_NUDGE, CANT_NUDGE, EMPTY_NOTE, DOING_TOOLS, isLook, ALT_ROUTE_DONE, ALT_ROUTE_NUDGE, quickHandBack } from './brain-words.js';
 import { sidePick, apuRoom } from './brain-lanes.js';
 import { handOffPromise, HAND_OFF_LINE, HAND_OFF_LOG } from './hand-off-promise.js';
 import { switchFor } from './setup-offer.js';
@@ -332,6 +332,7 @@ export const runOnParts = {
       let tools = ctx.noTools || ctx.quiet ? [] : guestTools(job, this.withWatchTools(this.frontDeskTools(ctx.loaded), job)); // #57 stopgap: after repeats, answer
       // Max's plan step (solo-effort.js) only looks: the tools that change things wait for the jobs (lookOnly).
       if (job?.solo && job.soloPhase === 'plan') tools = tools.filter((t) => lookOnly(t?.function?.name, this.tools));
+      if (!job?.guest && !job?.side) this.keepSteady(sessionId, ctx.loaded); // Quick follow-ups in long chats (off unless switched on)
       // The big brain reads notes passed along to it at the start of each step, and its chat says so.
       if (!job?.side) this.readNotes(ctx, msgs);
       // 1.5.66: Bob's own one-more-go after a reply that missed. On Qwen3.6 (everyday chat answers without thinking)
@@ -456,7 +457,7 @@ export const runOnParts = {
         model = (await this.ensureModel(model, emit, signal, 'bob', { cpu, ctx: brainCtx, ...(beside ? { beside: true } : {}), cardChecked: true })) || model;
         this.setState('thinking', '', model);
         reply = await this.chatSafe({
-          model, messages: this.plainLoop ? [sys, ...meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')] : [steadySys, ...meanwhileNear(meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), turnNote), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')], tools, signal, cpu, think: thinkNow, ctx: brainCtx, ...(beside ? { beside: true } : {}),
+          model, messages: this.plainLoop ? [sys, ...meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')] : [steadySys, ...meanwhileNear((quickFollowUpsOn(this.cfg) ? noteAfterAsk : meanwhileNear)(loopView(staleHandErrors(msgs, turnStart), step), turnNote), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')], tools, signal, cpu, think: thinkNow, ctx: brainCtx, ...(beside ? { beside: true } : {}),
           ...(ctx.preset && ctx.preset.temperature !== null ? { temperature: ctx.preset.temperature } : {}), // a preset's own temperature
           ...(sessionId ? { chatId: sessionId } : {}), // Per-chat engine cache (chat-places.js, off unless switched on)
           onToken: (t) => { if (!ctx.quiet) emit({ type: 'token', text: t }); }
