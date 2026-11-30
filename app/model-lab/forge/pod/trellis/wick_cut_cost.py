@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""WickTrim: the 0-bit drift of every expert (what cutting it costs), in trl_run.py's drift unit, for wick_plan.py.
+
+  wick_cut_cost.py --weights src.gguf --hess hess/ --out cuts.tsv [--match REGEX]
+
+A cut is a 0-bit quant: the expert's weights become zero, so dW = -W and the Kronecker estimate is
+1/2 n tr(H_out W H_in W^T) / words read, with the expert's own H_in, H_out and routed rows n from hess_hf.py (the same
+formula trl_run.py uses for rounding error). It ignores the router sending the words elsewhere once the expert is gone,
+so it overstates the cost; wick_plan.py only uses it to rank experts within a layer and to price whole steps of cuts.
+cuts.tsv: tensor, expert, rows, 0-bit drift. 30 Nov 2026 (thread "Design Bob-shaped brains our own way")."""
+import argparse, json, os, re, sys
+
+import torch
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+
+
+def cut_drift(W, Hi, Ho, n, tokens):
+    """W [N, K], Hi [K, K], Ho [N, N] (float64 tensors), n routed rows: the drift of replacing W with zero"""
+    return 0.5 * float(n) * float(torch.trace(Ho @ W @ Hi @ W.T)) / tokens
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--weights", required=True); ap.add_argument("--hess", required=True); ap.add_argument("--out", required=True)
+    ap.add_argument("--match", default=r"_exps\.weight$")
+    a = ap.parse_args()
+    import gguf
+    from trl_run import load_weight
+    info = os.path.join(a.hess, "info.json")
+    tokens = (lambda d: d["chunks"] * d["ctx"])(json.load(open(info))) if os.path.exists(info) else 1
+    names = [t.name for t in gguf.GGUFReader(a.weights).tensors if len(t.shape) == 3 and re.search(a.match, t.name)]
+    if not names: raise SystemExit(f"wick_cut_cost: no expert tensors match {a.match!r}")
+    with open(a.out + ".part", "w") as f:
+        f.write("# tensor\texpert\trows\tzero_bit_drift\n")
+        for name in names:
+            p = os.path.join(a.hess, name + ".pt")
+            if not os.path.exists(p): raise SystemExit(f"wick_cut_cost: {name}: no {p} (hess_hf.py)")
+            h = torch.load(p)
+            if h.get("H_out") is None: raise SystemExit(f"wick_cut_cost: {name}: no H_out (hess_hf.py ran with --no-out)")
+            W = load_weight(a.weights, name).double()
+            for e in range(W.shape[0]):
+                d = cut_drift(W[e], h["H_in"][e].double(), h["H_out"][e].double(), h["n"][e], tokens)
+                f.write(f"{name}\t{e}\t{float(h['n'][e]):.0f}\t{d:.6g}\n")
+            print(f"wick_cut_cost: {name}: {W.shape[0]} experts", flush=True)
+    os.replace(a.out + ".part", a.out)
+
+
+if __name__ == "__main__":
+    main()

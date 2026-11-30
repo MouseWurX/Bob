@@ -51,12 +51,13 @@ def render(tok, chat):
                                                           **({"tool_calls": reply["tool_calls"]} if reply.get("tool_calls") else {})}])
     tools = chat.get("tools") or None
     full = tok.apply_chat_template(msgs, tools=tools, tokenize=False)
+    prefix = tok.apply_chat_template(msgs[:-1], tools=tools, tokenize=False, add_generation_prompt=True)
     # Bob's prompt and tool list (the part before the first request) is most of every chat (18-28K tokens in the dry
     # run) and nearly the same in each; hess_hf.py reads --ctx-token pieces on their own anyway, so it is kept apart
     # and only a share of it goes in (--head-share), not once per chat
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
     head = tok.apply_chat_template(msgs[:k], tools=tools, tokenize=False) if k else ""
-    return full, head
+    return full, head, prefix
 
 
 def render_server(url, chat):
@@ -80,11 +81,23 @@ def render_server(url, chat):
     full = p[:p.index(MARK)]
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
     head = ask(msgs[:k], gen=False) if k else ""
-    return full, head
+    return full, head, ask(msgs, gen=True)
 
 
-def split(full, head):
-    return (head, full[len(head):]) if head and full.startswith(head) else ("", full)
+def split(full, head, prefix=""):
+    """(head, chat text, where the brain's reply starts in the chat text or -1 if the template moved it)"""
+    h, t = (head, full[len(head):]) if head and full.startswith(head) else ("", full)
+    start = len(prefix) - len(h) if prefix and full.startswith(prefix) else -1
+    return h, t, start
+
+
+def chat_spans(t, start, chat):
+    """WickTrim (--spans-out): weight 0 on what the brain read, 1 on what it wrote, 0 on what the grammar forces
+    (wick_mask.py). A reply the template moved keeps weight 1 on the whole chat, as before."""
+    if start < 0: return [(0, len(t), 1.0)], 0, 0
+    import wick_mask
+    reply = chat.get("reply") or {}
+    return wick_mask.weights(t, start, len(t), reply.get("tool_calls"), chat.get("tools"))
 
 
 def main():
@@ -97,26 +110,32 @@ def main():
     ap.add_argument("--test-out", default=None, help="tool chats kept out of the calibration, for the KLD"); ap.add_argument("--test-every", type=int, default=5)
     ap.add_argument("--heal-check-out", default=None, help="another share of the tool chats kept out, for the heal's own checks (never the KLD text)")
     ap.add_argument("--server", default=None, help="llama-server serving the brain: its /apply-template writes any chat the HF template refuses")
+    ap.add_argument("--spans-out", default=None, help="WickTrim: weight spans over --out (wick_mask.py) for hess_hf.py --spans")
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
+    import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.tokenizer)
     n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
 
     docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""
+    span_of, mask_calls = {}, [0, 0, 0]  # chat text -> its spans; calls masked, calls kept whole, replies moved
     heads, head_list = set(), []
     for jid, c in chats_in([p for p in a.chats.split(",") if p]):
-        try: head, t = split(*render(tok, c))
+        try: head, t, start = split(*render(tok, c))
         except Exception as e:  # a chat the HF template can't write: the served brain's own template, else kept out (counted)
             first_err = first_err or f"{type(e).__name__}: {str(e)[:300]}"
             try:
                 if not a.server: raise
-                head, t = split(*render_server(a.server, c)); via_server += 1
+                head, t, start = split(*render_server(a.server, c)); via_server += 1
             except Exception as e2:
                 bad += 1; print(f"calib_text: {jid}: not written ({type(e).__name__}: {str(e)[:200]}; server: {str(e2)[:120]})", file=sys.stderr); continue
-        if a.no_head_once: t = head + t
+        if a.no_head_once: t = head + t; start = start + len(head) if start >= 0 else -1
         elif head and head not in heads: heads.add(head); head_list.append(head)
         if t in seen: continue
         seen.add(t); docs.append((jid, t, n_tok(t)))
+        if a.spans_out:
+            sp, f, m = chat_spans(t, start, c); span_of[t] = sp
+            mask_calls[0] += f; mask_calls[1] += m; mask_calls[2] += start < 0
     # every --test-every'th chat (by job) is kept out of the calibration as a tool-work test text for the KLD
     test_docs = []
     if a.test_out and a.test_every > 1:
@@ -167,8 +186,15 @@ def main():
             jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
         else: break
     open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
+    if a.spans_out:  # plain text weight 1, Bob's prompt and tool lists 0 (the brain only reads them), chats by their spans
+        out, at, heads_t = [], 0, {t for _, t, _ in head_docs}
+        for t in parts:
+            sp = span_of.get(t) or [(0, len(t), 0.0 if t in heads_t else 1.0)]
+            out += [[at + s, at + e, w] for s, e, w in sp]; at += len(t) + 2
+        json.dump({"chars": at - 2, "spans": out}, open(a.spans_out, "w"))
     rep = {"tokens": tool_t + plain_t, "tool_tokens": tool_t, "plain_tokens": plain_t, "tool_share": round(tool_t / max(1, tool_t + plain_t), 3),
            "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "heal_check_chats": len(heal_docs) if a.test_out and a.heal_check_out and a.test_every > 1 else 0, "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
+    if a.spans_out: rep.update(mask_calls_masked=mask_calls[0], mask_calls_kept_whole=mask_calls[1], mask_replies_moved=mask_calls[2])
     if rep["tool_share"] < a.tool_share - 0.05: rep["note"] = "not enough tool chats for the share asked: the rest is plain text"
     print("calib_text: " + json.dumps(rep), flush=True)
     if a.report: json.dump(rep, open(a.report, "w"), indent=1)

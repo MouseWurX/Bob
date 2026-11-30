@@ -216,6 +216,7 @@ def host_copies():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True); ap.add_argument("--text", required=True); ap.add_argument("--out", required=True)
+    ap.add_argument("--spans", default=None, help="WickTrim: weight spans over --text (calib_text.py --spans-out); H_out counts only weighted words")
     ap.add_argument("--chunks", type=int, default=64); ap.add_argument("--ctx", type=int, default=512)
     ap.add_argument("--devices", type=int, default=1); ap.add_argument("--gguf-arch", default=None)
     ap.add_argument("--match-gguf", default=None, help="find GGUF names by value in this file (see above)")
@@ -279,7 +280,15 @@ def main():
         if name in names:
             hooks.append(mod.register_forward_hook(fwd(name)))
             if not a.no_out: hooks.append(mod.register_full_backward_hook(bwd(name)))
-    ids = torch.tensor(tok(open(a.text, encoding="utf-8").read())["input_ids"])
+    text = open(a.text, encoding="utf-8").read()
+    if a.spans:  # WickTrim: each predicted word weighs by what the brain could get wrong there (wick_mask.py)
+        import wick_mask
+        enc = tok(text, return_offsets_mapping=True); ids = torch.tensor(enc["input_ids"])
+        sp = json.load(open(a.spans))["spans"]
+        wts = torch.tensor(wick_mask.token_weights(enc["offset_mapping"], [tuple(x) for x in sp]), dtype=torch.float32)
+        print(f"hess_hf: spans: {float((wts > 0).float().mean()) * 100:.1f}% of the words count", flush=True)
+    else:
+        ids = torch.tensor(tok(text)["input_ids"]); wts = None
     n = min(a.chunks, len(ids) // a.ctx)
     if n < 1: raise SystemExit(f"hess_hf: the text has {len(ids)} tokens, less than one chunk of {a.ctx}")
     dev0 = next(m.parameters()).device; t0 = time.time()
@@ -331,7 +340,12 @@ def main():
                         raise SystemExit(f"hess_hf: {len(bad)} chunks with non-finite odds: too many to leave out")
                     continue
                 with torch.no_grad(): y = torch.distributions.Categorical(logits=logits).sample()
-                loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), reduction="sum")
+                if wts is None:
+                    loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), reduction="sum")
+                else:  # the odds at position p are for word p+1: its weight; sqrt, as H_out sums squared gradients
+                    w = torch.ones(a.ctx); seg = wts[c * a.ctx + 1:(c + 1) * a.ctx + 1]; w[:len(seg)] = seg
+                    ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), reduction="none")
+                    loss = (ce * w.to(ce.device).sqrt()).sum()
                 loss.backward(); del loss, logits, e
             if c % 8 == 0 or c == n - 1: print(f"hess_hf: {tag}: chunk {c + 1}/{n} ({time.time() - t0:.0f} s)", flush=True)
 
