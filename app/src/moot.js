@@ -16,6 +16,11 @@ const soloOn = (cfg) => cfg?.soloEffort === true;
 // 1.5.12: Medium = one big brain thinks it through on the graphics card. No moot, no reviewer.
 export const EFFORTS = ['low', 'medium', 'high', 'extreme'];
 export const cleanEffort = (v) => (EFFORTS.includes(v) ? v : 'low');
+// 30 Nov 2026 (the owner: "disable magnus and maximus until we get it sorted ... do it elegantly"): Magnus and Maximus
+// are being tuned (the workflow search). Until "Magnus and Maximus" is switched on (Settings, How Bob works), a job
+// asked at either runs at Medius, which did best on Bob's jobs so far. The Lab turns them on for its own tests.
+export const bigEffortsOn = (cfg) => cfg?.bigEfforts === true;
+export const allowedEffort = (cfg, v) => { const e = cleanEffort(v); return ['high', 'extreme'].includes(e) && !bigEffortsOn(cfg) ? 'medium' : e; };
 export const careful = (job) => ['high', 'extreme'].includes(cleanEffort(job?.effort)) && !job?.solo; // a moot (reviewer checks); one-brain effort runs its own (solo-effort.js)
 export const bigThinker = (job) => cleanEffort(job?.effort) !== 'low'; // drafts on the big brain
 

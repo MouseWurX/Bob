@@ -73,6 +73,7 @@
     "test/run-solo-effort-test.js",
     "test/run-subagents-test.js",
     "test/run-workflow-test.js",
+    "test/run-effort-tuning-test.js",
     "test/run-effort-tools-test.js",
     "test/run-natural-tools-test.js",
     "test/run-hands-read-test.js",
