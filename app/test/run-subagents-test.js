@@ -91,7 +91,7 @@ check('without subagents the opening and result line are unchanged', !/subagent/
 {
   const bt = read('src/brain-turns.js'), ro = read('src/brain-run-on.js'), lc = read('src/llamacpp.js');
   check('wired in: Bob\'s loop runs each subagent on a fresh chat and drops its reading after', /const sub = subs \? async/.test(bt) && /const chat = subagentChat\(msgs\)/.test(bt) && /this\.runOn\(chat, text/.test(bt) && /forgetReading\?\.\(\)/.test(bt));
-  check('a subagent\'s reading is never saved as the chat\'s place, and its tools are trimmed', /sessionId && !job\?\.soloSub \? \{ chatId: sessionId \}/.test(ro) && /if \(job\?\.soloSub\) tools = tools\.filter\(\(t\) => subagentTool\(/.test(ro));
+  check('a subagent\'s reading is never saved as the chat\'s place, and its tools are trimmed', /sessionId && !job\?\.soloSub \? \{ chatId: sessionId \}/.test(ro) && /if \(job\?\.soloSub && !job\.soloKeepPrefix\) tools = tools\.filter\(\(t\) => subagentTool\(/.test(ro));
   check('the engine drops the reading only when nothing else is answering', /async forgetReading\(\) \{\s*if \(this\.role === BESIDE \|\| !this\.slotDir \|\| !this\.child \|\| this\.child\.exitCode !== null \|\| this\.active > 0\) return false;/.test(lc) && /slotAction\('erase'/.test(lc));
   check('Settings has the switch', /sswitch\('soloSubagents'/.test(read('public/cellar-pages.js')) && /dataset\.set === 'soloSubagents'/.test(read('public/cellar.js')) && /typeof b\.soloSubagents === 'boolean'/.test(read('src/server.js')));
 }

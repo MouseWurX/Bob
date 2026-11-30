@@ -11,6 +11,7 @@
 // A gate holds until his review says "Looks right." or SOLO_ROUNDS reviews have run; then he goes on and says plainly
 // what still isn't right. Reviews say "Improve it:", not "fix it" (the owner's word).
 import { cleanEffort } from './moot.js';
+import { turnCalls, endChecks, fixNote, bestDraft, pickTask, pickNumber, DRAFTS, DRAFT_WAYS, FIX_ROUNDS } from './workflow.js';
 
 export const SOLO_ROUNDS = 2; // reviews per gate at Max
 // The owner, 16 Nov: Maximus "doesnt need to be 4x longer or more, but it really probably should have the most checks,
@@ -34,6 +35,11 @@ export const soloEffortOn = (cfg) => cfg?.soloEffort === true;
 // calls), does its job with the usual tools and checks, and hands back a short report. Then its context is thrown
 // away and the engine forgets its reading (llamacpp.js forgetReading). The main conversation keeps only the reports.
 export const subagentsOn = (cfg) => soloEffortOn(cfg) && cfg?.soloSubagents === true;
+// Quick subagent switching (off unless switched on): the main chat's reading is parked on the drive and comes back after
+// each subagent, and subagents get the same tool list (blocked tools are turned away when called), so the instructions
+// and tools the engine already read are shared instead of read again. Unproven in our lab, as we have yet to test.
+export const subagentSwapOn = (cfg) => cfg?.subagentSwap === true;
+export const SUB_NOT = (name) => `(Not run: a subagent can't use ${name}. Say in your report what you needed it for.)`;
 export const REPORT_CHARS = 1500; // a subagent's report kept for the main conversation
 const EARLIER_CHARS = 6000, EARLIER_MSGS = 8, EARLIER_EACH = 1200;
 // Which jobs it applies to: the owner's own jobs. Side jobs and guests (Discord, Telegram) keep their usual way.
@@ -120,9 +126,17 @@ export const stepNote = (i, n, step, plan) => `Max effort, step ${i} of ${n}: ${
 // anyone, and can't hand work on, so it goes one level deep). It says what it needs in its report instead.
 export const SUBAGENT_NO = new Set(['remember', 'forget_topic', 'pass_note', 'discord_mod', 'ask_specialist', 'ask_user']);
 export const subagentTool = (name) => !SUBAGENT_NO.has(String(name || ''));
-export function subagentNote(i, n, step, plan, reports = []) {
+// board (workflow part I, the team): the short notes the subagents leave each other; null when that part is off.
+export const TEAM_NOTES = 10, NOTE_CHARS = 200;
+export function teamNotes(report) {
+  const out = [];
+  for (const m of String(report || '').matchAll(/note for the team:\s*(.+)/gi)) { const t = m[1].trim().slice(0, NOTE_CHARS); if (t) out.push(t); }
+  return out.slice(0, 2);
+}
+export function subagentNote(i, n, step, plan, reports = [], board = null) {
+  const team = board ? `\n\nThe team's notes board (short notes the subagents leave each other):\n${board.length ? board.map((b) => `- ${b}`).join('\n') : '(empty so far)'}\n\nYou work as a team: read the board first and act on any note meant for your job. If another job or the answer needs to know something, or something more needs doing that no job covers, add at most 2 lines at the very end, each starting with exactly "Note for the team:" (one that asks for work starts "Note for the team: Needs:"). No notes if there's nothing to say.` : '';
   const done = reports.length ? `\n\nWhat the earlier jobs reported (their own work is gone; this is all that is kept):\n${reports.map((r, k) => `Job ${k + 1}: ${String(r).slice(0, REPORT_CHARS)}`).join('\n\n')}` : '';
-  return `Max effort, you are a subagent: job ${i} of ${n}. Your job, and only this job: ${step}\n\nThe whole plan, for context (other subagents do the other jobs; don't do them):\n${String(plan).slice(-3000)}${done}\n\nDo your job completely, with your tools, and check that it worked. If a tool says no, or fails the same way twice, stop and report it. You can't save memories, message anyone, ask the user or hand work on: if you need something, say so in your report. Your tool calls and their results are thrown away when you finish, so end with a short report (under 150 words): what you did, the real result (worked, failed, or not checked), and every name, path, number or value the later jobs or the answer will need.`;
+  return `Max effort, you are a subagent: job ${i} of ${n}. Your job, and only this job: ${step}\n\nThe whole plan, for context (other subagents do the other jobs; don't do them):\n${String(plan).slice(-3000)}${done}\n\nDo your job completely, with your tools, and check that it worked. If a tool says no, or fails the same way twice, stop and report it. You can't save memories, message anyone, ask the user or hand work on: if you need something, say so in your report. Your tool calls and their results are thrown away when you finish, so end with a short report (under 150 words): what you did, the real result (worked, failed, or not checked), and every name, path, number or value the later jobs or the answer will need.${team}`;
 }
 // The chat a subagent starts with: the user's and Bob's own words from before this turn (no tool calls, no tool results,
 // no hidden notes, no reviews), newest kept, then this turn's ask. A copy: the main conversation is never changed.
@@ -214,6 +228,11 @@ export function soloMinutes(level, rounds) {
   }
   { const b = rounds.find((r) => r.kind === 'budget'); if (b) words.push(`out of time before job ${b.at}`); }
   if (rounds.some((r) => r.kind === 'noplan')) words.push('no step-by-step plan came, so one job');
+  if (rounds.some((r) => r.kind === 'direct')) words.push('done as one job, no plan');
+  { const t = rounds.filter((r) => r.kind === 'teamround').length; if (t) words.push(`${t} more ${t === 1 ? 'job' : 'jobs'} the team's notes asked for`); }
+  { const d = rounds.find((r) => r.kind === 'drafts'); if (d) words.push(`best of ${d.n} drafts (draft ${d.pick})`); }
+  const fx = rounds.find((r) => r.kind === 'faults');
+  if (fx) words.push(`${fx.fixed ? `${fx.fixed} fix ${fx.fixed === 1 ? 'round' : 'rounds'}` : 'checks found nothing'}${fx.bigger ? ', one on a bigger brain' : ''}`);
   if (rounds.some((r) => r.kind === 'card' && r.verdict === 'ok')) words.push('you said go ahead to the plan');
   const fell = rounds.find((r) => r.kind === 'fallback');
   if (fell) words.push(fell.reports ? 'the answer is the jobs\' own reports (the written answer left the result out)' : 'the answer is my last full version (the rewrite left the result out)');
@@ -221,7 +240,9 @@ export function soloMinutes(level, rounds) {
   const unhappy = [...rounds].reverse().find((r) => r.unhappy)?.unhappy || '';
   const endsOnImprove = rounds.filter((r) => r.kind !== 'fallback').at(-1)?.kind === 'improve';
   let end = '';
-  if (lastCheck && !endsOnImprove) end = 'Result: checked, nothing open.';
+  if (fx?.open?.length) end = `Result: the checks still find ${fx.open.length === 1 ? 'a problem' : `${fx.open.length} problems`}: ${fx.open.join(' ')}`;
+  else if (fx) end = 'Result: the checks find nothing open.';
+  else if (lastCheck && !endsOnImprove) end = 'Result: checked, nothing open.';
   else if (lastCheck) end = `Result: improved after ${level === 'high' ? 'one review' : `${SOLO_ROUNDS} reviews`}; not checked again.${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
   return `🛰 **${level === 'max' ? 'Maximus' : 'Magnus'}:** ${words.join(' · ') || 'nothing to check'}. ${end}`.trim();
 }
@@ -239,10 +260,13 @@ export const soloBrain = (cfg, { noTools = false } = {}) => (cfg?.models?.bob ? 
 // review here improves that reply, and the improved one is what's shown (the owner, 16 Nov: "robust, well reviewed").
 // sub(note, { left }): with Subagents on, runs one Max job as a subagent and resolves to { report, calls, ledger,
 // repeatStop }; null when they're off (each job then runs in the main conversation, as before).
-export async function soloRun(brain, level, { run, review, emit, signal, msgs, turnText, card = null, planShown = () => {}, forget = () => {}, sub = null }) {
+// wf (workflow.js, off unless set): the Maximus parts to run; null runs Maximus as it always has. canRun(): a tool that
+// runs code is on offer this turn (for the end-state checks).
+export async function soloRun(brain, level, { run, review, emit, signal, msgs, turnText, card = null, planShown = () => {}, forget = () => {}, sub = null, wf = null, canRun = () => false }) {
   const rounds = [];
   let subCalls = 0; // brain replies the subagents used (their own chats are gone, so they are counted here)
   const subLines = []; // what the subagents did, for the turn's record (their tool calls never reach msgs)
+  const subCallList = []; // the same, as calls, for the end-state checks (workflow.js endChecks)
   const jobReports = []; // what each Max job said at its end, in case the answer doesn't hold the result
   const start = msgs.length;
   const user = brain.cfg.userName || 'the user';
@@ -292,6 +316,67 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
     rounds.push({ kind: 'fallback', reports: !good });
   };
 
+  // A subagent's job done: count its replies, keep its record and its report.
+  const board = wf?.team && sub ? [] : null; // part I: the team's notes board
+  const tookSub = (r, n, of, what) => {
+    if (board) for (const t of teamNotes(r?.report)) if (board.length < TEAM_NOTES) board.push(`Job ${n}: ${t}`);
+    subCalls += Number(r?.calls) || 0;
+    if (r?.ledger) subLines.push(r.ledger);
+    if (Array.isArray(r?.toolCalls)) subCallList.push(...r.toolCalls);
+    if (r?.repeatStop) blocked = true;
+    const report = String(r?.report || '').trim().slice(0, REPORT_CHARS) || '(This job ended without a report.)';
+    jobReports.push(report);
+    keep(`Job ${n} of ${of} (${what}), the subagent's report: ${report}`, 'subagent');
+    rounds.push({ kind: 'step', n, sub: true });
+  };
+  const allCalls = () => [...subCallList, ...turnCalls(msgs, start)];
+  const faultsNow = (answer) => endChecks({ calls: allCalls(), answer, canRun: Boolean(canRun()) });
+  // D. Best of three: each draft is kept out of sight; the one with the fewest faults is shown, a short review breaks a tie.
+  const bestOf = async (did) => {
+    const drafts = [];
+    for (let k = 0; k < DRAFTS && !stopped(); k++) {
+      say(`\n\n_Draft ${k + 1} of ${DRAFTS}:_\n\n`);
+      const from = msgs.length;
+      await run(ANSWER_NOTE + DRAFT_WAYS[k] + did(), { phase: 'answer', noTools: true });
+      const m = [...msgs.slice(from)].reverse().find(shown);
+      if (m) { m.moot = 'draft'; drafts.push(String(m.content)); subCalls++; } // out of sight now, so counted here
+    }
+    if (stopped() || !drafts.length) return;
+    const counts = drafts.map((d) => faultsNow(d).length);
+    let pick = bestDraft(counts);
+    if (pick === null) {
+      const low = Math.min(...counts);
+      const tied = counts.map((c, i) => (c === low ? i : -1)).filter((i) => i >= 0);
+      reviews++;
+      const said = await review(pickTask(tied.map((i) => drafts[i]), turnText), { noTools: true });
+      const k = pickNumber(said, tied.length);
+      pick = tied[k >= 0 ? k : 0];
+    }
+    rounds.push({ kind: 'drafts', n: drafts.length, pick: pick + 1, faults: counts[pick] });
+    say(`\n\n---\n\n${drafts[pick]}`);
+    keep(drafts[pick], undefined);
+  };
+  // C, F, H. The end-state checks: a fault gets a fix round (C: one; F: up to FIX_ROUNDS more), then one on a bigger brain (H).
+  const fixLoop = async () => {
+    const tries = (wf.checks ? 1 : 0) + (wf.retry ? FIX_ROUNDS : 0);
+    let faults = faultsNow(lastSaid(start));
+    let fixed = 0;
+    for (let n = 1; n <= tries && faults.length && !stopped(); n++) {
+      say('\n\n---\n**Fixing what the checks found:**\n\n');
+      await go(fixNote(faults, ledger()), { phase: 'do' });
+      fixed++;
+      faults = faultsNow(lastSaid(start));
+    }
+    let bigger = false;
+    if (faults.length && wf.escalate && wf.escalateTo && !stopped()) {
+      say('\n\n---\n**A bigger brain takes a look:**\n\n');
+      await go(fixNote(faults, ledger()), { phase: 'do', model: wf.escalateTo });
+      bigger = true;
+      faults = faultsNow(lastSaid(start));
+    }
+    rounds.push({ kind: 'faults', fixed, bigger, open: faults });
+  };
+
   if (level === 'high') {
     await run(null, {}); // the job itself: thinking to plan, not on the doing steps
     if (stopped() || !lastSaid(start)) return { rounds, minutes: '' };
@@ -299,90 +384,108 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
     if (res.v !== 'ok' && !stopped()) await improve(res.text, true);
     await finish(start);
   } else {
-    // 1. The plan (tools for looking only), made a real plan, then its gate.
-    say('**Plan:**\n\n');
+    // 1. The plan (tools for looking only), made a real plan, then its gate. A workflow without the plan part does the
+    // ask as one job (by a subagent, with that part on).
     let from = msgs.length;
-    await run(PLAN_NOTE, { phase: 'plan' });
-    let plan = lastSaid(from);
-    if (!stopped() && planSteps(plan).length < 1) {
-      say('\n\n_That isn\'t a step-by-step plan yet. Planning again:_\n\n');
-      from = msgs.length;
-      await run(PLAN_AGAIN, { phase: 'plan' });
-      const again = lastSaid(from);
-      if (planSteps(again).length >= 1) plan = again;
-    }
-    let list = planSteps(plan);
-    if (stopped()) return { rounds, minutes: '' };
-    if (list.length < 1) {
-      // No plan came: the tries leave the chat (they were the answer in disguise), and the ask runs as one job.
-      msgs.splice(msgs.map((m) => m.role).lastIndexOf('user') + 1);
-      forget();
-      say('\n\n_No step-by-step plan came out, so I\'m doing this as one job and checking it twice._\n\n');
-      rounds.push({ kind: 'noplan' });
-      await go(DIRECT_NOTE, { phase: 'do' });
-      const said = lastSaid(start);
-      if (said) jobReports.push(said);
+    let plan = '';
+    if (wf && !wf.plan) {
+      rounds.push({ kind: 'direct' });
+      if (sub) {
+        const r = await sub(subagentNote(1, 1, String(turnText || '').slice(0, 400), `1. ${String(turnText || '').slice(0, 400)}`, []), { left: Math.max(2, left()), ...(wf.narrow ? { narrow: turnText } : {}) });
+        tookSub(r, 1, 1, 'the ask');
+      } else {
+        await go(DIRECT_NOTE, { phase: 'do' });
+        const said = lastSaid(start);
+        if (said) jobReports.push(said);
+      }
     } else {
-      // A one-step plan is the ask itself: nothing to check in how it splits, so it goes straight on (the 16 Nov
-      // rerun: 17 needless steps). The answer still gets its full review.
-      for (let n = 1; n <= SOLO_ROUNDS && !stopped() && list.length > 1; n++) {
-        say(`\n\n---\n**Checking the plan${n > 1 ? ' (again)' : ''}:**\n\n`);
-        reviews++;
-        const text = await review(planGateTask(plan), { noTools: true });
-        keep(`My own plan check: ${text}`, 'check');
-        const v = soloVerdict(text);
-        rounds.push({ kind: 'gate', n, verdict: v, ...(v !== 'ok' && n === SOLO_ROUNDS ? { planOpen: true } : {}) });
-        if (v === 'ok') break;
-        if (n === SOLO_ROUNDS) { say(`\n\n_The plan still has open points after ${SOLO_ROUNDS} checks (above). Going ahead with it._`); break; }
-        say('\n\n---\n**Improving the plan:**\n\n');
+      say('**Plan:**\n\n');
+      await run(PLAN_NOTE, { phase: 'plan' });
+      plan = lastSaid(from);
+      if (!stopped() && planSteps(plan).length < 1) {
+        say('\n\n_That isn\'t a step-by-step plan yet. Planning again:_\n\n');
         from = msgs.length;
-        await run(replanNote(text), { phase: 'plan' });
-        const better = lastSaid(from);
-        if (planSteps(better).length >= 1) plan = better;
+        await run(PLAN_AGAIN, { phase: 'plan' });
+        const again = lastSaid(from);
+        if (planSteps(again).length >= 1) plan = again;
       }
-      list = planSteps(plan);
-      // "Plan before big jobs" on: the checked plan goes on the plan card, and nothing starts before Go ahead.
-      if (card && !stopped()) {
-        let answer = null;
-        for (let n = 1; n <= 3 && !stopped(); n++) {
-          answer = await card(list);
-          rounds.push({ kind: 'card', verdict: answer?.go ? 'ok' : answer?.change ? 'change' : 'no' });
-          if (!answer?.change || n === 3) break;
-          say('\n\n---\n**Changing the plan:**\n\n');
+      let list = planSteps(plan);
+      if (stopped()) return { rounds, minutes: '' };
+      if (list.length < 1) {
+        // No plan came: the tries leave the chat (they were the answer in disguise), and the ask runs as one job.
+        msgs.splice(msgs.map((m) => m.role).lastIndexOf('user') + 1);
+        forget();
+        say('\n\n_No step-by-step plan came out, so I\'m doing this as one job and checking it twice._\n\n');
+        rounds.push({ kind: 'noplan' });
+        await go(DIRECT_NOTE, { phase: 'do' });
+        const said = lastSaid(start);
+        if (said) jobReports.push(said);
+      } else {
+        // A one-step plan is the ask itself: nothing to check in how it splits, so it goes straight on (the 16 Nov
+        // rerun: 17 needless steps). The answer still gets its full review.
+        for (let n = 1; n <= SOLO_ROUNDS && !stopped() && list.length > 1; n++) {
+          say(`\n\n---\n**Checking the plan${n > 1 ? ' (again)' : ''}:**\n\n`);
+          reviews++;
+          const text = await review(planGateTask(plan), { noTools: true });
+          keep(`My own plan check: ${text}`, 'check');
+          const v = soloVerdict(text);
+          rounds.push({ kind: 'gate', n, verdict: v, ...(v !== 'ok' && n === SOLO_ROUNDS ? { planOpen: true } : {}) });
+          if (v === 'ok') break;
+          if (n === SOLO_ROUNDS) { say(`\n\n_The plan still has open points after ${SOLO_ROUNDS} checks (above). Going ahead with it._`); break; }
+          say('\n\n---\n**Improving the plan:**\n\n');
           from = msgs.length;
-          await run(userChangeNote(answer.change, user), { phase: 'plan' });
-          const changed = lastSaid(from);
-          if (planSteps(changed).length >= 1) { plan = changed; list = planSteps(plan); }
+          await run(replanNote(text), { phase: 'plan' });
+          const better = lastSaid(from);
+          if (planSteps(better).length >= 1) plan = better;
         }
-        if (!answer?.go) {
-          if (!stopped()) { const t = 'Okay, I haven\'t started any of it. What would you like instead?'; say(`\n\n${t}`); keep(t, undefined); }
-          return { rounds, minutes: '' };
+        list = planSteps(plan);
+        // "Plan before big jobs" on: the checked plan goes on the plan card, and nothing starts before Go ahead.
+        if (card && !stopped()) {
+          let answer = null;
+          for (let n = 1; n <= 3 && !stopped(); n++) {
+            answer = await card(list);
+            rounds.push({ kind: 'card', verdict: answer?.go ? 'ok' : answer?.change ? 'change' : 'no' });
+            if (!answer?.change || n === 3) break;
+            say('\n\n---\n**Changing the plan:**\n\n');
+            from = msgs.length;
+            await run(userChangeNote(answer.change, user), { phase: 'plan' });
+            const changed = lastSaid(from);
+            if (planSteps(changed).length >= 1) { plan = changed; list = planSteps(plan); }
+          }
+          if (!answer?.go) {
+            if (!stopped()) { const t = 'Okay, I haven\'t started any of it. What would you like instead?'; say(`\n\n${t}`); keep(t, undefined); }
+            return { rounds, minutes: '' };
+          }
+          planShown();
         }
-        planShown();
-      }
-      // 2. Each step as its own full job.
-      for (let i = 0; i < list.length && !stopped(); i++) {
-        if (i > 0 && left() <= ANSWER_RESERVE) { say(`\n\n_That's my time for this job, so I'm stopping before job ${i + 1} and finishing with what's done._`); rounds.push({ kind: 'budget', at: i + 1 }); break; }
-        say(`\n\n---\n**Job ${i + 1} of ${list.length}:** ${list[i]}\n\n`);
-        let r;
-        if (sub) {
-          // A subagent: its own fresh chat, one at a time. Only its short report comes back.
-          r = await sub(subagentNote(i + 1, list.length, list[i], plan, jobReports), { left: Math.max(2, left()), ...(blocked ? { noTools: true } : {}) });
-          subCalls += Number(r?.calls) || 0;
-          if (r?.ledger) subLines.push(r.ledger);
-          if (r?.repeatStop) blocked = true;
-          const report = String(r?.report || '').trim().slice(0, REPORT_CHARS) || '(This job ended without a report.)';
-          jobReports.push(report);
-          keep(`Job ${i + 1} of ${list.length} (${list[i]}), the subagent's report: ${report}`, 'subagent');
-          rounds.push({ kind: 'step', n: i + 1, sub: true });
-        } else {
-          const before = msgs.length;
-          r = await go(stepNote(i + 1, list.length, list[i], plan), { phase: 'do' });
-          { const said = lastSaid(before); if (said) jobReports.push(said); }
-          rounds.push({ kind: 'step', n: i + 1 });
+        // 2. Each step as its own full job.
+        for (let i = 0; i < list.length && !stopped(); i++) {
+          if (i > 0 && left() <= ANSWER_RESERVE) { say(`\n\n_That's my time for this job, so I'm stopping before job ${i + 1} and finishing with what's done._`); rounds.push({ kind: 'budget', at: i + 1 }); break; }
+          say(`\n\n---\n**Job ${i + 1} of ${list.length}:** ${list[i]}\n\n`);
+          let r;
+          const narrow = wf?.narrow ? { narrow: list[i] } : {};
+          if (sub) {
+            // A subagent: its own fresh chat, one at a time. Only its short report comes back.
+            r = await sub(subagentNote(i + 1, list.length, list[i], plan, jobReports, board), { left: Math.max(2, left()), ...(blocked ? { noTools: true } : {}), ...narrow });
+            tookSub(r, i + 1, list.length, list[i]);
+          } else {
+            const before = msgs.length;
+            r = await go(stepNote(i + 1, list.length, list[i], plan), { phase: 'do', ...narrow });
+            { const said = lastSaid(before); if (said) jobReports.push(said); }
+            rounds.push({ kind: 'step', n: i + 1 });
+          }
+          // The repeat guard counts across all the small jobs (Bob's loop shares it). Once it stops one, the rest wait.
+          if (r?.repeatStop && i < list.length - 1) { say(`\n\n_The same call kept coming back, so I stopped before job ${i + 2}._`); rounds.push({ kind: 'stopped', at: i + 2 }); break; }
         }
-        // The repeat guard counts across all the small jobs (Bob's loop shares it). Once it stops one, the rest wait.
-        if (r?.repeatStop && i < list.length - 1) { say(`\n\n_The same call kept coming back, so I stopped before job ${i + 2}._`); rounds.push({ kind: 'stopped', at: i + 2 }); break; }
+        // Part I: after the circle, one more round for the work the notes asked for (at most 3 jobs, one round only).
+        const needs = board ? board.filter((b) => /:\s*needs:/i.test(b)).map((b) => b.replace(/^[^:]*:\s*needs:\s*/i, '')).slice(0, 3) : [];
+        for (let k = 0; k < needs.length && !stopped() && !blocked; k++) {
+          if (left() <= ANSWER_RESERVE) { rounds.push({ kind: 'budget', at: list.length + k + 1 }); break; }
+          say(`\n\n---\n**The team's notes asked for more (${k + 1} of ${needs.length}):** ${needs[k]}\n\n`);
+          const r = await sub(subagentNote(list.length + k + 1, list.length + needs.length, needs[k], plan, jobReports, board), { left: Math.max(2, left()), ...(wf.narrow ? { narrow: needs[k] } : {}) });
+          tookSub(r, list.length + k + 1, list.length + needs.length, needs[k]);
+          rounds.push({ kind: 'teamround', n: k + 1 });
+        }
       }
     }
     // 3. The answer, written for the user, then the gate on the whole: each review reads that answer, and each round of
@@ -391,9 +494,12 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
       say('\n\n---\n');
       const answerFrom = msgs.length;
       const did = () => doneNote(ledger());
-      await run(ANSWER_NOTE + did(), { phase: 'answer', noTools: true });
-      if (!stopped() && weakAnswer(lastSaid(answerFrom))) await run(ANSWER_AGAIN + did(), { phase: 'answer', noTools: true });
-      for (let n = 1; n <= SOLO_ROUNDS && !stopped(); n++) {
+      if (wf?.bestOf) await bestOf(did);
+      else {
+        await run(ANSWER_NOTE + did(), { phase: 'answer', noTools: true });
+        if (!stopped() && weakAnswer(lastSaid(answerFrom))) await run(ANSWER_AGAIN + did(), { phase: 'answer', noTools: true });
+      }
+      for (let n = 1; n <= SOLO_ROUNDS && !stopped() && (!wf || wf.review); n++) {
         // The first review always runs; a second one only after the first found something and it was improved, and
         // only while there's time for it.
         if (n > 1 && left() < REVIEW_STEPS + 2) break;
@@ -401,6 +507,7 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
         if (res.v === 'ok') break;
         if (!stopped()) await improve(res.text, n === SOLO_ROUNDS || left() < REVIEW_STEPS + 4);
       }
+      if (wf && (wf.checks || wf.retry || wf.escalate)) await fixLoop();
       await finish(answerFrom);
     }
   }

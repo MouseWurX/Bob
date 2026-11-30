@@ -12,7 +12,8 @@ import { SLEEPY_SESSION, sleepyAfterReply } from '../public/sleepy.js';
 import { cleanPersonality } from '../public/personality.js';
 import path from 'node:path';
 import { careful, mootOpening, runMoot } from './moot.js';
-import { soloJob, soloLevel, soloOpening, soloRun, soloBrain, mailEffort, MAIL_BULK_NOTE, subagentsOn, subagentChat, soloLedger } from './solo-effort.js';
+import { soloJob, soloLevel, soloOpening, soloRun, soloBrain, mailEffort, MAIL_BULK_NOTE, subagentsOn, subagentChat, soloLedger, subagentSwapOn } from './solo-effort.js';
+import { workflowFor, workflowName, turnCalls } from './workflow.js';
 import { planOn, showPlan } from './plan.js';
 import { pickAnswer } from './clean-answer.js';
 import { markReplaced, correctionStep } from './honesty-score.js';
@@ -202,16 +203,21 @@ export const turnParts = {
       const solo = ['picture', 'video'].includes(job?.kind) ? null : soloLevel(this.cfg, job); // nothing to read over in a picture
       if (careful(job)) emit({ type: 'announce', text: mootOpening(this.cfg, job.effort, base) });
       if (solo) {
-        const subs = solo === 'max' && subagentsOn(this.cfg);
+        // Workflow parts (workflow.js, off unless set): at Maximus, only the parts the setting names run.
+        const wf = workflowFor(this.cfg, solo);
+        if (wf) this.log('effort', `Maximus workflow: ${workflowName(wf)}`);
+        const subs = solo === 'max' && (wf ? wf.subagents : subagentsOn(this.cfg));
         emit({ type: 'announce', text: soloOpening(solo, { subagents: subs }) });
         let ran = false;
         // The repeat guard's count is shared by every part of the job (the distill test: a refused write was tried again in 3 small jobs).
         Object.defineProperty(job, 'soloSeen', { value: new Map(), configurable: true, enumerable: false, writable: true });
         Object.defineProperty(job, 'soloLedger', { value: null, configurable: true, enumerable: false, writable: true }); // each part's record carries the earlier parts' (brain-run-on.js)
-        const run = async (note, { phase = null, noTools = false, left = null } = {}) => {
-          Object.assign(job, { soloStep: note || '', soloAgain: ran, soloPhase: phase, soloNoTools: noTools, soloLeft: left });
+        // narrow: this part loads the tool groups its own words call for (workflow part G); model: another brain does this
+        // part (part H, a bigger brain for the last fix round).
+        const run = async (note, { phase = null, noTools = false, left = null, narrow = '', model = '' } = {}) => {
+          Object.assign(job, { soloStep: note || '', soloAgain: ran, soloPhase: phase, soloNoTools: noTools, soloLeft: left, soloNarrow: narrow, soloModel: model });
           try { await this.runOn(msgs, text, keep, signal, ran ? [] : pics, job, sessionId, out); return { repeatStop: Boolean(out.ctx?.repeatStop) }; }
-          finally { ran = true; Object.assign(job, { soloStep: '', soloAgain: false, soloPhase: null, soloNoTools: false, soloLeft: null }); }
+          finally { ran = true; Object.assign(job, { soloStep: '', soloAgain: false, soloPhase: null, soloNoTools: false, soloLeft: null, soloNarrow: '', soloModel: '' }); }
         };
         const review = (task, o = {}) => this.runHat('reviewer', task, out.ctx, soloBrain(this.cfg, o));
         // "Plan before big jobs" on (plan.js): Max's checked plan goes on the same plan card, and the jobs after Go ahead
@@ -230,24 +236,30 @@ export const turnParts = {
         // Subagents (solo-effort.js, off unless switched on): a Max job runs on a fresh copy of the chat that holds only the
         // words, never old tool calls, plus its brief. The copy is thrown away after; only the report reaches msgs. Then
         // the engine forgets the subagent's reading (llamacpp.js forgetReading), so the main chat's reading comes back.
-        const sub = subs ? async (note, { left = null, noTools = false } = {}) => {
+        const sub = subs ? async (note, { left = null, noTools = false, narrow = '' } = {}) => {
           const chat = subagentChat(msgs);
           const from = chat.length;
           const subOut = {};
-          Object.assign(job, { soloStep: note, soloAgain: true, soloPhase: 'do', soloNoTools: noTools, soloLeft: left, soloSub: true });
+          const swap = subagentSwapOn(this.cfg);
+          // Quick switching: the main chat's reading is parked first, and comes back after instead of being read again.
+          let parked = null;
+          if (swap) { try { parked = await this.engine?.parkReading?.(); } catch (e) { this.log('effort', `the main chat's reading wasn't parked (${e.message})`); } }
+          Object.assign(job, { soloStep: note, soloAgain: true, soloPhase: 'do', soloNoTools: noTools, soloLeft: left, soloSub: true, soloNarrow: narrow, soloKeepPrefix: swap });
           this.log('effort', `subagent starts: ${from} messages of chat, no old tool calls`);
           try { await this.runOn(chat, text, keep, signal, [], job, sessionId, subOut); }
           finally {
-            Object.assign(job, { soloStep: '', soloAgain: false, soloPhase: null, soloNoTools: false, soloLeft: null, soloSub: false });
-            try { await this.engine?.forgetReading?.(); } catch (e) { this.log('effort', `the subagent's reading wasn't dropped (${e.message})`); }
+            Object.assign(job, { soloStep: '', soloAgain: false, soloPhase: null, soloNoTools: false, soloLeft: null, soloSub: false, soloNarrow: '', soloKeepPrefix: false });
+            if (parked?.ok) { try { const back = await this.engine?.restoreReading?.(); this.log('effort', `switch back: ${back?.ok ? `${back.ms} ms` : 'read again'}`); } catch (e) { this.log('effort', `the main chat's reading didn't come back (${e.message})`); } }
+            else { try { await this.engine?.forgetReading?.(); } catch (e) { this.log('effort', `the subagent's reading wasn't dropped (${e.message})`); } }
           }
           const added = chat.slice(from);
           const report = [...added].reverse().find((m) => m.role === 'assistant' && !m.tool_calls?.length && String(m.content || '').trim())?.content || '';
           const calls = added.filter((m) => m.role === 'assistant').length;
           this.log('effort', `subagent done: ${calls} brain replies, a ${String(report).length}-character report kept, the rest dropped`);
-          return { report, calls, ledger: soloLedger(chat, from), repeatStop: Boolean(subOut.ctx?.repeatStop) };
+          return { report, calls, ledger: soloLedger(chat, from), toolCalls: turnCalls(chat, from), repeatStop: Boolean(subOut.ctx?.repeatStop) };
         } : null;
-        mooted = await soloRun(this, solo, { run, review, emit: keep, signal, msgs, turnText: text, card, planShown, forget, sub });
+        mooted = await soloRun(this, solo, { run, review, emit: keep, signal, msgs, turnText: text, card, planShown, forget, sub, wf,
+          canRun: () => ['run_command', 'run_recipe', 'run_in_sandbox'].some((n) => { try { return Boolean(this.usable?.(n)); } catch { return false; } }) });
       }
       else {
         const bulkNote = mail?.bulk ? MAIL_BULK_NOTE.replace('{{USER}}', this.cfg.userName || 'the user') : '';

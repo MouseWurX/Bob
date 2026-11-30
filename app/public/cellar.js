@@ -1543,6 +1543,20 @@ export function createCellar({ popOut = null } = {}) {
       if (el.dataset.set === 'toolSets') { const r = await api('/api/settings', { toolSets: el.checked }); settings.toolSets = r.toolSets; el.checked = r.toolSets; return; }
       if (el.dataset.set === 'soloEffort') { const r = await api('/api/settings', { soloEffort: el.checked }); settings.soloEffort = r.soloEffort; el.checked = r.soloEffort; window.dispatchEvent(new CustomEvent('bob-solo-effort', { detail: r.soloEffort })); return; }
       if (el.dataset.set === 'soloSubagents') { const r = await api('/api/settings', { soloSubagents: el.checked }); settings.soloSubagents = r.soloSubagents; el.checked = r.soloSubagents; flash(el, r.soloSubagents ? (settings.soloEffort ? 'On. At Maximus each job goes to a subagent with a fresh memory.' : 'On. It works once Effort on one brain is on too.') : 'Off. Maximus does each job in the main chat.'); return; }
+      // Pick Maximus's parts (src/workflow.js): the switch and its ticks send the whole set; off sends none.
+      if (el.dataset.set === 'workflowOn' || el.dataset.wf) {
+        const on = dlg.querySelector('[data-set="workflowOn"]')?.checked === true;
+        const box = dlg.querySelector('.wf-parts');
+        const first = on && !settings.workflow; // first time on: start from Maximus as it is today
+        const parts = Object.fromEntries([...dlg.querySelectorAll('[data-wf]')].map((b) => [b.dataset.wf, first ? ['plan', 'review'].includes(b.dataset.wf) || (b.dataset.wf === 'subagents' && settings.soloSubagents === true) : b.checked]));
+        const r = await api('/api/settings', { workflow: on ? { on: true, ...parts } : null });
+        settings.workflow = r.workflow;
+        if (box) box.hidden = !r.workflow;
+        for (const b of dlg.querySelectorAll('[data-wf]')) b.checked = r.workflow?.[b.dataset.wf] === true;
+        if (el.dataset.set) flash(el, r.workflow ? (settings.soloEffort ? 'On. Maximus runs only the parts ticked.' : 'On. It works once Effort on one brain is on too.') : 'Off. Maximus works as it always has.');
+        return;
+      }
+      if (el.dataset.set === 'subagentSwap') { const r = await api('/api/settings', { subagentSwap: el.checked }); settings.subagentSwap = r.subagentSwap; el.checked = r.subagentSwap; flash(el, r.subagentSwap ? 'On. The main chat waits on your drive while a subagent works.' : 'Off. The main chat is read again after each subagent.'); return; }
       if (el.dataset.set === 'stepThinking') { const r = await api('/api/settings', { stepThinking: el.checked }); settings.stepThinking = r.stepThinking; el.checked = r.stepThinking; return; }
       if (el.dataset.set === 'toolHelp') { const r = await api('/api/settings', { toolHelp: el.checked }); settings.toolHelp = r.toolHelp; el.checked = r.toolHelp; return; }
       if (el.dataset.set === 'toolLearning') { const r = await api('/api/settings', { toolLearning: el.checked }); settings.toolLearning = r.toolLearning; el.checked = r.toolLearning; draw(); flash(dlg.querySelector('[data-set="toolLearning"]') || dlg, r.toolLearning ? 'On. Bob learns from what works and what fails.' : 'Off. Bob keeps what he learned but stops using it.'); return; }

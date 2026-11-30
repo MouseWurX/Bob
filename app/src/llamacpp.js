@@ -905,6 +905,44 @@ export class LlamaCpp {
     finally { this.active--; }
   }
 
+  // Quick subagent switching (solo-effort.js subagentSwap, off unless switched on; the owner, 30 Nov: "switch the contexts
+  // without losing a bunch of memory"). Before a subagent, the main chat's reading is parked in a file in the engine's
+  // slot folder (the drive, never the graphics card or RAM); after it, the reading comes back from that file instead of
+  // being read again. Only one slot is ever used, so it costs no graphics memory on any device or backend. Returns
+  // { ok, ms, bytes } so the lab can measure the switch; ok is false when it can't (no slot folder, busy, drive low).
+  parkFile() { return `park-${this.port}.bin`; }
+  async parkReading() {
+    const t0 = Date.now();
+    if (this.role === BESIDE || !this.slotDir || !this.child || this.child.exitCode !== null || this.active > 0) return { ok: false, ms: 0, bytes: 0 };
+    const room = diskRoom(this.slotDir, 0);
+    if (!room.ok) { this.log?.('engine', `${this.current}: the drive is low, so the main chat's reading isn't parked for the subagent`); return { ok: false, ms: 0, bytes: 0 }; }
+    this.active++;
+    try {
+      await this.slotAction('save', this.parkFile());
+      let bytes = 0;
+      try { bytes = fs.statSync(path.join(this.slotDir, this.parkFile())).size; } catch {}
+      const ms = Date.now() - t0;
+      this.log?.('engine', `${this.current}: switch: main chat parked (${(bytes / 1048576).toFixed(0)} MiB, ${ms} ms)`);
+      return { ok: true, ms, bytes };
+    } catch (e) { this.log?.('engine', `${this.current}: the main chat's reading wasn't parked (${e.message})`); return { ok: false, ms: Date.now() - t0, bytes: 0 }; }
+    finally { this.active--; }
+  }
+  async restoreReading() {
+    const t0 = Date.now();
+    const file = this.slotDir ? path.join(this.slotDir, this.parkFile()) : '';
+    if (!file || !fs.existsSync(file)) return { ok: false, ms: 0 };
+    if (this.role === BESIDE || !this.child || this.child.exitCode !== null || this.active > 0) { try { fs.rmSync(file, { force: true }); } catch {} return { ok: false, ms: 0 }; }
+    this.active++;
+    try {
+      await this.slotAction('restore', this.parkFile());
+      this.placeOther = false; // the slot holds the main chat's reading again
+      const ms = Date.now() - t0;
+      this.log?.('engine', `${this.current}: switch: main chat back from its parked reading (${ms} ms)`);
+      return { ok: true, ms };
+    } catch (e) { this.log?.('engine', `${this.current}: the parked reading didn't come back (${e.message}), so the chat is read again`); return { ok: false, ms: Date.now() - t0 }; }
+    finally { this.active--; try { fs.rmSync(file, { force: true }); } catch {} }
+  }
+
   // Per-chat engine cache (chat-places.js, on unless switched off): before another chat's reply, the reading the
   // engine holds for the last chat is saved to disk, and the new chat's saved reading (if any) comes back.
   // The engine only reuses the part of a saved reading that still matches the chat, so an edited chat is safe.

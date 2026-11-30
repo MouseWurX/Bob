@@ -39,7 +39,7 @@ import { noteStrike, maybeAsk as qAsk } from './quarantine.js';
 import { planGate } from './plan.js';
 import { stepThink, toolRanThisTurn } from './step-thinking.js';
 import { cantReason, markCant, settleCant } from './cant-retry.js';
-import { soloPrompt, lookOnly, subagentTool } from './solo-effort.js';
+import { soloPrompt, lookOnly, subagentTool, SUB_NOT } from './solo-effort.js';
 import { askTogether } from './together.js';
 import { callKey, realState, linkKey, NOW_IN_NOTE, staleHandErrors, meanwhileNear, claimsPcAction, CLAIM_CORRECTION, CLAIM_NUDGE, claimsObservation, OBSERVE_CORRECTION, OBSERVE_NUDGE, LINK_NUDGE, EMPTY_NUDGE, CANT_NUDGE, EMPTY_NOTE, DOING_TOOLS, isLook, ALT_ROUTE_DONE, ALT_ROUTE_NUDGE, quickHandBack } from './brain-words.js';
 import { sidePick, apuRoom } from './brain-lanes.js';
@@ -110,7 +110,8 @@ export const runOnParts = {
     // don't say "Bob didn't save the file" in the answer after a step saved it.
     if (job && 'soloLedger' in job) { const prev = job.soloLedger; if (prev && job.soloAgain) { ctx.ledger.actions.unshift(...prev.actions); ctx.ledger.outputs.unshift(...prev.outputs); } job.soloLedger = ctx.ledger; }
     this.gate.track(signal, ctx.ledger);
-    ctx.loaded = this.startGroups(sessionId, text); // toolbox groups this turn (use_tools adds more)
+    // Workflow part G (workflow.js, off unless set): a Maximus step loads the groups its own words call for, not the whole ask's.
+    ctx.loaded = this.startGroups(sessionId, job?.soloNarrow || text); // toolbox groups this turn (use_tools adds more)
     // Assistant presets (presets.js, off unless switched on): this chat's preset, if it has one. Its tool groups are a
     // limit no later add gets past; "Talking only" means no tools at all. Never for guests (Discord, Telegram).
     ctx.preset = job?.guest ? null : presetFor(this.cfg, sessionId);
@@ -122,6 +123,12 @@ export const runOnParts = {
     // High and Extreme effort draft on the big brain; Low is the usual chat brain.
     if (job?.side && !job.sidePick) job.sidePick = await sidePick(this, job);
     let { model, cpu, think, ctx: wantCtx, beside } = job?.side ? job.sidePick : (bigThinker(job) && draftBrain(this.cfg, job.effort)) || modelFor(this.cfg, 'bob');
+    // Workflow part H (workflow.js, off unless set): the last fix round runs on a bigger brain, named in the setting.
+    if (job?.soloModel && !job?.side) {
+      ({ model, cpu, ctx: wantCtx } = modelFor({ ...this.cfg, quickOnCpu: false, oneBrain: false, models: { ...this.cfg.models, bob: job.soloModel } }, 'bob'));
+      beside = undefined;
+      this.log('effort', `a bigger brain takes this part: ${job.soloModel}`);
+    }
     // 1.5.16: a Low-effort chat reply doesn't think first (gemma4 and others think by default, which delays every reply).
     // Medium and up, and sessions that set a level (Deep thought), keep their thinking.
     if (think === undefined && !bigThinker(job)) think = false;
@@ -316,7 +323,9 @@ export const runOnParts = {
       // Max's plan step (solo-effort.js) only looks: the tools that change things wait for the jobs (lookOnly).
       if (job?.solo && job.soloPhase === 'plan') tools = tools.filter((t) => lookOnly(t?.function?.name, this.tools));
       // A subagent (solo-effort.js) goes one level deep: no memory writes, no messages, no handing work on.
-      if (job?.soloSub) tools = tools.filter((t) => subagentTool(t?.function?.name));
+      // Quick subagent switching keeps the whole list (the same start as the main chat, so the engine shares it) and turns
+      // the blocked tools away when called instead.
+      if (job?.soloSub && !job.soloKeepPrefix) tools = tools.filter((t) => subagentTool(t?.function?.name));
       // The big brain reads notes passed along to it at the start of each step, and its chat says so.
       if (!job?.side) this.readNotes(ctx, msgs);
       // 1.5.66: Bob's own one-more-go after a reply that missed. On Qwen3.6 (everyday chat answers without thinking)
@@ -461,7 +470,7 @@ export const runOnParts = {
       this.cutNote(reply, emit); // item 210
       if (!lender) ctx.replyModel = model; // item 192: whose answer this is, for the honesty score
       // Nov 11 (loop-help.js): what goes into each call is checked against the tool, and mended where that's sure.
-      if (reply.tool_calls?.length) { giveIds(reply.tool_calls); this.mendCalls(reply.tool_calls, ctx); this.notOffered(reply.tool_calls, tools, ctx); }
+      if (reply.tool_calls?.length) { giveIds(reply.tool_calls); this.mendCalls(reply.tool_calls, ctx); this.notOffered(reply.tool_calls, tools, ctx); if (job?.soloSub) for (const c of reply.tool_calls) if (!c.bounce && !subagentTool(c.function?.name)) c.bounce = SUB_NOT(c.function?.name); }
       // What he just said gets its id now, so the window can find the bubble: for the "..." menu on it (Edit, Delete;
       // msg-menu.js), and if he changes it later (Edit his own messages).
       if (!job?.guest && typeof reply.content === 'string' && reply.content.trim()) { reply.id ||= newMsgId(); reply.at ||= Date.now(); emit({ type: 'said', id: reply.id }); }
