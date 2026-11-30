@@ -36,6 +36,10 @@ export const SERVICES = [
   { id: 'runpod', name: 'RunPod (a machine by the minute)', kind: 'machine', keyEnv: 'RUNPOD_API_KEY', keyPage: 'https://www.runpod.io/console/user/settings', what: 'A whole graphics card, started by Bob and stopped when the job is done. A few minutes to start.' },
   { id: 'vast', name: 'Vast.ai (a machine by the minute)', kind: 'machine', keyEnv: 'VAST_API_KEY', keyPage: 'https://cloud.vast.ai/manage-keys/', what: 'A marketplace of other people\'s cards, often the cheapest. Starts in a few minutes. The chat travels to the machine over a plain connection.', plain: true },
   { id: 'lambda-machine', name: 'Lambda (a machine by the minute)', kind: 'machine', keyEnv: 'LAMBDA_API_KEY', keyPage: 'https://cloud.lambda.ai/api-keys', what: 'A whole graphics card from Lambda. Needs an SSH key on your Lambda account. The chat travels to the machine over a plain connection.', plain: true },
+  // Nov 30 2026 (the owner: "add Gemini 4 Neon as an API chat head"): Google's own OpenAI-style door to Gemini, with the
+  // same GEMINI_API_KEY as the Gemini section's Cloud helper. Off like every service. google: Google's own thinking
+  // dial and tool-call signatures (chatOpenAI). prices: Google's /models list carries no price, so the list price is here.
+  { id: 'gemini', name: 'Google Gemini (pay per answer)', kind: 'answer', keyEnv: 'GEMINI_API_KEY', keyPage: 'https://aistudio.google.com/apikey', modelsPage: 'https://ai.google.dev/gemini-api/docs/models', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', google: true, prices: { 'gemini-4-neon': { inPerM: 3, outPerM: 15, context: 1048576 } }, what: 'Pay per answer, straight from Google with your own Gemini key (paid tier). Gemini 4 Neon is gemini-4-neon: 1M words of chat, tools work. Nothing to shut down.' },
   { id: 'other', name: 'Another service (address and key)', kind: 'answer', keyEnv: '', keyPage: '', what: 'Any service, or a friend\'s server, that speaks the common OpenAI-style API: you type its address and the name of the variable that holds its key.' }
 ];
 export const serviceOf = (id) => SERVICES.find((s) => s.id === id) || null;
@@ -196,11 +200,19 @@ export class Ledger {
 
 // ---------- the brain itself: an OpenAI-style chat endpoint with a key ----------
 // The same request shape llama-server takes (LlamaCpp.toOpenAI), so tool calls, pictures and system notes work the same.
-export async function chatOpenAI({ url, key, model, messages, tools, signal, onToken, onThink, think, fetchImpl = fetch, log = () => {} }) {
+// Google's OpenAI-style door rejects fields it doesn't know (chat_template_kwargs), and Gemini thinks unless told
+// otherwise: off = its lowest level, Bob's high or extreme = high, anything else = Google's own default.
+export function googleThink(think) {
+  if (think === false) return { reasoning_effort: 'low' };
+  if (think === 'high' || think === 'extreme') return { reasoning_effort: 'high' };
+  return {};
+}
+
+export async function chatOpenAI({ url, key, model, messages, tools, signal, onToken, onThink, think, google = false, fetchImpl = fetch, log = () => {} }) {
   const headers = { 'content-type': 'application/json' };
   if (key) headers.authorization = `Bearer ${key}`;
   const body = { model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? tidySchema(tools) : undefined, stream: true, stream_options: { include_usage: true }, max_tokens: MAX_REPLY_TOKENS };
-  Object.assign(body, thinkKwargs(familyOf(model), think)); // 15 Nov 2026: GPT-OSS reads a reasoning level (off = low)
+  Object.assign(body, google ? googleThink(think) : thinkKwargs(familyOf(model), think)); // 15 Nov 2026: GPT-OSS reads a reasoning level (off = low)
   let res;
   try { res = await fetchImpl(`${url.replace(/\/$/, '')}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal }); }
   catch (e) { throw new Error(`couldn't reach the rented brain (${scrubKey(e.message, [key])})`); }
@@ -240,12 +252,16 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
       for (const tc of d.tool_calls || []) {
         const i = tc.index ?? calls.length;
         calls[i] = calls[i] || { name: '', args: '' };
+        if (typeof tc.id === 'string' && tc.id) calls[i].id = tc.id;
+        // Gemini signs each tool call it makes (its thought signature) and refuses the next step if the signature
+        // doesn't come back with it, so it's kept as given and sent back by LlamaCpp.toOpenAI.
+        if (tc.extra_content && typeof tc.extra_content === 'object') calls[i].extra = tc.extra_content;
         if (tc.function?.name) calls[i].name += tc.function.name;
         if (tc.function?.arguments) calls[i].args += tc.function.arguments;
       }
     }
   }
-  const tool_calls = calls.filter(Boolean).map((c) => { let args = {}; try { args = c.args ? JSON.parse(c.args) : {}; } catch { args = {}; } return { function: { name: c.name, arguments: args } }; });
+  const tool_calls = calls.filter(Boolean).map((c) => { let args = {}; try { args = c.args ? JSON.parse(c.args) : {}; } catch { args = {}; } return { ...(c.id ? { id: c.id } : {}), ...(c.extra ? { extra_content: c.extra } : {}), function: { name: c.name, arguments: args } }; });
   let reply;
   if (!tool_calls.length && tools?.length) {
     const names = new Set(tools.map((t) => t.function?.name).filter(Boolean));
@@ -266,12 +282,14 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
 export async function readPrice(rental, key, fetchImpl = fetch) {
   const s = serviceOf(rental.service);
   if (!s || s.kind !== 'answer') return null;
+  const known = !rental.address && s.prices?.[rental.model];
+  if (known) return { inPerM: known.inPerM, outPerM: known.outPerM, context: known.context || null };
   const url = (rental.address || s.baseUrl).replace(/\/$/, '') + '/models';
   const res = await fetchImpl(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`${s.name} answered ${res.status} when asked for its model list`);
   const j = await res.json();
   const list = Array.isArray(j) ? j : j.data || j.models || [];
-  const m = list.find((x) => x.id === rental.model || x.name === rental.model);
+  const m = list.find((x) => x.id === rental.model || x.name === rental.model || x.id === `models/${rental.model}`); // Google lists models/<name>
   if (!m) throw new Error(`${s.name} has no model called "${rental.model}". Check the name on its model list.`);
   const p = m.pricing || {};
   // OpenRouter: dollars per word as strings; Together: dollars per million words.
@@ -621,7 +639,7 @@ export class Rentals {
       url = run.url;
     }
     const t0 = this.now();
-    const { reply, usage } = await chatOpenAI({ url, key: s.kind === 'machine' ? '' : key, model: s.kind === 'answer' ? rental.model : modelSpec(rental.model).repo, messages, tools, signal, onToken, onThink, think, fetchImpl: this.fetch, log: this.log });
+    const { reply, usage } = await chatOpenAI({ url, key: s.kind === 'machine' ? '' : key, model: s.kind === 'answer' ? rental.model : modelSpec(rental.model).repo, messages, tools, signal, onToken, onThink, think, google: Boolean(s.google) && !rental.address, fetchImpl: this.fetch, log: this.log });
     // The money: the service's own figure when it gives one; otherwise words times the list price, or minutes times the hourly price.
     let usd = usage.usd;
     if (usd == null) usd = s.kind === 'answer' ? ((rental.inPerM || 0) * (usage.in || 0) + (rental.outPerM || 0) * (usage.out || 0)) / 1e6 : ((run?.perHour ?? rental.perHour ?? CARDS[rental.card || '48'].perHour * cardsOf(rental)) / 3600000) * (this.now() - t0);

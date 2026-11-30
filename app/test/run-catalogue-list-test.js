@@ -34,7 +34,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
   check('no release date is in the future', brains.every((m) => m.published <= catalog.updated), brains.filter((m) => m.published > catalog.updated).map((m) => m.id).join(','));
   const NEWB = ['nemotron-3.5-bolt-e4b', 'granite-4.1-3b', 'qwen3.5-0.8b', 'mimo-9b', 'granite-4.1-8b', 'ministral-3-8b', 'gemma4-12b', 'ministral-3-14b', 'nemotron-3.5-lightning', 'laguna-xs-2.1', 'glm-4.7-flash', 'devstral-small-2', 'gemma4-31b', 'granite-4.1-30b', 'nemotron-3.5-bolt-74b', 'gemma4-12b-heretic', 'gemma4-e4b-heretic', 'qwen3.5-4b-heretic'];
   check('the 18 brains from the full list are in', NEWB.every((id) => byId(id)), NEWB.filter((id) => !byId(id)).join(','));
-  check('they are all untried (never recommended yet)', NEWB.every((id) => byId(id).trial === true));
+  // Nov 30 (Heretic vs huihui, 3 rounds of held-out jobs): the Qwen3.5 4B Heretic beat its huihui twin, so it is now tried
+  const TRIED = ['qwen3.5-4b-heretic'];
+  check('they are all untried (never recommended yet), but the ones since tried in the lab', NEWB.every((id) => byId(id).trial === (TRIED.includes(id) ? undefined : true)));
   check('their files are pinned to exact commits with size and sha256, Q4 or better', NEWB.every((id) => byId(id).files.every((f) => /\/resolve\/[0-9a-f]{40}\//.test(f.url) && f.bytes > 0 && /^[0-9a-f]{64}$/.test(f.sha256)) && !/Q3_|Q2_|IQ3|IQ2/.test(byId(id).files[0].url)), NEWB.filter((id) => !byId(id).files.every((f) => /\/resolve\/[0-9a-f]{40}\//.test(f.url) && /^[0-9a-f]{64}$/.test(f.sha256 || ''))).join(','));
   check('every family has its blurb', [...new Set(brains.map(familyOf))].every((f) => FAMILIES[f]), [...new Set(brains.map(familyOf))].filter((f) => !FAMILIES[f]).join(','));
   check('dated brains name newer brains that are in the list, and say why', models.filter((m) => m.dated).length >= 3 && models.filter((m) => m.dated).every((m) => m.dated.why && m.dated.newer?.length && m.dated.newer.every((id) => byId(id))));
@@ -84,7 +86,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
   check('with the big computer on the Bob-Net it stays, and the i says which Bob it fits', /id="cat-[a-z]+-nemotron-3\.5-bolt-74b"/.test(lapNet) && /Fits big-pc on your Bob-Net\./.test(lapNet));
   // Nov 26 2026: the abliterated Flash Next (naughty list, 111 GB) is too big too, but it's hidden while the naughty list is off.
   const big16 = models.filter((m) => m.naughty !== true && tooBigEverywhere(m, { vramGB: 16, ramGB: 32 }, [])).map((m) => m.id);
-  check('the abliterated Flash Next is the naughty list\'s only too-big brain on the 16 GB computer (Rented brains only)', models.filter((m) => m.naughty === true && tooBigEverywhere(m, { vramGB: 16, ramGB: 32 }, [])).map((m) => m.id).join() === 'qwen3.8-flash-next-abliterated');
+  check('the two uncensored Flash Nexts are the naughty list\'s only too-big brains on the 16 GB computer (Rented brains only)', models.filter((m) => m.naughty === true && tooBigEverywhere(m, { vramGB: 16, ramGB: 32 }, [])).map((m) => m.id).sort().join() === 'qwen3.8-flash-next-abliterated,qwen3.8-flash-next-heretic');
   check('on the 16 GB computer only the DeepSeek R1 70B is too big, and the footer says one more', big16.join() === 'deepseek-r1-distill-llama-70b' && /class="muted too-big-note">1 more is too big/.test(catalogueHtml({ ...ctx, showUnsuited: true })), big16.join());
 }
 
