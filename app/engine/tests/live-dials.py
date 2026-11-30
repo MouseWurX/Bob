@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Lamplight 0151 test: POST /context changes flash attention, where the chat memory lives (kv_on_card), the guesser and
+# Lamplight 0152 test: POST /context changes flash attention, where the chat memory lives (kv_on_card), the guesser and
 # the picture reader, and moves whole layers between RAM and a card (card_layers), with the brain kept loaded. Each
 # change must give the odds of a server started that way, and moved layers must run on the card. A tiny made-up brain
 # runs on a stand-in card on this machine (ggml-rpc-server; build the checkout with GGML_RPC=ON).

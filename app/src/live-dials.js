@@ -1,6 +1,6 @@
 // Live dials (Settings, Engine tuning, under "Let the Conductor drive"; both off unless ticked): settings that used to
 // be fixed when a brain loads, changed with the brain still loaded, through Lamplight's POST /context.
-// Lamplight 0151 adds flash attention, where the chat memory lives (-nkvo), the picture reader and the guesser to the
+// Lamplight 0152 adds flash attention, where the chat memory lives (-nkvo), the picture reader and the guesser to the
 // switch; 0152 moves whole layers between the card and RAM. Two of them are used by Bob here:
 // - Picture reader on demand (engineTuning.readerOnDemand): the picture reader (--mmproj) leaves the card while a
 //   chat has no pictures, and comes back before a reply that has one. Its room goes to the layers below or the cache.
@@ -9,7 +9,7 @@
 //   needs room, such as a bigger reading step or the picture reader coming back.
 // Unproven on a real card (Nov 27): both stay off, and out of Turbo, until a real-card test shows a gain.
 
-export const LIVE_DIALS_FROM_BE = 47; // Lamplight 47 = patches 0151 and 0152
+export const LIVE_DIALS_FROM_BE = 47; // Lamplight 47 includes patch 0152
 export const LAYER_KEEP_MIB = 1536; // left free on the card after layers move up: the 512 MiB margin plus working room
 export const LAYERS_MIN_MIB = 256; // a move smaller than this isn't worth a switch
 
