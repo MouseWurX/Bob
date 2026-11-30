@@ -22,6 +22,7 @@ export const LAB_WORDS = {
   heal: 'A short teaching pass after a cut or squeeze, to mend what it broke.',
   'bits by word': 'Common words get more bits in the brain\'s last part, rare words fewer.',
   'bits by part': 'Each part of a brain gets the bits its share of the drift deserves, inside one size budget.',
+  'tied experts': 'Several layers share one set of experts, so the brain is stored smaller, like a looped brain.',
   'scale healing': 'Mending a squeezed brain by nudging only the scales beside its rounded weights. Nothing new is taught.',
   harmony: 'GPT-OSS\'s chat layout: each message says who wrote it and whether it is thinking, a tool call or the answer.',
   'lesson set': 'A file of example chats a brain learns from (lessons.jsonl).',
