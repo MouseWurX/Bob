@@ -35,11 +35,14 @@ die() { echo "calib FAILED: $*"; exit 1; }
 case "$(node --version 2>/dev/null)" in v22.*) ;; *) die "Node 22 is needed (node --version: $(node --version 2>/dev/null || echo none))";; esac
 
 L=$W/lab-bob
-if [ ! -f "$L/app/model-lab/calib-ideas.mjs" ] || [ ! -f "$L/app/src/unreal-python.js" ]; then
+PSHA=$(sha256sum "$HERE/lab-calib.patch" | cut -c1-16)
+# made again when the patch changes (a kept pod after a git pull)
+if [ "$(cat "$L/.patch-sha" 2>/dev/null)" != "$PSHA" ]; then
   rm -rf "$L"; git init -q "$L" && git -C "$L" remote add origin https://github.com/MouseWurX/Bob.git &&
     git -C "$L" fetch -q --depth 1 origin "$HARNESS_SHA" && git -C "$L" checkout -q FETCH_HEAD || die "harness fetch"
   [ "$(git -C "$L" rev-parse HEAD)" = "$HARNESS_SHA" ] || die "harness sha"
   git -C "$L" apply "$HERE/lab-calib.patch" || die "lab-calib.patch"
+  echo "$PSHA" > "$L/.patch-sha"
 fi
 say "Lab harness ${HARNESS_SHA:0:8} + lab-calib.patch $(sha256sum "$HERE/lab-calib.patch" | cut -c1-12)"
 if [ -z "${BPY:-}" ]; then
@@ -87,6 +90,8 @@ grep -E "^(blender|unreal): " "$OUT/calib-ideas.log" | while read -r l; do say "
 : > "$OUT/calib-runs.jsonl"
 for k in blender unreal; do
   [ -s "$I/calib-$k.jsonl" ] || continue
+  # picked up again: a set whose jobs all ran (their chats are in calib-chats.jsonl) isn't run again
+  if [ -s "$W/calib-chats.jsonl" ] && grep -qE '^[0-9]+ runs\.' "$OUT/calib-jobs-$k.log" 2>/dev/null; then say "$k: jobs done in the last run, kept"; cat "$W/calib-lab/calib-$k/runs.jsonl" >> "$OUT/calib-runs.jsonl" 2>/dev/null; continue; fi
   P=$PARALLEL; [ "$k" = unreal ] && [ "$UNREAL" = real ] && P=1
   ( cd "$LAB" && node do-jobs.mjs --url "http://127.0.0.1:$PORT" --bob .. --jobs "$I/calib-$k.jsonl" --dir "calib-$k" --out "$W/calib-lab" --family qwen --effort medium \
       --parallel "$P" --max bob --blender-python "$BPY" --blender-route "$BLENDER_ROUTE" --unreal "$UNREAL" --unreal-route "$UNREAL_ROUTE" \
@@ -94,15 +99,15 @@ for k in blender unreal; do
   say "$k ($( [ $k = unreal ] && echo "editor $UNREAL, route $UNREAL_ROUTE" || echo "route $BLENDER_ROUTE" )): $(grep -E '^[0-9]+ runs\.' "$OUT/calib-jobs-$k.log" | tail -1)"
   cat "$W/calib-lab/calib-$k/runs.jsonl" >> "$OUT/calib-runs.jsonl" 2>/dev/null || true
 done
-kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
 
 python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
-  --test-out "$OUT/calib-test.txt" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
+  --test-out "$OUT/calib-test.txt" --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
+kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
 python3 - "$OUT/calib.json" <<'PY' || die "the chats could not be written with the brain's chat template"
 import json, sys
 r = json.load(open(sys.argv[1]))
 print(f"calib: {r['tokens']} tokens, {100 * r['tool_share']:.0f}% Bob's tool work ({r['chats_used']} pieces of {r['chats_written']}, "
-      f"{r['prompt_head_tokens']} of them his prompt and tool lists), {r['chats_not_written']} chats the template refused; {r['test_chats']} chats ({r['test_tokens']} tokens) kept out as the tool-work KLD text" + (f"; NOTE {r['note']}" if r.get("note") else ""))
+      f"{r['prompt_head_tokens']} of them his prompt and tool lists), {r['chats_not_written']} chats the template refused ({r.get('chats_via_server_template', 0)} written by the served brain's own template{', HF template: ' + r['hf_template_error'][:160] if r.get('hf_template_error') else ''}); {r['test_chats']} chats ({r['test_tokens']} tokens) kept out as the tool-work KLD text" + (f"; NOTE {r['note']}" if r.get("note") else ""))
 sys.exit(1 if r["chats_not_written"] > 0.2 * max(1, r["chats_written"] + r["chats_not_written"]) else 0)
 PY
 echo "CALIB DONE"

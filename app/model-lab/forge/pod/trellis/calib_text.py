@@ -59,6 +59,30 @@ def render(tok, chat):
     return full, head
 
 
+def render_server(url, chat):
+    """The chat as the served brain itself wrote it out: llama-server's /apply-template (its --jinja template, the same
+    code path Bob's requests took), used when the Hugging Face template refuses a chat (canary 4, 30 Nov: Inkling's
+    refused all 111)."""
+    import urllib.request
+    reply = chat.get("reply") or {}
+    last = {"role": "assistant", "content": reply.get("content", "") or ""}
+    if reply.get("reasoning_content"): last["reasoning_content"] = reply["reasoning_content"]
+    if reply.get("tool_calls"): last["tool_calls"] = reply["tool_calls"]
+    def ask(msgs, gen=True):
+        body = {"messages": msgs, "add_generation_prompt": gen, **({"tools": chat["tools"]} if chat.get("tools") else {})}
+        q = urllib.request.Request(url.rstrip("/") + "/apply-template", data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+        with urllib.request.urlopen(q, timeout=120) as r: return json.loads(r.read())["prompt"]
+    msgs = list(chat["messages"])
+    # llama-server won't write a chat that ends on an assistant turn with tool calls, so a user turn holding a marker
+    # follows the reply and the prompt is cut at the marker (a few tokens of that turn's opener stay)
+    MARK = "\u27e6calib-cut\u27e7"
+    p = ask(msgs + [last, {"role": "user", "content": MARK}], gen=False)
+    full = p[:p.index(MARK)]
+    k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
+    head = ask(msgs[:k], gen=False) if k else ""
+    return full, head
+
+
 def split(full, head):
     return (head, full[len(head):]) if head and full.startswith(head) else ("", full)
 
@@ -71,17 +95,23 @@ def main():
     ap.add_argument("--head-share", type=float, default=0.25, help="share of the tool tokens that is Bob's prompt and tool lists")
     ap.add_argument("--no-head-once", action="store_true", help="keep Bob's prompt and tool list in every chat")
     ap.add_argument("--test-out", default=None, help="tool chats kept out of the calibration, for the KLD"); ap.add_argument("--test-every", type=int, default=5)
+    ap.add_argument("--server", default=None, help="llama-server serving the brain: its /apply-template writes any chat the HF template refuses")
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.tokenizer)
     n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
 
-    docs, bad, seen = [], 0, set()
+    docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""
     heads, head_list = set(), []
     for jid, c in chats_in([p for p in a.chats.split(",") if p]):
         try: head, t = split(*render(tok, c))
-        except Exception as e:  # a chat its template can't write (kept out, counted)
-            bad += 1; print(f"calib_text: {jid}: not written ({str(e)[:120]})", file=sys.stderr); continue
+        except Exception as e:  # a chat the HF template can't write: the served brain's own template, else kept out (counted)
+            first_err = first_err or f"{type(e).__name__}: {str(e)[:300]}"
+            try:
+                if not a.server: raise
+                head, t = split(*render_server(a.server, c)); via_server += 1
+            except Exception as e2:
+                bad += 1; print(f"calib_text: {jid}: not written ({type(e).__name__}: {str(e)[:200]}; server: {str(e2)[:120]})", file=sys.stderr); continue
         if a.no_head_once: t = head + t
         elif head and head not in heads: heads.add(head); head_list.append(head)
         if t in seen: continue
@@ -117,7 +147,7 @@ def main():
         else: break
     open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
     rep = {"tokens": tool_t + plain_t, "tool_tokens": tool_t, "plain_tokens": plain_t, "tool_share": round(tool_t / max(1, tool_t + plain_t), 3),
-           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
+           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
     if rep["tool_share"] < a.tool_share - 0.05: rep["note"] = "not enough tool chats for the share asked: the rest is plain text"
     print("calib_text: " + json.dumps(rep), flush=True)
     if a.report: json.dump(rep, open(a.report, "w"), indent=1)

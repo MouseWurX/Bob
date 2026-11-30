@@ -13,7 +13,7 @@ index cba5e5a6..77094788 100644
    if (!b.after) return { ...base, verdict: 'fail', why: ['never used Blender'] };
 diff --git a/app/model-lab/calib-ideas.mjs b/app/model-lab/calib-ideas.mjs
 new file mode 100644
-index 00000000..b106d070
+index 00000000..ef2f4b31
 --- /dev/null
 +++ b/app/model-lab/calib-ideas.mjs
 @@ -0,0 +1,119 @@
@@ -91,7 +91,7 @@ index 00000000..b106d070
 +  const file = path.join(out, `calib-${kind}.jsonl`);
 +  const have = fs.existsSync(file) ? readJsonl(file) : []; // picked up again after a stop
 +  const texts = have.map((r) => r.text); let tries = 0, dropped = { held: 0, same: 0, setup: 0, empty: 0 };
-+  const bridge = kind === 'blender' ? new Bridge(String(o.python)) : null;
++  const bridge = kind === 'blender' && have.length < want ? new Bridge(String(o.python)) : null; // none when picked up with every request kept
 +  // Unreal: the stand-in editor (any Python; it needs no bpy), a fresh one per setup so a bad setup can't spoil the next
 +  const uePy = String(o['unreal-python'] || 'python3');
 +  try {
@@ -138,10 +138,10 @@ index 00000000..b106d070
 +log(`calib-ideas: done, ${nb} Blender + ${nu} Unreal`);
 diff --git a/app/model-lab/calib-mock-server.py b/app/model-lab/calib-mock-server.py
 new file mode 100644
-index 00000000..2362e63a
+index 00000000..8d8d18dc
 --- /dev/null
 +++ b/app/model-lab/calib-mock-server.py
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,46 @@
 +import json, sys, re
 +from http.server import BaseHTTPRequestHandler, HTTPServer
 +LOG = open(sys.argv[2], 'a')
@@ -152,6 +152,8 @@ index 00000000..2362e63a
 +    def do_GET(self): self._send({'status': 'ok'} if self.path.startswith('/health') else {'data': [{'id': 'mock'}]})
 +    def do_POST(self):
 +        q = json.loads(self.rfile.read(int(self.headers.get('content-length', 0))) or b'{}')
++        if self.path.startswith('/apply-template'):  # as llama-server's: the chat written out as one prompt
++            self._send({'prompt': ('<|tools|>' + json.dumps(q['tools']) + '\n' if q.get('tools') else '') + ''.join('<|%s|>%s%s\n' % (m.get('role'), m.get('content') or '', json.dumps(m.get('tool_calls')) if m.get('tool_calls') else '') for m in q.get('messages', [])) + ('<|assistant|>' if q.get('add_generation_prompt', True) else '')}); return
 +        tools = [t['function']['name'] for t in q.get('tools', [])]
 +        msgs = q.get('messages', [])
 +        user = next((m['content'] for m in msgs if m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
