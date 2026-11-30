@@ -12,7 +12,9 @@ import { findOutput } from './config.js';
 import fs from 'node:fs';
 import { imageInfoOf, sizeLike } from './imageinfo.js';
 import { deadline as withDeadline } from './hang-guard.js';
-import { today } from './tools.js';
+import { today, readableRoots, isSensitive } from './tools.js';
+import { gapOn } from './tool-gaps.js'; // "Let Bob paint from a picture file" (off by default)
+import { insideAny } from './config.js';
 import crypto from 'node:crypto';
 import { editPrompt } from './brain-words.js';
 
@@ -136,7 +138,15 @@ export const makingParts = {
       if (fs.existsSync(file)) return { name: base, path: file, painted: true };
     }
     const r = this.refs.find(n);
-    return r ? { ...r, path: this.refs.pathOf(r) } : null;
+    if (r) return { ...r, path: this.refs.pathOf(r) };
+    // Nov 30 gap fix: a full path to a picture in the folders Bob may read (never a secret file).
+    if (gapOn(this.cfg, 'pictureFromFile') && path.isAbsolute(n) && /\.(png|jpe?g|webp)$/i.test(n)) {
+      const file = path.resolve(n);
+      if (!insideAny(readableRoots(this.cfg), file)) throw new Error(`I'm not allowed to read ${file}. Allowed: ${readableRoots(this.cfg).join('; ') || 'no folders yet'}.`);
+      if (isSensitive(this.cfg, file)) throw new Error('That file is private, so it stays off-limits to me.');
+      if (fs.existsSync(file)) return { name: path.basename(file), path: file, painted: true };
+    }
+    return null;
   },
   // The shape to paint an edit at: the picture's own (as shown), about a megapixel, unless another size was asked for.
   // 1024 x 1024 counts as "not asked": it's the default the chat brain copies from the tool description.

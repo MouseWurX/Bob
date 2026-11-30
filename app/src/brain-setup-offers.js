@@ -4,6 +4,7 @@ import { capabilities } from './capabilities.js';
 import { SWITCH_KEYS, switchFor, NEEDS, planFor, SetupOffers, applySwitch } from './setup-offer.js';
 import { saidNotDone } from './said-done.js';
 import { moreSwitchesOff, checkRecord } from './honest.js';
+import { gapOn } from './tool-gaps.js'; // "Check done when nothing was found" (off by default)
 import { noteStrike } from './quarantine.js';
 import { roughTokens } from './share-brains.js';
 import { estimateText } from './rental.js';
@@ -52,7 +53,7 @@ export const setupParts = {
     try {
       const actions = [...(ctx.job?.before || []).map((a) => ({ ...a, ok: true })), ...(ctx.ledger?.actions || [])];
       const chat = (ctx.msgs || []).filter((m) => m && m !== reply && (m.role === 'user' || m.role === 'tool')).slice(-40).map((m) => String(m.text ?? m.content ?? ''));
-      v = checkRecord(reply.content, { actions, seen: ctx.seen || [], chat, sandbox: ctx.sandboxOut || [] });
+      v = checkRecord(reply.content, { actions, seen: ctx.seen || [], chat, sandbox: ctx.sandboxOut || [], nothing: gapOn(this.cfg, 'honestNothing') });
     } catch (e) { this.log('honesty', `the record check broke: ${e.message}`); }
     if (!v) return;
     const note = v.notes.join(' ');
