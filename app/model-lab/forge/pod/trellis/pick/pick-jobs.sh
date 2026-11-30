@@ -73,7 +73,7 @@ for nf in $ROWS; do
     X=(); [ "$s" = office ] && [ -n "$SOFFICE" ] && X=(--office "$SOFFICE")
     T0=$(date +%s)
     ( cd "$LAB" && node do-jobs.mjs --url "http://127.0.0.1:$PORT" --bob .. --jobs "$JD/$s.jsonl" --dir "$N-$s" --out "$D" --family qwen --effort medium \
-        --parallel "$PS" --max bob --blender-python "${BPY:-python3}" --blender-route "$BLENDER_ROUTE" --unreal "$UNREAL" --unreal-route "$UNREAL_ROUTE" "${X[@]}" ) </dev/null > "$D/$s-run.log" 2>&1
+        --parallel "$PS" --max bob --blender-python "${BPY:-python3}" --blender-route "$BLENDER_ROUTE" --unreal "$UNREAL" --unreal-route "$UNREAL_ROUTE" --world-stop off --search-stop off "${X[@]}" ) </dev/null > "$D/$s-run.log" 2>&1
     ( cd "$LAB" && node $s-score.mjs --runs "$D/$N-$s/runs.jsonl" --out "$D/$s-score" ) > "$D/$s-score.log" 2>&1
     echo $(( $(date +%s) - T0 )) > "$D/$s.secs"; touch "$D/$s.done"
     say "$N $s: $(python3 "$HERE/pick_summary.py" --one "$D" "$N" "$s") in $(( ($(date +%s) - T0) / 60 )) min"

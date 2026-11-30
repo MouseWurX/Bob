@@ -118,7 +118,7 @@ for k in blender unreal web $DEV_SETS; do
   P=$PARALLEL; [ "$k" = unreal ] && [ "$UNREAL" = real ] && P=1
   X=(); [ "$k" = office ] && [ -n "$SOFFICE" ] && X=(--office "$SOFFICE")
   ( cd "$LAB" && node do-jobs.mjs --url "http://127.0.0.1:$PORT" --bob .. --jobs "$I/calib-$k.jsonl" --dir "calib-$k" --out "$W/calib-lab" --family qwen --effort medium \
-      --parallel "$P" --max bob --blender-python "$BPY" --blender-route "$BLENDER_ROUTE" --unreal "$UNREAL" --unreal-route "$UNREAL_ROUTE" \
+      --parallel "$P" --max bob --blender-python "$BPY" --blender-route "$BLENDER_ROUTE" --unreal "$UNREAL" --unreal-route "$UNREAL_ROUTE" --world-stop off --search-stop off \
       --dump-chats "$W/calib-chats.jsonl" "${X[@]}" ) </dev/null > "$OUT/calib-jobs-$k.log" 2>&1 || {
     tail -8 "$OUT/calib-jobs-$k.log"; case $k in blender|unreal) die "do-jobs ($k)";; *) say "$k: do-jobs stopped (calib-jobs-$k.log): its chats so far are kept"; continue;; esac; }
   say "$k ($( [ $k = unreal ] && echo "editor $UNREAL, route $UNREAL_ROUTE" || { [ $k = blender ] && echo "route $BLENDER_ROUTE" || echo "set $k"; } )): $(grep -E '^[0-9]+ runs\.' "$OUT/calib-jobs-$k.log" | tail -1)"

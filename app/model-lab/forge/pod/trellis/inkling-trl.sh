@@ -31,7 +31,10 @@ else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS
 # canary 4 measured 191 s a job (9 jobs, 1 at a time at 128K on one L40S), so 72 jobs is about 3.8 h (a projection);
 # each job gives about 11 chats of about 3.7K tokens and the chats are dealt out round-robin, so 72 jobs fill the
 # tool half of the Hessian text with every kind of work
-CALIB=${CALIB:-1}; UNREAL=${UNREAL:-stub}; PICK_FRAME=${PICK_FRAME:-0}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
+CALIB=${CALIB:-1}; UNREAL=${UNREAL:-off}; PICK_FRAME=${PICK_FRAME:-0}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
+# Nov 30 (the owner: "let's try it without the unreal parts"): UNREAL=off (the default) leaves Unreal out of the
+# calibration and the pick (no Unreal requests, no Unreal held-out set); stub (the stand-in editor) or real put it back
+case $UNREAL in off) N_UNREAL=0; PICK_SETS=$(echo " $PICK_SETS " | sed 's/ unreal / /; s/^ //; s/ $//');; stub|real) ;; *) echo "UNREAL is off, stub or real"; exit 1;; esac
 # Hessian chunks of 512 tokens (try 2: 2048 ran out of card memory in the backward pass); the KLD reads 2048
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # less memory lost to fragments
 CTX=${CTX:-512}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}; EXPERT_GB=${EXPERT_GB:-0}
@@ -273,7 +276,7 @@ for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
 done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
 if [ "$PICK" = 1 ]; then  # the owner, 30 Nov ("Go all"): pick the file on Bob's held-out jobs, not on drift alone
-  step "pick the file: Bob's held-out jobs on every candidate (mail, office, repo, web, Blender, Unreal on the $UNREAL editor)"
+  step "pick the file: Bob's held-out jobs on every candidate ($PICK_SETS; Unreal editor: $UNREAL)"
   [ -f "$W/lab-bob/app/model-lab/calib-ideas.mjs" ] || fail "pick: the Lab harness is made by the calibration step (CALIB=1)"
   PR=""; for nf in "${ROWS[@]}"; do case ${nf%%=*} in FRAME) [ "$PICK_FRAME" = 1 ] && PR="$PR $nf";; STOCK-*) ;; *) PR="$PR $nf";; esac; done
   ROWS="${PR# }" LAB="$W/lab-bob/app/model-lab" SERVER="$B/llama-server" BPY="$W/bpy/bin/python" OUT="$OUT/pick" PACK="$OUT/pick.tgz" \
