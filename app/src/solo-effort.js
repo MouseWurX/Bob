@@ -5,7 +5,8 @@
 //   Medium  thinking on to plan (the first call of a turn), off for the doing (every call after a tool ran).
 //   High    Medium, then a forced review of his own work (thinking on) and one round to improve it, or to say
 //           plainly what he isn't happy with.
-//   Max     (the Extreme button, shown as Max) thinking on for everything. A plan in small jobs, a gated review of the
+//   Max     (the Extreme button, shown as Max) thinking as at Medium (the owner, 30 Nov: Maximus changes only the
+//           workflow, never the brain's own effort or thinking; more thinking tested worse). A plan in small jobs, a gated review of the
 //           plan, each step run as its own full job (its own step budget), then a gated review of the whole.
 // A gate holds until his review says "Looks right." or SOLO_ROUNDS reviews have run; then he goes on and says plainly
 // what still isn't right. Reviews say "Improve it:", not "fix it" (the owner's word).
@@ -50,7 +51,8 @@ export function soloThink(cfg, job, { think, doing = false, lastRound = false } 
   if (!soloJob(cfg, job)) return undefined;
   const e = cleanEffort(job.effort);
   if (e === 'low') return false;
-  if (e === 'extreme') return 'high';
+  // Maximus thinks like Medius (30 Nov, the owner: "the effort setting of the model should not go up ... just the harness").
+  // Its loop sets the phase for each part: the plan and the answer keep the turn's own thinking, the jobs' tool steps none.
   const phase = job.soloPhase || (lastRound ? 'answer' : doing ? 'do' : 'plan');
   return phase === 'plan' ? (think == null || think === false ? true : think) : false;
 }
@@ -66,7 +68,7 @@ export function soloPrompt(effort, user = 'the user') {
 // The line the chat shows when the job starts.
 export function soloOpening(level, { subagents = false } = {}) {
   return level === 'max'
-    ? `🛰 Maximus: thinking on throughout. I plan in small jobs, check the plan, ${subagents ? 'hand each job to a subagent with a fresh memory (one at a time, only its report comes back)' : 'do each job on its own'}, then check the whole thing. Slowest.`
+    ? `🛰 Maximus: I plan in small jobs, check the plan, ${subagents ? 'hand each job to a subagent with a fresh memory (one at a time, only its report comes back)' : 'do each job on its own'}, then check the whole thing. Slowest.`
     : '🛰 Magnus: I plan, do the steps, then check my own work and improve it once.';
 }
 

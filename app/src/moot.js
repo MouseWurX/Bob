@@ -23,7 +23,8 @@ export const bigThinker = (job) => cleanEffort(job?.effort) !== 'low'; // drafts
 // Always on the graphics card. Medium thinks for a while (a budget on llama.cpp, 1.5.19); High and Extreme think hard.
 export function draftBrain(cfg, effort = 'high') {
   const model = (!oneBrainOn(cfg) && !soloOn(cfg) && cfg.sessionBrains?.deep) || cfg.models?.bob; // One brain (or Effort on one brain): the main brain thinks
-  return model ? { model, cpu: false, think: cleanEffort(effort) === 'medium' ? 'medium' : 'high', ctx: null } : null;
+  // Effort on one brain (30 Nov, the owner): Magnus and Maximus change only the workflow, so they think as Medius does.
+  return model ? { model, cpu: false, think: cleanEffort(effort) === 'medium' || soloOn(cfg) ? 'medium' : 'high', ctx: null } : null;
 }
 // A helper copy at Medium and up: coding on the Coding slot, everything else on the big thinker, always on the card.
 // (Effort is the user's explicit choice, so it beats the session, except in the Gaming session, where bigger jobs wait until the session changes.)

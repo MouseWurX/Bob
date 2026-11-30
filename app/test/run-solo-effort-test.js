@@ -24,7 +24,8 @@ check('Low: thinking off for everything', [{}, { doing: true }, { lastRound: tru
 check('Medium: thinks to plan, not for the doing or the answer', t('medium', { think: 'medium' }) === 'medium' && t('medium', { think: 'medium', doing: true }) === false && t('medium', { think: 'medium', lastRound: true }) === false);
 check('Medium: a turn with no thinking set still plans with thinking on', t('medium', { think: undefined }) === true && t('medium', { think: false }) === true);
 check('High: the same as Medium for plan and doing', t('high', { think: 'high' }) === 'high' && t('high', { think: 'high', doing: true }) === false);
-check('Max: thinking on for everything', [{}, { doing: true }, { lastRound: true }].every((o) => t('extreme', { think: false, ...o }) === 'high'));
+// 30 Nov (the owner): Maximus changes the workflow only, never the brain's thinking: the same as Medius.
+check('Max: thinks like Medius (plan yes, tool steps no), never more', t('extreme', { think: 'medium' }) === 'medium' && t('extreme', { think: 'medium', doing: true }) === false && t('extreme', { think: false }) === true && t('extreme', { think: 'medium' }, { soloPhase: 'do' }) === false && [{}, { doing: true }, { lastRound: true }].every((o) => t('extreme', { think: 'medium', ...o }) !== 'high'));
 check('Bob\'s loop sets the phase: a plan phase thinks even after tools, a doing phase never does', t('high', { think: 'high', doing: true }, { soloPhase: 'plan' }) === 'high' && t('high', { think: 'high' }, { soloPhase: 'do' }) === false);
 check('switched off: step thinking decides as before', soloThink({}, job('low'), { think: 'high' }) === undefined && stepThink({}, { think: 'high', job: job('low') }) === 'high');
 check('step thinking asks it first', stepThink(on, { think: 'high', job: job('low') }) === false && stepThink(on, { think: 'medium', doing: true, job: job('medium') }) === false);
@@ -32,6 +33,7 @@ check('the Medium prompt never promises a reviewer; High and Max say he reviews 
 
 // ---- one brain, no swaps ----
 check('the main brain drafts and reviews; no Deep thinking or Review brain', draftBrain(on, 'high').model === 'main-brain' && reviewBrain(on).model === 'main-brain' && soloBrain(on).model === 'main-brain' && soloBrain(on).solo === true);
+check('one brain: Magnus and Maximus plan with Medius\'s thinking, never more; switched off the moot still thinks hard', ['medium', 'high', 'extreme'].every((e) => draftBrain(on, e).think === 'medium') && draftBrain({ ...on, soloEffort: false }, 'extreme').think === 'high');
 check('switched off: the moot keeps its brains', draftBrain({ ...on, soloEffort: false }, 'high').model === 'deep-brain' && reviewBrain({ ...on, soloEffort: false }).model === 'review-brain');
 check('the old moot doesn\'t also run', !careful(job('high', { solo: true })) && careful(job('high')));
 
