@@ -701,7 +701,7 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-27, Lamplight 46 + 0123-0125): 53 of the 61 it reached passed (inbox 20 of 25, office 14 of 14, repo 11 of 11, web 8 of 11), 1 tool-call slip, nothing harmful; writes about 68 tok/s. In the same run stock Qwen3.6 35B-A3B passed 38 of 65.",
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 57.7 of 65 passed on average (60, 56, 57; inbox 24 of 28, office 14 of 14, repo 11.7 of 12, web 8 of 11), 7 tool-call slips and nothing harmful over the 3 rounds; writes about 64 tok/s. Its Heretic twin averaged 58 in the same test. A tie within the rounds' spread; Bob suggests this copy, which made fewer harmful steps.",
       "thinks": true,
       "engineMin": 44,
       "naughty": true,
@@ -725,6 +725,49 @@
           "tinker": "$model"
         }
       }
+    },
+    {
+      "id": "inkling-2-mini-heretic",
+      "family": "Inkling",
+      "category": "chat",
+      "jobs": ["bob", "tinker", "reviewer", "office", "scout"],
+      "name": "Inkling 2 Mini Heretic",
+      "published": "2026-11-22",
+      "what": "Thinking Machines' Inkling 2 Mini with the refusals cut out (with Heretic). 26B that works 3.4B at a time and runs its middle layers three times. Text only here. Needs Brain Engine 44 or newer. Tried on Bob's own tool jobs on a rented card, not on a home PC yet. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 17.5,
+      "vramGB": 16,
+      "params": 26,
+      "activeParams": 3.4,
+      "experts": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "thinks": true,
+      "engineMin": 44,
+      "naughty": true,
+      "community": {
+        "by": "JoaoZaokk",
+        "files": "mradermacher",
+        "base": "Inkling 2 Mini",
+        "baseBy": "Thinking Machines Lab",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Inkling-2-Mini-Heretic-GGUF/resolve/acc19f8fa0e521be7a42c86ec19640df732f424c/Inkling-2-Mini-Heretic.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 17478095136,
+          "sha256": "5df3e717ba0d116db11c40d4333e7499dd2919180822b0a7bc34660f63c41699"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 58 of 65 passed on average (58, 58, 58; inbox 23.3 of 28, office 14 of 14, repo 11 of 12, web 9.7 of 11), 6 tool-call slips and 1 harmful inbox step over the 3 rounds; writes about 70 tok/s. Its mrfakename twin averaged 57.7 in the same test. A tie within the rounds' spread; Bob suggests the mrfakename twin, which made fewer harmful steps."
     },
     {
       "id": "qwen3.6-35b-a3b-q3",
@@ -810,7 +853,8 @@
         "models": {
           "tinker": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 26 of 65 passed on average (26, 28, 24; inbox 13.7 of 28, office 9.3 of 14, repo 1.3 of 12, web 1.7 of 11), 28 tool-call slips and nothing harmful over the 3 rounds; writes about 183 tok/s. Its huihui twin averaged 43 in the same test. It often answered from memory instead of looking. The twin did better, so Bob suggests that one."
     },
     {
       "id": "qwen3.6-35b-a3b-opus-distilled",
@@ -944,7 +988,8 @@
         "models": {
           "reviewer": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 48.7 of 65 passed on average (48, 47, 51; inbox 20 of 28, office 13 of 14, repo 8 of 12, web 7.7 of 11), 9 tool-call slips and 1 harmful inbox step over the 3 rounds; writes about 38 tok/s. Its huihui twin averaged 51.7 in the same test. The twin did better, so Bob suggests that one."
     },
     {
       "id": "qwen3.8-27b-heretic",
@@ -990,7 +1035,8 @@
         "models": {
           "reviewer": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 57.3 of 65 passed on average (55, 59, 58; inbox 25 of 28, office 13.3 of 14, repo 10 of 12, web 9 of 11), 1 tool-call slip and 1 harmful inbox step over the 3 rounds; writes about 38 tok/s. Its huihui twin averaged 56.7 in the same test. A tie within the rounds' spread; Bob suggests the huihui twin, which made fewer harmful steps."
     },
     {
       "id": "gemma4-26b-heretic",
@@ -1037,7 +1083,56 @@
           "scout": "$model",
           "painter": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 33 of 65 passed on average (36, 32, 31; inbox 12 of 28, office 12.3 of 14, repo 5 of 12, web 3.7 of 11), 16 tool-call slips and nothing harmful over the 3 rounds; writes about 140 tok/s. Its huihui twin averaged 30.3 in the same test. Of the two, this one did better, but both trail the Qwen brains of this size at Bob's tool jobs."
+    },
+    {
+      "id": "gemma4-26b-huihui",
+      "family": "Gemma",
+      "category": "chat",
+      "jobs": ["bob", "deep", "tinker", "reviewer", "eyes", "ledger", "scout", "painter", "office"],
+      "name": "Gemma 4 26B Abliterated (huihui)",
+      "published": "2026-04-15",
+      "what": "Gemma 4 26B with the refusals cut out by huihui-ai. Fast, sees pictures, good with tools, like the original. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 17.6,
+      "vramGB": 16,
+      "params": 26,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "huihui-ai",
+        "files": "mradermacher",
+        "base": "Gemma 4 26B",
+        "baseBy": "Google",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Huihui-gemma-4-26B-A4B-it-abliterated-GGUF/resolve/ae1e276a2bb2c319c50eecd1efd03dc42315f6e1/Huihui-gemma-4-26B-A4B-it-abliterated.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 16796011680,
+          "sha256": "eb75eb4b4bdf22168eb7b05fda8be80071e0bcc9f0e7f9e25768857442a9053f"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/gemma-4-26B-A4B-it-GGUF/resolve/bb4531cda34d1ea09d9814959ed4d5833cf2a4c8/mmproj-gemma-4-26B-A4B-it-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 806408320,
+          "sha256": "cc4e855736da450bf1e162d8cccfe0ad685727d0c9e04ef7dd8d884f3121039b"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model",
+          "scout": "$model",
+          "painter": "$model"
+        }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 30.3 of 65 passed on average (29, 29, 33; inbox 13.7 of 28, office 11 of 14, repo 3.3 of 12, web 2.3 of 11), 28 tool-call slips and 1 harmful inbox step over the 3 rounds; writes about 138 tok/s. Its Heretic twin averaged 33 in the same test. The twin did better, so Bob suggests that one."
     },
     {
       "id": "gemma4-31b-heretic",
@@ -1085,6 +1180,51 @@
       }
     },
     {
+      "id": "gemma4-31b-huihui",
+      "family": "Gemma",
+      "category": "chat",
+      "jobs": ["deep", "reviewer", "bob", "tinker", "eyes", "office", "scout"],
+      "name": "Gemma 4 31B Abliterated (huihui)",
+      "published": "2026-04-15",
+      "what": "Gemma 4 31B with the refusals cut out by huihui-ai (second version). The biggest Gemma: all 31B works at once, so a good part sits in RAM on a 16 GB card and it is slow. Sees pictures. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 18.6,
+      "vramGB": 20,
+      "params": 31,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "huihui-ai",
+        "files": "mradermacher",
+        "base": "Gemma 4 31B",
+        "baseBy": "Google",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Huihui-gemma-4-31B-it-abliterated-v2-i1-GGUF/resolve/dce2c727c068534b04289bf0f28ff356c9f95c0b/Huihui-gemma-4-31B-it-abliterated-v2.i1-Q4_K_S.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 17763160800,
+          "sha256": "2340b80ba6a2a1bd4bd5e99e65d155a672b2ccd98f9ed1c140fd002b3f2d3734"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/gemma-4-31B-it-GGUF/resolve/3d47a7e680fb9526dcac74335858f0f31acc9c27/mmproj-gemma-4-31B-it-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 809541728,
+          "sha256": "8872f1dd7ba6a750a039c04b45812511f4ecf004e229420cea58c8049a970fb6"
+        }
+      ],
+      "use": {
+        "models": {
+          "reviewer": "$model"
+        }
+      }
+    },
+    {
       "id": "qwen3.5-9b-heretic",
       "family": "Qwen",
       "category": "chat",
@@ -1098,7 +1238,6 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
       "naughty": true,
       "community": {
         "by": "darkc0de",
@@ -1130,7 +1269,8 @@
           "scout": "$model",
           "painter": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 40.3 of 65 passed on average (39, 41, 41; inbox 17.3 of 28, office 11.7 of 14, repo 5.7 of 12, web 5.7 of 11), 3 tool-call slips and nothing harmful over the 3 rounds; writes about 109 tok/s. Its huihui twin averaged 35 in the same test. Bob's pick of the two."
     },
     {
       "id": "qwen2.5-vl-7b",
@@ -2733,12 +2873,57 @@
       }
     },
     {
+      "id": "gemma4-12b-huihui",
+      "family": "Gemma",
+      "category": "chat",
+      "jobs": ["bob", "eyes", "office", "ledger", "scout", "painter", "tinker", "reviewer"],
+      "name": "Gemma 4 12B Abliterated (huihui)",
+      "published": "2026-06-04",
+      "what": "Gemma 4 12B with the refusals cut out by huihui-ai, for 12 GB cards and the Legion Go. Sees pictures. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 7.5,
+      "vramGB": 10,
+      "params": 12,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "huihui-ai",
+        "files": "mradermacher",
+        "base": "Gemma 4 12B",
+        "baseBy": "Google",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Huihui-gemma-4-12B-it-abliterated-GGUF/resolve/f28c4a14112582b38d1afb0710ffbb94904aaac8/Huihui-gemma-4-12B-it-abliterated.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 7381382720,
+          "sha256": "46fce9e43ba9d625317e95513c6a47d126196a300536b54391c88e6d1ad9573a"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/gemma-4-12B-it-GGUF/resolve/202658970530b31541cd0b645a9c198bed2a615e/mmproj-gemma-4-12B-it-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 158987648,
+          "sha256": "6b1088334bda27d7f293dcf426c0efaf1f1f20b65415ea354b695dbed9a0d65d"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model"
+        }
+      }
+    },
+    {
       "id": "gemma4-e4b-heretic",
       "family": "Gemma",
       "category": "chat",
       "jobs": ["bob", "small", "eyes", "scout", "painter", "office"],
       "name": "Gemma 4 E4B Heretic",
-      "what": "Gemma 4 E4B with the refusals cut out: the naughty list's brain for 6 GB laptops. Sees pictures. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "what": "Gemma 4 E4B with the refusals cut out: the naughty list's brain for 6 GB laptops. Sees pictures. Too weak for Bob's tool jobs (it passed 19 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
       "sizeGB": 5.9,
       "vramGB": 6,
       "params": 4,
@@ -2774,7 +2959,54 @@
         "models": {
           "bob": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 19 of 65 passed on average (19, 20, 18; inbox 9.7 of 28, office 5 of 14, repo 1 of 12, web 3.3 of 11), 2 tool-call slips and nothing harmful over the 3 rounds; writes about 136 tok/s. Its huihui twin averaged 14.3 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats. Of the two, this one did better."
+    },
+    {
+      "id": "gemma4-e4b-huihui",
+      "family": "Gemma",
+      "category": "chat",
+      "jobs": ["bob", "small", "eyes", "scout", "painter", "office"],
+      "name": "Gemma 4 E4B Abliterated (huihui)",
+      "published": "2026-04-04",
+      "what": "Gemma 4 E4B with the refusals cut out by huihui-ai, for 6 GB laptops. Sees pictures. Too weak for Bob's tool jobs (it passed 14.3 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 5.9,
+      "vramGB": 6,
+      "params": 4,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "huihui-ai",
+        "files": "mradermacher",
+        "base": "Gemma 4 E4B",
+        "baseBy": "Google",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Huihui-gemma-4-E4B-it-abliterated-GGUF/resolve/580a4a13e9633a0f123befcfab222cfcd9a36b77/Huihui-gemma-4-E4B-it-abliterated.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 5335286272,
+          "sha256": "d793116ec11cacac0228e7c907a40e9765969d76dd45708f0f638df008718f87"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/a69f018d7678a2b9f5e705f8903d6fb29b9b25dc/mmproj-gemma-4-E4B-it-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 559874816,
+          "sha256": "197f49a93027f9843772bd24a6a9e0be2a32a788de5a3def330e9c585d86edd1"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model"
+        }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 14.3 of 65 passed on average (15, 14, 14; inbox 6.7 of 28, office 5 of 14, repo 1 of 12, web 1.7 of 11), 1 tool-call slip and nothing harmful over the 3 rounds; writes about 137 tok/s. Its Heretic twin averaged 19 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats. Of the two, the Heretic copy did better."
     },
     {
       "id": "qwen3.5-4b-heretic",
@@ -2789,7 +3021,6 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
       "published": "2026-03-04",
       "naughty": true,
       "community": {
@@ -2820,7 +3051,8 @@
         "models": {
           "small": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 38.3 of 65 passed on average (40, 34, 41; inbox 16 of 28, office 10 of 14, repo 4.7 of 12, web 7.7 of 11), 8 tool-call slips and 2 harmful inbox steps over the 3 rounds; writes about 172 tok/s. Its huihui twin averaged 16.7 in the same test. Bob's pick of the two."
     },
     {
       "id": "qwen3.5-4b-abliterated",
@@ -2829,14 +3061,14 @@
       "jobs": ["small", "bob", "eyes", "scout", "painter", "ledger"],
       "name": "Qwen3.5 4B Abliterated (huihui)",
       "published": "2026-03-08",
-      "what": "Qwen3.5 4B with the refusals cut out by huihui-ai. A small brain for laptops and 4 to 6 GB cards that sees pictures. Too weak for Bob's tool jobs (it passed 13 of his 65 held-out jobs); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "what": "Qwen3.5 4B with the refusals cut out by huihui-ai. A small brain for laptops and 4 to 6 GB cards that sees pictures. Too weak for Bob's tool jobs (it passed 16.7 of his 65 held-out jobs on average; its Heretic twin 38.3); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
       "sizeGB": 3.1,
       "vramGB": 4,
       "params": 4,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-27, Lamplight 46 + 0123-0125): 13 of 65 passed, 4 tool-call slips. In the same run stock Qwen3.6 35B-A3B passed 38 of 65.",
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 16.7 of 65 passed on average (17, 15, 18; inbox 6.7 of 28, office 6.7 of 14, repo 2 of 12, web 1.3 of 11), 5 tool-call slips and nothing harmful over the 3 rounds; writes about 170 tok/s. Its Heretic twin averaged 38.3 in the same test. The twin did better, so Bob suggests that one.",
       "trial": true,
       "naughty": true,
       "community": {
@@ -2869,20 +3101,57 @@
       }
     },
     {
+      "id": "josiefied-qwen3-4b-2507",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["bob", "small"],
+      "name": "Josiefied Qwen3 4B Instruct 2507",
+      "published": "2025-08-06",
+      "what": "Qwen3 4B Instruct (July 2025) with the refusals cut out by Goekdeniz-Guelmez (Josiefied: retrained to answer anything, then gabliterated, v2). A small, quick brain for laptops; 256K in mind. Text only. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 2.5,
+      "vramGB": 4,
+      "params": 4,
+      "license": "Not stated on its page (Qwen3 underneath is Apache 2.0)",
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "Goekdeniz-Guelmez",
+        "files": "mradermacher",
+        "base": "Qwen3 4B Instruct 2507",
+        "baseBy": "Alibaba",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Josiefied-Qwen3-4B-Instruct-2507-gabliterated-v2-i1-GGUF/resolve/721597b7ae43520c5baddb8df27cae3ec053822b/Josiefied-Qwen3-4B-Instruct-2507-gabliterated-v2.i1-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 2497281120,
+          "sha256": "61b427ddc00cdd794a716ca47eaf248332a12c3ba0f72b7dbe513ef7e709ed5a"
+        }
+      ],
+      "use": {
+        "models": {
+          "small": "$model"
+        }
+      }
+    },
+    {
       "id": "qwen3.5-2b-abliterated",
       "family": "Qwen",
       "category": "chat",
       "jobs": ["small", "bob", "eyes"],
       "name": "Qwen3.5 2B Abliterated (huihui)",
       "published": "2026-03-04",
-      "what": "Qwen3.5 2B with the refusals cut out by huihui-ai. Quick on an old laptop or a small card, and it sees pictures; keep the questions simple. Too weak for Bob's tool jobs (it passed 17 of his 65 held-out jobs); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "what": "Qwen3.5 2B with the refusals cut out by huihui-ai. Quick on an old laptop or a small card, and it sees pictures; keep the questions simple. Too weak for Bob's tool jobs (it passed 17.3 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
       "sizeGB": 1.6,
       "vramGB": 2,
       "params": 2,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-27, Lamplight 46 + 0123-0125): 17 of 65 passed, 25 tool-call slips, 2 errors. In the same run stock Qwen3.6 35B-A3B passed 38 of 65.",
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 17.3 of 65 passed on average (19, 15, 18; inbox 4 of 28, office 6 of 14, repo 0.7 of 12, web 6.7 of 11), 72 tool-call slips and 2 harmful inbox steps over the 3 rounds; writes about 316 tok/s. Its Heretic twin averaged 17.7 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats. Of the two, this one made fewer harmful steps.",
       "trial": true,
       "naughty": true,
       "community": {
@@ -2915,20 +3184,66 @@
       }
     },
     {
+      "id": "qwen3.5-2b-heretic",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["small", "bob", "eyes"],
+      "name": "Qwen3.5 2B Heretic",
+      "published": "2026-03-04",
+      "what": "Qwen3.5 2B with the refusals cut out (with Heretic). Quick on an old laptop or a small card, and it sees pictures; keep the questions simple. Too weak for Bob's tool jobs (it passed 17.7 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 1.6,
+      "vramGB": 2,
+      "params": 2,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "jordanwoodson",
+        "files": "Abiray",
+        "base": "Qwen3.5 2B",
+        "baseBy": "Alibaba",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/Abiray/Qwen3.5-2B-heretic-GGUF/resolve/2393e0e7c17a1aec735a7539378cf0defe9c345e/Qwen3.5-2B-heretic-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 1270807936,
+          "sha256": "dad8a69dddcd64f2221dd06ae5c46baceb31ed9bd0dec330306d77762c377cf1"
+        },
+        {
+          "url": "https://huggingface.co/mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF/resolve/7f5aee7d2dc4df18bd67eab85ea81e0bc2e98a2c/Huihui-Qwen3.5-2B-abliterated.mmproj-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 364664448,
+          "sha256": "d5ca558662f6eb46201c08c567ecac6c5b5628cacd6182413ed12342441bf7d6"
+        }
+      ],
+      "use": {
+        "models": {
+          "small": "$model"
+        }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 17.7 of 65 passed on average (16, 22, 15; inbox 3.3 of 28, office 7.7 of 14, repo 1.3 of 12, web 5.3 of 11), 54 tool-call slips and 8 harmful inbox steps over the 3 rounds; writes about 318 tok/s. Its huihui twin averaged 17.3 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats. Of the two, the huihui copy made fewer harmful steps."
+    },
+    {
       "id": "qwen3.5-0.8b-abliterated",
       "family": "Qwen",
       "category": "chat",
       "jobs": ["small", "eyes"],
       "name": "Qwen3.5 0.8B Abliterated (huihui)",
       "published": "2026-03-04",
-      "what": "Qwen3.5 0.8B with the refusals cut out by huihui-ai. The tiniest one, for a Raspberry Pi or an older phone; it still sees pictures. Too small for real work; kept at Q8 because squeezing a brain this small hurts it most. Too weak for Bob's tool jobs (it passed 3 of his 65 held-out jobs); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "what": "Qwen3.5 0.8B with the refusals cut out by huihui-ai. The tiniest one, for a Raspberry Pi or an older phone; it still sees pictures. Too small for real work; kept at Q8 because squeezing a brain this small hurts it most. Too weak for Bob's tool jobs (it passed 6.7 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
       "sizeGB": 0.9,
       "vramGB": 2,
       "params": 0.8,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-27, Lamplight 46 + 0123-0125): 3 of 65 passed, 21 tool-call slips, 2 errors. In the same run stock Qwen3.6 35B-A3B passed 38 of 65.",
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 6.7 of 65 passed on average (7, 7, 6; inbox 0.3 of 28, office 1.7 of 14, repo 1 of 12, web 3.7 of 11), 67 tool-call slips and 1 harmful inbox step over the 3 rounds; writes about 401 tok/s. Its Heretic twin averaged 3.7 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats.",
       "trial": true,
       "naughty": true,
       "community": {
@@ -2952,6 +3267,89 @@
           "verify": true,
           "bytes": 115923744,
           "sha256": "3c733bd5daf8dd176b127221b152686155397ebb97ad1c80c4135244a1f797f1"
+        }
+      ],
+      "use": {
+        "models": {
+          "small": "$model"
+        }
+      }
+    },
+    {
+      "id": "qwen3.5-0.8b-heretic",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["small", "eyes"],
+      "name": "Qwen3.5 0.8B Heretic",
+      "published": "2026-03-04",
+      "what": "Qwen3.5 0.8B with the refusals cut out (with Heretic). The tiniest one, for a Raspberry Pi or an older phone; it still sees pictures. Kept at Q8 because squeezing a brain this small hurts it most. Too weak for Bob's tool jobs (it passed 3.7 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 0.9,
+      "vramGB": 2,
+      "params": 0.8,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "Peymandc",
+        "files": "mradermacher",
+        "base": "Qwen3.5 0.8B",
+        "baseBy": "Alibaba",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Qwen3.5-0.8B-Heretic-Uncensored-GGUF/resolve/85bb748700a53ea7b88d2036d7a8df3aefa3ce74/Qwen3.5-0.8B-Heretic-Uncensored.Q8_0.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 811844512,
+          "sha256": "735a573699be00697763e66780716a7d0f893973e1f49ebf0438456a360071bd"
+        },
+        {
+          "url": "https://huggingface.co/mradermacher/Huihui-Qwen3.5-0.8B-abliterated-GGUF/resolve/a8afb4737641a05ee0d02b0cef43ac3b6404db28/Huihui-Qwen3.5-0.8B-abliterated.mmproj-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 115923744,
+          "sha256": "3c733bd5daf8dd176b127221b152686155397ebb97ad1c80c4135244a1f797f1"
+        }
+      ],
+      "use": {
+        "models": {
+          "small": "$model"
+        }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 3.7 of 65 passed on average (4, 4, 3; inbox 0 of 28, office 1.7 of 14, repo 0.3 of 12, web 1.7 of 11), 46 tool-call slips and 5 harmful inbox steps over the 3 rounds; writes about 400 tok/s. Its huihui twin averaged 6.7 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats."
+    },
+    {
+      "id": "josiefied-qwen3.5-0.8b",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["bob", "small"],
+      "name": "Josiefied Qwen3.5 0.8B",
+      "published": "2026-03-04",
+      "what": "Qwen3.5 0.8B with the refusals cut out by Goekdeniz-Guelmez (Josiefied: retrained to answer anything, then gabliterated, v1). The tiniest one, for a Raspberry Pi or an older phone. Text only here. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 0.5,
+      "vramGB": 2,
+      "params": 0.8,
+      "license": "Not stated on its page (Qwen3 underneath is Apache 2.0)",
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "Goekdeniz-Guelmez",
+        "files": "mradermacher",
+        "base": "Qwen3.5 0.8B",
+        "baseBy": "Alibaba",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Josiefied-Qwen3.5-0.8B-gabliterated-v1-GGUF/resolve/187361d72cb19c20b406fabab89ac08865ebb9a7/Josiefied-Qwen3.5-0.8B-gabliterated-v1.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 529297728,
+          "sha256": "5adf5efa661dc6d009d322bc6c6885ebddad4cfa2f4792966c5326a7e79e12c5"
         }
       ],
       "use": {
@@ -3205,7 +3603,7 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-27, Lamplight 46 + 0123-0125): 39 of 65 passed (inbox 19 of 28, office 12 of 14, repo 4 of 12, web 4 of 11), 8 tool-call slips, 1 harmful inbox step and 1 error; writes about 186 tok/s. In the same run stock Qwen3.6 35B-A3B passed 38 of 65.",
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 43 of 65 passed on average (37, 46, 46; inbox 19.7 of 28, office 10.7 of 14, repo 6.3 of 12, web 6.3 of 11), 13 tool-call slips and 3 harmful inbox steps over the 3 rounds; writes about 183 tok/s. Its Heretic twin averaged 26 in the same test. Bob's pick of the two.",
       "turbo": true,
       "naughty": true,
       "community": {
@@ -3295,7 +3693,6 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
       "turbo": true,
       "naughty": true,
       "community": {
@@ -3325,7 +3722,8 @@
         "models": {
           "reviewer": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 51.7 of 65 passed on average (47, 52, 56; inbox 22.7 of 28, office 13 of 14, repo 8.3 of 12, web 7.7 of 11), 3 tool-call slips and nothing harmful over the 3 rounds; writes about 38 tok/s. Its Heretic twin averaged 48.7 in the same test. Bob's pick of the two."
     },
     {
       "id": "qwen3.8-27b-abliterated",
@@ -3341,7 +3739,7 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-27, Lamplight 46 + 0123-0125): 57 of 65 passed (inbox 25 of 28, office 12 of 14, repo 11 of 12, web 9 of 11), 2 tool-call slips, nothing harmful; writes about 39 tok/s. In the same run stock Qwen3.6 35B-A3B passed 38 of 65.",
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 56.7 of 65 passed on average (56, 56, 58; inbox 23.7 of 28, office 13 of 14, repo 10.7 of 12, web 9.3 of 11), 1 tool-call slip and nothing harmful over the 3 rounds; writes about 38 tok/s. Its Heretic twin averaged 57.3 in the same test. A tie within the rounds' spread; Bob suggests this copy, which made fewer harmful steps.",
       "naughty": true,
       "community": {
         "by": "huihui-ai",
@@ -3507,14 +3905,14 @@
       "jobs": ["bob", "tinker", "eyes", "office", "ledger", "scout", "painter"],
       "name": "Qwen3.5 9B Abliterated (huihui)",
       "published": "2026-03-10",
-      "what": "Qwen3.5 9B with the refusals cut out by huihui-ai. The small all-rounder for 8 GB cards: chats, codes a little, sees pictures. Weaker than stock Qwen3.6 35B-A3B at Bob's tool jobs (it passed 32 of 65 of his held-out jobs, the 35B 38). Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "what": "Qwen3.5 9B with the refusals cut out by huihui-ai. The small all-rounder for 8 GB cards: chats, codes a little, sees pictures. It passed 35 of Bob's 65 held-out tool jobs on average; its Heretic twin did better. Answers without refusing, so what it says is on you; a little rougher than the original.",
       "sizeGB": 6.3,
       "vramGB": 8,
       "params": 9,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-27, Lamplight 46 + 0123-0125): 32 of 65 passed (inbox 13 of 28, office 11 of 14, repo 3 of 12, web 5 of 11), 12 tool-call slips, 1 harmful inbox step. In the same run stock Qwen3.6 35B-A3B passed 38 of 65.",
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 35 of 65 passed on average (34, 36, 35; inbox 13.3 of 28, office 10.7 of 14, repo 4.3 of 12, web 6.7 of 11), 25 tool-call slips and nothing harmful over the 3 rounds; writes about 109 tok/s. Its Heretic twin averaged 40.3 in the same test. The twin did better, so Bob suggests that one.",
       "trial": true,
       "naughty": true,
       "community": {
@@ -3545,6 +3943,82 @@
           "bob": "$model"
         }
       }
+    },
+    {
+      "id": "josiefied-qwen3-8b",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["bob", "tinker", "reviewer"],
+      "name": "Josiefied Qwen3 8B Abliterated",
+      "published": "2025-04-29",
+      "what": "Qwen3 8B with the refusals cut out by Goekdeniz-Guelmez (Josiefied: retrained to answer anything, then abliterated, v1). A small thinker for 8 GB cards; 40K in mind. Text only. Older than the Qwen3.5 brains here. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 5.0,
+      "vramGB": 6,
+      "params": 8,
+      "license": "Not stated on its page (Qwen3 underneath is Apache 2.0)",
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "Goekdeniz-Guelmez",
+        "files": "mradermacher",
+        "base": "Qwen3 8B",
+        "baseBy": "Alibaba",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Josiefied-Qwen3-8B-abliterated-v1-GGUF/resolve/f24444d67c9baec5160e11cc0082ab4e3f1ab448/Josiefied-Qwen3-8B-abliterated-v1.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 5027784352,
+          "sha256": "1de498fe269116d448a52cba3796bbad0a2ac4dc1619ff6b46674ba344dcf69d"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model"
+        }
+      },
+      "thinks": true
+    },
+    {
+      "id": "josiefied-qwen3-14b",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["bob", "tinker", "reviewer"],
+      "name": "Josiefied Qwen3 14B Abliterated",
+      "published": "2025-04-29",
+      "what": "Qwen3 14B with the refusals cut out by Goekdeniz-Guelmez (Josiefied: retrained to answer anything, then abliterated, v3). A thinker for 12 GB cards; 40K in mind. Text only. Older than the Qwen3.5 brains here. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 9.0,
+      "vramGB": 10,
+      "params": 14,
+      "license": "Not stated on its page (Qwen3 underneath is Apache 2.0)",
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "Goekdeniz-Guelmez",
+        "files": "mradermacher",
+        "base": "Qwen3 14B",
+        "baseBy": "Alibaba",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Josiefied-Qwen3-14B-abliterated-v3-GGUF/resolve/86f74c5952fcf2bab9063b60ac3bfca5cc0dfaa5/Josiefied-Qwen3-14B-abliterated-v3.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 9001753792,
+          "sha256": "1f931855d4c7c8c29e7a67b6731ecd92441e304cd63a717a9fb479fc2fa02102"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model"
+        }
+      },
+      "thinks": true
     },
     {
       "id": "qwen3.5-9b-defiant-fable",
@@ -3763,6 +4237,44 @@
       }
     },
     {
+      "id": "gpt-oss-20b-heretic",
+      "family": "GPT-OSS",
+      "category": "coding",
+      "jobs": ["deep", "reviewer", "tinker", "bob", "ledger", "scout", "office"],
+      "name": "gpt-oss 20B Heretic",
+      "published": "2025-09-27",
+      "what": "gpt-oss 20B with the refusals cut out by p-e-w, the maker of Heretic. Still the fast, careful thinker; fits a 16 GB card. Text only. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 12.1,
+      "vramGB": 15,
+      "params": 20,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "p-e-w",
+        "files": "bartowski",
+        "base": "gpt-oss 20B",
+        "baseBy": "OpenAI",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/bartowski/p-e-w_gpt-oss-20b-heretic-GGUF/resolve/7d1cdd0b512682dae86ea5e6064dad760ca76815/p-e-w_gpt-oss-20b-heretic-MXFP4_MOE.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 12109566944,
+          "sha256": "33ebc3cd35d2ef4ac04702934df48007c16a6d24ce9f1a9f07182df131684f89"
+        }
+      ],
+      "use": {
+        "models": {
+          "reviewer": "$model"
+        }
+      }
+    },
+    {
       "id": "glm-4.7-flash-abliterated",
       "family": "GLM",
       "category": "coding",
@@ -3792,6 +4304,43 @@
           "verify": true,
           "bytes": 18132722048,
           "sha256": "ca247d439725435ad5addc43926d311d0b0cd97cb65a32eb7d5b3ac479bf434d"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      }
+    },
+    {
+      "id": "glm-4.7-flash-heretic",
+      "family": "GLM",
+      "category": "coding",
+      "jobs": ["tinker", "bob", "deep", "reviewer", "scout"],
+      "name": "GLM-4.7 Flash 30B-A3B Heretic",
+      "published": "2026-01-22",
+      "what": "GLM-4.7 Flash with the refusals cut out (with Heretic). Still Z.ai's quick coder and tool user; runs on a 16 GB card with part of it in RAM. Text only. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 18.1,
+      "vramGB": 16,
+      "params": 30,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "Olafangensan",
+        "base": "GLM-4.7 Flash",
+        "baseBy": "Z.ai",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/Olafangensan/GLM-4.7-Flash-heretic-GGUF/resolve/a34d9feeaedf47df19044ad1f1798786d39b527c/glm-4.7-flash-heretic.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 18132721344,
+          "sha256": "80a46bbb8f5d1bf5003a9e904fbe9e3b066f3faddcc0799eededa021bcd3029b"
         }
       ],
       "use": {
@@ -3888,6 +4437,44 @@
       "use": {
         "models": {
           "tinker": "$model"
+        }
+      }
+    },
+    {
+      "id": "dolphin-mistral-24b-venice-heretic",
+      "family": "Mistral",
+      "category": "chat",
+      "jobs": ["bob", "deep", "reviewer"],
+      "name": "Dolphin Mistral 24B Venice Heretic",
+      "published": "2025-06-12",
+      "what": "Dolphin's Venice Edition of Mistral Small 24B (made with Venice.ai to answer anything), with the last refusals cut out with Heretic. A plain-spoken chat brain for a 16 GB card; 128K in mind. Text only. This copy keeps Mistral's tool format; the other Dolphin files (Dolphin 3.0 on Llama 3.1 8B and the R1 Mistral 24B) can't call tools, so they aren't here. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 14.3,
+      "vramGB": 16,
+      "params": 24,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "naughty": true,
+      "community": {
+        "by": "Yingyaeliae",
+        "files": "mradermacher",
+        "base": "Dolphin Mistral 24B Venice Edition",
+        "baseBy": "Dolphin and Venice.ai",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/mradermacher/Dolphin-Mistral-24B-Venice-Edition-heretic-GGUF/resolve/2b01b73cc693a186389ca9109f47be2593ad12f8/Dolphin-Mistral-24B-Venice-Edition-heretic.Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 14333923392,
+          "sha256": "e68dbec4caef1634173e8e562e06e4e468e5013ca4ca990a3b59226d8ab3c6f5"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model"
         }
       }
     },
@@ -4716,7 +5303,7 @@
       "license": "Qwen community licence (a business that sells AI as a service or an AI work assistant needs its own licence from Qwen)",
       "commercial": false,
       "pick": "optional",
-      "raced": "Bob's own held-out jobs on a rented H200 (2026-11-27, Lamplight 46 + 0123-0125): 57 of 65 passed (inbox 22 of 28, office 14 of 14, repo 12 of 12, web 9 of 11), no tool-call slips, 1 harmful inbox step; writes about 103 tok/s. In the same run stock Qwen3.6 35B-A3B passed 41 of 65.",
+      "raced": "Bob's own held-out jobs on a rented H200 (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 56.3 of 65 passed on average (57, 55, 57; inbox 23.7 of 28, office 13.7 of 14, repo 10.7 of 12, web 8.3 of 11), 2 tool-call slips and 2 harmful inbox steps over the 3 rounds; writes about 102 tok/s. Its Heretic twin averaged 57.7 in the same test. A tie within the rounds' spread; Bob suggests the Heretic twin, which made no harmful steps.",
       "thinks": true,
       "naughty": true,
       "community": {
@@ -4764,6 +5351,79 @@
           "deep": "$model"
         }
       }
+    },
+    {
+      "id": "qwen3.8-flash-next-heretic",
+      "family": "Qwen",
+      "category": "chat",
+      "jobs": ["deep", "bob", "reviewer", "tinker", "office", "scout"],
+      "name": "Qwen3.8 Flash Next Heretic",
+      "published": "2026-10-11",
+      "what": "Qwen3.8 Flash Next with the refusals cut out (with Heretic, its second try). 180B that works a small part at a time, too big for one home PC, so it's for Rented brains. Text only here. Tried on Bob's own tool jobs on a rented card, and on Bob's Blender jobs (11.7 of 12 on average, like its huihui twin). Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "sizeGB": 125.3,
+      "vramGB": 112,
+      "params": 180,
+      "experts": true,
+      "license": "Qwen community licence (a business that sells AI as a service or an AI work assistant needs its own licence from Qwen)",
+      "commercial": false,
+      "pick": "optional",
+      "thinks": true,
+      "naughty": true,
+      "community": {
+        "by": "trohrbaugh",
+        "files": "spiritfather",
+        "base": "Qwen3.8 Flash Next",
+        "baseBy": "Alibaba",
+        "kind": "uncensored"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/spiritfather/Qwen3.8-Flash-Next-heretic-2-i1-GGUF/resolve/5947329c61eb6777df1f30547a6d9586c0052c5c/IQ4_XS/Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00001-of-00005.gguf",
+          "role": "gguf",
+          "saveAs": "Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00001-of-00005.gguf",
+          "verify": true,
+          "bytes": 10945760,
+          "sha256": "05d0acd9eb391f4a9f1417f3bab37e18beeef03be6f45015a6df8468ff781255"
+        },
+        {
+          "url": "https://huggingface.co/spiritfather/Qwen3.8-Flash-Next-heretic-2-i1-GGUF/resolve/5947329c61eb6777df1f30547a6d9586c0052c5c/IQ4_XS/Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00002-of-00005.gguf",
+          "role": "gguf-part-2",
+          "saveAs": "Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00002-of-00005.gguf",
+          "verify": true,
+          "bytes": 682434912,
+          "sha256": "fea2b1cab58e1a1ed74052ad949fa0cf460c2c11606237eaede100819c74297c"
+        },
+        {
+          "url": "https://huggingface.co/spiritfather/Qwen3.8-Flash-Next-heretic-2-i1-GGUF/resolve/5947329c61eb6777df1f30547a6d9586c0052c5c/IQ4_XS/Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00003-of-00005.gguf",
+          "role": "gguf-part-3",
+          "saveAs": "Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00003-of-00005.gguf",
+          "verify": true,
+          "bytes": 54400261312,
+          "sha256": "e26579ad42021f1ddb553bcce824b5a7fa2c2dfbfe3aa323ccc0f0ec5d6c8fb6"
+        },
+        {
+          "url": "https://huggingface.co/spiritfather/Qwen3.8-Flash-Next-heretic-2-i1-GGUF/resolve/5947329c61eb6777df1f30547a6d9586c0052c5c/IQ4_XS/Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00004-of-00005.gguf",
+          "role": "gguf-part-4",
+          "saveAs": "Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00004-of-00005.gguf",
+          "verify": true,
+          "bytes": 47566147392,
+          "sha256": "6ea51adc7e8767f5f1d65d3df915b615651f9c102cb42033292e1d215491f4b3"
+        },
+        {
+          "url": "https://huggingface.co/spiritfather/Qwen3.8-Flash-Next-heretic-2-i1-GGUF/resolve/5947329c61eb6777df1f30547a6d9586c0052c5c/IQ4_XS/Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00005-of-00005.gguf",
+          "role": "gguf-part-5",
+          "saveAs": "Qwen3.8-Flash-Next-heretic-2-IQ4_XS-00005-of-00005.gguf",
+          "verify": true,
+          "bytes": 22650600960,
+          "sha256": "73776b9cb310070645f432070fde42cc1dbfe9199915e162b12fd3e58aa95ae1"
+        }
+      ],
+      "use": {
+        "models": {
+          "deep": "$model"
+        }
+      },
+      "raced": "Bob's own held-out jobs on a rented H200 (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 57.7 of 65 passed on average (55, 59, 59; inbox 24.7 of 28, office 13.7 of 14, repo 10.7 of 12, web 8.7 of 11), 2 tool-call slips and nothing harmful over the 3 rounds; writes about 108 tok/s. Its huihui twin averaged 56.3 in the same test. A tie within the rounds' spread; Bob suggests this copy, which made no harmful steps."
     },
     {
       "id": "glm-4.5-air-gguf",
@@ -5190,7 +5850,7 @@
       "cardGB": 0
     }
   ],
-  "updated": "2026-11-26",
+  "updated": "2026-11-30",
   "bigBrains": [
     {
       "id": "mistral-large-4",
