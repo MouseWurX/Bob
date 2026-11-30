@@ -13,10 +13,10 @@ index cba5e5a6..77094788 100644
    if (!b.after) return { ...base, verdict: 'fail', why: ['never used Blender'] };
 diff --git a/app/model-lab/calib-ideas.mjs b/app/model-lab/calib-ideas.mjs
 new file mode 100644
-index 00000000..c00e3c9a
+index 00000000..c1eb9eaa
 --- /dev/null
 +++ b/app/model-lab/calib-ideas.mjs
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,168 @@
 +// Calibration jobs written by the brain itself (Nov 29 2026; the owner: the Blender and Unreal work should be in what
 +// NariQ YAQA and bits by part "take into consideration" before the brain is made, and the brain healed with real work).
 +// The served brain (the full-size one being shrunk) writes fresh Blender and Unreal requests, each with the starting
@@ -64,15 +64,19 @@ index 00000000..c00e3c9a
 +  'a library function and its arguments', 'a bus or train timetable', 'a word from a glossary page', 'a sports result', 'a museum history page',
 +  'recycling rules for a town', 'hardware that works with a device', 'school term dates', 'a tax or form deadline'];
 +const FLOOR = "mk('Floor', 'plane', (0, 0, 0), (40, 40, 1))\n";
-+const HELPERS = "Python for Blender's bpy. The scene starts empty. You may call box(name, (sx, sy, sz), (x, y, z), mat=None) for a box of that size in metres at that centre, and material(name, (r, g, b)) for a coloured material; anything else is plain bpy.";
++// Nov 30 (inkcan5: 8 of 14 starting scenes failed): the brain writes Blender 3.x names that Blender 5 no longer has
++// (checked in Blender 5.3: 'BLENDER_EEVEE_NEXT', Principled "Specular" and "Emission", Mesh.use_auto_smooth, the Musgrave
++// texture) and calls the helpers its own way (an RGBA colour, location=, a material by name). The prompt now says which
++// Blender it is, the helpers take those forms, and a setup that still fails goes back to the brain once with its error.
++const HELPERS = "Python for Blender 5.3's bpy. The scene starts empty. You may call box(name, (sx, sy, sz), (x, y, z), mat=None) for a box of that size in metres at that centre, and material(name, (r, g, b)) for a coloured material (mat may be the material or its name); anything else is plain bpy. Blender 5 names: render engines 'BLENDER_EEVEE', 'CYCLES', 'BLENDER_WORKBENCH'; Principled BSDF inputs 'Base Color', 'Roughness', 'Metallic', 'Specular IOR Level', 'Emission Color', 'Emission Strength', 'Transmission Weight'; meshes have no use_auto_smooth (use shade_smooth()); no Musgrave texture (use Noise). The setup runs with no window, so prefer bpy.data and bmesh to bpy.ops that need a 3D view.";
 +
-+async function ask(prompt, seed) {
++async function ask(prompt, seed, key = 'jobs') {
 +  const body = { messages: [{ role: 'user', content: prompt }], temperature: 0.9, top_p: 0.95, max_tokens: 6000, seed, stream: false,
 +    chat_template_kwargs: { enable_thinking: false }, response_format: { type: 'json_object' } };
 +  const r = await fetch(`${o.url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 +  if (!r.ok) throw new Error(`llama-server ${r.status}: ${(await r.text()).slice(0, 200)}`);
 +  const m = (await r.json()).choices?.[0]?.message?.content || '';
-+  try { return JSON.parse(m.slice(m.indexOf('{'), m.lastIndexOf('}') + 1)).jobs || []; } catch { return []; }
++  try { return JSON.parse(m.slice(m.indexOf('{'), m.lastIndexOf('}') + 1))[key] || (key === 'jobs' ? [] : ''); } catch { return key === 'jobs' ? [] : ''; }
 +}
 +
 +// near-duplicates: words in common over words in either (Jaccard); 0.5 or more is too close
@@ -86,22 +90,41 @@ index 00000000..c00e3c9a
 +const CLEAR = `import bpy, math
 +for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
 +for m in list(bpy.data.materials): bpy.data.materials.remove(m)
-+def box(name, size, at, mat=None):
++_NAMED = {'red': (0.8, 0.05, 0.05), 'green': (0.1, 0.6, 0.1), 'blue': (0.05, 0.2, 0.8), 'white': (0.9, 0.9, 0.9), 'black': (0.02, 0.02, 0.02),
++          'grey': (0.5, 0.5, 0.5), 'gray': (0.5, 0.5, 0.5), 'yellow': (0.9, 0.8, 0.1), 'orange': (0.9, 0.4, 0.05), 'brown': (0.4, 0.22, 0.08),
++          'wood': (0.45, 0.28, 0.12), 'purple': (0.4, 0.1, 0.6), 'pink': (0.9, 0.45, 0.6)}
++def _rgb(c):
++    if isinstance(c, str):
++        h = c.strip().lstrip('#')
++        if c.strip().lower() in _NAMED: return _NAMED[c.strip().lower()]
++        if len(h) == 6: return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
++        raise ValueError('material(): unknown colour %r' % c)
++    c = [float(x) for x in c][:3]
++    return tuple(x / 255 for x in c) if max(c) > 1 else tuple(c)
++def material(name, rgb=(0.8, 0.8, 0.8), **kw):
++    rgb = kw.get('color', kw.get('colour', kw.get('base_color', rgb)))
++    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
++    if not m.node_tree: m.use_nodes = True
++    b = m.node_tree.nodes.get('Principled BSDF'); b.inputs['Base Color'].default_value = (*_rgb(rgb), 1)
++    return m
++def box(name, size=(1, 1, 1), at=(0, 0, 0), mat=None, **kw):
++    size = kw.get('dimensions', kw.get('dims', kw.get('scale', size))); at = kw.get('location', kw.get('loc', kw.get('center', at)))
++    mat = kw.get('material', mat)
++    if isinstance(size, (int, float)): size = (size, size, size)
 +    bpy.ops.mesh.primitive_cube_add(size=1, location=at)
 +    o = bpy.context.active_object; o.name = name; o.scale = size
 +    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
++    if isinstance(mat, str): mat = bpy.data.materials.get(mat) or material(mat)
 +    if mat: o.data.materials.append(mat)
 +    return o
-+def material(name, rgb):
-+    m = bpy.data.materials.new(name); m.use_nodes = True
-+    b = m.node_tree.nodes.get('Principled BSDF'); b.inputs['Base Color'].default_value = (*rgb, 1)
-+    return m
 +`;
 +
 +async function make(kind, want, topics) {
 +  const file = path.join(out, `calib-${kind}.jsonl`);
 +  const have = fs.existsSync(file) ? readJsonl(file) : []; // picked up again after a stop
-+  const texts = have.map((r) => r.text); let tries = 0, dropped = { held: 0, same: 0, setup: 0, empty: 0 };
++  const texts = have.map((r) => r.text); let tries = 0, dropped = { held: 0, same: 0, setup: 0, empty: 0 }, fixed = 0;
++  const why = new Map(); // the last line of each starting-scene error, counted: the log says what failed, not only how many
++  const note = (e) => { const l = String(e || 'no error text').trim().split('\n').pop().slice(0, 140); why.set(l, (why.get(l) || 0) + 1); };
 +  const bridge = kind === 'blender' && have.length < want ? new Bridge(String(o.python)) : null; // none when picked up with every request kept
 +  // Unreal: the stand-in editor (any Python; it needs no bpy), a fresh one per setup so a bad setup can't spoil the next
 +  const uePy = String(o['unreal-python'] || 'python3');
@@ -131,14 +154,21 @@ index 00000000..c00e3c9a
 +          if (pages.length < 2) { dropped.setup++; continue; }
 +          row = { id: `calib-web-${String(have.length + 1).padStart(3, '0')}`, job: 'web', type: 'calib', key: `calib-w${have.length + 1}`, calib: true, topic, text, web: { pages } };
 +        } else if (kind === 'blender') {
-+          const setup = CLEAR + String(j.setup || '');
-+          let ok = false; try { const r = await bridge.run(setup); ok = r.ok; } catch { ok = false; }
-+          if (!ok) { dropped.setup++; continue; }
++          const tryRun = async (code) => { try { const r = await bridge.run(CLEAR + code); return r.ok ? null : (r.error || 'failed'); } catch (e) { return e.message; } };
++          let body = String(j.setup || ''), err = await tryRun(body);
++          if (err) { // once back to the brain with Blender's own error, as a person would fix their script
++            let again = '';
++            try { again = String(await ask(`This starting scene for the request "${text}" failed in Blender 5.3.\n${HELPERS}\n\nThe Python:\n${body}\n\nThe error:\n${String(err).slice(-600)}\n\nWrite the Python again so it runs. Answer with JSON only: {"setup": "the Python"}`, Number(o.seed) * 1000 + k + tries * 7 + 3, 'setup') || ''); } catch { again = ''; }
++            const err2 = again.trim() ? await tryRun(again) : err;
++            if (err2) { note(err2); dropped.setup++; continue; }
++            body = again; fixed++;
++          }
++          const setup = CLEAR + body;
 +          row = { id: `calib-blender-${String(have.length + 1).padStart(3, '0')}`, job: 'blender', type: 'calib', key: `calib-b${have.length + 1}`, calib: true, topic, text, blender: { setup } };
 +        } else {
 +          const setup = FLOOR + (typeof j.setup === 'string' ? j.setup : '');
 +          const ed = new StubEditor(uePy); let ok = false;
-+          try { const lv = await setUp(ed, setup); ok = Array.isArray(lv?.actors) && lv.actors.some((a) => a.label === 'Floor'); } catch { ok = false; } finally { ed.stop(); }
++          try { const lv = await setUp(ed, setup); ok = Array.isArray(lv?.actors) && lv.actors.some((a) => a.label === 'Floor'); if (!ok) note('no Floor after the setup'); } catch (e) { ok = false; note(e.message); } finally { ed.stop(); }
 +          if (!ok) { dropped.setup++; continue; }
 +          row = { id: `calib-unreal-${String(have.length + 1).padStart(3, '0')}`, job: 'unreal', type: 'calib', key: `calib-u${have.length + 1}`, calib: true, topic, text, unreal: { setup } };
 +        }
@@ -146,7 +176,8 @@ index 00000000..c00e3c9a
 +      }
 +    }
 +  } finally { bridge?.stop(); }
-+  log(`${kind}: ${have.length} of ${want} requests kept (${tries} asks); dropped: ${dropped.held} too close to a held-out job, ${dropped.same} too close to another, ${dropped.setup} starting scene failed, ${dropped.empty} empty`);
++  log(`${kind}: ${have.length} of ${want} requests kept (${tries} asks); dropped: ${dropped.held} too close to a held-out job, ${dropped.same} too close to another, ${dropped.setup} starting scene failed, ${dropped.empty} empty${fixed ? `; ${fixed} starting scene(s) fixed by the brain from Blender's error` : ''}`);
++  for (const [l, n] of [...why].sort((a, b) => b[1] - a[1]).slice(0, 6)) log(`${kind}: starting scene failed ${n}x: ${l}`);
 +  return have.length;
 +}
 +
@@ -156,10 +187,10 @@ index 00000000..c00e3c9a
 +log(`calib-ideas: done, ${nb} Blender + ${nu} Unreal + ${nw} web`);
 diff --git a/app/model-lab/calib-mock-server.py b/app/model-lab/calib-mock-server.py
 new file mode 100644
-index 00000000..7aa2583a
+index 00000000..2c9505d6
 --- /dev/null
 +++ b/app/model-lab/calib-mock-server.py
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,54 @@
 +import json, sys, re
 +from http.server import BaseHTTPRequestHandler, HTTPServer
 +LOG = open(sys.argv[2], 'a')
@@ -177,6 +208,9 @@ index 00000000..7aa2583a
 +        user = next((m['content'] for m in msgs if m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
 +        n_tool = sum(1 for m in msgs if m.get('role') == 'tool')
 +        LOG.write(json.dumps({'tools': tools, 'n_tool': n_tool, 'last': str(msgs[-1].get('content'))[:300]}) + '\n'); LOG.flush()
++        if 'failed in Blender 5.3' in user:  # calib-ideas.mjs sends a failed starting scene back once: Blender 3 names get fixed, plain junk stays junk
++            fix = "this is not python" if 'this is not python' in user else "m = material('Glow', (1, 1, 1))\nm.node_tree.nodes['Principled BSDF'].inputs['Emission Color'].default_value = (1, 0, 0, 1)\nbox('Lamp', (0.3, 0.3, 0.3), (0, 0, 1), mat=m)"
++            self._send({'choices': [{'message': {'role': 'assistant', 'content': json.dumps({'setup': fix})}}]}); return
 +        if 'Answer with JSON only' in user:  # calib-ideas.mjs: a batch of requests (one with a broken setup, one held-out copy)
 +            if 'search the web' in user:
 +                pg = lambda u, b: {'url': u, 'title': u.split('/')[2], 'snippet': b[:60], 'body': b * 2, 'days': -20}
@@ -186,6 +220,7 @@ index 00000000..7aa2583a
 +                jobs = [{'text': 'Make the box called Crate twice as tall and paint it blue, then tell me its new height. (%d)' % len(LOG.name), 'setup': "box('Crate', (1, 1, 1), (0, 0, 0.5))"},
 +                        {'text': 'Add a warm key light above the table and aim it down at the top.', 'setup': "box('Table', (1.2, 0.8, 0.04), (0, 0, 0.73))"},
 +                        {'text': 'Rename everything so it has a sensible name.', 'setup': "this is not python"},
++                        {'text': 'Make the lamp shade glow red so it looks switched on at night.', 'setup': "m = material('Glow', (1, 1, 1))\nm.node_tree.nodes['Principled BSDF'].inputs['Emission'].default_value = (1, 0, 0, 1)\nbox('Lamp', (0.3, 0.3, 0.3), (0, 0, 1), mat=m)"},
 +                        {'text': 'In Blender, make a simple table: a top 1.2 m by 0.8 m and 4 cm thick, with its top surface 75 cm off the floor, on four legs that reach the floor.', 'setup': ''}]
 +            else:
 +                jobs = [{'text': 'Put a point light 3 metres above the crate in my level and rename the crate to Supply Box.', 'setup': "mk('Crate', 'cube', (0, 0, 50))"},

@@ -127,11 +127,16 @@ def main():
     dev0 = next(m.parameters()).device
     if a.check_text and os.path.exists(a.check_text) and os.path.getsize(a.check_text) > 0:
         chunks = cut(a.text, a.chunks); n_tr = len(chunks); chunks += cut(a.check_text, a.eval_chunks)
-        if n_tr < 1 or len(chunks) == n_tr: raise SystemExit("heal_trl: --text or --check-text is too short")
+        if n_tr < 1 or len(chunks) == n_tr: raise SystemExit(f"heal_trl: --text ({n_tr} chunks) or --check-text ({len(chunks) - n_tr}) is too short for chunks of {a.ctx}")
         train = list(range(n_tr)); ev = set(range(n_tr, len(chunks)))
     else:
         chunks = cut(a.text, a.chunks + a.eval_chunks)
-        if len(chunks) < a.eval_chunks + 1: raise SystemExit("heal_trl: the text is too short")
+        # 30 Nov (inkcan5 stopped here: 3395 words of passed jobs = 6 chunks of 512, short of 8 held back + 1): with little
+        # text, hold back a quarter (at least 1) instead of stopping the whole run; under 2 chunks there is nothing to learn
+        if len(chunks) < 2: raise SystemExit(f"heal_trl: the text is too short ({len(chunks)} chunk(s) of {a.ctx} words; 2 at least)")
+        if len(chunks) < a.eval_chunks + 1:
+            print(f"heal_trl: only {len(chunks)} chunks of {a.ctx}: {max(1, len(chunks) // 4)} held back instead of {a.eval_chunks}", flush=True)
+            a.eval_chunks = max(1, len(chunks) // 4)
         # every eval_every'th chunk is held back (measured, never learned from)
         ev = set(range(0, len(chunks), max(1, len(chunks) // a.eval_chunks))[:a.eval_chunks]); train = [c for c in range(len(chunks)) if c not in ev]
     ceil = set()

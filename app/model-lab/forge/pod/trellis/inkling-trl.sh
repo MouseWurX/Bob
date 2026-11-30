@@ -24,7 +24,7 @@ set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-thinkingmachines/Inkling-2-Mini}
-if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}; N_WEB=${N_WEB:-2}; DEV_SETS=${DEV_SETS-"repo"}; DEV_N=${DEV_N:-2}; PICK=${PICK:-0}; PICK_SETS=${PICK_SETS:-"repo blender"}
+if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}; N_WEB=${N_WEB:-2}; DEV_SETS=${DEV_SETS-"mail office repo"}; DEV_N=${DEV_N:-4}; PICK=${PICK:-0}; PICK_SETS=${PICK_SETS:-"repo blender"}
 else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-24}; N_UNREAL=${N_UNREAL:-12}; N_WEB=${N_WEB:-12}; DEV_SETS=${DEV_SETS-"mail office repo"}; DEV_N=${DEV_N:-0}; PICK=${PICK:-1}; PICK_SETS=${PICK_SETS:-"mail office repo web blender unreal"}; fi
 # the owner, 30 Nov ("Go all"): far more and wider tool work in the calibration (fresh Blender, Unreal and web requests,
 # and the mail, office and repo tuning sets; the held-out sets stay for scoring and picking the files after). Counts:
@@ -188,6 +188,12 @@ if [ "$CALIB" = 1 ]; then
     grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
   else say "calibration text kept from the last run: $(cat "$OUT/calib.json" | tr -d '\n ' | head -c 300)"; fi
   TRH=$OUT/calib.txt
+  # 30 Nov (inkcan5 stopped at the heal 3.5 h in: the canary's 2 repo jobs gave 3395 tokens, under heal_trl's 9 chunks):
+  # the heal text's size is checked here, before the long steps. The canary now runs 4 jobs of each tuning set.
+  if [ "$HEAL" = 1 ]; then ht=$(python3 -c "import json,sys; print(int(json.load(open(sys.argv[1])).get('heal_tokens') or 0))" "$OUT/calib.json" 2>/dev/null || echo 0)
+    if [ "$ht" -lt $((2 * CTX)) ]; then say "no heal: the passed tuning jobs give $ht tokens, under 2 chunks of $CTX (raise DEV_N or DEV_SETS)"; HEAL=0
+    elif [ "$ht" -lt $((9 * CTX)) ]; then say "heal text is short: $ht tokens, $((ht / CTX)) chunks of $CTX (the heal holds back a quarter for its check)"
+    else say "heal text: $ht tokens, $((ht / CTX)) chunks of $CTX"; fi; fi
 fi
 
 step "Hessians, both factors, every expert ($CHUNKS x $CTX tokens, layers over $NGPU cards)"

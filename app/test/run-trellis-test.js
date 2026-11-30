@@ -151,5 +151,14 @@ print(int(rep["used"] <= rep["budget"] == 6000), int(rep["drift_estimate"] < 3.1
   const pv = pp.stdout.trim().split(/\s+/).map(Number);
   check('bits by part stays within the plain row\'s bytes, lowers the summed drift and gives the important tensor more bits', pp.status === 0 && pv.join('') === '1111', pp.stderr.slice(-300) + pp.stdout);
 } else console.log('SKIP the torch checks (no torch here; the pods have it)');
+// 30 Nov (inkcan5 stopped "INK FAILED heal" 3.5 h in, and dropped 8 of 14 Blender starting scenes)
+{
+  const ink = read('forge/pod/trellis/inkling-trl.sh'), heal = read('forge/pod/trellis/heal_trl.py'), lp = read('forge/pod/trellis/calib/lab-calib.patch');
+  check('the canary heals on 4 jobs of each tuning set and the kit checks the heal text\'s size before the long steps', /CANARY.*DEV_SETS=\$\{DEV_SETS-"mail office repo"\}; DEV_N=\$\{DEV_N:-4\}/.test(ink) && ink.indexOf("get('heal_tokens')") > 0 && ink.indexOf("get('heal_tokens')") < ink.indexOf('step "Hessians'));
+  check('a short heal text holds back fewer chunks instead of stopping the run', heal.includes('a.eval_chunks = max(1, len(chunks) // 4)') && !heal.includes('raise SystemExit("heal_trl: the text is too short")'));
+  check('Blender starting scenes: the prompt names Blender 5, the helpers take an RGBA colour, location= and a material by name, a failed scene goes back to the brain once, and the log says why scenes failed',
+    lp.includes("Python for Blender 5.3's bpy") && lp.includes("'Emission Color'") && lp.includes("kw.get('location'") && lp.includes('isinstance(mat, str)') && lp.includes('[:3]') && lp.includes('failed in Blender 5.3') && lp.includes('starting scene failed ${n}x'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
