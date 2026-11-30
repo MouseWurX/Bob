@@ -165,9 +165,9 @@ export function besideThreads(cpus = os.cpus()) {
 }
 
 // 1.5.52 / 1.5.61: the mid-chat system note fold lives in system-notes.js, so Ollama uses it too.
-import { MID_SYSTEM_REFUSED, foldSystem } from './system-notes.js';
+import { MID_SYSTEM_REFUSED, ALTERNATE_ROLES, foldSystem } from './system-notes.js';
 import { stepFitOn, copyPerPassEnv, stepFitPlan, fitPlanEarly, growCap, ubOf, withStep, stepFitLine } from './step-fit.js'; // Nov 27: a smaller step when the working memory doesn't fit the card
-export { MID_SYSTEM_REFUSED, foldSystem };
+export { MID_SYSTEM_REFUSED, ALTERNATE_ROLES, foldSystem };
 
 // 1.5.35 (a function since 1.5.72, so the housekeeper can find the embedding file too): see catalogFile below.
 export function catalogFileFor(cfg, id) {
@@ -1859,6 +1859,7 @@ export class LlamaCpp {
   async chatStream({ model, messages, tools, signal, onToken, onThink, think, budget, onOver, task, temperature }) {
     // 1.5.52: a brain whose template refused a mid-chat system note gets them folded in from then on (foldSystem).
     this.noMidSystem ||= new Set();
+    this.altRoles ||= new Set();
     // 1.5.60: ask the loaded brain's chat template up front, so a template that refuses mid-chat system notes is
     // folded from the very first request (the retry below stays as a second line of defence).
     this.templateRead ||= new Set();
@@ -1867,13 +1868,14 @@ export class LlamaCpp {
       try {
         const props = await (await fetch(this.url + '/props', { signal: AbortSignal.timeout(3000) })).json();
         this.checkBuild?.(props?.build_info);
+        if (ALTERNATE_ROLES.test(String(props?.chat_template || ''))) this.altRoles.add(model);
         if (MID_SYSTEM_REFUSED.test(String(props?.chat_template || ''))) {
           this.noMidSystem.add(model);
           this.log?.('engine', `${model}: its chat template only takes a system message first, so Bob's notes go in as user notes`);
         }
       } catch {}
     }
-    if (this.noMidSystem.has(model)) messages = foldSystem(messages);
+    if (this.noMidSystem.has(model)) messages = foldSystem(messages, { alternate: this.altRoles.has(model) });
     await this.sendPerWord(model);
     await this.conduct({ model, messages, tools, think, task, temperature, signal }).catch((e) => this.condStop(model, e.message));
     // Item 14 (Nov 11): a reply that stops sending words is stopped, not waited on until someone presses Stop. Once
@@ -1909,6 +1911,11 @@ export class LlamaCpp {
       // 1.5.60: the template's refusal sits deep in a long error (after the template source), so look at all of it.
       const full = await res.text();
       const text = full.slice(0, 300);
+      if (!this.altRoles?.has(model) && ALTERNATE_ROLES.test(full)) {
+        (this.altRoles ||= new Set()).add(model); this.noMidSystem.add(model);
+        this.log?.('engine', `${model}: its chat template wants user and assistant turns to alternate, so Bob's notes after a tool result go into that result from now on`);
+        return this.chatStream({ model, messages, tools, signal, onToken, onThink, think, budget, onOver, task, temperature });
+      }
       if (!this.noMidSystem.has(model) && MID_SYSTEM_REFUSED.test(full)) {
         this.noMidSystem.add(model);
         this.log?.('engine', `${model}: its chat template only takes a system message first, so Bob's notes go in as user notes from now on`);
