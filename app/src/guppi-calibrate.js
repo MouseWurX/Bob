@@ -28,7 +28,7 @@ import { readJson, writeJson, makeRoom, runJob, pageLog, chatOnce } from './lab-
 import { readCardUse, busyByOther } from './card-busy.js';
 import { gaming } from './sessions.js';
 import { CAL_CTX, CAL_PROMPT, CAL_LONG } from './brain-calibrate.js';
-import { readingChoice } from './engine-extras.js';
+import { readingChoice, memArgs, mtpArgs, everydayTurboArgs } from './engine-extras.js';
 import { CHAT_STEP, READ_STEP, BIG_STEP, SPILL_MARGIN_MIB, COND_CACHE_MIB, condCacheWanted, fillEnv, APU_MAX_STEP, APU_FLOOR, LOAD_PICK_MARGIN } from './conductor.js';
 import { ggufInfo } from './gguf.js';
 import { cardGB } from './tuning.js';
@@ -36,6 +36,7 @@ import { profileFile, readProfile, saveProfile, pcNow, pcChanged, seedSpeeds, pl
 import { OS } from './platform.js';
 import { readThrottle } from './guppi-heat.js';
 import { append as measuredAdd, rowFromTry } from './measured-db.js';
+import { wholeFlags, placedWhole, wholeVerdict } from './guppi-whole.js';
 
 export const RAM_FLOOR_MIB = 512; // free RAM never under this (the owner's floor); built-in graphics: APU_FLOOR (1.5 GB)
 export const HEAT_STOP_C = 90; // a graphics card this hot stops the try (built-in graphics: 95, the Legion Go's line)
@@ -142,6 +143,7 @@ export const jobSeconds = (r, { readTok = JOB.readTok, outTok = JOB.outTok } = {
 export function guppiVerdict(rows = [], { readTok = JOB.readTok, outTok = JOB.outTok, margin = BEAT_MARGIN } = {}) {
   const ok = (r) => !r.failed && !r.trip && r.tps > 0 && r.readTps > 0;
   const bob = rows.find((r) => r.id === 'bob');
+  rows = rows.filter((r) => !r.kind); // Nov 30: the whole-on-the-card pair is judged on its own (guppi-whole.js)
   const g = rows.filter((r) => r.id !== 'bob' && ok(r));
   const cap = g.length ? Math.max(...g.map((r) => r.step)) : 0;
   const speeds = { read: {}, write: {} };
@@ -195,6 +197,14 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
   const bobStep = readingChoice(lab.cfg, { recent: eng.recentPrompts, model }).steps || 0;
   const cache = !apu && beNo >= 39 && condCacheWanted({ experts: info.experts || 0, fileBytes, cardBytes: cardGB(lab.cfg) * 2 ** 30 });
   const tries = guppiTries({ bobStep, cache, apu });
+  // Nov 30 (the owner: "If guppi needs fixing to do his job fix it"): the brain as Bob loads it (his chat memory size and
+  // type, the picture reader, MTP), placed by the engine's fit and then with every layer on the card. Not on built-in
+  // graphics (the card is the RAM there), not for a brain placed by hand, and only for a file between half the card and
+  // the whole card: a smaller one the fit puts all on the card anyway, a bigger one can't go whole.
+  const known0 = placeFor(lab.cfg, model);
+  const cardMiB0 = Number(before?.totalMB) || cardGB(lab.cfg) * 1024;
+  const wf = !apu && !known0 && fileBytes > 0 && cardMiB0 > 0 && fileBytes / MiB >= cardMiB0 / 2 && fileBytes / MiB < cardMiB0 ? wholeFlags({ cfg: lab.cfg, model, eng, gguf, memArgs, mtpArgs, everydayTurboArgs }) : null;
+  if (wf) tries.splice(1, 0, { id: 'fit', kind: 'fit', step: bobStep > 0 ? bobStep : 512, cache: false, ctx: wf.ctx, label: `Bob's load as it is: the engine's fit at ${Math.round(wf.ctx / 1024)}K` }, { id: 'whole', kind: 'whole', step: bobStep > 0 ? bobStep : 512, cache: false, ctx: wf.ctx, label: 'The same, with every layer on the card' });
   const log = pageLog(lab.cfg, 'guppi-calibrate');
   const exe = lab.tools().server.path;
   const fx = {
@@ -248,8 +258,10 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
       };
       let timer = null;
       try {
-        const place = cpuMoe != null ? ['--n-cpu-moe', String(cpuMoe), '-ngl', '999'] : null;
-        srv = await fx.serve({ gguf, ctx: CAL_CTX, signal, cpuOk: false, extra: place ? extra.filter((x, i, a) => x !== '--fit-target' && a[i - 1] !== '--fit-target') : extra, logAll: true, args: ['-lv', '4'], ...(place ? { place } : {}), ...(env ? { env } : {}) });
+        const place = t.kind === 'whole' ? ['-ngl', '999'] : t.kind === 'fit' ? null : cpuMoe != null ? ['--n-cpu-moe', String(cpuMoe), '-ngl', '999'] : null;
+        if (t.kind === 'whole' && rows.find((x) => x.id === 'fit')?.whole) { row.failed = 'Not needed: the engine\'s own fit already put every layer on the card.'; row.skip = true; throw Object.assign(new Error('skip'), { skip: true }); }
+        if (t.kind) extra.push(...wf.flags);
+        srv = await fx.serve({ gguf, ctx: t.ctx || CAL_CTX, ...(t.kind && wf.mmproj ? { mmproj: wf.mmproj } : {}), signal, cpuOk: false, extra: place ? extra.filter((x, i, a) => x !== '--fit-target' && a[i - 1] !== '--fit-target') : extra, logAll: true, args: ['-lv', '4'], ...(place ? { place } : {}), ...(env ? { env } : {}) });
         if (fx.watchMs > 0) timer = setInterval(() => { sample().catch(() => {}); }, fx.watchMs);
         if (await sample()) throw Object.assign(new Error('trip'), { trip: true });
         const reads = [], writes = [], firsts = [], readNs = [];
@@ -265,8 +277,10 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
         if (!(row.tps > 0)) row.failed = 'It answered, but gave no speed.';
       } catch (e) {
         if (signal.aborted) throw e;
-        if (!trip) row.failed = 'Didn\'t start: too much for this PC this way.';
+        if (!trip && !e.skip) row.failed = 'Didn\'t start: too much for this PC this way.';
       } finally { if (timer) clearInterval(timer); try { srvMem = srv?.memLog?.() || ''; } catch {} try { await srv?.stop(); } catch {} }
+      if (t.kind === 'fit') row.whole = placedWhole(srvMem); // the fit put every layer on the card (no layers or tensors left in RAM)
+      if (t.kind) { row.kind = t.kind; row.ctx = t.ctx; if (Number.isFinite(h0?.freeMiB) && Number.isFinite(row.minFreeMiB ?? heatOf(samples).minFreeMiB)) row.peakMiB = Math.round(h0.freeMiB - (row.minFreeMiB ?? heatOf(samples).minFreeMiB)); }
       if (trip) row.trip = trip;
       Object.assign(row, heatOf(samples));
       // Nov 27, the laptop: the engine's own fit (its default 1 GB target) left only 266 MB free. Then the same try
@@ -279,21 +293,21 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
       const compute = computeMiBOf(srvMem), need = short + over + ROOM_EXTRA_MIB;
       const stepNow = ubCap || Math.max(512, t.step);
       // with the copy cache filling the card, the fill takes whatever room is made, so the lever is the room it leaves
-      if (/^(card|spill):/.test(row.trip || '') && roomTries < 3 && env?.LLAMA_MOE_CACHE_FILL === '1' && (short > 0 || over > 0)) {
+      if (!t.kind && /^(card|spill):/.test(row.trip || '') && roomTries < 3 && env?.LLAMA_MOE_CACHE_FILL === '1' && (short > 0 || over > 0)) {
         roomTries++;
         spareMiB = Math.max(FILL_SPARE_MIB, spareMiB || 0) + short + over + ROOM_EXTRA_MIB;
         log(`GUPPI calibrate: ${t.id} ${row.trip}; the copy cache fills the card, so it runs again with the cache leaving ${spareMiB} MiB free`);
         ti--; continue;
       }
       // the working memory is a big part of the card and a smaller step frees enough: halve the step (or more), first
-      if (/^(card|spill):/.test(row.trip || '') && roomTries < 3 && compute > 0 && compute >= need && stepNow > MIN_UB && (short > 0 || over > 0)) {
+      if (!t.kind && /^(card|spill):/.test(row.trip || '') && roomTries < 3 && compute > 0 && compute >= need && stepNow > MIN_UB && (short > 0 || over > 0)) {
         roomTries++;
         let next = stepNow; while (next > MIN_UB && compute * (next / stepNow) > compute - need) next /= 2;
         ubCap = Math.max(MIN_UB, next);
         log(`GUPPI calibrate: ${t.id} ${row.trip}; the engine's working memory on the card was ${Math.round(compute)} MiB at step ${stepNow}, so it runs again at step ${ubCap}`);
         ti--; continue;
       }
-      if (/^(card|spill):/.test(row.trip || '') && roomTries < 2 && (short > 0 || over > 0 || (osKey === 'windows' && !wddm))) {
+      if (!t.kind && /^(card|spill):/.test(row.trip || '') && roomTries < 2 && (short > 0 || over > 0 || (osKey === 'windows' && !wddm))) {
         roomTries++;
         // Nov 27, run 3: the fit kept the card full whatever room it was told to leave. So the room comes from moving
         // experts to RAM instead: placed by hand, more layers' experts each time (enough for what was missing, judged
@@ -313,17 +327,19 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
       if (ubCap) row.ub = ubCap;
       if (spareMiB && t.cache) row.fillSpareMiB = spareMiB;
       if (row.trip?.startsWith('heat')) hot = true;
-      else if (t.id !== 'bob' && (row.trip || row.failed)) edge = true; // the edge: nothing bigger
+      else if (t.id !== 'bob' && !t.kind && (row.trip || row.failed)) edge = true; // the edge: nothing bigger
       log(`GUPPI calibrate: ${t.id} ${JSON.stringify(row)}`);
       rows.push(row);
       // Nov 27: every try goes into the test-results database, measured speeds or the reason it didn't fit
       const bad = row.trip || row.failed;
-      measuredAdd(lab.cfg, rowFromTry({ at: lab.now(), source: 'guppi-calibrate', gguf, fileBytes, pc, be: beNo || null, extra, env, ctx: CAL_CTX, promptN: row.readN, result: bad ? {} : { readTps: row.readTps, writeTps: row.tps, firstWordS: row.firstWordS, peakC: row.peakC, smMHz: row.smMedMHz, throttle: row.throttle }, fit: bad ? { ok: false, why: bad } : { ok: true } }));
-      set(t.id, row.failed || row.trip ? 'failed' : 'done'); tick();
+      if (!row.skip) measuredAdd(lab.cfg, rowFromTry({ at: lab.now(), source: 'guppi-calibrate', gguf, fileBytes, pc, be: beNo || null, extra: t.kind === 'whole' ? [...extra, '-ngl', '999'] : t.kind === 'fit' ? [...extra, '--fit', 'on'] : extra, env, ctx: t.ctx || CAL_CTX, promptN: row.readN, result: bad ? {} : { readTps: row.readTps, writeTps: row.tps, firstWordS: row.firstWordS, peakC: row.peakC, smMHz: row.smMedMHz, throttle: row.throttle, ...(t.kind && row.peakMiB > 0 ? { cardPeakMiB: row.peakMiB, minFreeMiB: row.minFreeMiB } : {}) }, fit: bad ? { ok: false, why: bad } : { ok: true } }));
+      set(t.id, row.skip ? 'done' : row.failed || row.trip ? 'failed' : 'done'); tick();
     }
     set('save', 'running');
     const v = guppiVerdict(rows);
-    const rec = { name: show, at: lab.now(), when: new Date(lab.now()).toISOString().slice(0, 10), bobStep, cache, ctx: CAL_CTX, rows, ...v, ...(fitTargetMiB ? { fitTargetMiB } : {}), ...(wddm ? { wddmBudget: true } : {}), ...(cpuMoe != null ? { cpuMoe } : {}), ...(ubCap ? { ubCap } : {}), ...(spareMiB ? { fillSpareMiB: spareMiB } : {}) };
+    const w = wf ? wholeVerdict(rows, { ...wf, margin: BEAT_MARGIN }) : null;
+    if (w) log(`GUPPI calibrate: ${show}, whole on the card: ${w.why}`);
+    const rec = { name: show, ...(w?.whole ? { whole: w.whole } : {}), ...(w ? { wholeWhy: w.why } : {}), at: lab.now(), when: new Date(lab.now()).toISOString().slice(0, 10), bobStep, cache, ctx: CAL_CTX, rows, ...v, ...(fitTargetMiB ? { fitTargetMiB } : {}), ...(wddm ? { wddmBudget: true } : {}), ...(cpuMoe != null ? { cpuMoe } : {}), ...(ubCap ? { ubCap } : {}), ...(spareMiB ? { fillSpareMiB: spareMiB } : {}) };
     const prof = readProfile(lab.cfg);
     const keep = prof && !pcChanged(prof.pc, pc) ? prof.brains : {}; // another PC's profile starts over
     const next = { v: 1, at: lab.now(), pc, brains: { ...keep, [model]: rec } };

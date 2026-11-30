@@ -30,6 +30,7 @@ import { safeSpawn, fallBackIfBlocked, libDirEnv } from './engine-blocked.js'; /
 import { apuNeed, apuPlace, apuKeepBytes, nextStep, stepWords } from './apu-fit.js'; // Nov 12: brains on built-in graphics, sized honestly
 import { readThrottle, heatStep, READ_EVERY_MS as HEAT_EVERY_MS } from './guppi-heat.js'; // Nov 26 GUPPI adjusts for the card's throttling
 import { readAll as measuredReadAll, speedsFor as measuredSpeedsFor } from './measured-db.js'; // Nov 27 the test-results database
+import { wholeAtLoad, placeWholeArgs, dropMtpArgs } from './guppi-whole.js'; // Nov 30 every layer on the card when GUPPI measured it fits
 import { profileFor as guppiProfileFor, pcNow as guppiPcNow, calibrateSpeeds as guppiCalSpeeds } from './guppi-profile.js'; // Nov 26 GUPPI calibrates this PC (Settings, Engine tuning)
 import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
@@ -687,7 +688,7 @@ export class LlamaCpp {
     else if (!args.includes('-ngl')) args.push('-ngl', '999');
     // The Conductor (Engine tuning, off unless picked): the start step is the chat step, and the reading needs a
     // place on disk while the step changes. A step set by hand (flags, the config file) means no Conductor.
-    this.condChat = 0; this.condWinFull = 0; this.condMax = 0; this.condLoad = 0; this.condSpareMiB = 0;
+    this.condChat = 0; this.condWinFull = 0; this.condMax = 0; this.condLoad = 0; this.condSpareMiB = 0; this.condWholeMtp = false;
     // Nov 24 (the Legion Go check: the Conductor never acted, and nothing said why): when it's on but can't drive this
     // load, the logbook says why, once per brain and reason
     if (conductorOn(this.cfg)) {
@@ -729,6 +730,10 @@ export class LlamaCpp {
       }
       const mc = args.lastIndexOf('--moe-cache-mib');
       this.condCacheBase = mc >= 0 ? Number(args[mc + 1]) || 0 : 0; // the copy cache it reads with; writing may get more
+      // Nov 30 (guppi-whole.js): this PC's calibration measured this brain with every layer on the card and MTP on, and no
+      // copy cache fills the card around it, so everyday MTP stays on (the 27B on 16 GB wrote 85-135 tokens a second with
+      // it, against 40-55 without). Taken off again at load when the brain doesn't go whole after all.
+      this.condWholeMtp = this.condCacheBase === 0 && prof?.whole?.mtp === true;
       this.condLoadCtx = Number(ctx || lc.ctx || DEFAULT_CTX) || 0; // for the test-results database (measured-db.js)
       this.condKv = args.includes('-ctk') ? args[args.indexOf('-ctk') + 1] : 'f16';
       // Nov 21, the window lever (off unless switched on): the whole context it loads with, cut to the chat later
@@ -829,7 +834,7 @@ export class LlamaCpp {
     // 102 MTP for everyday brains (opt-in): a brain with its own guesser uses it, unless MTP or a draft is set.
     // Nov 23 (the test PC's gate, twice): with the Conductor driving on a graphics card, MTP's own buffers (made after
     // the fill) still pushed 200+ MB off the card at 32K and it ran 3% slower, so the Conductor runs without everyday MTP.
-    { const ev = everydayTurboArgs(this.cfg, { build: this.buildNo(), args, guesser: cpu || this.role === BESIDE || (this.condChat && !this.condApu) ? [] : mtpArgs(gguf), cpu: cpu || this.role === BESIDE });
+    { const ev = everydayTurboArgs(this.cfg, { build: this.buildNo(), args, guesser: cpu || this.role === BESIDE || (this.condChat && !this.condApu && !this.condWholeMtp) ? [] : mtpArgs(gguf), cpu: cpu || this.role === BESIDE });
       args.push(...ev);
       // Nov 23: MTP is on by default, so on a brain where its guesses rarely hold (a small brain, a slow card) Brain
       // Engine pauses drafting while under 30% of guesses are kept (patch 0034), and it never costs writing speed for
@@ -1154,6 +1159,15 @@ export class LlamaCpp {
     catch (e) {
       if (signal?.aborted || /^Stopped\.$/.test(e.message) || e.fellBack) throw e;
       let out = `${this.lastLoadOut || ''}\n${e.message}`;
+      // Nov 30 (guppi-whole.js): every layer on the card didn't start: at once the usual way (the engine's fit), and
+      // not whole again for this brain at this chat memory size or bigger until the engine restarts
+      if (this.wholeNow?.model === model && !cpu && e.code !== 'no_room') {
+        (this.wholeBad ||= {})[model] = this.wholeNow.ctx || 1;
+        this.log?.('engine', `${model}: GUPPI: every layer on the card didn't start (${plainEngineError(out) || e.message.slice(0, 160)}); loading it again the usual way, with the engine's fit`);
+        this.wholeNow = null;
+        try { return await this.startEngine(model, signal, o); }
+        catch (e2) { if (signal?.aborted || /^Stopped\.$/.test(e2.message) || e2.fellBack) throw e2; e = e2; out = `${this.lastLoadOut || ''}\n${e2.message}`; }
+      }
       // Nov 12 (apu-fit.js): on built-in graphics a load that ran out of memory first puts less on the graphics (half,
       // then the processor alone) at the chat memory asked for, and that is remembered for this brain.
       for (let i = 0; i < 2 && this.cfg.sharedGraphics === true && !cpu && e.code !== 'no_room' && memoryFailure(out); i++) {
@@ -1343,6 +1357,8 @@ export class LlamaCpp {
     }
     if (this.active > 0) return; // the reply that was running loads it again itself (brain.chatRetry)
     if (memoryFailure(tail)) this.apuStepDown(model, { cpu: opts?.cpu, ctx: opts?.ctx, why: reason }); // Nov 12: built-in graphics only
+    // Nov 30: a whole load that ran out of card memory while running restarts with the engine's fit (guppi-whole.js)
+    if (memoryFailure(tail) && this.wholeNow?.model === model) { (this.wholeBad ||= {})[model] = this.wholeNow.ctx || 1; this.log?.('engine', `${model}: GUPPI: every layer on the card ran out of card memory, so it restarts with the engine's fit`); }
     const t = setTimeout(() => {
       if ((this.child && this.child.exitCode === null) || this.current !== model || this.starting) return; // something else loaded meanwhile
       this.log?.('engine', `${model}: restarting the engine by itself`);
@@ -1420,10 +1436,18 @@ export class LlamaCpp {
     this.placed = null;
     // 222: settings that worked before come in whole; the chat memory asked for now still goes in.
     const args = fixedArgs ? withFlag(fixedArgs, '-c', String(ctx || this.lc.ctx || DEFAULT_CTX)) : this.buildArgs(model, { ctx, cpu, card });
+    // Nov 30 (guppi-whole.js): every layer on the card in place of the engine's fit, when GUPPI measured that it fits.
+    // Picked now so a chat memory change can still happen in place; checked against the card's free memory once the
+    // last brain has let go (below).
+    this.wholeNow = null;
+    const fitArgs = args.slice();
+    let whole = !fixedArgs && !cpu && card !== 'none' ? this.wholePick(model, args, 1e9) : null;
+    if (whole) args.splice(0, args.length, ...placeWholeArgs(args));
     const prevArgs = this.lastArgs;
     this.lastArgs = args;
     // Brain Engine 0035: the same brain with only a new chat memory: changed in place, the brain stays loaded
     if (await this.resizeInPlace(model, args, prevArgs, cpu)) {
+      if (whole) this.wholeNow = { model, ctx: Number(ctx || this.lc.ctx || DEFAULT_CTX) || 0 }; // still every layer on the card
       this.currentCtx = ctx || null;
       this.primedHash = null;
       this.placeChat = null; // the engine's reading was emptied: nothing of the last chat to save
@@ -1431,6 +1455,16 @@ export class LlamaCpp {
       return secs;
     }
     await this.stopServer();
+    if (whole) {
+      const free = await this.cardFreeMiB();
+      const again = this.wholePick(model, fitArgs, free);
+      if (again) whole = again;
+      else {
+        args.splice(0, args.length, ...this.wholeOffArgs(fitArgs));
+        try { this.log?.('engine', `${model}: GUPPI: not every layer on the card this time: the card has ${free == null ? 'an unknown amount' : `${Math.round(free)} MB`} free now, so the engine's fit places it`); } catch {}
+        whole = null;
+      }
+    } else if (this.condWholeMtp && !fixedArgs) args.splice(0, args.length, ...this.wholeOffArgs(args));
     // Bob-Net: a brain too big for this replicant matrix can go over your other Bobs' lent cards (src/share-card.js).
     // Off unless "Spread big brains over my other Bobs' cards" is on; none answering means it loads here like always.
     let helpers = [];
@@ -1440,6 +1474,7 @@ export class LlamaCpp {
       let file = '';
       try { file = this.resolve(model).gguf; sizeGB = fs.statSync(file).size / 1e9; } catch {}
       helpers = await this.spread.open({ sizeGB, file }).catch(() => []);
+      if (helpers.length && whole) { args.splice(0, args.length, ...this.wholeOffArgs(fitArgs)); whole = null; } // spread: each card's share is fitted
       if (helpers.length) {
         // 1.5.210 (Go Wi-Fi test): a hand split (-ts) put a 1 GB buffer on a handheld whose card shares the computer's
         // memory, and it refused it with 6 GB free. A spread lets --fit size each card's share instead.
@@ -1465,6 +1500,10 @@ export class LlamaCpp {
     if (!helpers.length && this.role !== BESIDE && this.spread?.using?.length) this.spread.close();
     // Nov 12 (apu-fit.js): on built-in graphics, the brain goes where it really fits, read with the memory free now.
     if (!helpers.length && !cpu && card !== 'none') this.apuFit(model, args, ctx || this.lc.ctx || DEFAULT_CTX);
+    if (whole) {
+      this.wholeNow = { model, ctx: Number(ctx || this.lc.ctx || DEFAULT_CTX) || 0 };
+      try { this.log?.('engine', `${model}: GUPPI: ${whole.why}`); } catch {}
+    }
     // A llama-server left over from a crash would hold the port: stop it first.
     const pidFile = path.join(this.cfg.dataDir, `llama-server${this.tag}.pid`);
     try {
@@ -1479,7 +1518,7 @@ export class LlamaCpp {
     if (port !== this.port) { this.log?.('engine', `port ${this.basePort} is taken by another program; starting the engine on ${port}`); this.port = port; this.url = `http://127.0.0.1:${port}`; }
     if (args.includes('--port')) args[args.indexOf('--port') + 1] = String(this.port);
     // 220: the real free memory now, after the last brain let go. Too little: say so, or try a smaller chat memory.
-    if (!roomChecked && this.role !== BESIDE && !helpers.length) {
+    if (!roomChecked && !whole && this.role !== BESIDE && !helpers.length) { // a whole load GUPPI measured, and it falls back by itself
       const room = await this.roomNow(model, ctx || this.lc.ctx || DEFAULT_CTX, args, cpu).catch(() => null);
       if (room) this.log?.('engine', `${model}: card has ${Math.round(room.cardFreeMB)} MB free; needs about ${room.needGB} GB of ${room.haveGB} GB free${room.ok ? '' : ' (not enough)'}`);
       if (room && !room.ok) throw Object.assign(new Error(noRoomLine(this.label(model), room.needGB, room.haveGB)), { code: 'no_room', fitsCtx: room.fitsCtx, noRetry: true });
@@ -1987,6 +2026,30 @@ export class LlamaCpp {
     this.log?.('engine', `${model}: Conductor off for this engine run: ${this.condOff}. Replies go ahead as usual.`);
     try { this.guppiSay?.(guppiStop(this.condOff)); } catch {} // Nov 23: GUPPI's record in the chat
   }
+
+  // Nov 30 (guppi-whole.js): every layer on the card for this load? From this PC's calibration, or (switched on) GUPPI's
+  // table. Not on built-in graphics (apu-fit.js places those), the helper engine, or while GUPPI isn't driving.
+  wholePick(model, args, cardFreeMiB) {
+    if (this.role === BESIDE || this.cfg.sharedGraphics === true || !(this.condChat > 0)) return null;
+    let prof = null, gguf = '';
+    try { prof = guppiProfileFor(this.cfg, model, guppiPcNow(this.cfg, { beNo: this.beNo(), ramBytes: this.totalRam ? this.totalRam() : os.totalmem() })); } catch {}
+    if (prof?.stale) prof = null;
+    const table = this.cfg.guppiWholeTable === true;
+    try { gguf = this.resolve(model).gguf || ''; } catch {}
+    let rows = [], pc = null;
+    if (table && !prof?.whole) {
+      try { rows = this.measuredRows ? this.measuredRows() : measuredReadAll(this.cfg); } catch {}
+      try { const p = guppiPcNow(this.cfg, { beNo: this.beNo(), ramBytes: this.totalRam ? this.totalRam() : os.totalmem() }); pc = { cardMiB: (p.cardGB || 0) * 1024, ramMB: (p.ramGB || 0) * 1024, apu: p.sharedGraphics }; } catch {}
+    }
+    try { return wholeAtLoad({ args, prof, rows, file: gguf, pc, cardFreeMiB, bad: this.wholeBad?.[model] || 0, table }); } catch { return null; }
+  }
+  // the card's free memory now in MiB, or null where it can't be read (tests never read the real card)
+  async cardFreeMiB() {
+    const c = await (this.cardReaders?.card || this.main?.cardReaders?.card || (process.env.BOB_TEST ? async () => null : readCard))().catch(() => null);
+    return Number.isFinite(c?.freeMB) ? c.freeMB : null;
+  }
+  // the fit places it after all: and the MTP kept on only for a whole load comes off again
+  wholeOffArgs(args) { return this.condWholeMtp ? dropMtpArgs(args) : args.slice(); }
 
   // Nov 26: this PC's GUPPI profile for a brain (guppi-calibrate.js), read once per load; the logbook says what it does
   guppiProfile(model) {
