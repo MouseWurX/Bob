@@ -49,6 +49,7 @@ export const TOOL_KINDS = {
   // 🧰 More tools (1.5.208): looks, a few changes, and one send (a saved web service: POST and the rest ask first)
   calculate: { risk: 'look' }, make_password: { risk: 'look', volatile: true }, read_email: { risk: 'look', volatile: true }, tool_record: { risk: 'look', volatile: true }, manage_email: { risk: 'change' },
   read_calendar: { risk: 'look', volatile: true }, query_data: { risk: 'look' }, check_spelling: { risk: 'look' }, compare_files: { risk: 'look' },
+  read_picture_text: { risk: 'look', min: 60 }, // 🧾 the OCR reader can take a minute on the processor
   watch_page: { risk: 'change' }, make_chart: { risk: 'change', again: true }, meeting_notes: { risk: 'change', again: true, min: 60 },
   call_api: { risk: 'send', half: true },
   // Waits on a person, or runs a whole job of its own

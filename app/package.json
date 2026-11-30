@@ -153,6 +153,7 @@
     "test/run-help-coverage-test.js",
     "test/run-more-tools-test.js",
     "test/run-tool-gaps-test.js",
+    "test/run-picture-text-test.js",
     "test/run-save-to-test.js",
     "test/run-voice-phone-test.js",
     "test/run-textcalls-test.js",
