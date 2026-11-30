@@ -57,13 +57,17 @@ def expert_hessians(a, name, K, N, E):
 def finish(a, name, shape, k, res, Ws, His, Hos, ns, E, N, K, t0, dev, rep, sample=None):
     """measure and save one tensor from its coded parts (res: one dict per coded matrix, experts in order)"""
     import trl_codec as C
-    lin, kron, n_used = 0.0, 0.0, 0.0
+    lin, kron, n_used, per = 0.0, 0.0, 0.0, []
     for r, W, hi, ho, n in zip(res, Ws, His, Hos, ns):
         D = r["W_hat"] - W.to(r["W_hat"].device).double(); Hd = hi.to(D.device).double(); Wd = W.to(D.device).double()
         if ho is not None: ho = ho.to(D.device)
         lin += float(torch.trace(D @ Hd @ D.T)) / max(float(torch.trace(Wd @ Hd @ Wd.T)), 1e-30) / len(res)
-        if ho is not None: kron += 0.5 * float(n) * float(torch.trace(ho.double() @ D @ Hd @ D.T)) / a.tokens
+        if ho is not None:
+            ke = 0.5 * float(n) * float(torch.trace(ho.double() @ D @ Hd @ D.T)) / a.tokens; kron += ke; per.append((float(n), ke))
         n_used += float(n)
+    if E and sample is None and len(per) == E:  # each expert's own drift, for WickTrim's plan (wick_plan.py)
+        with open(os.path.join(a.out, f"experts-{dev.replace(':', '')}.tsv"), "a") as f:
+            for e, (n_e, ke) in enumerate(per): f.write(f"{name}\t{e}\t{n_e:.0f}\t{ke:.6g}\n")
     if not any(h is not None for h in Hos): kron = float("nan")
     if sample is not None:  # experts priced from a sample: drift scaled up by the rows routed to all of them
         kron *= sample / max(n_used, 1e-30)
@@ -174,6 +178,9 @@ def main():
         if any(p.exitcode for p in ps): raise SystemExit("trl_run: a worker failed")
     with open(os.path.join(a.out, "report.tsv"), "a") as f:
         for p in sorted(glob.glob(os.path.join(a.out, "report-*.tsv"))):  # every worker's, also one from a stopped run on more cards
+            f.write(open(p).read()); os.remove(p)
+    with open(os.path.join(a.out, "experts.tsv"), "a") as f:  # per-expert drift (WickTrim), joined the same way
+        for p in sorted(glob.glob(os.path.join(a.out, "experts-*.tsv"))):
             f.write(open(p).read()); os.remove(p)
 
 
