@@ -31,7 +31,7 @@ else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS
 # canary 4 measured 191 s a job (9 jobs, 1 at a time at 128K on one L40S), so 135 jobs (every tuning job: they also give the heal its passes) is about 7.2 h (a projection);
 # each job gives about 11 chats of about 3.7K tokens and the chats are dealt out round-robin, so 72 jobs fill the
 # tool half of the Hessian text with every kind of work
-CALIB=${CALIB:-1}; UNREAL=${UNREAL:-off}; PICK_FRAME=${PICK_FRAME:-0}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
+CALIB=${CALIB:-1}; UNREAL=${UNREAL:-off}; PICK_FRAME=${PICK_FRAME:-0}; PICK_ROWS=${PICK_ROWS:-"TRL2-LDLQ PART-YAQA HEAL-PART-YAQA"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 # Nov 30 (the owner: "let's try it without the unreal parts"): UNREAL=off (the default) leaves Unreal out of the
 # calibration and the pick (no Unreal requests, no Unreal held-out set); stub (the stand-in editor) or real put it back
 case $UNREAL in off) N_UNREAL=0; PICK_SETS=$(echo " $PICK_SETS " | sed 's/ unreal / /; s/^ //; s/ $//');; stub|real) ;; *) echo "UNREAL is off, stub or real"; exit 1;; esac
@@ -172,14 +172,15 @@ FRAME=$W/frame.gguf
 [ -s "$FRAME" ] || "$B/llama-quantize" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$FRAME" Q8_0 "$JOBS" > "$OUT/frame.log" 2>&1 || fail frame
 TRH=$TR
 if [ "$CALIB" = 1 ]; then
-  step "calibration text: Bob's Blender and Unreal work, done by the brain itself (Q8 frame, one card), half and half with wikitext"
+  step "calibration text: Bob's tool work, done by the brain itself (Q8 frame on every card), half and half with wikitext"
   if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
     [ -x "$W/node-$NODE_V-linux-x64/bin/node" ] || { curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node.tar.xz" && tar -xJf "$W/node.tar.xz" -C "$W"; } || fail node
     export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
   fi
   if [ ! -s "$OUT/calib.txt" ]; then
-    CUDA_VISIBLE_DEVICES=0 GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
-      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL="$UNREAL" PARALLEL=3 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+    # Nov 30: both cards serve the frame (canary 4: one card held 1 job at a time at 128K; the second card sat idle)
+    GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
+      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL="$UNREAL" PARALLEL=4 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
     grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
     grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
   else say "calibration text kept from the last run: $(cat "$OUT/calib.json" | tr -d '\n ' | head -c 300)"; fi
@@ -283,9 +284,11 @@ done
 if [ "$PICK" = 1 ]; then  # the owner, 30 Nov ("Go all"): pick the file on Bob's held-out jobs, not on drift alone
   step "pick the file: Bob's held-out jobs on every candidate ($PICK_SETS; Unreal editor: $UNREAL)"
   [ -f "$W/lab-bob/app/model-lab/calib-ideas.mjs" ] || fail "pick: the Lab harness is made by the calibration step (CALIB=1)"
-  PR=""; for nf in "${ROWS[@]}"; do case ${nf%%=*} in FRAME) [ "$PICK_FRAME" = 1 ] && PR="$PR $nf";; STOCK-*) ;; *) PR="$PR $nf";; esac; done
+  # Nov 30 (the owner: cut the hours): the pick runs plain NariQ, by part + YAQA and its heal (PICK_ROWS); by part
+  # without YAQA still gets its KLD rows. FRAME only with PICK_FRAME=1.
+  PR=""; for nf in "${ROWS[@]}"; do case ${nf%%=*} in FRAME) [ "$PICK_FRAME" = 1 ] && PR="$PR $nf";; STOCK-*) ;; *) [[ " $PICK_ROWS " == *" ${nf%%=*} "* ]] && PR="$PR $nf";; esac; done
   ROWS="${PR# }" LAB="$W/lab-bob/app/model-lab" SERVER="$B/llama-server" BPY="$W/bpy/bin/python" OUT="$OUT/pick" PACK="$OUT/pick.tgz" \
-    SETS="$PICK_SETS" UNREAL="$UNREAL" bash "$TP/pick/pick-jobs.sh" > "$OUT/pick.log" 2>&1
+    SETS="$PICK_SETS" UNREAL="$UNREAL" GPUS="$NGPU" bash "$TP/pick/pick-jobs.sh" > "$OUT/pick.log" 2>&1
   grep "^pick" "$OUT/pick.log" | while read -r l; do say "$l"; done
   grep -q "^PICK DONE" "$OUT/pick.log" && grep -E "^\*\*Pick|^\| " "$OUT/pick/pick.md" | tee -a "$S" || fail pick
 fi
