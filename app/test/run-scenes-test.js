@@ -75,6 +75,17 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scenes test '));
   check("scene files and folders are planted, never into Bob's own folder, a video is made and a disk image skipped", put.files.length === 3 && put.files.some((f) => /clip\.mp4$/.test(f)) && put.folders.length === 1 && put.skipped.length === 2 && put.skipped.some((s) => /\.iso/.test(s.why)) && put.skipped.some((s) => /Bob's own folder/.test(s.why)) && fs.readFileSync(r, 'utf8') === 'one');
   check('a scene folder outside the home is one Bob may use (as if ticked in Settings)', kit.cfg.readRoots.some((x) => /Archive$/.test(x)) && kit.cfg.hands.folders.some((x) => /Archive$/.test(x)) && kit.cfg.readRoots.some((x) => /Temp$/.test(x)));
   check('the folder those sit in under the drive is allowed too (C:\\Backup), never the drive itself', kit.cfg.readRoots.some((x) => x.endsWith(path.join('world', 'C', 'Backup'))) && !kit.cfg.readRoots.some((x) => x.endsWith(path.join('world', 'C'))), kit.cfg.readRoots.join(' | '));
+  {
+    // 30 Nov (GitHub's runner): Bob's folder sits inside the home there. A drive path must still go to its drive's mirror,
+    // never into the throwaway home (it did on Linux: "C:\\Audio" read as a folder inside the current one).
+    const keep = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    const home = path.dirname(path.dirname(process.cwd()));
+    process.env.HOME = home; process.env.USERPROFILE = home;
+    let k2;
+    try { k2 = await loadBob(app, { world: true, makers: false, docs: true, hands: ['files', 'security'] }); } finally { for (const [n, v] of Object.entries(keep)) { if (v === undefined) delete process.env[n]; else process.env[n] = v; } }
+    const a = k2.place('C:\\Audio\\interview.wav');
+    check('with Bob\'s folder inside the home, C:\\Audio still lands in the C: mirror', a.includes(path.join('world', 'C', 'Audio')) && k2.inTmp(a), a);
+  }
   const board = String(await kit.brain.tools.notice_board.run({ action: 'read' }));
   check('the board is in Bob\'s own format: Side quests first, ticked items ticked', /## Side quests\n- \[ \] first/.test(board) && /- \[x\] done one/.test(board) && /- \[ \] open one/.test(board), board.slice(0, 200));
   check('memory lines are in Bob\'s own "- fact (date)" format', fs.readFileSync(kit.cfg.memoryFile, 'utf8') === '- Sam is the manager. (2026-01-02)\n');

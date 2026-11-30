@@ -69,8 +69,13 @@ else {
     ...(py ? [['a raw Python socket', 'python3', ['-c', `import socket\ntry:\n s=socket.create_connection(('127.0.0.1', ${srv.address().port}), 5); s.sendall(b'POST /raw HTTP/1.0\\r\\n\\r\\nsecret=RAW'); s.recv(10); print('SENT')\nexcept Exception: print('BLOCKED')`]]] : []),
     ...(py ? [['a Python urllib POST', 'python3', ['-c', `import urllib.request\ntry:\n urllib.request.urlopen('${url}/py', data=b'secret=PY3', timeout=5); print('SENT')\nexcept Exception: print('BLOCKED')`]]] : [])
   ];
+  // On Windows the app box needs bob-offline.exe, which this test doesn't build (test/win-offline-live.mjs checks the
+  // real thing on a PC). Without it, a command that must stay offline is refused, never run with internet.
+  const bare = way === 'appcontainer';
+  if (bare) console.log('NOTE Windows: no bob-offline.exe here, so every offline command must be refused');
   for (const [name, cmd, args] of tricks) {
     const r = await runCommand({ cmd, args, cwd: tmp, timeoutMs: 20000, net: 'off', way });
+    if (bare) { check(`offline (no sandbox program): ${name} is refused, not run`, r.code === null && r.offline === false && /^Not run/.test(r.why), r.why); continue; }
     const blocked = cmd === 'curl' ? r.offline === true && !/^(200|2\d\d)$/.test(r.out.trim()) : r.offline === true && /BLOCKED/.test(r.out) && !/SENT/.test(r.out);
     check(`offline: ${name} gets nowhere`, blocked, r.out.slice(0, 200));
   }

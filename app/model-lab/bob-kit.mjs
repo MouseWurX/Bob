@@ -86,7 +86,9 @@ export async function loadBob(bobDir, { howtos = '', allowOld = false, home = fa
   const neutral = worldDir ? (text) => neutralRaw(text).replace(/\u0001([^\s"'<>|]*)/g, (m, rest) => rest.replace(/\\+/g, '/') || '/') : neutralRaw;
   const inTmp = (p) => { const r = path.resolve(p).toLowerCase(), t = path.resolve(tmp).toLowerCase(); return r === t || r.startsWith(t + path.sep); };
   const realHome = os.homedir();
-  const underRealHome = (v) => { if (!realHome) return false; const rh = path.resolve(realHome).toLowerCase(), r = path.resolve(v).toLowerCase(); return r === rh || r.startsWith(rh + path.sep); };
+  // 30 Nov (CI): only a real absolute path can be under the home. On Linux "C:\\Audio" isn't one, and path.resolve made it
+  // <current folder>/C:\\Audio, so with the current folder inside the home (GitHub's runner) it landed in the throwaway home.
+  const underRealHome = (v) => { if (!realHome || !path.isAbsolute(v)) return false; const rh = path.resolve(realHome).toLowerCase(), r = path.resolve(v).toLowerCase(); return r === rh || r.startsWith(rh + path.sep); };
   const rest = (v, m) => v.slice(m[0].length).split(/[\\/]+/).filter(Boolean);
   // C:\Users\you\... (or ~/...) in a tool call -> the real throwaway path, so the real tool runs on the lesson's own files;
   // Bob's own folder as shown (C:\Users\you\AppData\Local\Bob) -> the throwaway folder; with world on, any other
@@ -118,7 +120,7 @@ export async function loadBob(bobDir, { howtos = '', allowOld = false, home = fa
   // none matched, so they stayed C:\\Users\\you\\... and compare_files failed every time ("Give the full path")
   const PATH_KEY = /path|file|folder|dir|dest|src|root|target|save_to|save_as|^to$|^from$|^out|^first$|^second$/i;
   const homeIn = (v) => {
-    if (typeof v !== 'string' || !homeDir || !realHome || inTmp(v)) return v;
+    if (typeof v !== 'string' || !homeDir || !realHome || !path.isAbsolute(v) || inTmp(v)) return v;
     const rh = path.resolve(realHome), r = path.resolve(v);
     return r.toLowerCase() === rh.toLowerCase() || r.toLowerCase().startsWith(rh.toLowerCase() + path.sep) ? path.join(homeDir, r.slice(rh.length)) : v;
   };
