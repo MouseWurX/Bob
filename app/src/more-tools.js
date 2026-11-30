@@ -17,6 +17,16 @@
 //   meetingNotes    meeting_notes: a recording to a transcript with who said what (meeting-notes.js)
 //   compareFiles    compare_files: what changed between two files, in words (compare-files.js)
 //
+// Gap fixes from the Nov 16 real-jobs read (tool-gaps.js; each off until an A/B shows a gain):
+//   forgetMemory    remember action "forget": take one line out of memory (the old line is kept for undo)
+//   makeFolders     file_hands action "make_folder"
+//   readOnlyFiles   file_hands actions "read_only" and "writable"
+//   printFiles      file_hands action "print": the default printer, on a card, never undone
+//   realXlsx        save_spreadsheet makes a real .xlsx, and saves to a folder the user names
+//   pictureFromFile make_image takes a picture file from the user's folders as its reference
+//   honestNothing   the answer check: "it's gone" needs a step that really removed it, and a card it names must exist
+//   ownHelpFiles    bob_help is for Bob's own Help; a help, guide or settings file of the user's is read instead
+//
 // Passwords, app passwords, private calendar links and service keys are never kept here: they go in Bob's locked
 // store (secret-box.js keys.json, locked with the computer's own key keeper, as in 1.5.205) under the names below.
 export const SWITCHES = [
@@ -34,8 +44,18 @@ export const SWITCHES = [
   { key: 'charts', label: 'Let Bob draw charts from data', tools: ['make_chart'] },
   { key: 'spellCheck', label: 'Let Bob check spelling', tools: ['check_spelling'] },
   { key: 'meetingNotes', label: 'Let Bob turn recordings into notes', tools: ['meeting_notes'] },
-  { key: 'compareFiles', label: 'Let Bob compare files', tools: ['compare_files'] }
+  { key: 'compareFiles', label: 'Let Bob compare files', tools: ['compare_files'] },
+  { key: 'forgetMemory', label: 'Let Bob forget one memory', tools: [] },
+  { key: 'makeFolders', label: 'Let Bob make folders', tools: [] },
+  { key: 'readOnlyFiles', label: 'Let Bob make files read-only', tools: [] },
+  { key: 'printFiles', label: 'Let Bob print files', tools: [] },
+  { key: 'realXlsx', label: 'Let Bob save real Excel files', tools: [] },
+  { key: 'pictureFromFile', label: 'Let Bob paint from a picture file', tools: [] },
+  { key: 'honestNothing', label: 'Check "done" when nothing was found', tools: [] },
+  { key: 'ownHelpFiles', label: 'Read my own help files first', tools: [] }
 ];
+// The gap fixes (above, from forgetMemory on): their own heading in Settings and Help.
+export const GAP_KEYS = ['forgetMemory', 'makeFolders', 'readOnlyFiles', 'printFiles', 'realXlsx', 'pictureFromFile', 'honestNothing', 'ownHelpFiles'];
 export const SWITCH_KEYS = SWITCHES.map((s) => s.key);
 // On unless switched off (the owner, 26 Nov: the calculator "On by default"). It only works sums out by code, reads
 // nothing and sends nothing. DEFAULTS_V counts these changes: a saved block from before it has its default-on switches
