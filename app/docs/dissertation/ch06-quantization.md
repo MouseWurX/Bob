@@ -1,6 +1,6 @@
 # Chapter 6. Quantization: squeezing a brain into a home PC
 
-*Added 29 November 2026. It gathers the squeezing work that was spread over chapters 11 and 13 (formerly 9 and 11), and adds the findings of 26 to 28 November. Nothing measured has been changed in the move. How a test is run is in chapter 4; the speed of the packed files is in section 5.8.*
+*Added 29 November 2026. It gathers the squeezing work that was spread over chapters 11 and 13 (formerly 9 and 11), and adds the findings of 26 to 30 November. Nothing measured has been changed in the move. How a test is run is in chapter 4; the speed of the packed files is in section 5.8.*
 
 ## 6.1 Introduction and research question
 
@@ -151,14 +151,41 @@ Healing here means tuning only a squeezed file's scales and norms, never its cod
 
 NariQ's own files cannot be loaded by stock llama.cpp or Ollama, because their trellis types have numbers stock llama.cpp has not assigned. MouseWurX's call was "We do it! Each needs to not be slow." So Lamplight reads NariQ's six trellis types (patch 0136, draft PR #387) on the processor, CUDA and Vulkan, with every run correct. NariQ's own CUDA code only runs on Ampere cards and newer, so older NVIDIA cards fall back to the processor until we add our own kernel. How fast the types run is in section 5.8: on CUDA they now match or beat the stock types, and on Vulkan they are still slow for short replies. NariQ's published 27B file and its claims about agent tasks are unproven in our lab, as we have yet to test.
 
-## 6.10 Threats to validity and limits
+## 6.10 WickTrim: cutting experts and bits under one budget (29 to 30 November)
+
+Cutting whole experts (REAP, Lasby et al., 2025; section 13.7.8) and squeezing the rest (sections 6.5 to 6.7) were so far done one after the other. WickTrim picks both under one file-size budget: how many experts each layer keeps, and how many bits each kept part gets, by the drift each choice is expected to add. It builds on REAP's expert scores and on the trellis codes and rounding of section 6.6. The name is MouseWurX's ("trimming the wick burns brighter on less"). Step 1, the planner, the 0-bit expert-cut cost and a mask that leaves the template's own words out of the statistics, is in draft PR #413, off by default.
+
+**The target.** MouseWurX set it on 30 November: a brain smaller than Ternary Bonsai's 2-bit file of a 27B brain (5.99 GB), about 5.5 GB, that scores at least Bonsai's 57 of 65 on the held-out jobs over three rounds. The new brain is to be called Hexlisk. The lead route is Inkling 2 Mini with about a quarter of its experts cut and about 1.6 bits for the rest, healed on its own passing jobs; the backup is the dense Qwen3.8 27B at about 1.5 bits. Whether either reaches the target is unproven in our lab, as we have yet to test. An outside review of the plan (30 November) pointed out that cutting experts does nothing for a dense 27B, and that 65 jobs, which swing by up to 9 between identical runs, are too few to show "best small brain"; a sealed set of 150 or more jobs with a win rule written before training is planned.
+
+**The fifth canary (inkcan5, two rented A40 cards, about $5.30).** The canary ran Inkling 2 Mini from its released weights (BF16 perplexity 5.435) on one shared batch of statistics. Its statistics text was 16,625 tokens, about half of it Bob's own tool work from passing tuning jobs. Rounded by LDLQ at one width each, then by bits by part, the planner's own drift estimates were:
+
+| Experts' codes | Drift estimate | Size |
+|---|---|---|
+| 1 bit, LDLQ | 0.0484 | 0.270 GB |
+| 2 bits, LDLQ | 0.0090 | 0.531 GB |
+| 3 bits, LDLQ | 0.0022 | 0.792 GB |
+| 4 bits, LDLQ | 0.00057 | 1.054 GB |
+| Bits by part at the 2-bit size, LDLQ | 0.0024 | 0.502 GB |
+| Bits by part at the 2-bit size, YAQA | 0.00043 | 0.502 GB |
+| WickTrim's pick (115 of 128 experts kept), YAQA | 0.00013 | 0.502 GB |
+
+At the 2-bit size, the planner found that keeping 115 of 128 experts and spending the saved bytes on more bits was better than keeping all 128 (0.00055 against 0.00065 in its estimate); keeping 102 was worse. These are the planner's estimates on the sizes of the squeezed tensors only, not KLD on text and not job scores. The cut itself was only recorded, because a cut file needs the brain pruned and converted again.
+
+**The heal failed, and why.** The canary stopped at the heal step. Two causes were found and fixed (draft PR #427):
+
+- **Too little heal text.** Only 2 tuning jobs passed Bob's scorer, giving 3,395 tokens, fewer than the heal's 9 chunks need. The canary had drawn its tuning jobs from one family, two jobs. It now draws four jobs each from mail, Office and repo, checks the heal's token count early, and holds back a quarter for the heal's own check when the text is short.
+- **Blender scenes that never started.** 8 of 14 Blender starting scenes failed, because the brain wrote code for an older Blender (old render engine names, removed material inputs and settings) and misused the helpers. The prompt now names Blender 5.3, the helpers accept the common mistakes, the brain gets one round to fix its own error, and each failure's reason is logged.
+
+The canary has not yet been run again, so whether the heal now runs, and what WickTrim's files score on jobs, is unproven in our lab, as we have yet to test.
+
+## 6.11 Threats to validity and limits
 
 - **Small brains.** Most results are on 0.6B to 4B brains, and small brains react to squeezing differently from big ones.
 - **Screens are not jobs.** KLD on wikitext measures closeness on general text. Section 6.7 shows it need not predict Bob's jobs.
 - **Single runs.** Nearly every row is one run. The YAQA dampings in section 6.6 do not rank smoothly, which says the noise between runs is not small.
 - **Our implementations.** GPTQ, LDLQ, YAQA and the trellis codes are our own builds from the papers. A gap to a paper's numbers may be ours.
 
-## 6.11 Summary
+## 6.12 Summary
 
 - Stock 2-bit types did not fit Flash-Next's shapes; Q2_0 for the 640-wide experts and mixed bits for the mixers fixed the sizes and the screens (section 6.4).
 - Better rounding is free in size and is the biggest lever measured: GPTQ gives Bill at 51.93 GB what stock rounding needs 58.68 GB for (section 6.5).
@@ -166,11 +193,13 @@ NariQ's own files cannot be loaded by stock llama.cpp or Ollama, because their t
 - Bits by part made a Qwen3-4B file 38% closer at the same size, but that did not show up on Bob's jobs (section 6.7).
 - Healing helps most on what it practises; healed files scored a little higher on jobs, inside the noise (section 6.8).
 - NariQ's files now load in Lamplight on every back end (section 6.9).
+- WickTrim picks expert cuts and bits under one budget; on Inkling 2 Mini its planner preferred keeping 115 of 128 experts with more bits, but the heal step failed for lack of text and is fixed, not yet re-run (section 6.10).
 
 ## References
 
 - Chee, J., Cai, Y., Kuleshov, V. and De Sa, C. (2023). QuIP: 2-Bit Quantization of Large Language Models With Guarantees. https://arxiv.org/abs/2307.13304
 - Frantar, E., Ashkboos, S., Hoefler, T. and Alistarh, D. (2022). GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. https://arxiv.org/abs/2210.17323
+- Lasby, M., Lazarevich, I., Sinnadurai, N., Lie, S., Ioannou, Y., and Thangarasa, V. (2025). REAP the Experts: Why Pruning Prevails for One-Shot MoE Compression. arXiv:2510.13999. https://arxiv.org/abs/2510.13999
 - Nari Labs (2026). NariQ. https://arxiv.org/abs/2611.26157
 - Tseng, A., Chee, J., Sun, Q., Kuleshov, V. and De Sa, C. (2024). QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks. https://arxiv.org/abs/2402.04396
 - Tseng, A., Sun, Q., Hou, D. and De Sa, C. (2024). QTIP: Quantization with Trellises and Incoherence Processing. NeurIPS 2024. https://arxiv.org/abs/2406.11235

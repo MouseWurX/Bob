@@ -161,6 +161,12 @@ The answers above cover the five research questions. The thesis also measured ho
 | Phone brains on the held-out jobs (27 Nov) | Dory 4B 39, Bonsai 2 4B 25 to 29, Qwen3.5 2B 22, Gemma 4 E2B 10, Bonsai 2 2B 6 to 7 | Dory leads the phone brains by a wide margin; the photo test's first 0 of 56 was a test fault and is being rerun | Weak (one run) | 13 |
 | 1.5.255 release check on rented 16 GB Linux cards | 7 tries, about $1.29; 4 real Linux bugs fixed; try 7: 0 engine crashes, every held-out set ran | A cheap rented check before a release found real bugs before users did | Moderate (crash gate, not a score) | 13 |
 | Learned 2-bit rounding (GSQ) and scale healing | GSQ KLD 0.32 against 3.36 stock on Qwen3-1.7B; healing Qwen3.5 2B IQ2_XXS to KLD 0.375, same top word 72.1% | Both cut a squeezed file's drift a lot; job scores of the healed or GSQ files are unproven in our lab, as we have yet to test | Weak (screens only) | 6 |
+| Picture-text reader (30 Nov) | Runs fully right of 20: Qwen3.8 27B 13 to 18; Qwen3.6 35B 16 to 13; Qwen3.6 27B 13 to 11 | Helps some brains, hurts others; stays off until the cause is found | Weak (one run per brain) | 13 |
+| Blender through Python with helpers (29 Nov) | Passes of 12: Inkling 10.3 to 11.7, Saluki 4.3 to 6.3, 4B 2.3 to 4.0, 35B 8.3 to 7.3 | Helpers help most brains | Weak (three rounds) | 13 |
+| File tools offered on coding asks (30 Nov) | 38 of 231 before the trigger-word fix, 231 of 231 after | A missing word hid the file tools from coding jobs | Strong (code check) | 13 |
+| Tying Flash-Next's experts untrained (30 Nov) | Three passes KLD 1.83, perplexity 12.7 against 2.65; layers' experts match 8% | A looped Flash-Next needs heavy healing; route paused | Moderate (one run) | 15 |
+| WickTrim planner on Inkling 2 Mini (30 Nov) | Keep 115 of 128 experts with more bits: drift estimate 0.00055 against 0.00065 keeping all; heal failed for too little text | The planner works; job scores unproven | Weak (estimates only) | 6 |
+| Bob's window in a lighter shell (30 Nov) | 381 MB against Electron's 425 MB on Linux | Saves about 45 MB, not half a gigabyte | Moderate (three runs, Linux only) | 5 |
 
 **What the table adds up to.** The lesson results (RQ1 to RQ3) are the best measured part of the thesis, and the decisive retrain is still missing. The speed results are many small, careful runs on one PC: they settle the defaults for that PC and say little about other machines. The harness results are new and single runs, but they changed the work: since 21 November the main task is making the stock brain finish real jobs reliably, before any more training or cutting.
 
@@ -332,6 +338,14 @@ Each step is off by default and must pass Gate 1 (section 4.3.3.2) or be dropped
 
 **5. Lessons wait.** Training is parked until the harness is clean. The decisive retrain of section 15.6.1 is still the test of the headline claim, and a new Bobert is to start from fresh stock Qwen. Stock Qwen stays the default unless a trained or cut brain beats it on held-out jobs.
 
+<a id="loop-first"></a>
+
+**7. Loop first, then train: Hexlisk (added 30 November).** A looped brain runs some of its layers more than once for each word, so it does more thinking per word without storing more weights. Inkling 2 Mini was trained that way, and Lamplight already runs it (patch 0090 keeps one copy of the looped layers, gives each pass its own chat-memory slot and shares the weights; section 5.4.5). The idea is older than this project: Relaxed Recursive Transformers (Bae et al., 2024) loop a dense brain and give each pass its own small LoRA, and Ouro (Zhu et al., 2025) trains looped brains from the start. A public add-on for Qwen3.8 27B (Looped-Qwen3.8-27B, MIT licence) keeps the base frozen, runs layers 24 to 39 two to four times, and adds a 240 MB trained part per pass; its author reports better coding scores and lower science-question scores, which are unproven in our lab, as we have yet to test.
+
+- **What was measured.** Tying Flash-Next's experts across layers without training breaks it. On a rented H200, three passes over a shared middle gave KLD 1.83, the same top token 51% of the time and perplexity 12.7 against the source's 2.65; two passes gave KLD 1.51. The experts of neighbouring layers matched only about 8% of the time, against 0.04% by chance, so the layers learned different experts. That route is paused, because it would need heavy healing.
+- **The plan (nothing run yet).** MouseWurX's order is loop first, then train on the looped brain. Lamplight gets a `qwen35_loop` variant with a small LoRA for each pass. One training run then adds the pass LoRAs, a router that gives hard tokens more passes (MouseWurX's idea) and one chat memory shared by all passes. A rehearsal on Qwen3.5 4B comes first, then the 27B. Training data is the brain's own scorer-passed runs (section 13.7.14). An outside review of the plan (30 November) found gaps that are being closed first: the training kit was a plain LoRA, not a loop; the build order was written two ways; and the 65 held-out jobs cannot by themselves show "best small brain".
+- **The name and the target.** The new brain is called Hexlisk; the name Ouro was dropped because it is already the name of a big company's looped brains. Its target is a file under about 5.5 GB that scores at least the 57 of 65 of Ternary Bonsai's 27B file (section 6.10). Whether a looped and trimmed brain reaches it is unproven in our lab, as we have yet to test.
+
 What would change this plan: if Flash-Next in Bob does no better than the stock 35B on the same jobs, the case for fitting a bigger brain at home weakens and the effort goes to the harness and the 35B. If the harness fixes do not lift passes, the comparison with plain harnesses (Figure 13.3) says to use fewer rules, not more.
 
 ## 15.8 Closing
@@ -342,4 +356,8 @@ What the thesis shows is therefore a method and a warning more than a final answ
 
 ## References
 
-This chapter cites one paper beyond the project's own run files and the checked list: Chen and Yao (2026), listed in Chapter 2. The literature for the thesis is in Chapter 2, and the references for the course design are in Chapter 14.
+Beyond the project's own run files and the checked list, this chapter cites Chen and Yao (2026), listed in Chapter 2, and the looped-brain works below. The literature for the thesis is in Chapter 2, and the references for the course design are in Chapter 14.
+
+- Bae, S. et al. (2024). Relaxed Recursive Transformers: Effective Parameter Sharing with Layer-wise LoRA. arXiv:2410.20672. https://arxiv.org/abs/2410.20672
+- Zhu, R.-J. et al. (2025). Scaling Latent Reasoning via Looped Language Models (Ouro). arXiv:2510.25741. https://arxiv.org/abs/2510.25741
+- sliderforthewin (2026). Looped-Qwen3.8-27B. Hugging Face, MIT licence.

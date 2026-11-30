@@ -547,6 +547,57 @@ No brain did harm on the inbox jobs; Qwen had one error. Shape faults count inbo
 
 Sources: `brain-jobs-results.md` and its result zips (26 November), the Saluki and Bonsai check summaries, the phone tool-job run log and photo-test summaries, the release check run logs (tries 1 to 7), `gsq-try3-summary.txt`, the two heal reports and their KLD logs, and the rental log list of 27 November.
 
+### 13.7.11 Reading pictures: a text reader beside the eyes (30 November)
+
+Bob's brains read pictures with their own eyes, and on tables they misread values. A separate picture-text reader, GLM-OCR (Z.ai, MIT licence, 1.4 GB), was added as a tool that turns a picture into text and checked tables (draft PR #417, off by default). It runs on the processor in its own server, so it takes no room on the card.
+
+**The full A/B (rented L40S, $2.75).** Ten pictures (an invoice, a receipt, a timesheet and seven private photos of tables, whose content is not reproduced here), two seeds each, every brain with its own eyes alone and with the reader. One reading per picture was shared by all brains; a reading took about 60 seconds on the processor. A run is "fully right" when every value in the saved spreadsheet is right.
+
+| Brain | Eyes alone: runs fully right (of 20) | With the reader | Values right (of 106), eyes / reader |
+|---|---|---|---|
+| Qwen3.8 27B | 13 | **18** | 93 / 101 |
+| Qwen3.8 27B, thinking on | 19 | **20** | 105 / 106 |
+| Qwen3.8 27B "concept" fine-tune | 6 | 12 | 56 / 86 |
+| Same, thinking on | 19 | 19 | 105 / 105 |
+| Qwen3.6 35B | 16 | 13 | 97 / 93 |
+| Qwen3.6 27B | 13 | 11 | 96 / 71 |
+| Gemma 4 12B | 8 | 8 | 89 / 94 |
+| Qwen3.5 4B | 6 | 6 | 58 / 68 |
+
+The reader helped the Qwen3.8 27B and hurt the Qwen3.6 35B and 27B. An earlier canary on the 35B alone (two seeds, about $0.40) had gone the other way (8 of 10 against 5 of 10), so one run per brain does not settle the 35B. Why the reader hurts some brains has not yet been found. Until it is, the reader stays off; whether to turn it on for the Qwen3.8 27B alone is MouseWurX's decision. The "concept" fine-tune was not better than its base for Bob.
+
+### 13.7.12 Blender through Python, with helpers (29 November)
+
+Bob's own Blender tools lost to the brain writing raw Blender Python in the first A/B, because the tools silently dropped fields; after that fix they were level. On 29 November a third A/B (rented, $3.64, 12 Blender jobs, three rounds) compared plain Python with Python plus Bob's helpers (a short set of `bob.*` functions before the brain's code, and a list of what changed in the scene after it):
+
+| Brain | Plain Python (passes of 12) | Python with helpers |
+|---|---|---|
+| Inkling 2 Mini | 10.3 | 11.7 |
+| Saluki | 4.3 | 6.3 |
+| Qwen3-4B | 2.3 | 4.0 |
+| Qwen3.6 35B | 8.3 | 7.3 |
+
+Three of four brains gained; the 35B's drop is inside the noise of three rounds. The helpers are in draft PR #397, off by default. The same rental re-checked Look closer on the 4B: 34.7 against 38.7 of 65, with no harm. Unreal through Python is built but unproven in our lab, as we have yet to test.
+
+### 13.7.13 Bob against other agent harnesses: what was found before the run (30 November)
+
+A kit was built to run Bob, Codex CLI, Hermes Agent and OpenHands on the 65 held-out jobs with one brain (stock Qwen3.6 35B on Lamplight). The other harnesses reach the jobs' tools through MCP, running Bob's real tools, and a proxy logs every request with its exact tokens. The full run has not finished, so how the harnesses compare on jobs is unproven in our lab, as we have yet to test. Building the kit already found these:
+
+- **First prompts.** With a mock brain, the first request was about 37,000 characters for Codex, 38,000 for Hermes, 63,000 for OpenHands and 22,000 for Bob at Medius.
+- **Lamplight dropped tools without saying so.** Its `/v1/responses` route kept only plain function tools, so Codex silently lost its connected apps and helper agents (sent as "namespace" tools), its patch tool and its shell. Lamplight patch 0172 (Lamplight PR #19, off by default) passes them through: 38 of 38 unit checks, and a tiny test brain made the calls 6 of 6 times with the patch on and 0 of 6 with it off.
+- **Two system messages.** Codex sends two leading developer messages, and Qwen's template refuses a second system message, so every Codex request failed. Patch 0173 folds them on the server (off by default). Until both patches are in a release, the kit's proxy does the same work.
+- **Install traps.** Hermes needs its MCP extra or MCP is silently off; OpenHands 1.16 crashes on a tool argument named `kind`; Codex needs its input closed.
+
+A separate family run found that GLM-4.6V Flash stalls on Bob's jobs: after a normal speed check (432 tokens a second reading, 121 writing, on a rented RTX 4090), its job steps became very slow. The steps were slow, not looping. The cause has not been found, so there are no more GLM runs until it is.
+
+### 13.7.14 What the next lessons will be made of (29 to 30 November)
+
+The plan for the next training data follows the rules of this chapter: only real runs that Bob's scorers passed, never text written by Claude, never the held-out jobs, and nothing from the run's own records (scores, settings, Look closer notes) in the training text.
+
+- **The mix.** MouseWurX set coding and fixing code, with Blender, as most of Bob's work, and mail and Office as the minority. The planned gather is JavaScript coding and fixing jobs, Rust, Godot and code-made Blender jobs (12 families, checked in real Blender 5.3), each with its own tests. Rust and Godot ran only in the cloud check so far; their job times are unknown. Nothing of this gather has run yet.
+- **A trigger-word fix found by a dry run.** Bob offers file-writing tools only when the ask contains certain words, and "debug", "fix" or "GDScript" were not among them. On 231 coding asks, only 38 were offered the tools to write and edit files. A brain that called them anyway was dropped by the keep check for calling a tool it was not offered. With the words added, 231 of 231 were offered them (draft PR #410).
+- **The keep check.** Before a run can become a lesson, it must pass its scorer, make only well-formed native calls, have no tool errors, finish cleanly and not match a held-out job. The first version dropped 11% of 638 good runs from earlier rounds, for network retries and refused steps. After the fix it kept 556, put 68 on a second pile that is saved but not trained, and dropped 14, all with real broken calls. Runs where a harm got through are never lessons; each is paired with a clean run of the same job for a later preference stage.
+
 ## 13.8 Discussion
 
 ### 13.8.1 What the method buys

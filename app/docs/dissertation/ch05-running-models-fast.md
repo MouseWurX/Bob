@@ -809,6 +809,20 @@ GUPPI so far worked from rules. A calibration was added, so it fits each machine
 - **What the laptop found.** On the 6 GB laptop, Qwen3-4B gave its first numbers: 1,121 t/s reading and 22 writing. Every try of Inkling 2 Mini at Q2 stopped: the fit left about 300 MB free and spilled 2.8 GB. A probe found why. Inkling 2 Mini's work buffer on the card is 7.4 GB at step 512 with a 32K chat, bigger than the whole card. So calibration now reads the work buffer's size from the engine and retries at half the step, down to 32.
 - **Still to do.** It has not yet run on the home PC or the Legion Go, so how well it fits them is unproven in our lab, as we have yet to test.
 
+### 5.5.3 How much memory Bob's own window takes (30 November)
+
+On a handheld with 16 GB shared between the processor and the graphics, every megabyte Bob's own window takes is a megabyte the brain cannot use. Bob's window is built on Electron, which ships its own copy of Chromium. A lighter shell was built with Tauri, which uses the system's own web view, while Bob's core runs in plain Node (draft PR #426, off by default; the normal Bob is unchanged).
+
+Measured on a cloud Linux machine with a virtual screen, as proportional memory, three runs each:
+
+| Shell | Memory |
+|---|---|
+| Electron (normal Bob) | 425 MB |
+| Tauri shell with Bob's core in Node | 381 MB |
+| Tauri shell with the web view's DMA-BUF renderer on | 684 MB |
+
+So the lighter shell saves about 45 MB, not the half a gigabyte one might expect from dropping Chromium. Most of Bob's memory is the page and the core, not Electron itself: Bob's core alone takes 96 to 108 MB in plain Node, about 46 MB less than inside Electron. On Linux the lighter shell must turn the DMA-BUF renderer off, or it takes more memory than Electron. On Windows the system web view is itself Chromium, so the saving there is expected to be small; on Windows and on the Legion Go it is unproven in our lab, as we have yet to test. The phone apps already use the system web view, so the lighter shell gives them nothing.
+
 ## 5.6 Chat memory between messages
 
 <a id="prompt-cache"></a>

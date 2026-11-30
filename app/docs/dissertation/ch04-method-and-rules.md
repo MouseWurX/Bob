@@ -225,6 +225,18 @@ From the after1 round on, every run of real jobs goes through Bob's end-of-turn 
 
 Every rental now also keeps a hardware log. It records GPU temperature, power, clocks, memory, fan, PCIe link, slowdowns, processor load and RAM every 5 seconds, and the card and machine once. Hardware data stays with the lab results and never goes to Hugging Face. Names, serial numbers and IDs are scrubbed.
 
+### 4.8.5 Shared kit fixes and a check before every launch (added 30 November)
+
+Each rental runs from a kit: a pod script, the jobs, the scorers and the harness patches. Until 30 November each kit was copied from an older one. That is how a fixed bug came back. Qwen 3.8's chat template refuses a system message after the first one, and Bob's harness adds notes mid-chat. The families kit had a fix that folds those notes into the first system message, but the gather kit for the 27B had been cut from an older pod script before that fix landed. Its dry run used a mock server that accepted anything, so nothing caught it, and on the real pod the refusals cost 14 of 22 failed runs in one gather row.
+
+Three rules came out of it:
+
+- **One shared copy of the harness fixes.** Every kit now sources the same shared folder (the fold, the mid-chat notes and the row arguments), instead of carrying its own copy.
+- **Strict mock servers.** A dry run's mock now behaves like the real server: the vLLM mock has no `/props` and refuses a second system message with vLLM's own error, and the Lamplight mock's template raises on one. A dry run fails if the mock refused anything.
+- **A launch check.** Before any work, the pod prints every row's effort, Look closer setting, fold, keep mode, model and file hash, and refuses to launch if they do not match the kit's written intent. It can also be run by hand before a rental starts.
+
+Run facts such as the fold and Look closer settings are recorded with each run, and they never enter training text.
+
 ## 4.9 Data rules
 
 ### 4.9.1 Surgery and steering data never trains
