@@ -5,7 +5,7 @@
 // Changes only from this replicant matrix itself: passwords, links and keys are typed here and go straight into
 // the locked store (secret-box.js), as in Settings, Locked secrets.
 import { saveSettings } from './config.js';
-import { cleanMoreTools, moreTools, SWITCHES, EMAIL_KEY, calendarKey, apiKeyName, newId, MAX_CALENDARS, MAX_APIS, cleanBase } from './more-tools.js';
+import { cleanMoreTools, moreTools, toolOn, SWITCHES, EMAIL_KEY, calendarKey, apiKeyName, newId, MAX_CALENDARS, MAX_APIS, cleanBase } from './more-tools.js';
 import { keyValue, saveKey } from './secret-box.js';
 import { hasPython, getPython, pythonReady, PYODIDE } from './py-sandbox.js';
 import { hasPackages, getPackages, WHEELS, PYODIDE_PACKAGES } from './py-packages.js';
@@ -16,19 +16,21 @@ import { listMail } from './email-read.js';
 import { loadCalendar, forgetCalendar } from './calendar-read.js';
 import { sandboxOn } from './sandbox-code.js';
 import { capabilities } from './capabilities.js';
+import { readerFor } from './picture-text.js';
 
 export function moreToolsView(cfg, extra = {}) {
   const m = moreTools(cfg);
   const has = (k) => { try { return Boolean(keyValue(k)); } catch { return false; } };
   return {
     ...m,
-    switches: SWITCHES.map((s) => ({ key: s.key, label: s.label, on: m[s.key] })),
+    switches: SWITCHES.map((s) => ({ key: s.key, label: s.label, on: toolOn(cfg, s.key), byBrain: m[s.key] === null && toolOn(cfg, s.key) })),
     emailPasswordSaved: has(EMAIL_KEY),
     calendars: m.calendars.map((c) => ({ ...c, linkSaved: c.kind === 'link' ? has(calendarKey(c.id)) : undefined })),
     apis: m.apis.map((a) => ({ ...a, keySaved: has(apiKeyName(a.id)) })),
     pythonHere: hasPython(cfg), packagesHere: hasPackages(cfg), packageNames: [...PYODIDE_PACKAGES.filter((n) => n !== 'typing-extensions' && n !== 'fonttools'), ...WHEELS.filter((w) => !['et-xmlfile', 'defusedxml'].includes(w.name)).map((w) => w.name)], pythonSize: `${(PYODIDE.bytes / 1048576).toFixed(1)} MB`, sandboxOn: sandboxOn(cfg),
     wordListHere: hasWordList(cfg),
     ffmpegHere: Boolean(findFfmpeg(cfg)),
+    readerHere: (() => { try { return readerFor(cfg).pick()?.name || ''; } catch { return ''; } })(), // 🧾 the picture text reader that's downloaded, if any
     hearingHere: capabilities(cfg).hearing, // Nov 16 2026: what really hears here (Bob's own engine by default), never "Ollama's address is set"
     watches: loadWatches(cfg).map((w) => ({ id: w.id, what: w.what, url: w.url, find: w.find, part: String(w.part || '').slice(0, 120), checked: w.checked || 0, problem: w.problem || '' })),
     ...extra

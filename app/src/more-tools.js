@@ -16,6 +16,7 @@
 //   spellCheck      check_spelling: spelling and simple grammar, offline (spell.js)
 //   meetingNotes    meeting_notes: a recording to a transcript with who said what (meeting-notes.js)
 //   compareFiles    compare_files: what changed between two files, in words (compare-files.js)
+//   pictureText     read_picture_text: text and tables in a photo or scan, read by an OCR brain on the processor (picture-text.js)
 //
 // Gap fixes from the Nov 16 real-jobs read (tool-gaps.js; each off until an A/B shows a gain):
 //   forgetMemory    remember action "forget": take one line out of memory (the old line is kept for undo)
@@ -45,6 +46,7 @@ export const SWITCHES = [
   { key: 'spellCheck', label: 'Let Bob check spelling', tools: ['check_spelling'] },
   { key: 'meetingNotes', label: 'Let Bob turn recordings into notes', tools: ['meeting_notes'] },
   { key: 'compareFiles', label: 'Let Bob compare files', tools: ['compare_files'] },
+  { key: 'pictureText', label: 'Let Bob read text and tables in pictures', tools: ['read_picture_text'] },
   { key: 'forgetMemory', label: 'Let Bob forget one memory', tools: [] },
   { key: 'makeFolders', label: 'Let Bob make folders', tools: [] },
   { key: 'readOnlyFiles', label: 'Let Bob make files read-only', tools: [] },
@@ -62,6 +64,12 @@ export const SWITCH_KEYS = SWITCHES.map((s) => s.key);
 // turned on once (an old saved "false" was only ever the old default), and a switch turned off after that stays off.
 export const DEFAULT_ON = ['calculator'];
 export const DEFAULTS_V = 1;
+// On by default only while one of these brains is Bob's brain (cfg.models.bob: a catalogue id or an Ollama name), where an A/B showed
+// a gain; anyone's own on or off wins. The owner OK'd it on Nov 30.
+//   pictureText: Nov 30 OCR A/B, Qwen 3.8 27B went from 13 to 18 of 20 picture-to-Excel runs fully right. Bob's default 35B and
+//   Qwen 3.6 27B did worse with it, and Gemma 4 12B and Qwen 3.5 4B no better on whole runs, so they stay off.
+export const BRAIN_DEFAULT_ON = { pictureText: ['qwen3.8-27b', 'qwen3.8:27b'] };
+export const brainWants = (cfg, key) => (BRAIN_DEFAULT_ON[key] || []).includes(String(cfg?.models?.bob || ''));
 export const MORE_TOOLS = SWITCHES.flatMap((s) => s.tools);
 
 // Names in the locked store (secret-box.js KEY_NAME: capitals, digits and _).
@@ -91,7 +99,7 @@ export function cleanMoreTools(v) {
   const x = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const out = {};
   const fresh = !(Number(x.defaultsV) >= DEFAULTS_V); // saved before DEFAULTS_V (or never saved)
-  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (fresh || x[k] !== false) : x[k] === true;
+  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (fresh || x[k] !== false) : BRAIN_DEFAULT_ON[k] ? (typeof x[k] === 'boolean' ? x[k] : null) : x[k] === true;
   out.defaultsV = DEFAULTS_V;
   // Email: where to read from. The app password itself is in the locked store (EMAIL_KEY).
   out.emailHost = clip(x.emailHost, 120).replace(/[^\w.-]/g, '');
@@ -118,7 +126,12 @@ export function cleanMoreTools(v) {
 }
 
 export const moreTools = (cfg) => cleanMoreTools(cfg?.moreTools);
-export const toolOn = (cfg, key) => (DEFAULT_ON.includes(key) ? moreTools(cfg)[key] === true : cfg?.moreTools?.[key] === true);
+export const toolOn = (cfg, key) => {
+  if (DEFAULT_ON.includes(key)) return moreTools(cfg)[key] === true;
+  const v = cfg?.moreTools?.[key];
+  if (BRAIN_DEFAULT_ON[key] && typeof v !== 'boolean') return brainWants(cfg, key); // never set: the brain decides
+  return v === true;
+};
 
 // The tools to keep out of Bob's list while their switch is off (brain.js offTools).
 export function moreToolsOff(cfg) {
@@ -137,6 +150,7 @@ export const GROUP_WORDS = {
   mail: /\b(e-?mails?|inbox|mail|messages? (?:from|today)|what came in|calendar|agenda|schedule (?:for|tomorrow|today|this week)|what(?:'s| is) on (?:today|tomorrow|this week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|meetings?|appointments?|events?|\.ics)\b/i,
   webtools: /\b(watch (?:a |the |this |that )?(?:page|site|price|link)|keep an eye on|tell me when (?:it|the|this|that) changes?|price (?:drop|change)|(?:new )?release|in stock|watches|api|web service|endpoint|webhook|json api|call (?:the |my )?(?:\w+ )?(?:api|service))\b/i,
   data: /\b(csv|tsv|sqlite|database|\.db\b|sql|query|rows?|columns?|table|spreadsheet data|chart|graph|plot|bar chart|line chart|pie chart|spell\w*|grammar|typos?|proofread\w*|compare|diff\w*|what changed|differences?|versions?)\b/i,
+  scan: /\b(ocr|scan(?:ned|s)?|receipts?|invoices?|screenshots?|photo(?:graph)?s? of|pictures? of (?:a |the |my )?(?:table|page|list|form|receipt|invoice|sheet)|(?:table|text|numbers|words) (?:in|from|on) (?:a |the |this |that |my )?(?:picture|photo|image|screenshot|scan)|(?:picture|photo|image|screenshot|scan) (?:in)?to (?:excel|a spreadsheet|a table|xlsx|csv|text)|read (?:the |this |that )?(?:picture|photo|image|screenshot)|\.(?:png|jpe?g|bmp|gif))\b/i,
   meeting: /\b(meeting|recording|recorded|transcri\w*|minutes|who said what|interview|lecture|podcast|voice memo|audio file|\.(?:mp3|wav|m4a|ogg|webm|flac))\b/i
 };
 export const GROUP_TOOLS = {
@@ -144,6 +158,7 @@ export const GROUP_TOOLS = {
   mail: ['read_email', 'manage_email', 'read_calendar'],
   webtools: ['watch_page', 'call_api'],
   data: ['query_data', 'make_chart', 'check_spelling', 'compare_files'],
+  scan: ['read_picture_text'],
   meeting: ['meeting_notes']
 };
 export const GROUP_WHAT = {
@@ -151,5 +166,6 @@ export const GROUP_WHAT = {
   mail: 'read the user\'s email and calendar; tidy email (mark, move, archive, trash, drafts) when that is on',
   webtools: 'watch a web page for a change; call a web service the user saved',
   data: 'ask questions of a CSV or database file; draw a chart from data; check spelling and grammar; compare two files',
+  scan: 'read the text or tables in a photo, scan or screenshot (OCR), checked, ready for a spreadsheet',
   meeting: 'turn a meeting recording into a transcript with who said what, for notes'
 };
