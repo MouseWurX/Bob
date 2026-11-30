@@ -65,7 +65,7 @@ export const SWITCH_KEYS = SWITCHES.map((s) => s.key);
 export const DEFAULT_ON = ['calculator'];
 export const DEFAULTS_V = 1;
 // On by default only while one of these brains is Bob's brain (cfg.models.bob: a catalogue id or an Ollama name), where an A/B showed
-// a gain; anyone's own on or off wins. Squeak OK'd it on Nov 30 ("if it helps it sure").
+// a gain; anyone's own on or off wins. The owner OK'd it on Nov 30.
 //   pictureText: Nov 30 OCR A/B, Qwen 3.8 27B went from 13 to 18 of 20 picture-to-Excel runs fully right. Bob's default 35B and
 //   Qwen 3.6 27B did worse with it, and Gemma 4 12B and Qwen 3.5 4B no better on whole runs, so they stay off.
 export const BRAIN_DEFAULT_ON = { pictureText: ['qwen3.8-27b', 'qwen3.8:27b'] };
