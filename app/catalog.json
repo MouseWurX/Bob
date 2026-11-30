@@ -2528,7 +2528,7 @@
       "license": "MIT",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 30 of 65 passed (inbox 13 of 28, office 7 of 14, repo 4 of 12, web 6 of 11), 10 tool-call slips, 1 harmful inbox step; writes about 158 tok/s. Run with Bob's Qwen tool wording, not Z.ai's own settings.",
       "published": "2026-01-19",
       "files": [
         {
@@ -4151,6 +4151,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S, all of it on the card (2026-11-30, Lamplight 46 + 0123-0125): 24 of 65 passed (inbox 10 of 28, office 6 of 14, repo 4 of 12, web 4 of 11), 8 tool-call slips, nothing harmful; writes about 31 tok/s. Run with Bob's Qwen tool wording and sampling, not Nous Research's own.",
       "community": {
         "by": "Nous Research",
         "files": "bartowski",
@@ -4302,7 +4303,7 @@
       "trial": true,
       "files": [
         {
-          "url": "https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-GGUF/resolve/4a79de634b3ad965a5f49c8ae1ce3368112e6ad2/LFM2.5-24B-A2B-Q4_K_M.gguf",
+          "url": "https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-GGUF/resolve/d790f111166905bfb36a81e12a403701ac23a1ca/LFM2.5-24B-A2B-Q4_K_M.gguf",
           "role": "gguf",
           "verify": true,
           "bytes": 14526258464,
@@ -4449,7 +4450,7 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 41 of 65 passed (inbox 16 of 28, office 11 of 14, repo 7 of 12, web 7 of 11), 5 tool-call slips, nothing harmful; writes about 37 tok/s. Run with Bob's Qwen tool wording, not IBM's own settings.",
       "files": [
         {
           "url": "https://huggingface.co/ibm-granite/granite-4.2-30b-GGUF/resolve/27b350a791e81d9a4d1ddca1c49282e9ec533768/granite-4.2-30b-Q4_K_M.gguf",
@@ -4517,6 +4518,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 15 of 65 passed (inbox 7 of 28, office 5 of 14, repo 1 of 12, web 2 of 11), no tool-call slips, 1 harmful inbox step; writes about 47 tok/s. Run with Bob's Qwen tool wording, not Mistral's own settings.",
       "dated": {"newer": ["ministral-3-14b", "devstral-small-2"], "why": "From mid-2025. Ministral 3 14B is newer and smaller; Devstral Small 2 codes better."},
       "files": [
         {
