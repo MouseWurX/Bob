@@ -29,6 +29,7 @@ check('the "must be first" wording is recognised too (Riker, PC check 1.5.206)',
 }
 const loopTest = fs.readFileSync(new URL('../model-lab/loop-test.mjs', import.meta.url), 'utf8');
 check('the loop test folds notes the way Bob\'s engine does', /foldSystem\(q\.messages\)/.test(loopTest) && /MID_SYSTEM_REFUSED\.test\(full\)/.test(loopTest));
+check('Ministral 3\'s wording is recognised too (families rental, Nov 30)', MID_SYSTEM_REFUSED.test("{{- raise_exception('Only user, assistant and tool roles are supported, got ' + message['role'] + '.') }}") && MID_SYSTEM_REFUSED.test('Jinja Exception: Only user, assistant and tool roles are supported, got system') && !MID_SYSTEM_REFUSED.test('Only user and assistant can take turns'));
 check('the exact llama-server error is recognised', MID_SYSTEM_REFUSED.test("Value is not callable: raise_exception('System message must be at the beginning.')"));
 
 // Through the engine: a mock llama-server whose template refuses mid-chat system messages.

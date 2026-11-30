@@ -3,7 +3,9 @@
 // time is up", the session-switch note), so for those brains the notes go in as the user's side instead: the first
 // system message stays, later ones become "[Note from Bob's own system] ..." on a user turn, merged with a user turn
 // right next to it so roles still alternate.
-export const MID_SYSTEM_REFUSED = /system message must be at the beginning|system message.{0,40}(only|first|beginning)/i;
+// Nov 30: Ministral 3's template says it its own way: "Only user, assistant and tool roles are supported, got system"
+// (it takes one system message first, then refuses the rest). Its 8B and 14B errored on every held-out job.
+export const MID_SYSTEM_REFUSED = /system message must be at the beginning|system message.{0,40}(only|first|beginning)|only user, assistant and tool roles are supported/i;
 export function foldSystem(messages) {
   const out = [];
   let seenOther = false;
