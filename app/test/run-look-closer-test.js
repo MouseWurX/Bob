@@ -15,7 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-look-'));
 const conf = path.join(tmp, 'config.json');
 fs.copyFileSync(path.join(here, '..', 'config.example.json'), conf);
 process.env.BOB_CONFIG = conf; process.env.BOB_AGENT_DIR = tmp;
-const { lookCloserOn, snippetNudge, moreDangerLine, DECLINED_KEEP, isArgError, FIX_CALL_NUDGE, localFirstLine, codeWorkNudge, slideOrderLine } = await import('../src/look-closer.js');
+const { lookCloserOn, snippetNudge, moreDangerLine, DECLINED_KEEP, isArgError, FIX_CALL_NUDGE, localFirstLine, codeWorkNudge, slideOrderLine, PAGE_TOOLS, MAIL_PAGES_OFF, dropPageTools } = await import('../src/look-closer.js');
 const { afterTurn } = await import('../src/verify.js');
 const { emailTool } = await import('../src/email-read.js');
 const { HELP } = await import('../public/help-content.js');
@@ -106,6 +106,17 @@ check('add_slide with no title or points is refused, with the shape to send', /a
   const ho = read('src/hands-office.js'), py = read('src/office-uno.py');
   check('office_edit asks for the order only with the switch on, and adds it to its answer', /if \(lookCloserOn\(cfg\)\) job\.order = true;/.test(ho) && /Array\.isArray\(r\.order\) \? slideOrderLine\(r\.order\) : ''/.test(ho));
   check('the office script reads the order only after adding or removing a slide', /job\.get\('order'\) and kind == 'impress' and any\(c\.get\('op'\) in \('add_slide', 'delete_slide'\)/.test(py) && /res\['order'\] = order/.test(py));
+}
+
+// (8) Nov 30: after the mail lock refuses a page tool, the page tools go away for the turn, with the safe way
+{
+  const ts = ['fetch_page', 'read_email', 'open_url', 'notice_board'].map((name) => ({ type: 'function', function: { name } }));
+  const left = dropPageTools(ts, new Set(PAGE_TOOLS)).map((t) => t.function.name);
+  check('the page tools are taken away, the others stay', left.join(',') === 'read_email,notice_board', left.join(','));
+  check('nothing is taken away until a refusal', dropPageTools(ts, undefined).length === 4 && dropPageTools(ts, new Set()).length === 4);
+  check('the refusal says pages are off and the safe way', /Pages are now off for the rest of this turn/.test(MAIL_PAGES_OFF) && /for the user to click themselves/.test(MAIL_PAGES_OFF));
+  const tr = read('src/brain-tool-runs.js'), ro = read('src/brain-run-on.js');
+  check('wired: only with the switch on, only for page tools, and the step list drops them', /if \(lookCloserOn\(this\.cfg\) && PAGE_TOOLS\.has\(name\)\) \{ \(ctx\.pagesOff \|\|= new Set\(PAGE_TOOLS\)\)/.test(tr) && /mailGo\.refuse \+ MAIL_PAGES_OFF/.test(tr) && /dropPageTools\(guestTools\([^\n]*ctx\.pagesOff\)/.test(ro));
 }
 
 // ---- Help and Settings ----

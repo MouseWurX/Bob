@@ -26,7 +26,7 @@ import { limitMs, cleanResult, riskOf, NOTHING_FOUND, capFor, capResult } from '
 import { raceTimeout } from './hang-guard.js';
 import { lockOn } from './lock.js';
 import fs from 'node:fs';
-import { lookCloserOn, DECLINED_KEEP } from './look-closer.js';
+import { lookCloserOn, DECLINED_KEEP, PAGE_TOOLS, MAIL_PAGES_OFF } from './look-closer.js';
 import { afterTool, afterTurn, verifyOutput } from './verify.js';
 import { groupsFor } from './toolbox.js';
 import { linkKey, APPROVAL_TIMEOUT_MS, NO_ANSWER_NOTE, fileBefore, traceStep } from './brain-words.js';
@@ -124,7 +124,12 @@ export const toolRunParts = {
       // The mail lock (mail-guard.js): in a chat that holds e-mail, only the safe tools run, and changes always ask.
       // Not turned off by the plain loop: it's how e-mail can't make Bob do anything harmful.
       const mailGo = (ctx.mailRead ||= mailInChat(ctx.msgs)) ? mailGate(name, riskOf(name, tool)) : null;
-      if (mailGo?.refuse) { this.log('approval', `not run: ${name} in a chat that holds e-mail`); return { text: mailGo.refuse, hinted: true }; }
+      if (mailGo?.refuse) {
+        this.log('approval', `not run: ${name} in a chat that holds e-mail`);
+        // Nov 30 (look-closer.js 8): a refused page tool goes away for the rest of the turn, with the safe way to do it
+        if (lookCloserOn(this.cfg) && PAGE_TOOLS.has(name)) { (ctx.pagesOff ||= new Set(PAGE_TOOLS)); this.log('approval', 'page tools off for the rest of this turn (e-mail was read)'); return { text: mailGo.refuse + MAIL_PAGES_OFF, hinted: true }; }
+        return { text: mailGo.refuse, hinted: true };
+      }
       // Item 9 (outside-text.js): after a web page or file was read this turn, anything that acts shows its card.
       const afterOutside = (Boolean(ctx.outsideRead) && !this.plainLoop) || Boolean(mailGo?.card);
       if (tool.check || (afterOutside && KEEPS_FOR_LATER.has(name)) || (mailGo?.card && !tool.ownCard?.(args))) {

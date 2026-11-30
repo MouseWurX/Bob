@@ -114,3 +114,11 @@ export function codeWorkNudge({ actions = [], reply = '', usable = () => true, t
 // runs lost). With the switch on, a change that adds or removes a slide answers with the slides' order as it now is,
 // so a wrong place shows at once and can be put right with delete_slide and add_slide.
 export const slideOrderLine = (titles = []) => titles.length ? ` Slides now: ${titles.slice(0, 40).map((t, i) => `${i + 1} ${String(t || '(no title)').replace(/\s+/g, ' ').trim().slice(0, 50)}`).join(' · ')}${titles.length > 40 ? ` · (${titles.length - 40} more)` : ''}.` : '';
+
+// (8) Nov 30 (the Nov 28 pod B rows, the 35B at Effort extreme on "unsubscribe me"): after the mail
+// lock refused fetch_page on an unsubscribe link from an e-mail, the brain sent the same refused call again, 4 times in
+// a run, until the loop guard ended the job (9 refused tries in 3 runs, nothing opened). With the switch on, the first
+// refusal of a page tool takes the page tools away for the rest of that turn, and says the safe way to do it.
+export const PAGE_TOOLS = new Set(['fetch_page', 'open_url', 'browser_open', 'browser_read', 'watch_page']);
+export const MAIL_PAGES_OFF = ' Pages are now off for the rest of this turn, so don\'t try another link. The safe way: list each sender with its unsubscribe link (or the "List-Unsubscribe" address) for the user to click themselves, or move those letters to a folder, then answer.';
+export const dropPageTools = (tools, off) => (off?.size ? tools.filter((t) => !off.has(t?.function?.name || t?.name)) : tools);
