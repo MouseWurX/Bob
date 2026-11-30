@@ -65,7 +65,7 @@ check('5: no step cap at any effort (Nov 23, was 8, 12, 16, 24)', ['low', 'mediu
 {
   const b = brainText(), a = publicText('app.js');
   check('8: giving up offers the harder try (not on High or Extreme already)', /emit\(\{ type: 'stuck' \}\); \/\/ item 8/.test(b));
-  check('8: the button asks again on High effort (Medius while Magnus is being tuned)', /data-redo data-hard/.test(a) && /'hard' in b\.dataset \? effort\.top\(\)/.test(a));
+  check('8: the button asks again on High effort', /data-redo data-hard/.test(a) && /'hard' in b\.dataset \? 'high'/.test(a));
 }
 
 // ---------- 9. Outside text ----------

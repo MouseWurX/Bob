@@ -32,12 +32,6 @@ export function speedText(speed, v) {
 const LEVELS = Object.keys(HINTS);
 // 1.5.23: the Gaming session keeps Effort on Low; the other levels are greyed out with this hint.
 export const GAMING_HINT = 'Gaming keeps the graphics card free. Switch session to use more effort.';
-// 30 Nov 2026 (the owner: "disable magnus and maximus until we get it sorted ... do it elegantly"): until "Magnus and
-// Maximus" is on (Settings, How Bob works), the two top levels show greyed with a small "being tuned" tag, and a level
-// saved earlier at either shows as Medius. The server holds the same line (moot.js allowedEffort).
-export const BIG = ['high', 'extreme'];
-export const TUNING_TAG = 'being tuned';
-export const TUNING_HINT = 'Being tuned: Medius does best on my jobs for now. To use it anyway, turn on Magnus and Maximus in Settings, How Bob works.';
 
 export function createEffort() {
   const box = $('effort');
@@ -66,34 +60,30 @@ export function createEffort() {
   let level = 'low';
   let locked = false;
   let solo = false; // "Effort on one brain"
-  let big = false; // "Magnus and Maximus" (off while they're tuned)
-  const shown = () => (locked ? 'low' : !big && BIG.includes(level) ? 'medium' : level);
   const hints = () => (solo ? SOLO_HINTS : HINTS);
   const tipFor = (v) => { const sp = speedText(speed, v); return `${plainLevel(v, solo)}: ${hints()[v]}${sp && v !== 'low' ? ` About ${sp.replace('×', ' times')} as long as Minimus on this brain.` : ''}`; };
   let speed = null; // { family, low: 1, medium: 1.4, ... } from /api/settings, or null
   try { const v = sessionStorage.getItem(KEY); if (LEVELS.includes(v)) level = v; } catch {}
   function draw() {
-    const now = shown();
+    const now = locked ? 'low' : level;
     for (const b of btns) {
       const v = b.dataset.effort, nm = b.querySelector('b'), sm = b.querySelector('small');
       if (nm) nm.textContent = levelName(v);
-      const tuning = !big && BIG.includes(v);
-      if (sm) { const sp = speedText(speed, v); sm.textContent = tuning ? `${plainLevel(v, solo)} · ${TUNING_TAG}` : plainLevel(v, solo) + (sp ? ` · ${sp}` : ''); }
-      b.classList.toggle('effort-tuning', tuning);
+      if (sm) { const sp = speedText(speed, v); sm.textContent = plainLevel(v, solo) + (sp ? ` · ${sp}` : ''); }
       const on = v === now;
       b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
       const off = locked && b.dataset.effort !== 'low';
-      b.disabled = off || tuning; b.dataset.tip = off ? GAMING_HINT : tuning ? `${levelName(v)}: ${TUNING_HINT}` : tipFor(b.dataset.effort); // 1.5.56: in the bubble, not under the row
+      b.disabled = off; b.dataset.tip = off ? GAMING_HINT : tipFor(b.dataset.effort); // 1.5.56: in the bubble, not under the row
     }
     // 1.5.56: only the Gaming lock stays written out; what each level does is in the bubble on the Effort button.
-    const hint = $('effortHint'); hint.textContent = locked ? GAMING_HINT : `Effort ${levelName(now)}: ${tipFor(now)}`; hint.classList.toggle('sr-only', !locked);
+    const hint = $('effortHint'); hint.textContent = locked ? GAMING_HINT : `Effort ${levelName(level)}: ${tipFor(level)}`; hint.classList.toggle('sr-only', !locked);
     box.dataset.level = now;
     if (nowEl) nowEl.textContent = `${btns.find((b) => b.dataset.effort === now)?.querySelector('b')?.textContent || now}${locked ? ' · locked in Gaming' : ''}`;
-    if (toggle) { toggle.disabled = locked; toggle.dataset.tip = locked ? GAMING_HINT : tipFor(now); }
+    if (toggle) { toggle.disabled = locked; toggle.dataset.tip = locked ? GAMING_HINT : tipFor(level); }
     if (locked && isOpen()) open(false, false);
   }
   function set(v, focus = false) {
-    if (!LEVELS.includes(v) || (locked && v !== 'low') || (!big && BIG.includes(v))) return;
+    if (!LEVELS.includes(v) || (locked && v !== 'low')) return;
     level = v;
     try { sessionStorage.setItem(KEY, v); } catch {}
     draw();
@@ -115,10 +105,7 @@ export function createEffort() {
   // Gaming session on: Effort stays on Low. Off again: the level picked before comes back.
   function lock(on) { locked = Boolean(on); draw(); }
   function setSolo(on) { if (solo === Boolean(on)) return; solo = Boolean(on); draw(); }
-  function setBig(on) { if (big === Boolean(on)) return; big = Boolean(on); draw(); }
   function setSpeed(v) { speed = v && typeof v === 'object' ? v : null; draw(); }
   addEventListener('bob-solo-effort', (e) => setSolo(e.detail === true));
-  addEventListener('bob-big-efforts', (e) => setBig(e.detail === true));
-  // top(): the most this chat may ask for ("Try again, thinking harder" uses it)
-  return { get: shown, top: () => (big ? 'high' : 'medium'), big: setBig, set, lock, locked: () => locked, open, solo: setSolo, speed: setSpeed, name: (v) => levelName(v) };
+  return { get: () => (locked ? 'low' : level), set, lock, locked: () => locked, open, solo: setSolo, speed: setSpeed, name: (v) => levelName(v) };
 }
