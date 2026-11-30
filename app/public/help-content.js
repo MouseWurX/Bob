@@ -4012,7 +4012,7 @@ export const FOLD = {
   'faq-read-docs': 'my-documents', 'faq-carry-on': 'settings-bobnet', 'faq-net-files': 'settings-bobnet', 'faq-phone-glance': 'settings-bobnet', 'faq-party': 'settings-bobnet',
   'faq-avatars': 'settings-bobnet', 'faq-cluster': 'settings-bobnet', 'faq-sent-lost': 'settings-bobnet', 'faq-introduce': 'settings-bobnet', 'faq-online': 'privacy',
   'faq-ok-together': 'approvals', 'faq-plan': 'approvals', 'faq-cant-look-up': 'research', 'faq-rent-billing': 'rented',
-  'faq-rent-cost': 'rented', 'faq-rent-files': 'rented', 'faq-models-safe': 'settings-home', 'faq-help-me-set-up': 'start',
+  'faq-rent-cost': 'rented', 'faq-rent-files': 'rented', 'faq-gemini-neon': 'rented', 'faq-models-safe': 'settings-home', 'faq-help-me-set-up': 'start',
   'faq-get-help': 'trouble', 'faq-need-ollama': 'settings-engines', 'faq-music-models': 'songs', 'faq-busy': 'mid-job',
   'faq-chat-while-busy': 'mid-job', 'faq-steer': 'settings-jobs', 'faq-receipt': 'settings-jobs', 'faq-sources': 'research',
   'faq-mid-job': 'mid-job', 'faq-stop-words': 'stop-words', 'faq-meanwhile': 'mid-job', 'faq-mind': 'mind', 'faq-slow-first': 'memory-brains',
