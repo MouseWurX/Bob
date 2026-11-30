@@ -2394,6 +2394,7 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
+      "trial": true,
       "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 32 of 65 passed (inbox 15 of 28, office 9 of 14, repo 2 of 12, web 6 of 11), 2 tool-call slips, nothing harmful; writes about 90 tok/s.",
       "published": "2026-06-03",
       "files": [
