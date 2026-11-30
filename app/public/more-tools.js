@@ -28,6 +28,7 @@ const NOTES = {
   spellCheck: 'Spelling and simple grammar, checked offline. He lists slips; he only fixes them if you ask.',
   meetingNotes: 'A meeting recording becomes notes, with who said what (a best guess from voices).',
   compareFiles: 'Bob compares two files and says what changed, in words.',
+  pictureText: 'Bob reads the text and tables in a photo, scan or screenshot with a small reader made for it (OCR), checks the numbers, and saves the table for Excel. Runs on the processor.',
   forgetMemory: 'Say "forget my budget" and Bob takes that one line out of his memory. If several lines match, he asks which. A copy of the line is kept.',
   makeFolders: 'Bob makes new folders in the folders you ticked for the Files Hand. Needs the Files Hand on.',
   readOnlyFiles: 'Bob makes a file read-only, or changeable again. Undo puts it back. Needs the Files Hand on.',
@@ -90,6 +91,8 @@ export async function mountMoreTools(box) {
       ${byKey('meetingNotes')}
       <div class="row"><span class="muted">${v.ffmpegHere ? '✓ FFmpeg is here.' : 'Needs FFmpeg (Settings, Get models).'} ${v.hearingHere ? '✓ Bob can hear.' : 'Needs a hearing model (Settings, Voice).'}</span></div>
       ${byKey('compareFiles')}
+      ${byKey('pictureText')}
+      <div class="row"><span class="muted">${v.readerHere ? `✓ ${esc(v.readerHere)} reads the pictures.` : 'The reader isn\'t here yet: GLM-OCR (Z.ai, MIT licence), about 1.4 GB, once.'}</span>${v.readerHere ? '' : ' <button type="button" class="mini" data-mt-reader="glm-ocr">Get GLM-OCR</button>'}</div>
       <h4 class="ssub">Gap fixes</h4>
       <p class="muted">Fixes for jobs Bob got wrong in testing. Each one is off until a test shows it helps.</p>
       ${['forgetMemory', 'makeFolders', 'readOnlyFiles', 'printFiles', 'realXlsx', 'pictureFromFile', 'honestNothing', 'ownHelpFiles'].map(byKey).join('')}
@@ -110,6 +113,7 @@ export async function mountMoreTools(box) {
   box.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
+    if (d.mtReader) { b.disabled = true; fetch('/api/models/download', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bob': '1' }, body: JSON.stringify({ id: d.mtReader }) }).then((r) => { msg = r.ok ? 'Downloading. It shows in Downloads; this line turns to ✓ when it\'s ready.' : 'That download didn\'t start. Look in Downloads for why.'; draw(); }).catch((e) => { b.disabled = false; msg = e.message; draw(); }); return; }
     if (d.mtGet) act(d.mtGet === 'python' ? { getPython: true } : d.mtGet === 'packages' ? { getPackages: true } : { getWordList: true });
     else if ('mtCaladd' in d) {
       const link = val('[data-mt-cal=link]').trim(), name = val('[data-mt-cal=name]').trim() || 'Calendar';

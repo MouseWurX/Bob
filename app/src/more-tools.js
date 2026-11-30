@@ -16,6 +16,7 @@
 //   spellCheck      check_spelling: spelling and simple grammar, offline (spell.js)
 //   meetingNotes    meeting_notes: a recording to a transcript with who said what (meeting-notes.js)
 //   compareFiles    compare_files: what changed between two files, in words (compare-files.js)
+//   pictureText     read_picture_text: text and tables in a photo or scan, read by an OCR brain on the processor (picture-text.js)
 //
 // Gap fixes from the Nov 16 real-jobs read (tool-gaps.js; each off until an A/B shows a gain):
 //   forgetMemory    remember action "forget": take one line out of memory (the old line is kept for undo)
@@ -45,6 +46,7 @@ export const SWITCHES = [
   { key: 'spellCheck', label: 'Let Bob check spelling', tools: ['check_spelling'] },
   { key: 'meetingNotes', label: 'Let Bob turn recordings into notes', tools: ['meeting_notes'] },
   { key: 'compareFiles', label: 'Let Bob compare files', tools: ['compare_files'] },
+  { key: 'pictureText', label: 'Let Bob read text and tables in pictures', tools: ['read_picture_text'] },
   { key: 'forgetMemory', label: 'Let Bob forget one memory', tools: [] },
   { key: 'makeFolders', label: 'Let Bob make folders', tools: [] },
   { key: 'readOnlyFiles', label: 'Let Bob make files read-only', tools: [] },
@@ -137,6 +139,7 @@ export const GROUP_WORDS = {
   mail: /\b(e-?mails?|inbox|mail|messages? (?:from|today)|what came in|calendar|agenda|schedule (?:for|tomorrow|today|this week)|what(?:'s| is) on (?:today|tomorrow|this week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|meetings?|appointments?|events?|\.ics)\b/i,
   webtools: /\b(watch (?:a |the |this |that )?(?:page|site|price|link)|keep an eye on|tell me when (?:it|the|this|that) changes?|price (?:drop|change)|(?:new )?release|in stock|watches|api|web service|endpoint|webhook|json api|call (?:the |my )?(?:\w+ )?(?:api|service))\b/i,
   data: /\b(csv|tsv|sqlite|database|\.db\b|sql|query|rows?|columns?|table|spreadsheet data|chart|graph|plot|bar chart|line chart|pie chart|spell\w*|grammar|typos?|proofread\w*|compare|diff\w*|what changed|differences?|versions?)\b/i,
+  scan: /\b(ocr|scan(?:ned|s)?|receipts?|invoices?|screenshots?|photo(?:graph)?s? of|pictures? of (?:a |the |my )?(?:table|page|list|form|receipt|invoice|sheet)|(?:table|text|numbers|words) (?:in|from|on) (?:a |the |this |that |my )?(?:picture|photo|image|screenshot|scan)|(?:picture|photo|image|screenshot|scan) (?:in)?to (?:excel|a spreadsheet|a table|xlsx|csv|text)|read (?:the |this |that )?(?:picture|photo|image|screenshot)|\.(?:png|jpe?g|bmp|gif))\b/i,
   meeting: /\b(meeting|recording|recorded|transcri\w*|minutes|who said what|interview|lecture|podcast|voice memo|audio file|\.(?:mp3|wav|m4a|ogg|webm|flac))\b/i
 };
 export const GROUP_TOOLS = {
@@ -144,6 +147,7 @@ export const GROUP_TOOLS = {
   mail: ['read_email', 'manage_email', 'read_calendar'],
   webtools: ['watch_page', 'call_api'],
   data: ['query_data', 'make_chart', 'check_spelling', 'compare_files'],
+  scan: ['read_picture_text'],
   meeting: ['meeting_notes']
 };
 export const GROUP_WHAT = {
@@ -151,5 +155,6 @@ export const GROUP_WHAT = {
   mail: 'read the user\'s email and calendar; tidy email (mark, move, archive, trash, drafts) when that is on',
   webtools: 'watch a web page for a change; call a web service the user saved',
   data: 'ask questions of a CSV or database file; draw a chart from data; check spelling and grammar; compare two files',
+  scan: 'read the text or tables in a photo, scan or screenshot (OCR), checked, ready for a spreadsheet',
   meeting: 'turn a meeting recording into a transcript with who said what, for notes'
 };

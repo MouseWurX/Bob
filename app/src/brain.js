@@ -52,6 +52,7 @@ import { dataTool } from './data-query.js';
 import { chartTool } from './charts.js';
 import { spellTool } from './spell.js';
 import { meetingTool } from './meeting-notes.js';
+import { pictureTextTool } from './picture-text.js'; // 🧾 text and tables in pictures (off by default)
 import { compareTool } from './compare-files.js';
 import { parts3dTool } from './parts3d.js';
 import { model3dTool } from './model3d.js';
@@ -242,7 +243,7 @@ export class Brain {
       watch_page: watchTool(cfg, on('pageWatch')), call_api: apiTool(cfg, on('webApi')),
       query_data: dataTool(cfg, on('dataQuery')), make_chart: chartTool(cfg, on('charts')),
       check_spelling: spellTool(cfg, on('spellCheck')), meeting_notes: meetingTool(cfg, on('meetingNotes')),
-      compare_files: compareTool(cfg, on('compareFiles'))
+      compare_files: compareTool(cfg, on('compareFiles')), read_picture_text: pictureTextTool(cfg, on('pictureText'))
     });
     this.tools.make_3d_part = parts3dTool(this); // 3D parts (parts3d.js), only with its setting on
     this.tools.make_3d_model = model3dTool(this); // Pictures to 3D models (model3d.js), only with its setting on

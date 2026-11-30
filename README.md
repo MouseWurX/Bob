@@ -562,7 +562,7 @@ Every brain and helper Bob can download from his own catalogue, made from [app/c
 <!-- models:start -->
 <!-- Written by installer/make-model-list.js from app/catalog.json. Don't edit by hand: change the catalogue and run it again. -->
 
-Bob's catalogue has **98 brains** and **19 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (20 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
+Bob's catalogue has **98 brains** and **21 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (20 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
 
 <details>
 <summary><b>Brains</b> (65)</summary>
@@ -681,7 +681,7 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 </details>
 
 <details>
-<summary><b>Helpers</b> (19): pictures, video, music, voices and memory</summary>
+<summary><b>Helpers</b> (21): pictures, video, music, voices and memory</summary>
 
 | Helper | Job | Size | Fits | Licence | Status |
 |---|---|---|---|---|---|
@@ -695,6 +695,8 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 | Qwen Image Edit 2509 | images | 19 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab |
 | FLUX.1 schnell | images | 28 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab |
 | ACE-Step 1.5 music models | music | 10.1 GB | 8 GB card, the rest in RAM | MIT (ACE-Step 1.5); Apache-2.0 (Qwen3 Embedding) | Tried in our lab |
+| GLM-OCR | ocr | 1.4 GB | Any computer, even processor only | MIT | Unproven in our lab, as we have yet to test |
+| PaddleOCR-VL 1.6 | ocr | 1.8 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Alan (British English) | speech | 0.065 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
 | Lessac (US English, high quality) | speech | 0.12 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
 | Ryan (US English, high quality) | speech | 0.12 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |

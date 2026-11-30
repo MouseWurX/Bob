@@ -35,7 +35,7 @@ const read = (f) => fs.readFileSync(path.join(here, '..', f), 'utf8').replace(/\
 // ---- off by default ----
 {
   const m = cleanMoreTools(undefined);
-  check('twenty-three switches (eight gap fixes): the calculator starts on, every other one off', SWITCHES.length === 23 && DEFAULT_ON.join() === 'calculator' && SWITCHES.every((s) => m[s.key] === (s.key === 'calculator')));
+  check('twenty-four switches (eight gap fixes, plus picture text): the calculator starts on, every other one off', SWITCHES.length === 24 && DEFAULT_ON.join() === 'calculator' && SWITCHES.every((s) => m[s.key] === (s.key === 'calculator')));
   check('only true turns an off-by-default switch on', cleanMoreTools({ email: 'yes', charts: true }).email === false && cleanMoreTools({ charts: true }).charts === true);
   check('with nothing saved, the calculator is in and every other new tool is out', !moreToolsOff({}).includes('calculate') && MORE_TOOLS.filter((t) => t !== 'calculate').every((t) => moreToolsOff({}).includes(t)));
   check('a switched-on tool stays in', !moreToolsOff({ moreTools: { charts: true } }).includes('make_chart'));

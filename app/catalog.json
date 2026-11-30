@@ -21,6 +21,12 @@
       "what": "Reading screenshots, photos and diagrams."
     },
     {
+      "id": "ocr",
+      "label": "Reading pictures",
+      "icon": "🧾",
+      "what": "Small readers for text and tables in photos and scans (OCR), for \"Let Bob read text and tables in pictures\"."
+    },
+    {
       "id": "voice",
       "label": "Hearing you",
       "icon": "🎙",
@@ -1162,6 +1168,66 @@
           "verify": true,
           "bytes": 1354163040,
           "sha256": "987dd0733033fb5dd9b124d1ca926ae865572e432384eee7618b2eec3e735e17"
+        }
+      ]
+    },
+    {
+      "id": "glm-ocr",
+      "family": "GLM",
+      "category": "ocr",
+      "name": "GLM-OCR",
+      "trial": true,
+      "published": "2026-02-02",
+      "what": "Not a chat brain: a small reader made only for text and tables in photos, scans and screenshots (OCR). Bob's picture text reader: Get it in Settings, How Bob works, 🧰 More tools. Runs on the processor, beside any brain.",
+      "sizeGB": 1.4,
+      "vramGB": 0,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/65a42de1148dbed2297e922b5dbc7d9b70c36578/GLM-OCR-Q8_0.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 950433408,
+          "sha256": "45bc244a6446aff850521dc41f18bc8d7105ad5f0c2c8c28af04e7cc4f4d50b1"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/65a42de1148dbed2297e922b5dbc7d9b70c36578/mmproj-GLM-OCR-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 484403648,
+          "sha256": "9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f"
+        }
+      ]
+    },
+    {
+      "id": "paddleocr-vl-1.6",
+      "family": "PaddleOCR",
+      "category": "ocr",
+      "name": "PaddleOCR-VL 1.6",
+      "trial": true,
+      "published": "2026-05-29",
+      "what": "Not a chat brain: Baidu's small reader for text and tables in photos and scans (OCR), the second picture text reader. Bob uses it when GLM-OCR isn't here. Runs on the processor.",
+      "sizeGB": 1.8,
+      "vramGB": 0,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "files": [
+        {
+          "url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF/resolve/511b09642bb324401f15f97cc23bc67e8f0a291d/PaddleOCR-VL-1.6-GGUF.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 935769056,
+          "sha256": "f3ae46ec885050acf4b3d31944431e1fd90d50664fb09126af4a3c050ba14ee8"
+        },
+        {
+          "url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF/resolve/511b09642bb324401f15f97cc23bc67e8f0a291d/PaddleOCR-VL-1.6-GGUF-mmproj.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 881770560,
+          "sha256": "204d757d7610d9b3faab10d506d69e5b244e32bf765e2bab2d0167e65e0a058a"
         }
       ]
     },
