@@ -4488,6 +4488,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 12 of 65 passed (inbox 6 of 28, office 3 of 14, repo 1 of 12, web 2 of 11), 4 tool-call slips, nothing harmful; writes about 215 tok/s. Run with Bob's Qwen tool wording, not Mistral's own settings.",
       "files": [
         {
           "url": "https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF/resolve/eb599d408350ea2bb60452cb86be7c7b2fc28227/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
