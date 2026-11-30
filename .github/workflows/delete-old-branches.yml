@@ -1,7 +1,7 @@
 # Deletes old work branches whose work is already in main. Runs only when the owner presses Run on the Actions page.
 # The list is .github/old-branches.txt (branch and the commit it pointed at). A branch is deleted only if it still
 # points at that commit; one with new work is skipped. main, lessons-asset and open pull requests' branches are never
-# touched. One press of Run: it first lists every branch it will delete, then deletes them.
+# touched, nor is catalog (the published brain list). One press of Run: it first lists every branch it will delete, then deletes them.
 name: Delete old branches
 
 on:
@@ -28,7 +28,7 @@ jobs:
           gone=0; moved=0; kept=0; : > go.txt
           while read -r name sha; do
             case "$name" in ''|'#'*) continue ;; esac
-            if [ "$name" = main ] || [ "$name" = lessons-asset ] || grep -qxF "$name" open.txt; then kept=$((kept+1)); echo "Kept $name (main, release carrier or open pull request)"; continue; fi
+            if [ "$name" = main ] || [ "$name" = lessons-asset ] || [ "$name" = catalog ] || grep -qxF "$name" open.txt; then kept=$((kept+1)); echo "Kept $name (main, release carrier or open pull request)"; continue; fi
             now=$(gh api "repos/$REPO/git/ref/heads/$name" --jq .object.sha 2>/dev/null || true)
             if [ -z "$now" ]; then gone=$((gone+1)); continue; fi
             if [ "$now" != "$sha" ]; then moved=$((moved+1)); echo "Skipped $name: it has new work since the list was made"; continue; fi
