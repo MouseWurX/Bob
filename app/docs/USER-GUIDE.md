@@ -126,7 +126,7 @@ How much each session keeps in mind (its **context**, 8K to 256K) is in Settings
 - **Active** decides whether a model shows in the job menus. Switching one off only hides it.
 - **😇 Well behaved / 🤝 Community / Naughty list:** the Naughty list holds other people's remixes with the refusals cut out. It stays greyed until you turn on **Show the naughty list**, and Bob never marks one ★ Recommended.
 - **➕ Your own brains:** **Add a brain from a file** adds a .gguf already on your computer. Bob runs it from where it is and never moves or deletes it.
-- **Auto-update the brain list** (off): once a day Bob reads his brain list from his GitHub page, so newer brains show up. Nothing about you is sent.
+- **Auto-update the brain list** (on): once a day Bob reads his brain list from his GitHub page, so newer brains show up without a new version of Bob. Brains that need a newer Bob wait until you update. Nothing about you is sent, and nothing downloads by itself.
 
 **Starter sets** are what Get me ready ticks for your card. Everything in them is free to use, including for commercial work.
 
