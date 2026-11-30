@@ -1,6 +1,6 @@
 {
   "name": "bob",
-  "version": "1.5.255",
+  "version": "1.5.256",
   "description": "Bob, a local AI who lives on your PC: chat, pictures, video, voice and more, all on your own hardware.",
   "type": "module",
   "private": true,
@@ -363,9 +363,9 @@
   ],
   "bob": {
     "release": "1.5",
-    "patch": 255,
+    "patch": 256,
     "branch": "",
-    "build": 307,
+    "build": 308,
     "bundledLlamaTag": "b12359",
     "bundledLlamaSha": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
     "brainEngineVersion": 46,
