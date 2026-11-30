@@ -42,14 +42,14 @@ export const UNITS = [
   { id: 'looking', level: 'engineering', title: 'Looking inside', about: 'Probes, steering and patching.' }
 ];
 
-// 16 Nov 2026: the dissertation chapter each Real result draws on (real.ch), so the course can show its own index:
+// 16 Nov 2026 (chapters renumbered 29 Nov): the dissertation chapter each Real result draws on (real.ch), so the course can show its own index:
 // lesson, chapter, measured result, source file. Every Real result also says how strong it is (real.status).
 export const CHAPTERS = {
   4: { title: 'Method and rules', file: 'docs/dissertation/ch04-method-and-rules.md' },
-  5: { title: 'Study 1: the hand-off habit', file: 'docs/dissertation/ch05-study1-hand-off-habit.md' },
-  6: { title: 'Study 2: what a full read finds', file: 'docs/dissertation/ch06-study2-full-read.md' },
-  7: { title: 'Study 3: leaks in the test', file: 'docs/dissertation/ch07-study3-test-leaks.md' },
-  9: { title: 'Study 5: lessons through a cut', file: 'docs/dissertation/ch09-study5-lessons-through-a-cut.md' }
+  7: { title: 'Study 1: the hand-off habit', file: 'docs/dissertation/ch07-study1-hand-off-habit.md' },
+  8: { title: 'Study 2: what a full read finds', file: 'docs/dissertation/ch08-study2-full-read.md' },
+  9: { title: 'Study 3: leaks in the test', file: 'docs/dissertation/ch09-study3-test-leaks.md' },
+  11: { title: 'Study 5: lessons through a cut', file: 'docs/dissertation/ch11-study5-lessons-through-a-cut.md' }
 };
 
 // Answers: [text, right, why]. Keep two questions a lesson, three or four answers each, one right.
@@ -149,7 +149,7 @@ export const LESSONS = [
     ] },
   // ---- Changing a brain ----
   { id: 'finetune', unit: 'change', title: 'Lessons and fine-tuning', pro: 'Supervised fine-tuning (SFT)',
-    real: { text: '37% of Bob\'s first coding lessons handed the job to a coding tool with a pretend result, so the brain learned to hand off code. Coding race, 13 tasks, thinking on: Riker v1 8, v2 6, the re-cut Riker 9, full Qwen 12. The re-cut kept 208 experts against v1 and v2\'s 176, so its gain is not from the clean lessons alone.', from: 'docs/FORGE-JOURNAL.md', ch: 5, status: 'One run of 13 tasks for each brain, not repeated. The lessons and the cut size changed together.' },
+    real: { text: '37% of Bob\'s first coding lessons handed the job to a coding tool with a pretend result, so the brain learned to hand off code. Coding race, 13 tasks, thinking on: Riker v1 8, v2 6, the re-cut Riker 9, full Qwen 12. The re-cut kept 208 experts against v1 and v2\'s 176, so its gain is not from the clean lessons alone.', from: 'docs/FORGE-JOURNAL.md', ch: 7, status: 'One run of 13 tasks for each brain, not repeated. The lessons and the cut size changed together.' },
     read: ['To teach a brain, you show it example chats, called lessons, and nudge its weights so the right answers become likelier. That is fine-tuning.',
       'The lessons are everything: bad lessons teach bad habits. Every lesson should be read and checked, and the results of its tool calls should be real.'],
     try: { kind: 'page', ask: 'See how the Lab builds lessons from your files and a teacher brain.', page: 'teach', button: 'Open Teach' },
@@ -166,7 +166,7 @@ export const LESSONS = [
       q('Why freeze the lower layers?', ['They often hold general language worth keeping', true, 'Right. It protects what the brain already knows.'], ['They are empty', false, 'They are full of useful weights.'])
     ] },
   { id: 'cut', unit: 'change', title: 'Cutting experts', pro: 'Expert pruning (REAP)',
-    real: { text: 'Keeping 208 of 256 experts, Bob\'s own skills kept 97 to 98% of their routing, but general knowledge (the web and open-chat text, the table\'s longtext column) kept 90%. At 144 the skills kept 87 to 90%, and general knowledge 66%. Layer 2 was the worst layer for every skill.', from: 'docs/forge-runs/2026-11-06-counts-v3/ladder.md', ch: 9, status: 'Counted once on the full brain\'s routing, before any heal. Routing kept is not the same as skill kept.' },
+    real: { text: 'Keeping 208 of 256 experts, Bob\'s own skills kept 97 to 98% of their routing, but general knowledge (the web and open-chat text, the table\'s longtext column) kept 90%. At 144 the skills kept 87 to 90%, and general knowledge 66%. Layer 2 was the worst layer for every skill.', from: 'docs/forge-runs/2026-11-06-counts-v3/ladder.md', ch: 11, status: 'Counted once on the full brain\'s routing, before any heal. Routing kept is not the same as skill kept.' },
     read: ['A mixture-of-experts brain often has experts that rarely get picked for your kind of work. Cutting them makes the file smaller, so it fits a smaller card.',
       'To choose, I count which experts get picked on real tasks, keep the busy ones, and test before and after. Cut too much and it forgets things.'],
     try: { kind: 'page', ask: 'See how the Lab counts experts and makes a smaller brain.', page: 'make', button: 'Open Make a brain' },
@@ -175,7 +175,7 @@ export const LESSONS = [
       q('What must happen after a cut?', ['Test it against the original', true, 'Right. Always benchmark before and after.'], ['Nothing', false, 'A cut can quietly break skills. Test it.'])
     ] },
   { id: 'heal', unit: 'change', title: 'Healing', pro: 'Knowledge distillation',
-    real: { text: 'Healing can\'t grow back a removed expert: it only trains the experts that are left. That is why Bob\'s smaller brains below about half their experts are planned as a gentle cut plus a heal, never a cut alone.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 9, status: 'A rule from how healing works, not a measurement.' },
+    real: { text: 'Healing can\'t grow back a removed expert: it only trains the experts that are left. That is why Bob\'s smaller brains below about half their experts are planned as a gentle cut plus a heal, never a cut alone.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 11, status: 'A rule from how healing works, not a measurement.' },
     read: ['After a cut, a brain loses a little. Healing trains it to copy the original\'s odds on lots of text, so it gets back what it lost. The original is the teacher.',
       'Copying full odds teaches far more than copying answers, because the student learns what the teacher nearly said, too.',
       'I keep the router steady while healing: full precision, a slow learning rate (or none), and no balance rule. The experts were kept for the router as it is.'],
@@ -205,7 +205,7 @@ export const LESSONS = [
   { id: 'loss', unit: 'learning', title: 'Loss', pro: 'Cross-entropy loss',
     read: ['Training needs one number that says how wrong the brain was. For each token in a lesson, take the odds the brain gave the right next token, and score it minus the log of those odds. That is the loss.',
       'Odds of 1 give a loss of 0. Odds of 0.5 give 0.69. Odds of 0.01 give 4.6. Averaged over every token, lower is better. A heal or a fine-tune is judged by this number on lessons it never trained on.'],
-    real: { text: 'Healing Riker after its cut took its loss on held-out lessons from 0.401 to 0.362. The uncut teacher scored 0.324, so the heal closed most of the gap.', from: 'docs/FORGE-JOURNAL.md', ch: 9, status: 'One heal, scored on one held-out lesson set.' },
+    real: { text: 'Healing Riker after its cut took its loss on held-out lessons from 0.401 to 0.362. The uncut teacher scored 0.324, so the heal closed most of the gap.', from: 'docs/FORGE-JOURNAL.md', ch: 11, status: 'One heal, scored on one held-out lesson set.' },
     try: { kind: 'next', loss: true, ask: 'See my odds, and the loss I\'d get if the top token were the right one.', text: 'The capital of France is' },
     check: [
       q('The right token got odds of 0.5. What is the loss for that token?', ['About 0.69', true, 'Right. Minus the natural log of 0.5.'], ['0.5', false, 'The loss is minus the log of the odds, not the odds.'], ['0', false, '0 only when the odds are 1.']),
@@ -232,7 +232,7 @@ export const LESSONS = [
   { id: 'kvmath', unit: 'transformers', title: 'Attention heads and memory', pro: 'Multi-head and grouped-query attention, KV cache size',
     read: ['Each layer\'s attention is split into heads, each looking for something different. Each token stores a key and a value for every layer, so later tokens can look back.',
       'KV cache size = 2 (key and value) x layers x KV heads x head size x bytes per number x tokens. Grouped-query attention shares one key and value between several heads, which shrinks the cache a lot. Storing the cache at 8 bits halves it again.'],
-    real: { text: 'Riker found one fact hidden at 25, 50 and 75% depth in 8K, 32K, 64K and 128K windows: 12 out of 12, the same as full Qwen. A 128K window fits a 16 GB card with part of the brain off the card.', from: 'docs/FORGE-JOURNAL.md', ch: 9, status: '12 hidden facts, one run each: a small, simple test. Harder long-context tasks are not tested.' },
+    real: { text: 'Riker found one fact hidden at 25, 50 and 75% depth in 8K, 32K, 64K and 128K windows: 12 out of 12, the same as full Qwen. A 128K window fits a 16 GB card with part of the brain off the card.', from: 'docs/FORGE-JOURNAL.md', ch: 11, status: '12 hidden facts, one run each: a small, simple test. Harder long-context tasks are not tested.' },
     try: { kind: 'context', ask: 'Paste a long text and see how much of my context it fills.', text: 'Paste a long document here.' },
     check: [
       q('What does grouped-query attention save?', ['KV cache memory, by sharing keys and values', true, 'Right. Fewer KV heads, smaller cache.'], ['Disk space for the brain file', false, 'It mostly saves memory while running.']),
@@ -255,7 +255,7 @@ export const LESSONS = [
       'The cliff is sudden, not gentle. So test each setting, and test again after every cut.',
       'How the kept experts are weighed matters too. Normally their weights are scaled to add up to 1. With fewer experts, that scales each one up past what it was trained for. Keeping their share of a wider group (say the top 16) loses far less.'],
     cite: { text: 'Qwen3.6-35B-A3B at 4 experts instead of 8: weights scaled to add up to 1 lost 4.65 MMLU points; kept at their share of the top 16 it lost 0.35 (not significant). Word odds and task scores picked different settings, so judge on tasks.', who: 'Chen and Yao (2026), Training-Free Halving of Activated Experts in Fine-Grained Mixture-of-Experts Models', url: 'https://arxiv.org/abs/2609.04575' },
-    real: { text: 'Full Qwen3.6-35B-A3B: at 8, 6 and 4 experts per word it kept 45/97 right tools, 20/20 facts and 6/6 code, at 82.7, 92.1 and 102.5 tokens a second. At 3 it fell to 26/97 tools and 4/6 code. At 2 it collapsed to 1/97 and 0/6.', from: 'docs/forge-runs/benchmarks/experts-per-word-full-qwen-2026-11-04.md', ch: 9, status: 'One run of each setting on one brain.' },
+    real: { text: 'Full Qwen3.6-35B-A3B: at 8, 6 and 4 experts per word it kept 45/97 right tools, 20/20 facts and 6/6 code, at 82.7, 92.1 and 102.5 tokens a second. At 3 it fell to 26/97 tools and 4/6 code. At 2 it collapsed to 1/97 and 0/6.', from: 'docs/forge-runs/benchmarks/experts-per-word-full-qwen-2026-11-04.md', ch: 11, status: 'One run of each setting on one brain.' },
     try: { kind: 'page', ask: 'See the Lab\'s experts-per-word test.', page: 'test', button: 'Open Test' },
     check: [
       q('What happens with fewer experts per token?', ['Faster, and fine until a sudden cliff', true, 'Right. 4 was fine, 3 was not.'], ['Slower and better', false, 'Fewer experts means less to read, so faster.']),
@@ -284,7 +284,7 @@ export const LESSONS = [
     read: ['Counting how often an expert is picked isn\'t enough. REAP also weighs how much each expert actually changes the output when it is picked. An expert picked often but adding little can go first.',
       'Try a keep list first by switching experts off in place, which you can undo exactly. Only slice the file once the list is right.'],
     cite: { text: 'A caution from others: on Qwen3.6-35B-A3B and Qwen3.5-397B-A17B the router was well balanced and expert use was strongly tied to the kind of text, so these authors saw little room for cutting experts. Measure every cut on your own tasks.', who: 'Chen and Yao (2026), Training-Free Halving of Activated Experts in Fine-Grained Mixture-of-Experts Models', url: 'https://arxiv.org/abs/2609.04575' },
-    real: { text: 'REAP trims with no heal, scored on 314 held-out chat turns at 100, 75, 50 and 35% of experts kept. Bobert (uncut): 204, 204, 198, 145. Riker (already cut once): 210, 204, 163, 72. An uncut brain has slack; a cut one doesn\'t.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 9, status: 'One run at each size, with no heal, scored out of 314 turns.' },
+    real: { text: 'REAP trims with no heal, scored on 314 held-out chat turns at 100, 75, 50 and 35% of experts kept. Bobert (uncut): 204, 204, 198, 145. Riker (already cut once): 210, 204, 163, 72. An uncut brain has slack; a cut one doesn\'t.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 11, status: 'One run at each size, with no heal, scored out of 314 turns.' },
     try: { kind: 'page', ask: 'See the Lab\'s cut plans.', page: 'make', button: 'Open Make a brain' },
     check: [
       q('What does REAP add to plain counting?', ['How much each expert changes the output', true, 'Right. Busy isn\'t the same as useful.'], ['The expert\'s file size', false, 'All experts in a layer are the same size.']),
@@ -294,7 +294,7 @@ export const LESSONS = [
   { id: 'habits', unit: 'data', title: 'Lessons teach habits', pro: 'Behaviour from training data',
     read: ['A brain copies what its lessons do, not what they say. If lessons hand work off or invent results, the brain learns to hand off and invent.',
       'So read the lessons, not just their count. One bad pattern repeated a few hundred times becomes a habit.'],
-    real: { text: '37% of Bob\'s first coding lessons handed code off to a tool with a pretend result. Coding race, 13 tasks, thinking on: Riker v1 8, v2 6, the re-cut Riker 9, full Qwen 12. The re-cut kept 208 experts against v1 and v2\'s 176, so its gain is not from the clean lessons alone.', from: 'docs/FORGE-JOURNAL.md', ch: 5, status: 'One run of 13 tasks for each brain, not repeated. The lessons and the cut size changed together.' },
+    real: { text: '37% of Bob\'s first coding lessons handed code off to a tool with a pretend result. Coding race, 13 tasks, thinking on: Riker v1 8, v2 6, the re-cut Riker 9, full Qwen 12. The re-cut kept 208 experts against v1 and v2\'s 176, so its gain is not from the clean lessons alone.', from: 'docs/FORGE-JOURNAL.md', ch: 7, status: 'One run of 13 tasks for each brain, not repeated. The lessons and the cut size changed together.' },
     try: { kind: 'page', ask: 'See how the Lab builds and checks lessons.', page: 'teach', button: 'Open Teach' },
     check: [
       q('What does a brain learn from a lesson?', ['What the lesson does', true, 'Right. Its habits, good and bad.'], ['Only the facts in it', false, 'It learns the behaviour too.']),
@@ -303,7 +303,7 @@ export const LESSONS = [
   { id: 'cleaning', unit: 'data', title: 'Cleaning a lesson set', pro: 'Data cleaning and deduplication',
     read: ['Before training, drop lessons that never reach an answer, loop on one tool call, call a tool that doesn\'t exist, are empty, or are duplicates.',
       'Keep a held-out split that is never trained on, and check that no test item hides in the training side. A test the brain has seen is a memory test.'],
-    real: { text: 'Cleaning Bob\'s first 16 lesson sets took them from 9,059 to 8,828 lessons: 73 duplicates, 123 with no final answer, 28 calling unknown tools, 6 loops and 1 empty.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 6, status: 'Scripts only. Scripts miss faults that a careful reader finds (Chapter 6).' },
+    real: { text: 'Cleaning Bob\'s first 16 lesson sets took them from 9,059 to 8,828 lessons: 73 duplicates, 123 with no final answer, 28 calling unknown tools, 6 loops and 1 empty.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 8, status: 'Scripts only. Scripts miss faults that a careful reader finds (Chapter 8).' },
     try: { kind: 'page', ask: 'See the cleaning step in the Lab.', page: 'steps', button: 'Open Steps' },
     check: [
       q('Which lesson should be dropped?', ['One that calls a tool that doesn\'t exist', true, 'Right. It teaches inventing tools.'], ['A short one that is right', false, 'Short and right is fine.']),
@@ -356,7 +356,7 @@ export const LESSONS = [
       q('Where does a tensor\'s data start?', ['At the data start plus its offset', true, 'Right. The table gives each tensor\'s offset from the aligned data start.'], ['Right after its name', false, 'Names are in the table; bytes are all together after it.'])
     ] },
   { id: 'counting', unit: 'tools', title: 'Counting experts', pro: 'Router activation counts',
-    real: { text: 'Bob\'s first cut kept the busiest experts overall, and nothing stopped a small skill from losing its experts. The fix: count each job, keep enough in every layer to cover 95% of its routing (99% for tools, coding and exact formats), and keep the union.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 9, status: 'A rule, not a measurement.' },
+    real: { text: 'Bob\'s first cut kept the busiest experts overall, and nothing stopped a small skill from losing its experts. The fix: count each job, keep enough in every layer to cover 95% of its routing (99% for tools, coding and exact formats), and keep the union.', from: 'docs/MAKING-SMALLER-MODELS.md', ch: 11, status: 'A rule, not a measurement.' },
     read: ['To know which experts matter, run real tasks and count how often the router picks each expert in each layer. The engine adds a counter beside the router and writes the totals to a file.',
       'Count per skill (code, chat, tools) and keep an expert if it covers a skill you need. Counting on the wrong tasks keeps the wrong experts.'],
     code: { from: 'app/src/lab-gguf.js, coverageKeep (idea)', text: "for each layer:\n  sort experts by count, busiest first\n  keep experts until each skill's picks are 95% covered\nkeep = the same number in every layer (the file needs it)" },
@@ -423,7 +423,7 @@ export const LESSONS = [
     read: ['I held out about 5% of my lessons by a hash of each lesson\'s idea, so a lesson couldn\'t cross sides by being copied under a new id. That split was correct.',
       'It still wasn\'t enough. The same requests had been written again under new ids, in other lesson sets and in the chats used to score experts. A split by id can\'t see a copy with a different id. Only comparing the words finds it.',
       'So check the words, not the labels: compare every test item with every training-side file, in code, before every training run. And say plainly which past scores used the leaked test.'],
-    real: { text: '519 of my 534 held-out tool test items turned up word for word in training-side lesson files, and 7 more shared their first 60 characters: 526 of 534 had a copy or a near copy. Only 8 had no match. The copies sat in other lesson sets, the GPT-OSS runs, the thinking-style sets, the lesson-kit seeds and the chats used for REAP scoring.', from: 'docs/dissertation/ch07-study3-test-leaks.md', ch: 7, status: 'Counted once on the lab PC\'s files. How much it raised past scores is not measured.' },
+    real: { text: '519 of my 534 held-out tool test items turned up word for word in training-side lesson files, and 7 more shared their first 60 characters: 526 of 534 had a copy or a near copy. Only 8 had no match. The copies sat in other lesson sets, the GPT-OSS runs, the thinking-style sets, the lesson-kit seeds and the chats used for REAP scoring.', from: 'docs/dissertation/ch09-study3-test-leaks.md', ch: 9, status: 'Counted once on the lab PC\'s files. How much it raised past scores is not measured.' },
     code: { from: 'idea', text: "held_out = md5(idea) < 0.05   # right: follows the idea, not the file\n# but the same request saved under a new idea lands on the training side\n# so also compare the words (next lesson: Writing a leak check)" },
     try: { kind: 'page', ask: 'See the Lab\'s steps, where the leak check runs before training.', page: 'steps', button: 'Open Steps' },
     check: [
@@ -444,7 +444,7 @@ export const LESSONS = [
     read: ['When a brain reviews lessons or grades answers, it is a measuring tool with its own biases. Studies of model judges find they can favour the answer shown first, longer answers, and their own writing. My reviewers are models too, so the same can hold for them.',
       'Audit a reviewer like any instrument. Have a second reviewer read the same items and count where they disagree, and which way. Read a sample yourself, starting where they disagree. Swap the order of two answers and see if the verdict moves. Write the rule down, because a vague rule makes reviewers disagree.',
       'Two reviewers from one model family can share a blind spot, so their agreement isn\'t proof. And a stricter reviewer is not, by that alone, a more accurate one.'],
-    real: { text: 'A cheaper model (Haiku) sorted 5,788 of my tool lessons, then a stronger one (Opus) read all 5,788. Opus changed 1,922 verdicts (33%). 71% of the changes were about how much work a lesson needed (a fix or a rewrite), not whether it needed work. The changes ran one way: Opus moved 533 of Haiku\'s keeps to worse, and 23 lessons to better.', from: 'docs/dissertation/ch06-study2-full-read.md', ch: 6, status: 'Each reviewer read once. No person has checked a sample yet, so which reviewer was right is not measured.' },
+    real: { text: 'A cheaper model (Haiku) sorted 5,788 of my tool lessons, then a stronger one (Opus) read all 5,788. Opus changed 1,922 verdicts (33%). 71% of the changes were about how much work a lesson needed (a fix or a rewrite), not whether it needed work. The changes ran one way: Opus moved 533 of Haiku\'s keeps to worse, and 23 lessons to better.', from: 'docs/dissertation/ch08-study2-full-read.md', ch: 8, status: 'Each reviewer read once. No person has checked a sample yet, so which reviewer was right is not measured.' },
     cite: { text: 'A strong model judge agreed with people over 80% of the time, about as often as people agree with each other, and still showed biases for answer position, length and its own writing.', who: 'Zheng et al. (2023), Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena', url: 'https://arxiv.org/abs/2306.05685' },
     try: { kind: 'page', ask: 'See the Clean step, where a person\'s hand review can overrule the lessons.', page: 'steps', button: 'Open Steps' },
     check: [
