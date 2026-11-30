@@ -73,6 +73,13 @@ globalThis.BobHelp = {
 <p>What the phone brain can't do: pictures, music, programs, PDFs or slides. Files and web search only with <strong>Let the phone brain use tools</strong> on. It's honest about that and points you to a bigger Bob.</p>`
     },
     {
+      id: 'phone-rent', title: 'Rented brain on this phone',
+      html: `<p>Phone brain page, <strong>🏗 Rented brain</strong> (off to start with). A big online brain, like Google's Gemini 4 Neon, answers in the phone brain's place when no Bob on your network can. The phone talks to the service itself, so your other replicant matrix can be off. You pay that service per answer, by the words in and out, with your own account; nothing keeps running between messages, so nothing can keep billing.</p>
+<p><strong>Setting it up:</strong> pick the <strong>Service</strong> (Google Gemini, OpenRouter or Together AI) and type the <strong>Model</strong> (for Neon: <code>gemini-4-neon</code>). Paste your key from that service and tap <strong>Save key</strong>: it's locked on this phone at once, and I never show it again, only that one is saved. Set a <strong>Month limit</strong> in dollars: it starts at 0, and nothing goes out until it's set. Then switch on <strong>Rented brain on this phone</strong>. For a model I don't know the price of, type its two prices per million words, so my count of what you spent is right.</p>
+<p><strong>What leaves the phone:</strong> the chat so far, my instructions and what I remember about you, to that service, under its privacy policy. The tools on this page (documents, the calculator, looking things up, apps) still run here, and only their results go across. Under each answer I show about what it cost and the month so far; the service's billing page is the real bill.</p>
+<p>When a Bob on your network is reachable, he answers as before, and his own rented brains (set up on your other replicant matrix) work through him. iPhone: not yet. Unproven in our lab, as we have yet to test it with a real key.</p>`
+    },
+    {
       id: 'phone-tools', title: 'Let the phone brain use tools',
       html: `<p>Phone brain page, <strong>Tools</strong>, <strong>Let the phone brain use tools</strong> (off to start with). With it on, the brain on this phone does real work, not just chat:</p>
 <ul><li><strong>Excel spreadsheets</strong> (.xlsx): "make a budget sheet with Item and Price", "put 12.50 in B3 of Budget", "add Milk, 3.49 to my groceries sheet", "what's in Budget.xlsx?". Numbers go in as numbers and formulas (=SUM(B2:B9)) as formulas; Excel works formulas out when you open the file.</li>
@@ -333,6 +340,8 @@ globalThis.BobHelp = {
     {
       id: 'glossary', title: 'Glossary',
       html: `<dl>
+<dt>Rented brain</dt><dd>A big online brain I use with your own key and pay-per-answer account, like Gemini 4 Neon. On the phone: Phone brain page, 🏗 Rented brain.</dd>
+<dt>Month limit</dt><dd>The most the phone's rented brain may spend in a month, in dollars. It starts at 0, which means nothing goes out.</dd>
 <dt>Talk over</dt><dd>Speaking while I read aloud, so I stop and listen. Settings, Voice, Talk over Bob.</dd>
 <dt>Wake word</dt><dd>"Hey Bob": the words that make me listen without a tap. Settings, Voice.</dd>
 <dt>Hands-free</dt><dd>The big-button page where we only speak and listen. Menu, Hands-free.</dd>
@@ -398,6 +407,8 @@ globalThis.BobHelp = {
       id: 'faq', title: 'Questions and fixes',
       html: `<table>
 <tr><th>What happens</th><th>What to do</th></tr>
+<tr><td>Can I use Gemini 4 Neon on my phone without my PC?</td><td>Yes. Phone brain page, 🏗 Rented brain: Service Google Gemini, Model gemini-4-neon, paste your Gemini key (Google AI Studio, paid tier), set a Month limit, and switch it on. It answers whenever no Bob on your network can.</td></tr>
+<tr><td>The rented brain says it isn't answering yet</td><td>The line under it says why: no key saved for that service, or the Month limit is still 0. A month that reached its limit stops it until next month or until you raise it.</td></tr>
 <tr><td>No Try again, Edit or Delete in the … menu</td><td>Settings, Try again, Edit and Delete: turn it back on. They also wait while I'm still answering in that chat.</td></tr>
 <tr><td>Can I get a deleted message back?</td><td>No. Delete is for good, so I ask once first. Try again and Edit keep the old version instead.</td></tr>
 <tr><td>The chest is empty or says no Bob is reachable</td><td>The chest is your other Bob's Made by Bob list, so it needs him on Tailscale. Once he's reachable, open the menu and tap Chest again.</td></tr>
