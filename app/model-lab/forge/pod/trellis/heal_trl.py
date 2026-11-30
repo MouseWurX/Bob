@@ -95,7 +95,10 @@ def main():
     ap.add_argument("--model", required=True); ap.add_argument("--codes", required=True); ap.add_argument("--gguf", required=True)
     ap.add_argument("--text", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--ctx", type=int, default=512); ap.add_argument("--chunks", type=int, default=128); ap.add_argument("--eval-chunks", type=int, default=8)
-    ap.add_argument("--topk", type=int, default=32); ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--epochs", type=int, default=1)
+    ap.add_argument("--topk", type=int, default=32); ap.add_argument("--lr", type=float, default=3e-4); ap.add_argument("--epochs", type=int, default=1)
+    # canary 4 (30 Nov): learning KL fell 0.19 -> 0.008 while held-back KL rose 0.042 -> 0.047 (it learned the text by
+    # heart); the held-back KL is now measured along the way and the side vectors at its lowest point are the ones kept
+    ap.add_argument("--checks", type=int, default=8, help="held-back measurements during the run (the best point is kept)")
     ap.add_argument("--devices", type=int, default=1); ap.add_argument("--attn", default="sdpa"); a = ap.parse_args()
     t0 = time.time(); os.makedirs(a.out, exist_ok=True)
     from transformers import AutoTokenizer
@@ -161,6 +164,8 @@ def main():
     opt = torch.optim.Adam(params, lr=a.lr); losses = []
     steps = len(train) * a.epochs; sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, steps // 10)) * 0.5 * (1 + math.cos(math.pi * min(s, steps) / steps)))
     g = torch.Generator().manual_seed(0)
+    best, best_at, best_vals, checks, done = before, 0, None, [], 0
+    every = max(1, steps // max(1, a.checks))
     for ep in range(a.epochs):
         order = [train[j] for j in torch.randperm(len(train), generator=g).tolist()]
         for s, c in enumerate(order):
@@ -168,16 +173,24 @@ def main():
             if not torch.isfinite(loss): print(f"heal_trl: chunk {c} gave a non-finite loss, skipped", flush=True); opt.zero_grad(); continue
             loss.backward(); opt.step(); sched.step(); opt.zero_grad(); losses.append(round(loss.item(), 6))
             if s % 10 == 0: print(f"heal_trl: epoch {ep + 1} step {s + 1}/{len(order)} KL {loss.item():.5f} ({time.time() - t0:.0f} s)", flush=True)
-    after = measure(); print(f"heal_trl: held-back KL after {after:.5f} (before {before:.5f})", flush=True)
-
-    # 3. the healed side vectors, kept only if the held-back KL went down
-    keep = after < before
+            done += 1
+            if done % every == 0 or done == steps:
+                k = measure(); checks.append({"step": done, "held_back_kl": round(k, 6)})
+                print(f"heal_trl: step {done}/{steps}: held-back KL {k:.5f} (best {min(best, k):.5f})", flush=True)
+                if k < best: best, best_at, best_vals = k, done, [p.detach().clone() for p in params]
+    # 3. the side vectors at the lowest held-back KL, kept only if that is below where it started
+    keep = best_vals is not None and best < before
+    if keep:
+        with torch.no_grad():
+            for p, v in zip(params, best_vals): p.copy_(v)
+    after = best if keep else before
+    print(f"heal_trl: held-back KL best {best:.5f} at step {best_at} of {steps} (before {before:.5f})", flush=True)
     for g, s in sides:
         z = dict(codes[g])
         if keep: z["pre"] = s.pre().detach().float().cpu().numpy(); z["post"] = s.post().detach().float().cpu().numpy()
         np.savez(os.path.join(a.out, g + ".npz"), **z)
     rep = {"tensors": len(sides), "side_values": sum(p.numel() for p in params), "chunks": len(train), "held_back": len(ev), "ctx": a.ctx,
-           "topk": a.topk, "lr": a.lr, "epochs": a.epochs, "kl_before": before, "kl_after": after, "kept": keep, "seconds": round(time.time() - t0, 1), "losses": losses}
+           "topk": a.topk, "lr": a.lr, "epochs": a.epochs, "kl_before": before, "kl_after": after, "kept": keep, "best_step": best_at, "checks": checks, "seconds": round(time.time() - t0, 1), "losses": losses}
     json.dump(rep, open(os.path.join(a.out, "heal-report.json"), "w"), indent=1)
     for f in ("report.tsv",):
         p = os.path.join(a.codes, f)

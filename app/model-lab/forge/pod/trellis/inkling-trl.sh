@@ -247,6 +247,9 @@ print(f"{sys.argv[2]}: file {os.path.getsize(sys.argv[1]) / 1e9:.3f} GB, coded l
 PY
 done
 
+# the frame alone (nothing coded: every coded tensor at Q8_0): the floor the coded rows sit on, so a canary with few
+# coded layers can be read (canary 4, 30 Nov: rows 0.0090-0.0096 were mostly the frame's own drift)
+ROWS+=("FRAME=$FRAME")
 step "KLD against BF16 (the same positions as the reference)"
 bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
 cat "$OUT/kld/kld.tsv" | tee -a "$S"
