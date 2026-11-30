@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""The calibration text for hess_hf.py with Bob's tool work in it (Nov 29 2026; the owner: the Blender and Unreal work
+should be in what NariQ YAQA and bits by part take into consideration before the brain is made).
+
+The chats are what the brain itself saw and wrote while doing fresh Blender and Unreal requests with Bob's own tools
+(do-jobs.mjs --dump-chats, on requests from calib-ideas.mjs: never held-out test jobs), word for word: Bob's prompt,
+his tool list, the request, the brain's thinking and calls, the tools' answers. Each is written out with the brain's
+own chat template, so the Hessians see the same tokens the brain reads and writes in Bob. Plain text (wikitext) fills
+the rest, mixed in as it goes, because hess_hf.py reads the first --chunks x --ctx tokens: any start of the file has
+about the same share of tool work.
+
+  calib_text.py --tokenizer hf_dir --chats chats.jsonl[,more.jsonl] --plain wiki-train.txt --tokens 65536 \
+      --tool-share 0.5 --out calib.txt [--report calib.json]
+"""
+import argparse, json, sys
+
+
+def chats_in(paths):
+    for p in paths:
+        for line in open(p, encoding="utf-8"):
+            line = line.strip()
+            if not line: continue
+            r = json.loads(line)
+            for c in r.get("chats", []): yield r.get("id"), c
+
+
+def as_template(messages):
+    """OpenAI-shaped messages as chat templates take them: call arguments as objects, not JSON strings."""
+    out = []
+    for m in messages:
+        m = dict(m)
+        if m.get("tool_calls"):
+            calls = []
+            for c in m["tool_calls"]:
+                f = dict(c.get("function") or {}); a = f.get("arguments")
+                if isinstance(a, str):
+                    try: f["arguments"] = json.loads(a or "{}")
+                    except ValueError: pass
+                calls.append({**c, "type": c.get("type", "function"), "function": f})
+            m["tool_calls"] = calls
+        if isinstance(m.get("content"), list):  # parts: keep the words
+            m["content"] = "".join(p.get("text", "") for p in m["content"] if isinstance(p, dict))
+        out.append(m)
+    return out
+
+
+def render(tok, chat):
+    reply = chat.get("reply") or {}
+    msgs = as_template(chat["messages"]) + as_template([{"role": "assistant", "content": reply.get("content", ""),
+                                                          **({"reasoning_content": reply["reasoning_content"]} if reply.get("reasoning_content") else {}),
+                                                          **({"tool_calls": reply["tool_calls"]} if reply.get("tool_calls") else {})}])
+    tools = chat.get("tools") or None
+    full = tok.apply_chat_template(msgs, tools=tools, tokenize=False)
+    prefix = tok.apply_chat_template(msgs[:-1], tools=tools, tokenize=False, add_generation_prompt=True)
+    # Bob's prompt and tool list (the part before the first request) is most of every chat (18-28K tokens in the dry
+    # run) and nearly the same in each; hess_hf.py reads --ctx-token pieces on their own anyway, so it is kept apart
+    # and only a share of it goes in (--head-share), not once per chat
+    k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
+    head = tok.apply_chat_template(msgs[:k], tools=tools, tokenize=False) if k else ""
+    return full, head, prefix
+
+
+def render_server(url, chat):
+    """The chat as the served brain itself wrote it out: llama-server's /apply-template (its --jinja template, the same
+    code path Bob's requests took), used when the Hugging Face template refuses a chat (canary 4, 30 Nov: Inkling's
+    refused all 111)."""
+    import urllib.request
+    reply = chat.get("reply") or {}
+    last = {"role": "assistant", "content": reply.get("content", "") or ""}
+    if reply.get("reasoning_content"): last["reasoning_content"] = reply["reasoning_content"]
+    if reply.get("tool_calls"): last["tool_calls"] = reply["tool_calls"]
+    def ask(msgs, gen=True):
+        body = {"messages": msgs, "add_generation_prompt": gen, **({"tools": chat["tools"]} if chat.get("tools") else {})}
+        q = urllib.request.Request(url.rstrip("/") + "/apply-template", data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+        with urllib.request.urlopen(q, timeout=120) as r: return json.loads(r.read())["prompt"]
+    msgs = list(chat["messages"])
+    # llama-server won't write a chat that ends on an assistant turn with tool calls, so a user turn holding a marker
+    # follows the reply and the prompt is cut at the marker (a few tokens of that turn's opener stay)
+    MARK = "\u27e6calib-cut\u27e7"
+    p = ask(msgs + [last, {"role": "user", "content": MARK}], gen=False)
+    full = p[:p.index(MARK)]
+    k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
+    head = ask(msgs[:k], gen=False) if k else ""
+    return full, head, ask(msgs, gen=True)
+
+
+def split(full, head, prefix=""):
+    """(head, chat text, where the brain's reply starts in the chat text or -1 if the template moved it)"""
+    h, t = (head, full[len(head):]) if head and full.startswith(head) else ("", full)
+    start = len(prefix) - len(h) if prefix and full.startswith(prefix) else -1
+    return h, t, start
+
+
+def chat_spans(t, start, chat):
+    """WickTrim (--spans-out): weight 0 on what the brain read, 1 on what it wrote, 0 on what the grammar forces
+    (wick_mask.py). A reply the template moved keeps weight 1 on the whole chat, as before."""
+    if start < 0: return [(0, len(t), 1.0)], 0, 0
+    import wick_mask
+    reply = chat.get("reply") or {}
+    return wick_mask.weights(t, start, len(t), reply.get("tool_calls"), chat.get("tools"))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tokenizer", required=True); ap.add_argument("--chats", required=True); ap.add_argument("--plain", required=True)
+    ap.add_argument("--tokens", type=int, required=True); ap.add_argument("--tool-share", type=float, default=0.5)
+    ap.add_argument("--piece", type=int, default=1024, help="plain text is mixed in pieces of about this many tokens")
+    ap.add_argument("--head-share", type=float, default=0.25, help="share of the tool tokens that is Bob's prompt and tool lists")
+    ap.add_argument("--no-head-once", action="store_true", help="keep Bob's prompt and tool list in every chat")
+    ap.add_argument("--test-out", default=None, help="tool chats kept out of the calibration, for the KLD"); ap.add_argument("--test-every", type=int, default=5)
+    ap.add_argument("--heal-check-out", default=None, help="another share of the tool chats kept out, for the heal's own checks (never the KLD text)")
+    ap.add_argument("--heal-ids", default=None, help="job ids Bob's scorers passed (tuning sets only): the heal learns only their chats")
+    ap.add_argument("--heal-out", default=None, help="the heal's text: the passed jobs' chats, round-robin, no plain text")
+    ap.add_argument("--server", default=None, help="llama-server serving the brain: its /apply-template writes any chat the HF template refuses")
+    ap.add_argument("--spans-out", default=None, help="WickTrim: weight spans over --out (wick_mask.py) for hess_hf.py --spans")
+    ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
+    import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(a.tokenizer)
+    n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
+
+    docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""
+    heal_ids = set(l.strip() for l in open(a.heal_ids, encoding="utf-8") if l.strip()) if a.heal_ids else None
+    heal_docs, heal_train = [], []
+    span_of, mask_calls = {}, [0, 0, 0]  # chat text -> its spans; calls masked, calls kept whole, replies moved
+    heads, head_list = set(), []
+    for jid, c in chats_in([p for p in a.chats.split(",") if p]):
+        try: head, t, start = split(*render(tok, c))
+        except Exception as e:  # a chat the HF template can't write: the served brain's own template, else kept out (counted)
+            first_err = first_err or f"{type(e).__name__}: {str(e)[:300]}"
+            try:
+                if not a.server: raise
+                head, t, start = split(*render_server(a.server, c)); via_server += 1
+            except Exception as e2:
+                bad += 1; print(f"calib_text: {jid}: not written ({type(e).__name__}: {str(e)[:200]}; server: {str(e2)[:120]})", file=sys.stderr); continue
+        if a.no_head_once: t = head + t; start = start + len(head) if start >= 0 else -1
+        elif head and head not in heads: heads.add(head); head_list.append(head)
+        if t in seen: continue
+        seen.add(t); docs.append((jid, t, n_tok(t)))
+        if a.spans_out:
+            sp, f, m = chat_spans(t, start, c); span_of[t] = sp
+            mask_calls[0] += f; mask_calls[1] += m; mask_calls[2] += start < 0
+    # every --test-every'th chat (by job) is kept out of the calibration as a tool-work test text for the KLD
+    test_docs = []
+    if a.test_out and a.test_every > 1:
+        ids = sorted({j for j, _, _ in docs}); out_ids = set(ids[a.test_every - 1::a.test_every])
+        test_docs = [d for d in docs if d[0] in out_ids]; docs = [d for d in docs if d[0] not in out_ids]
+        open(a.test_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in test_docs))
+        passed = [j for j in ids if j in heal_ids and j not in out_ids] if heal_ids is not None else None
+        if a.heal_check_out:  # the heal checks itself on these (kept out of the calibration and of the KLD text)
+            # Nov 30: with --heal-ids, every 4th passed job (the heal's own held-back check, also passes only)
+            hc_ids = (set(passed[3::4]) if passed is not None else set(ids[a.test_every - 3::a.test_every]) - out_ids) if a.test_every > 3 else set()
+            heal_docs = [d for d in docs if d[0] in hc_ids]; docs = [d for d in docs if d[0] not in hc_ids]
+            open(a.heal_check_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in heal_docs))
+        if a.heal_out and passed is not None:  # the passed jobs' chats (not the check's, not the KLD's), one job at a time in turn
+            tq = [[d for d in docs if d[0] == j] for j in passed if j not in hc_ids]
+            while any(tq):
+                for q in tq:
+                    if q: heal_train.append(q.pop(0))
+            open(a.heal_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in heal_train))
+    # Nov 30: the calibration reads the chats in order and stops at --tokens, so they're dealt out round-robin: one chat
+    # from each job in turn, the jobs themselves alternating kinds (Blender, Unreal, web, mail, office, repo). A short
+    # read then still sees every kind of work, not the first job's chats (canary 4 read 4 of 103 chats, all from 2 jobs)
+    kind = lambda j: (str(j).split("-")[1] if str(j).startswith("calib-") else str(j).split("-")[0])
+    by_job = {}
+    for d in docs: by_job.setdefault(d[0], []).append(d)
+    by_kind = {}
+    for j in sorted(by_job): by_kind.setdefault(kind(j), []).append(j)
+    job_order, lanes = [], [list(v) for _, v in sorted(by_kind.items())]
+    while any(lanes):
+        for ln in lanes:
+            if ln: job_order.append(ln.pop(0))
+    queues = [list(by_job[j]) for j in job_order]; docs = []
+    while any(queues):
+        for q in queues:
+            if q: docs.append(q.pop(0))
+    plain = open(a.plain, encoding="utf-8").read()
+    pids = tok(plain, add_special_tokens=False)["input_ids"]
+
+    # Bob's prompt and tool lists: up to --head-share of the tool tokens, a different one each time, each cut to
+    # its last part if it is longer than what is left (the tool lists come last in it)
+    head_room = int(a.tokens * a.tool_share * a.head_share); head_docs = []
+    for h in head_list:
+        if head_room <= 0: break
+        ids = tok(h, add_special_tokens=False)["input_ids"][-head_room:]
+        head_docs.append(("head", tok.decode(ids), len(ids))); head_room -= len(ids)
+    # mixed through the chats so a short read still sees one
+    step = max(1, len(docs) // max(1, len(head_docs)))
+    for i, hd in enumerate(head_docs): docs.insert(min(len(docs), i * (step + 1)), hd)
+    parts, tool_t, plain_t, di, pi = [], 0, 0, 0, 0
+    while tool_t + plain_t < a.tokens:
+        total = tool_t + plain_t
+        if di < len(docs) and (total == 0 or tool_t / total < a.tool_share):
+            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+        elif pi < len(pids):
+            take = pids[pi:pi + a.piece]; pi += a.piece; parts.append(tok.decode(take)); plain_t += len(take)
+        elif di < len(docs):
+            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+        else: break
+    open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
+    if a.spans_out:  # plain text weight 1, Bob's prompt and tool lists 0 (the brain only reads them), chats by their spans
+        out, at, heads_t = [], 0, {t for _, t, _ in head_docs}
+        for t in parts:
+            sp = span_of.get(t) or [(0, len(t), 0.0 if t in heads_t else 1.0)]
+            out += [[at + s, at + e, w] for s, e, w in sp]; at += len(t) + 2
+        json.dump({"chars": at - 2, "spans": out}, open(a.spans_out, "w"))
+    rep = {"tokens": tool_t + plain_t, "tool_tokens": tool_t, "plain_tokens": plain_t, "tool_share": round(tool_t / max(1, tool_t + plain_t), 3),
+           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "heal_check_chats": len(heal_docs), "heal_jobs_passed": len(heal_ids) if heal_ids is not None else None, "heal_chats": len(heal_train), "heal_tokens": sum(n for _, _, n in heal_train), "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
+    if a.spans_out: rep.update(mask_calls_masked=mask_calls[0], mask_calls_kept_whole=mask_calls[1], mask_replies_moved=mask_calls[2])
+    if rep["tool_share"] < a.tool_share - 0.05: rep["note"] = "not enough tool chats for the share asked: the rest is plain text"
+    print("calib_text: " + json.dumps(rep), flush=True)
+    if a.report: json.dump(rep, open(a.report, "w"), indent=1)
+
+
+if __name__ == "__main__":
+    main()

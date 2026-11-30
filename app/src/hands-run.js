@@ -274,6 +274,9 @@ export const OFFLINE_NOTE = 'This command can still reach the internet: this com
 export function runCommand({ cmd, args = [], cwd, timeoutMs = 15 * 60_000, signal, onOutput = () => {}, onStart = () => {}, env, net = 'open', way, sandboxExe = '' } = {}) {
   return new Promise((resolve) => {
     const w = net === 'off' ? (way ?? offlineWay()) : '';
+    // Nov 30 2026 (CI): on Windows the app box needs bob-offline.exe. Without it the command would run with full
+    // internet while saying offline, so it is not run at all.
+    if (w === 'appcontainer' && !sandboxExe) return resolve({ code: null, out: '', killed: '', why: NO_SANDBOX, offline: false });
     const plan = offlinePlan(launchPlan(bareShim(cmd) || (path.isAbsolute(cmd) || !/[\\/]/.test(cmd) ? cmd : path.resolve(cwd, cmd)), args), w, { exe: sandboxExe, cwd });
     let out = '', killed = '', child;
     const keep = (t) => { out += t; if (out.length > MAX_OUT) out = '[...earlier output cut...]\n' + out.slice(-MAX_OUT); };
