@@ -36,7 +36,7 @@ function readBytes(sock, n) {
         resolve(buf.subarray(0, n));
       }
     };
-    const onErr = (e) => { sock.off('data', onData); sock.off('close', onClose); reject(e); };
+    const onErr = (e) => { sock.off('data', onData); sock.off('close', onClose); reject(new Error(`The route closed the connection (${e.code || e.message}).`)); }; // Windows says ECONNRESET
     const onClose = () => { sock.off('data', onData); sock.off('error', onErr); reject(new Error('The route closed the connection.')); };
     sock.on('data', onData); sock.once('error', onErr); sock.once('close', onClose);
     sock.resume();
