@@ -378,3 +378,8 @@ html.desk.side body { padding-right: var(--side); }
 html.desk .panel:not(#journey):not(#adventure):not(#games):not(#handsfree) { left: auto; width: var(--side); border-left: 1px solid var(--line); box-shadow: -6px 0 20px rgb(0 0 0 / .25); }
 html.desk button:hover:not(:disabled) { filter: brightness(1.12); }
 html.desk .msg { max-width: 80%; }
+
+/* 🏗 Rented brain on the phone: its rows in the Phone brain panel */
+.rent-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.rent-row label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 140px; }
+.rent-row input, .rent-row select { width: 100%; }
