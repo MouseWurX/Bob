@@ -196,6 +196,7 @@
     'web.get': () => { throw new Error(NOT_HERE); },
     // 🖐 Phone hands: Bob for Android's (and Bob for iPhone's Shortcuts); a phone browser has none.
     'hands.state': () => ({ kind: '' }),
+    'display.state': () => ({ desktop: false, why: '' }), // 🖥 a phone browser is never in desktop mode
     'hands.allow': () => { throw new Error(NOT_HERE); },
     'hands.settings': () => { throw new Error(NOT_HERE); },
     'hands.end': () => true,

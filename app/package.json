@@ -168,6 +168,7 @@
     "test/run-android-test.js",
     "test/run-phone-tools-test.js",
     "test/run-phone-hands-test.js",
+    "test/run-desk-mode-test.js",
     "test/run-share-brains-test.js",
     "test/run-job-pick-test.js",
     "test/run-mac-test.js",

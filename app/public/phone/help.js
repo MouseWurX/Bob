@@ -29,6 +29,12 @@ globalThis.BobHelp = {
       html: `<p>Settings, Look. <strong>Text size</strong> makes the chat, the message box and Settings bigger or smaller (80% to 160%; 100% to start with). <strong>Readable font</strong> (off to start with) swaps in plainer letters with more room between letters, words and lines. Both are kept on the phone. The other everyday helpers (the today card, the focus timer, receipts, profiles) are on your computer's Bob.</p>`
     },
     {
+      id: 'desk-layout', title: 'Desktop layout (Samsung DeX and big screens)',
+      html: `<p>Settings, <strong>Desktop layout in desktop mode</strong> (off to start with). When your phone is on a big screen (Samsung DeX, Android's desktop mode, or a monitor), I'm still the phone app, stretched to the window. With this on I take a computer-like shape there: the menu, settings and other pages open as a panel beside the chat instead of covering it, the chat keeps a readable width, <strong>Enter</strong> sends (<strong>Shift+Enter</strong> for a new line), and buttons show their names when the mouse rests on them. Games, Adventure and Hands-free still take the whole window. On the phone's own screen nothing changes.</p>
+<p>The switch says what Android told me ("Right now: Samsung DeX"). I can't be the full computer version itself here, because that one needs the Bob on your other replicant matrix behind it; on a big screen you can also open that Bob in the phone's browser.</p>
+<p>My hands (Let Bob use apps) follow the app in front onto the big screen: the red bar, the OK card and my taps go to the screen that app is on. Not yet proven on a real DeX screen in our lab, as we have yet to test it.</p>`
+    },
+    {
       id: 'maths', title: 'Maths as formulas',
       html: `<p>Settings, Look, <strong>Render maths</strong> (off to start with). Brains write maths as code, like <code>\\frac{1}{2}</code> for a half. With this on I draw it as real formulas: fractions stacked, powers raised. Prices like $5 stay prices. It's all done on the phone, nothing goes online. A formula I can't read shows as I wrote it, in red. Keyboard shortcuts are only on my computer window, not here.</p>`
     },
@@ -375,6 +381,7 @@ globalThis.BobHelp = {
 <dt>Saved prompt</dt><dd>Words you ask me often, saved with a short name. Type / at the start of the message box to pull one up. Blanks in {curly brackets} are what you fill in.</dd>
 <dt>OK card</dt><dd>A Bob on your network asking before he does something outside his own folder.</dd>
 <dt>Tool</dt><dd>Something I can use instead of guessing, like the calculator or a spreadsheet. On the phone: Let the phone brain use tools.</dd>
+<dt>Desktop mode</dt><dd>When the phone drives a big screen with windows, a mouse and a keyboard. Samsung calls theirs DeX. Settings, Desktop layout in desktop mode.</dd>
 <dt>Bob's hands</dt><dd>On Android: me using your other apps for you (open, read the screen, tap, type, scroll), one OK at a time. Phone brain page, Let Bob use apps. On a PC it's the Apps hand.</dd>
 <dt>Accessibility service</dt><dd>Android's way for an app to read the screen and tap for you, made for screen readers. My hands use it, only while you have them on.</dd>
 <dt>Shortcut</dt><dd>On an iPhone: a little recipe of steps in Apple's Shortcuts app, like "text Sam I'm on my way". I can run the ones you name.</dd>
@@ -423,6 +430,8 @@ globalThis.BobHelp = {
 <tr><td>Can I move a chat from the phone to my computer?</td><td>Yes: Menu, Carry on. That Bob needs Accept chats on (his Settings, Bob-Net).</td></tr>
 <tr><td>Pictures don't load on mobile data</td><td>That's Low-data mode: tap the button to load one, or set it to Off in Settings, Data.</td></tr>
 <tr><td>Can I use the phone away from home?</td><td>Yes, as long as your other replicant matrix is on and Tailscale is on at both ends. Without that, the phone brain can still chat.</td></tr>
+<tr><td>In DeX Bob looks like a stretched phone app</td><td>Settings, turn on Desktop layout in desktop mode. If it says Right now: phone screen, Android hasn't told me it's on a big screen: tell us which phone and mode.</td></tr>
+<tr><td>Enter makes a new line instead of sending</td><td>On a phone screen that's on purpose. In desktop mode, with Desktop layout on, Enter sends and Shift+Enter makes a new line.</td></tr>
 <tr><td>Bob's hands aren't in Android's Accessibility list</td><td>Turn on Let Bob use apps on the Phone brain page first: until then they're not listed at all. Then look under Installed apps or Downloaded apps.</td></tr>
 <tr><td>Android says Bob's hands are a restricted setting</td><td>Phone brain page, Open Bob's app info, then ⋮, Allow restricted settings. Android does this for apps that didn't come from the Play Store.</td></tr>
 <tr><td>Bob tapped the wrong thing in an app</td><td>Tap No on the next card, or Stop on the red bar, or press volume down. Small brains slip: a tools brain (LFM3 1.7B or Qwen3.5 4B) gets it right more often.</td></tr>
