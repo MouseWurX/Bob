@@ -88,8 +88,14 @@ const jsonAt = (t, i) => { // the balanced JSON value starting at t[i] ({ or [),
   }
   return null;
 };
-export function wideTextCalls(content, names) {
-  const t = String(content || '');
+// Nov 30 (fam-phone run): Phi-4 mini also wrote {"action": NAME, ...inputs} with no action_input (its inputs were lost),
+// and both brains often put one short sentence first ("Let's list the folder.\n\n[{...}]"). So: inputs written beside
+// "action" count, and a lead-in of up to 400 characters is allowed when the calls then run to the end of the reply
+// (only closing fences after them) and the lead-in doesn't show or teach a call, so an example still never runs.
+const LEAD_MAX = 400;
+// a lead-in that shows or teaches a call ("for example:", "you can use", "the format is") is never run
+const LEAD_NOT_CALL = /\b(example|e\.g\.|for instance|like this|such as|you (?:can|could|would|should)|syntax|format|usage|how to)\b/i;
+const leadingCalls = (t, names) => {
   const calls = [];
   let i = 0, rest = '';
   const asCall = (c) => {
@@ -97,7 +103,8 @@ export function wideTextCalls(content, names) {
     const fn = c.function && typeof c.function === 'object' && !('description' in c.function) ? c.function : null;
     const name = typeof c.name === 'string' && !('description' in c) ? c.name : typeof c.action === 'string' ? c.action : fn && typeof fn.name === 'string' ? fn.name : null;
     if (!name || !names.has(name)) return false;
-    let a = c.arguments ?? c.parameters ?? c.action_input ?? fn?.arguments ?? {};
+    let a = c.arguments ?? c.parameters ?? c.action_input ?? fn?.arguments;
+    if (a === undefined && typeof c.action === 'string' && c.action === name) { const { action: _, ...inputs } = c; a = inputs; }
     if (typeof a === 'string') a = parseJson(a) ?? {};
     calls.push({ function: { name, arguments: a && typeof a === 'object' && !Array.isArray(a) ? a : {} } });
     return true;
@@ -112,6 +119,17 @@ export function wideTextCalls(content, names) {
     i += raw.length;
   }
   return calls.length ? { calls, text: rest } : null;
+};
+export function wideTextCalls(content, names) {
+  const t = String(content || '');
+  const first = leadingCalls(t, names);
+  if (first) return first;
+  // a short lead-in sentence, then the calls on their own (after a line break or a colon), and nothing but fences after
+  const m = t.slice(0, LEAD_MAX + 1).match(/^([^{}[\]`]*?)(?:\n|:\s*)(?=\s*(?:```(?:json)?\s*)?[[{])/i);
+  if (!m || !m[1].trim() || LEAD_NOT_CALL.test(m[1])) return null;
+  const got = leadingCalls(t.slice(m[0].length), names);
+  if (!got || got.text.replace(/```/g, '').trim()) return null;
+  return { calls: got.calls, text: m[1].trim() };
 }
 const samePath = (a, b) => Boolean(a && b) && path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
 export const DEFAULT_CTX = 32768;

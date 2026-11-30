@@ -55,6 +55,14 @@ const lc = new LlamaCpp({ agentDir: '.', dataDir: '.', llamacpp: {} });
   check('wide: one call of a tool not offered spoils the lot', wideTextCalls('{"name": "read_email", "arguments": {}}\n{"name": "rm_rf", "arguments": {}}', n) === null);
   check('wide: plain JSON that is not a call is left alone', wideTextCalls('{"emails": [{"id": 1}]}', n) === null && wideTextCalls('[1, 2]', n) === null);
   check('wide: a fenced call works', wideTextCalls('```json\n{"name": "manage_email", "arguments": {"do": "move"}}\n```', n)?.calls[0].function.arguments.do === 'move');
+  check('wide: inputs written beside action count', JSON.stringify(wideTextCalls('[{"action": "read_email", "ids": [101, 102]}]', n)?.calls[0].function.arguments) === '{"ids":[101,102]}');
+  const lead = wideTextCalls('Let us look at the inbox.\n\n[{"name": "read_email", "arguments": {"action": "list"}}]', n);
+  check('wide: a short lead-in, then the call to the end', lead?.calls[0].function.name === 'read_email' && lead.text === 'Let us look at the inbox.');
+  check('wide: a lead-in with a colon and a fence', wideTextCalls('The call you need is: ```json {"name": "manage_email", "arguments": {"do": "move"}} ```', n)?.calls.length === 1);
+  check('wide: a call quoted mid-explanation never runs', wideTextCalls('For example: {"name": "read_email", "arguments": {}} is how I would look, but first tell me more.', n) === null);
+  check('wide: a lead-in longer than 400 characters is left alone', wideTextCalls(`${'word '.repeat(90)}\n{"name": "read_email", "arguments": {}}`, n) === null);
+  check('wide: a lead-in that teaches a call is left alone', wideTextCalls('You can use this:\n{"name": "read_email", "arguments": {}}', n) === null);
+  check('wide: an action that is not a tool is left alone', wideTextCalls('[{"action": "needs_reply", "ids": [1]}]', n) === null);
 }
 // Through the engine: off by default; on, a Phi-4 mini list is held back from the chat and becomes a real call.
 {
