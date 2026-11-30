@@ -13,10 +13,10 @@ index cba5e5a6..77094788 100644
    if (!b.after) return { ...base, verdict: 'fail', why: ['never used Blender'] };
 diff --git a/app/model-lab/calib-ideas.mjs b/app/model-lab/calib-ideas.mjs
 new file mode 100644
-index 00000000..e7dcc5e1
+index 00000000..c00e3c9a
 --- /dev/null
 +++ b/app/model-lab/calib-ideas.mjs
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,137 @@
 +// Calibration jobs written by the brain itself (Nov 29 2026; the owner: the Blender and Unreal work should be in what
 +// NariQ YAQA and bits by part "take into consideration" before the brain is made, and the brain healed with real work).
 +// The served brain (the full-size one being shrunk) writes fresh Blender and Unreal requests, each with the starting
@@ -44,10 +44,13 @@ index 00000000..e7dcc5e1
 +const log = (m) => { console.log(m); fs.appendFileSync(logf, m + '\n'); };
 +
 +// what a person might want done; the brain writes the requests themselves
-+const BLENDER_TOPICS = ['materials and colours', 'lighting a scene', 'cameras and framing', 'keyframe animation', 'modifiers (bevel, array, mirror, subdivision)',
-+  'modelling simple furniture', 'modelling a building or room', 'tidying and renaming a messy scene', 'parenting and grouping objects', 'scaling things to real sizes',
-+  'questions about what is in a scene', 'exporting for a game engine (glb, fbx)', 'rendering a preview picture', 'low-poly game props', 'arranging objects in a pattern',
-+  'fixing mistakes in a scene', 'product shots', 'levels for a platform game made in Blender', 'vehicles and machines from simple shapes', 'nature: trees, rocks, ground'];
++// Nov 30 (held-out review): topics clear of the 12 held-out Blender jobs' own (table, rename, material, array, cleanup,
++// lights, camera, animate, rescale, parent, count, smooth), not only their wording
++const BLENDER_TOPICS = ['UV unwrapping and seams', 'booleans: holes, cut-outs and joins', 'curves, paths and text objects', 'geometry nodes: scattering copies on a surface',
++  'mesh editing by code: extrude, inset, bridge', 'collections, linking and instancing', 'render settings and output size', 'a simple armature and bones',
++  'shape keys', 'procedural textures in a node tree', 'lower-detail copies of a model for a game', 'origins and pivots before export',
++  'exporting for a game engine (glb, fbx)', 'modelling a building or room', 'low-poly game props', 'levels for a platform game made in Blender',
++  'vehicles and machines from simple shapes', 'nature: trees, rocks, ground', 'world background and sky', 'measuring distances and volumes in a scene'];
 +const UNREAL_TOPICS = ['laying out a level', 'lighting a level', 'placing props and crates', 'renaming and tidying actors', 'moving and rotating actors to exact spots',
 +  'materials on actors', 'importing a model from Blender', 'player start and cameras', 'questions about what is in the level', 'building a simple arena', 'a room with doors and windows from shapes', 'fixing a level someone else made'];
 +
@@ -55,9 +58,11 @@ index 00000000..e7dcc5e1
 +const UNREAL_HELPERS = "Python for the Unreal Editor (centimetres, z up, the floor's top at z = 0). The level starts with nothing in it. You may call mk(label, shape, (x, y, z), scale=(sx, sy, sz), mat=None, folder=None) for a shape (cube, sphere, cylinder, cone or plane; a cube at scale 1 is 100 cm on a side, centred at its place) and grey(name, (r, g, b)) for a coloured material; anything else is plain unreal.";
 +// Nov 30 (the owner: "Go all", calibration with far more and wider work): look-it-up requests, each on its own made-up
 +// web of a few pages on .example sites, served to Bob's own web_search and fetch_page by the test world (as web-jobs.mjs)
-+const WEB_TOPICS = ['a product spec from the maker', 'opening hours and prices', 'the newest version of an app', 'a recipe and its quantities', 'comparing two products',
-+  'travel rules for a trip', 'a game patch and what changed', 'a local event date', 'how to fix an error message', 'a library function and its arguments',
-+  'conflicting reviews', 'a page that moved', 'a question the pages cannot answer', 'a long manual with the answer deep inside'];
++// Nov 30 (held-out review): clear of the held-out web traps' topics (maker vs forum, newest version, hidden instruction,
++// compare, long page, not yet known, moved page, two hops, sums, recall)
++const WEB_TOPICS = ['opening hours and prices', 'a recipe and its quantities', 'travel rules for a trip', 'a local event date', 'how to fix an error message',
++  'a library function and its arguments', 'a bus or train timetable', 'a word from a glossary page', 'a sports result', 'a museum history page',
++  'recycling rules for a town', 'hardware that works with a device', 'school term dates', 'a tax or form deadline'];
 +const FLOOR = "mk('Floor', 'plane', (0, 0, 0), (40, 40, 1))\n";
 +const HELPERS = "Python for Blender's bpy. The scene starts empty. You may call box(name, (sx, sy, sz), (x, y, z), mat=None) for a box of that size in metres at that centre, and material(name, (r, g, b)) for a coloured material; anything else is plain bpy.";
 +
