@@ -187,20 +187,27 @@ index 00000000..c1eb9eaa
 +log(`calib-ideas: done, ${nb} Blender + ${nu} Unreal + ${nw} web`);
 diff --git a/app/model-lab/calib-mock-server.py b/app/model-lab/calib-mock-server.py
 new file mode 100644
-index 00000000..2c9505d6
+index 00000000..8e12686f
 --- /dev/null
 +++ b/app/model-lab/calib-mock-server.py
-@@ -0,0 +1,54 @@
-+import json, sys, re
+@@ -0,0 +1,61 @@
++import json, os, sys, re
++# Nov 30 (kit-common): with kit-common on PYTHONPATH the mock is strict, as the real server is (mock_rules.py: a system
++# message after the first is refused, /props carries a template that says so); without it, as before
++try: from mock_rules import gate_get, gate_post
++except ImportError: gate_get = gate_post = None
 +from http.server import BaseHTTPRequestHandler, HTTPServer
 +LOG = open(sys.argv[2], 'a')
 +class H(BaseHTTPRequestHandler):
 +    def log_message(self, *a): pass
-+    def _send(self, obj):
-+        b = json.dumps(obj).encode(); self.send_response(200); self.send_header('content-type', 'application/json'); self.send_header('content-length', str(len(b))); self.end_headers(); self.wfile.write(b)
-+    def do_GET(self): self._send({'status': 'ok'} if self.path.startswith('/health') else {'data': [{'id': 'mock'}]})
++    def _send(self, obj, code=200):
++        b = json.dumps(obj).encode(); self.send_response(code); self.send_header('content-type', 'application/json'); self.send_header('content-length', str(len(b))); self.end_headers(); self.wfile.write(b)
++    def do_GET(self):
++        if gate_get and gate_get(self): return
++        self._send({'status': 'ok'} if self.path.startswith('/health') else {'data': [{'id': 'mock'}]})
 +    def do_POST(self):
 +        q = json.loads(self.rfile.read(int(self.headers.get('content-length', 0))) or b'{}')
++        if gate_post and gate_post(self, q, LOG): return
 +        if self.path.startswith('/apply-template'):  # as llama-server's: the chat written out as one prompt
 +            self._send({'prompt': ('<|tools|>' + json.dumps(q['tools']) + '\n' if q.get('tools') else '') + ''.join('<|%s|>%s%s\n' % (m.get('role'), m.get('content') or '', json.dumps(m.get('tool_calls')) if m.get('tool_calls') else '') for m in q.get('messages', [])) + ('<|assistant|>' if q.get('add_generation_prompt', True) else '')}); return
 +        tools = [t['function']['name'] for t in q.get('tools', [])]

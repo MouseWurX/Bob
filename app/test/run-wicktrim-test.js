@@ -89,5 +89,28 @@ check('a token takes the weight of its last character', m.status === 0 && mv[11]
 const p = spawnSync('python3', ['-I', path.join(dir, 'wick_predict.py')], { encoding: 'utf8' });
 check('the predictor finds the 27B cliff and says drift can\'t pick files yet', p.status === 0 && /qwen3\.6-27b: 5 file\(s\) with jobs; cliff: 13\.82 GB -> 12\.2 GB loses 6 jobs/.test(p.stdout) && /within noise/.test(p.stdout) && /needs about 12/.test(p.stdout), p.stderr + p.stdout);
 
+// 30 Nov (the owner: "go wicktrim test ... check if it logically makes sense"): the small test's kit and its verdict
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('the small test sizes every file to the stock file\'s coded bytes and checks it, at two sizes, on held-out jobs over rounds',
+    kit.includes('--budget-bytes "$b"') && kit.includes('is not the same size as its stock file') && /SIZES=\$\{SIZES:-"2 1\.6"\}/.test(kit) && kit.includes('jobs-r$r') && kit.includes('PRELAUNCH=1 bash "$0" || exit 1'));
+  const pre = (env) => spawnSync('bash', [path.join(dir, 'wick-small.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, PRELAUNCH: '1', BOB_SHA: 'a'.repeat(40), ...env } });
+  const ok = pre({}), refused = pre({ ROUNDS: '1', CAP_USD: '9' }), canary = pre({ CANARY: '1' });
+  check('PRELAUNCH passes the kit as written and refuses one round or a cap over the intent', ok.status === 0 && /PRELAUNCH OK/.test(ok.stdout) && refused.status === 1 && /1 rounds/.test(refused.stdout) && /cap \$9/.test(refused.stdout) && canary.status === 0, ok.stdout + refused.stdout + canary.stdout);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wickr-'));
+  const put = (r, name, set, n) => { const d = path.join(tmp, `jobs-r${r}`, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${set}.done`), '');
+    fs.writeFileSync(path.join(d, `${set}-score.log`), `| Run | Jobs | Pass |\n|---|---|---|\n| x | 12 | ${n} |\n`); };
+  // size 2: WickTrim clearly ahead of both; size 1.6: everything at the floor
+  for (const r of [1, 2, 3]) {
+    for (const [nm, a, b] of [['STOCK-IQ2_XXS', 4, 3], ['NARIQ-2', 5, 4], ['WICK-2', 9, 8], ['HEAL-WICK-2', 10, 9], ['STOCK-IQ1_M', 0, 1], ['NARIQ-1.6', 1, 0], ['WICK-1.6', 1, 1], ['HEAL-WICK-1.6', 0, 2]]) { put(r, nm, 'repo', a); put(r, nm, 'web', b); }
+  }
+  const v = spawnSync('python3', ['-I', path.join(dir, 'wick_rounds.py'), '--out', tmp, '--rounds', '3'], { encoding: 'utf8' });
+  check('the verdict: a win needs more than 5 jobs a round over both rivals; a size where every file is near zero says squeezing alone can\'t reach it',
+    v.status === 0 && /\*\*Size 2: win\.\*\*/.test(v.stdout) && /HEAL-WICK-2 beats STOCK-IQ2_XXS by \+12\.0/.test(v.stdout) && /\*\*Size 1\.6: floor\.\*\*/.test(v.stdout), v.stderr + v.stdout);
+  put(1, 'NARIQ-2', 'repo', 16); put(2, 'NARIQ-2', 'repo', 16); put(3, 'NARIQ-2', 'repo', 16);
+  const v2 = spawnSync('python3', ['-I', path.join(dir, 'wick_rounds.py'), '--out', tmp, '--rounds', '3', '--sizes', '2'], { encoding: 'utf8' });
+  check('a small lead or a family that falls is not a win', v2.status === 0 && /\*\*Size 2: no clear difference\.\*\*/.test(v2.stdout) && /lower in repo/.test(v2.stdout), v2.stdout);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
