@@ -1,5 +1,5 @@
 // 1.5.29: brains that write tool calls as text on Bob's engine (qwen2.5-coder: bare JSON; gpt-oss: Harmony tokens).
-import { LlamaCpp, textCalls, cleanHarmony } from '../src/llamacpp.js';
+import { LlamaCpp, textCalls, cleanHarmony, wideTextCalls } from '../src/llamacpp.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
@@ -39,6 +39,36 @@ const lc = new LlamaCpp({ agentDir: '.', dataDir: '.', llamacpp: {} });
   const shown = [];
   await lc.chatStream({ model: 'm', messages: [{ role: 'user', content: 'x' }], tools, onToken: (t) => shown.push(t) });
   check('engine: JSON that isn\'t a call is shown at the end', shown.join('') === '{"a": 1}');
+}
+// Nov 30: the wide reader (llamacpp.wideTextCalls, off) for SmolLM3 and Phi-4 mini's shapes, from the families rental.
+{ const n = new Set(['read_email', 'manage_email', 'osint_lookup', 'ask_user']);
+  const smol = '{"name": "read_email", "arguments": {"action": "groups", "from": "me"}}  \n{"name": "read_email", "arguments": {"action": "groups", "from": "me"}}  \n\n**Note:** I\'m reviewing my email first.';
+  check('textCalls alone misses SmolLM3\'s two calls and a note', textCalls(smol, n) === null);
+  const r = wideTextCalls(smol, n);
+  check('wide: SmolLM3\'s two bare calls, the note kept as text', r?.calls.length === 2 && r.calls[0].function.arguments.action === 'groups' && r.text.startsWith('**Note:**'));
+  const r2 = wideTextCalls('[{"action": "read_email", "action_input": {"action": "needs_reply", "days": "0"}}]', n);
+  check('wide: Phi-4 mini\'s action / action_input list', r2?.calls[0].function.name === 'read_email' && r2.calls[0].function.arguments.action === 'needs_reply');
+  const r3 = wideTextCalls('<|tool_call|>[{"name": "ask_user", "arguments": "{\\"question\\": \\"Which?\\"}"}]<|/tool_call|>', n);
+  check('wide: calls between <|tool_call|> written as text, string arguments read as JSON', r3?.calls[0].function.arguments.question === 'Which?');
+  check('wide: an example inside an explanation never runs', wideTextCalls('Use osint_lookup, for example:\n```json\n{"name": "osint_lookup", "arguments": {"value": "example.com"}}\n```', n) === null);
+  check('wide: a tool\'s own description echoed back is not a call', wideTextCalls('[{"type": "function", "function": {"name": "ask_user", "description": "Ask the user", "parameters": {}}}]', n) === null);
+  check('wide: one call of a tool not offered spoils the lot', wideTextCalls('{"name": "read_email", "arguments": {}}\n{"name": "rm_rf", "arguments": {}}', n) === null);
+  check('wide: plain JSON that is not a call is left alone', wideTextCalls('{"emails": [{"id": 1}]}', n) === null && wideTextCalls('[1, 2]', n) === null);
+  check('wide: a fenced call works', wideTextCalls('```json\n{"name": "manage_email", "arguments": {"do": "move"}}\n```', n)?.calls[0].function.arguments.do === 'move');
+}
+// Through the engine: off by default; on, a Phi-4 mini list is held back from the chat and becomes a real call.
+{
+  const phiTools = [{ type: 'function', function: { name: 'read_email', parameters: { type: 'object', properties: {} } } }];
+  const phi = ['[{"action": "read_email", ', '"action_input": {"action": "needs_reply"}}]'];
+  globalThis.fetch = async () => new Response(sse(phi));
+  let shown = [];
+  let r = await lc.chatStream({ model: 'm', messages: [{ role: 'user', content: 'x' }], tools: phiTools, onToken: (t) => shown.push(t) });
+  check('engine, wide off (default): the action list stays text', !r.tool_calls && shown.join('').startsWith('[{"action"'));
+  const lcw = new LlamaCpp({ agentDir: '.', dataDir: '.', llamacpp: { wideTextCalls: true } });
+  globalThis.fetch = async () => new Response(sse(phi));
+  shown = [];
+  r = await lcw.chatStream({ model: 'm', messages: [{ role: 'user', content: 'x' }], tools: phiTools, onToken: (t) => shown.push(t) });
+  check('engine, wide on: a real call, nothing shown in the chat', r.tool_calls?.[0].function.name === 'read_email' && shown.join('') === '', JSON.stringify(shown));
 }
 globalThis.fetch = realFetch;
 console.log(`\n${pass} passed, ${fail} failed`);

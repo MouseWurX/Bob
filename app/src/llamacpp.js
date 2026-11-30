@@ -70,6 +70,49 @@ export function textCalls(content, names) {
   for (const c of Array.isArray(o) ? o : [o]) if (c && typeof c === 'object' && typeof c.name === 'string') add(c.name, c.arguments ?? c.parameters ?? {});
   return calls.length ? { calls, text: '' } : null;
 }
+// Nov 30 (families pass; the owner: "get them fixed, those are perfect brains for phones"): small brains write their
+// calls as text in forms textCalls doesn't read. SmolLM3: several bare {"name", "arguments"} lines, then a note.
+// Phi-4 mini: [{"action": NAME, "action_input": {...}}]. Off unless llamacpp.wideTextCalls is true. Read only when the
+// reply STARTS with the calls and every leading JSON value is a call of an offered tool, so a call quoted as an example
+// inside an explanation, or a tool's own description echoed back, never runs.
+export const WIDE_CALL_START = /^(\{|\[|```|<tool_call>|<\|)/;
+const jsonAt = (t, i) => { // the balanced JSON value starting at t[i] ({ or [), or null
+  const open = t[i], close = open === '{' ? '}' : ']';
+  let depth = 0, inStr = false;
+  for (let j = i; j < t.length; j++) {
+    const c = t[j];
+    if (inStr) { if (c === '\\') j++; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') { depth--; if (depth === 0) return c === close ? t.slice(i, j + 1) : null; }
+  }
+  return null;
+};
+export function wideTextCalls(content, names) {
+  const t = String(content || '');
+  const calls = [];
+  let i = 0, rest = '';
+  const asCall = (c) => {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+    const fn = c.function && typeof c.function === 'object' && !('description' in c.function) ? c.function : null;
+    const name = typeof c.name === 'string' && !('description' in c) ? c.name : typeof c.action === 'string' ? c.action : fn && typeof fn.name === 'string' ? fn.name : null;
+    if (!name || !names.has(name)) return false;
+    let a = c.arguments ?? c.parameters ?? c.action_input ?? fn?.arguments ?? {};
+    if (typeof a === 'string') a = parseJson(a) ?? {};
+    calls.push({ function: { name, arguments: a && typeof a === 'object' && !Array.isArray(a) ? a : {} } });
+    return true;
+  };
+  for (;;) {
+    const skip = t.slice(i).match(/^(?:\s|,|```(?:json)?|<\/?tool_call>|<\|\/?tool_call\|>)+/i);
+    if (skip) i += skip[0].length;
+    if (t[i] !== '{' && t[i] !== '[') { rest = t.slice(i).trim(); break; }
+    const raw = jsonAt(t, i), v = raw && parseJson(raw);
+    if (v === undefined || v === null) { if (!calls.length) return null; rest = t.slice(i).trim(); break; }
+    for (const c of Array.isArray(v) ? v : [v]) if (!asCall(c)) return null;
+    i += raw.length;
+  }
+  return calls.length ? { calls, text: rest } : null;
+}
 const samePath = (a, b) => Boolean(a && b) && path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
 export const DEFAULT_CTX = 32768;
 const LOAD_LOG_MAX = 256 * 1024; // 1.5.133: how much llama-server output a failed load keeps
@@ -2149,7 +2192,7 @@ export class LlamaCpp {
           // 1.5.29: a reply that starts like a tool call written as text is held back until the end, so a rescued
           // call (textCalls below) never shows up in the chat as raw JSON.
           if (!tools?.length) onToken && onToken(d.content);
-          else if (held === null) { if (content.trim()) { if (TEXT_CALL_START.test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
+          else if (held === null) { if (content.trim()) { if ((this.lc?.wideTextCalls === true ? WIDE_CALL_START : TEXT_CALL_START).test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
           else if (held === false) onToken && onToken(d.content);
           else held += d.content;
         }
@@ -2182,7 +2225,7 @@ export class LlamaCpp {
     if (end === 'length' && !looping) this.log?.('engine', `${model}'s reply hit the length limit${tool_calls.some((c) => c.cut) ? ' in the middle of a tool call' : ''}`);
     if (!tool_calls.length && tools?.length) {
       const names = new Set(tools.map((t) => t.function?.name).filter(Boolean));
-      const rescued = textCalls(content, names);
+      const rescued = textCalls(content, names) || (this.lc?.wideTextCalls === true ? wideTextCalls(content, names) : null);
       this.textCallNote(model, { offered: true, rescued: Boolean(rescued) }); // 228
       if (rescued) return { role: 'assistant', content: rescued.text, tool_calls: rescued.calls };
     } else if (tool_calls.length) this.textCallNote(model, { offered: true, real: true });
