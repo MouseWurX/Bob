@@ -123,7 +123,7 @@ export const toolRunParts = {
       ctx.picked = null;
       // The mail lock (mail-guard.js): in a chat that holds e-mail, only the safe tools run, and changes always ask.
       // Not turned off by the plain loop: it's how e-mail can't make Bob do anything harmful.
-      const mailGo = (ctx.mailRead ||= mailInChat(ctx.msgs)) ? mailGate(name, riskOf(name, tool)) : null;
+      const mailGo = (ctx.mailRead ||= mailInChat(ctx.msgs) || ctx.job?.soloMailRead === true) ? mailGate(name, riskOf(name, tool)) : null;
       if (mailGo?.refuse) { this.log('approval', `not run: ${name} in a chat that holds e-mail`); return { text: mailGo.refuse, hinted: true }; }
       // Item 9 (outside-text.js): after a web page or file was read this turn, anything that acts shows its card.
       const afterOutside = (Boolean(ctx.outsideRead) && !this.plainLoop) || Boolean(mailGo?.card);

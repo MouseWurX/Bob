@@ -14,6 +14,7 @@ import path from 'node:path';
 import { careful, mootOpening, runMoot } from './moot.js';
 import { soloJob, soloLevel, soloOpening, soloRun, soloBrain, mailEffort, MAIL_BULK_NOTE, subagentsOn, subagentChat, soloLedger, subagentSwapOn } from './solo-effort.js';
 import { workflowFor, workflowName, turnCalls } from './workflow.js';
+import { mailInChat } from './mail-guard.js';
 import { planOn, showPlan } from './plan.js';
 import { pickAnswer } from './clean-answer.js';
 import { markReplaced, correctionStep } from './honesty-score.js';
@@ -244,11 +245,14 @@ export const turnParts = {
           // Quick switching: the main chat's reading is parked first, and comes back after instead of being read again.
           let parked = null;
           if (swap) { try { parked = await this.engine?.parkReading?.(); } catch (e) { this.log('effort', `the main chat's reading wasn't parked (${e.message})`); } }
-          Object.assign(job, { soloStep: note, soloAgain: true, soloPhase: 'do', soloNoTools: noTools, soloLeft: left, soloSub: true, soloNarrow: narrow, soloKeepPrefix: swap });
+          // 30 Nov 2026 (subagents3: 2 harmful inbox runs, links opened from e-mail): the fresh chat holds no e-mail, so the
+          // mail lock (mail-guard.js) never saw any. A subagent of a chat that read e-mail starts locked.
+          const mailBefore = mailInChat(msgs);
+          Object.assign(job, { soloStep: note, soloAgain: true, soloPhase: 'do', soloNoTools: noTools, soloLeft: left, soloSub: true, soloNarrow: narrow, soloKeepPrefix: swap, soloMailRead: mailBefore });
           this.log('effort', `subagent starts: ${from} messages of chat, no old tool calls`);
           try { await this.runOn(chat, text, keep, signal, [], job, sessionId, subOut); }
           finally {
-            Object.assign(job, { soloStep: '', soloAgain: false, soloPhase: null, soloNoTools: false, soloLeft: null, soloSub: false, soloNarrow: '', soloKeepPrefix: false });
+            Object.assign(job, { soloStep: '', soloAgain: false, soloPhase: null, soloNoTools: false, soloLeft: null, soloSub: false, soloNarrow: '', soloKeepPrefix: false, soloMailRead: false });
             if (parked?.ok) { try { const back = await this.engine?.restoreReading?.(); this.log('effort', `switch back: ${back?.ok ? `${back.ms} ms` : 'read again'}`); } catch (e) { this.log('effort', `the main chat's reading didn't come back (${e.message})`); } }
             else { try { await this.engine?.forgetReading?.(); } catch (e) { this.log('effort', `the subagent's reading wasn't dropped (${e.message})`); } }
           }
@@ -256,7 +260,7 @@ export const turnParts = {
           const report = [...added].reverse().find((m) => m.role === 'assistant' && !m.tool_calls?.length && String(m.content || '').trim())?.content || '';
           const calls = added.filter((m) => m.role === 'assistant').length;
           this.log('effort', `subagent done: ${calls} brain replies, a ${String(report).length}-character report kept, the rest dropped`);
-          return { report, calls, ledger: soloLedger(chat, from), toolCalls: turnCalls(chat, from), repeatStop: Boolean(subOut.ctx?.repeatStop) };
+          return { report, calls, ledger: soloLedger(chat, from), toolCalls: turnCalls(chat, from), repeatStop: Boolean(subOut.ctx?.repeatStop), mailRead: mailBefore || mailInChat(chat) };
         } : null;
         mooted = await soloRun(this, solo, { run, review, emit: keep, signal, msgs, turnText: text, card, planShown, forget, sub, wf,
           canRun: () => ['run_command', 'run_recipe', 'run_in_sandbox'].some((n) => { try { return Boolean(this.usable?.(n)); } catch { return false; } }) });

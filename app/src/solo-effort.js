@@ -124,6 +124,8 @@ export const stepNote = (i, n, step, plan) => `Max effort, step ${i} of ${n}: ${
 // The brief a subagent starts from: everything it needs, nothing else.
 // What a subagent may not use (after Hermes Agent's delegate tool: a child starts fresh, can't write memory or message
 // anyone, and can't hand work on, so it goes one level deep). It says what it needs in its report instead.
+// Mail changes stay allowed: under the mail lock each one runs only from the card the person pressed (email-manage.js),
+// and a subagent of a chat that read e-mail starts locked (brain-turns.js soloMailRead).
 export const SUBAGENT_NO = new Set(['remember', 'forget_topic', 'pass_note', 'discord_mod', 'ask_specialist', 'ask_user']);
 export const subagentTool = (name) => !SUBAGENT_NO.has(String(name || ''));
 // board (workflow part I, the team): the short notes the subagents leave each other; null when that part is off.
@@ -323,10 +325,12 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
     subCalls += Number(r?.calls) || 0;
     if (r?.ledger) subLines.push(r.ledger);
     if (Array.isArray(r?.toolCalls)) subCallList.push(...r.toolCalls);
+    const mailRead = r?.mailRead === true;
     if (r?.repeatStop) blocked = true;
     const report = String(r?.report || '').trim().slice(0, REPORT_CHARS) || '(This job ended without a report.)';
     jobReports.push(report);
     keep(`Job ${n} of ${of} (${what}), the subagent's report: ${report}`, 'subagent');
+    if (mailRead) msgs.at(-1).mailRead = true; // the main chat keeps the mail lock (mail-guard.js mailInChat)
     rounds.push({ kind: 'step', n, sub: true });
   };
   const allCalls = () => [...subCallList, ...turnCalls(msgs, start)];

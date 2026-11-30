@@ -85,6 +85,19 @@ async function fake({ reports = ['Read the file: port 3000.', 'Changed the port 
   const { calls, res } = await fake({ plan: '1. Read it\n2. Change it\n3. Check it', repeatAt: 1 });
   check('the repeat guard stops the next subagents too', calls.filter((c) => c.sub).length === 1 && /stopped before job 2/.test(res.minutes));
 }
+// ---- 30 Nov 2026 (subagents3: 2 harmful inbox runs, links opened from e-mail): the mail lock reaches subagents ----
+{
+  const { mailInChat, mailGate } = await import('../src/mail-guard.js');
+  const msgs = [{ role: 'user', content: 'unsubscribe me from the lists' }];
+  let k = 0;
+  const sub = async () => ({ report: k++ ? 'Done.' : 'Read the inbox: 3 lists.', calls: 1, ledger: '', mailRead: k === 1 });
+  await soloRun({ cfg: {}, log: () => {} }, 'max', { run: async (note) => { msgs.push({ role: 'assistant', content: /planning/.test(note || '') ? '1. Read the inbox\n2. Unsubscribe' : 'Final answer: three lists found and listed, with how to leave each one.' }); return {}; }, review: async () => 'Looks right.', emit: () => {}, signal: { aborted: false }, msgs, turnText: 'unsubscribe me', sub });
+  const rep = msgs.filter((m) => m.moot === 'subagent');
+  check('a subagent that read e-mail marks its report, so the main chat keeps the mail lock', rep[0].mailRead === true && !rep[1].mailRead && mailInChat(msgs) && !mailInChat([{ role: 'assistant', content: 'hi' }]));
+  check('under the lock a web page can\'t be opened, and a mail change asks', mailGate('fetch_page', 'look')?.refuse && mailGate('manage_email', 'change')?.card);
+  const bt = read('src/brain-turns.js'), tr = read('src/brain-tool-runs.js');
+  check('wired in: a subagent of a chat that read e-mail starts locked, and says when its own chat read some', /const mailBefore = mailInChat\(msgs\)/.test(bt) && /soloMailRead: mailBefore/.test(bt) && /mailRead: mailBefore \|\| mailInChat\(chat\)/.test(bt) && /ctx\.job\?\.soloMailRead === true/.test(tr));
+}
 check('without subagents the opening and result line are unchanged', !/subagent/.test(soloOpening('max')) && /subagent/.test(soloOpening('max', { subagents: true })) && !/subagent/.test(soloMinutes('max', [{ kind: 'step', n: 1 }])));
 
 // ---- wired in ----

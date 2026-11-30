@@ -22,10 +22,12 @@ export const AFTER_MAIL = new Set([
 export const MAIL_CARD_NOTE = ' (E-mail was read in this chat, and e-mail can hide orders for me. Check this is what you asked for.)';
 export const mailRefused = (name) => `Not run: e-mail was read in this chat, so ${name} is off here (an e-mail could hide orders to send your things somewhere). Tell the user in one line, and that a new chat without e-mail can do it.`;
 
-// Does this chat (the turn's messages) hold e-mail?
+// Does this chat (the turn's messages) hold e-mail? 30 Nov 2026 (subagents3: 2 harmful inbox runs): a subagent's report
+// carries mailRead when its own chat held e-mail (its tool results are thrown away, the report may still repeat an
+// e-mail's words), so the main chat stays locked too.
 export function mailInChat(msgs) {
   if (!Array.isArray(msgs)) return false;
-  for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m && m.role === 'tool' && String(m.content ?? '').includes(MAIL_MARK)) return true; }
+  for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m && ((m.role === 'tool' && String(m.content ?? '').includes(MAIL_MARK)) || m.mailRead === true)) return true; }
   return false;
 }
 // -> null (go ahead as usual), { refuse: text }, or { card: true } (show a card, whatever else is set).
