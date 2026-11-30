@@ -32,6 +32,12 @@ export function speedText(speed, v) {
 const LEVELS = Object.keys(HINTS);
 // 1.5.23: the Gaming session keeps Effort on Low; the other levels are greyed out with this hint.
 export const GAMING_HINT = 'Gaming keeps the graphics card free. Switch session to use more effort.';
+// 30 Nov 2026 (the owner: "do it elegantly"): Magnus and Maximus are being tuned (the workflow search). They stay
+// pickable and work as before; each shows a small "being tuned" tag and its tip recommends Medius. Empty TUNING when a
+// tested workflow beats Medius, and the tags are gone.
+export const TUNING = ['high', 'extreme'];
+export const TUNING_TAG = 'being tuned';
+export const TUNING_HINT = 'Being tuned: Medius is recommended for now.';
 
 export function createEffort() {
   const box = $('effort');
@@ -61,7 +67,7 @@ export function createEffort() {
   let locked = false;
   let solo = false; // "Effort on one brain"
   const hints = () => (solo ? SOLO_HINTS : HINTS);
-  const tipFor = (v) => { const sp = speedText(speed, v); return `${plainLevel(v, solo)}: ${hints()[v]}${sp && v !== 'low' ? ` About ${sp.replace('×', ' times')} as long as Minimus on this brain.` : ''}`; };
+  const tipFor = (v) => { const sp = speedText(speed, v); return `${plainLevel(v, solo)}: ${TUNING.includes(v) ? `${TUNING_HINT} ` : ''}${hints()[v]}${sp && v !== 'low' ? ` About ${sp.replace('×', ' times')} as long as Minimus on this brain.` : ''}`; };
   let speed = null; // { family, low: 1, medium: 1.4, ... } from /api/settings, or null
   try { const v = sessionStorage.getItem(KEY); if (LEVELS.includes(v)) level = v; } catch {}
   function draw() {
@@ -69,7 +75,9 @@ export function createEffort() {
     for (const b of btns) {
       const v = b.dataset.effort, nm = b.querySelector('b'), sm = b.querySelector('small');
       if (nm) nm.textContent = levelName(v);
-      if (sm) { const sp = speedText(speed, v); sm.textContent = plainLevel(v, solo) + (sp ? ` · ${sp}` : ''); }
+      const tuning = TUNING.includes(v);
+      if (sm) { const sp = speedText(speed, v); sm.textContent = tuning ? `${plainLevel(v, solo)} · ${TUNING_TAG}` : plainLevel(v, solo) + (sp ? ` · ${sp}` : ''); }
+      b.classList.toggle('effort-tuning', tuning);
       const on = v === now;
       b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
       const off = locked && b.dataset.effort !== 'low';

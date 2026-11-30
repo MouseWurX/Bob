@@ -885,6 +885,9 @@ details.more > summary:hover { color: var(--accent); }
 :is(.effort, .effort-choices) [data-effort][aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 :is(.effort, .effort-choices) [data-effort][aria-checked="true"] small { color: inherit; opacity: .85; }
 :is(.effort, .effort-choices) [data-effort]:disabled { opacity: .45; cursor: not-allowed; }
+/* 30 Nov 2026: Magnus and Maximus while they're tuned (effort.js TUNING_TAG): still pickable; a dashed edge and the tag in small italics */
+:is(.effort, .effort-choices) [data-effort].effort-tuning { border-style: dashed; }
+:is(.effort, .effort-choices) [data-effort].effort-tuning small { font-style: italic; }
 :is(.effort, .effort-choices) [data-effort]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .effort .web-btn { min-height: 40px; margin-left: 10px; position: relative; }
 .effort .web-btn::before { content: ""; position: absolute; left: -11px; top: 6px; bottom: 6px; border-left: 1px solid var(--line); }
