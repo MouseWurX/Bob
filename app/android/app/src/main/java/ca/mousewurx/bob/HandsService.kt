@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -69,7 +71,10 @@ class HandsService : AccessibilityService() {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val wm by lazy { getSystemService(WindowManager::class.java) }
+    // 🖥 The bar and the OK card go on the display the app in front is on: the phone's own screen, or DeX's monitor.
+    // Each remembers the window manager it was added to, so it comes off the right screen.
+    private var barWm: WindowManager? = null
+    private var cardWm: WindowManager? = null
     private var bar: View? = null
     private var barWords: TextView? = null
     private var card: View? = null
@@ -150,7 +155,26 @@ class HandsService : AccessibilityService() {
     // ---- Reading the screen ----
     private fun label(pkg: String): String = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 
-    private fun front(): AccessibilityNodeInfo? = rootInActiveWindow
+    // ---- Which screen: the app in front can be on the phone or on another display (Samsung DeX, a monitor) ----
+    private fun frontWindow(): AccessibilityWindowInfo? = runCatching {
+        val all = windowsOnAllDisplays
+        (0 until all.size()).firstNotNullOfOrNull { i -> all.valueAt(i).firstOrNull { it.isActive } }
+    }.getOrNull()
+
+    private fun frontDisplay(): Int = frontWindow()?.displayId ?: Display.DEFAULT_DISPLAY
+
+    /** A context drawn on that display (the service's own for the phone's screen). */
+    private fun displayContext(id: Int): Context {
+        if (id == Display.DEFAULT_DISPLAY) return this
+        val d = getSystemService(DisplayManager::class.java)?.getDisplay(id) ?: return this
+        return runCatching { createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null) }.getOrDefault(this)
+    }
+
+    /** The whole size of a display in pixels (for swipes, and for the brain's x and y). */
+    private fun displaySize(id: Int): Rect = runCatching { displayContext(id).getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds }
+        .getOrElse { Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) }
+
+    private fun front(): AccessibilityNodeInfo? = frontWindow()?.root ?: rootInActiveWindow
 
     fun look(): JSONObject {
         val root = front() ?: return said("Bob can't see the screen right now (it may be locked, or changing). Try again in a moment.")
@@ -186,10 +210,11 @@ class HandsService : AccessibilityService() {
                 .put("checked", if (n.isCheckable) n.isChecked else JSONObject.NULL)
                 .put("can", can).put("x", r.centerX()).put("y", r.centerY()))
         }
-        val title = windows.firstOrNull { it.isActive }?.title?.toString() ?: ""
+        val title = frontWindow()?.title?.toString() ?: ""
+        val size = displaySize(frontDisplay())
         return JSONObject().put("ok", true).put("app", app).put("items", list).put("more", more)
             .put("signIn", password || HandsRules.securityScreen(title))
-            .put("width", resources.displayMetrics.widthPixels).put("height", resources.displayMetrics.heightPixels)
+            .put("width", size.width()).put("height", size.height())
     }
 
     private fun kindOf(n: AccessibilityNodeInfo): String {
@@ -296,7 +321,8 @@ class HandsService : AccessibilityService() {
     // The window a bare tap would land in: never Bob's own, an off-limits app's, or an overlay (like Bob's OK card).
     private fun whoIsAt(x: Int, y: Int): String {
         val r = Rect()
-        for (w in windows.sortedByDescending { it.layer }) {
+        val on = runCatching { windowsOnAllDisplays.get(frontDisplay()) }.getOrNull() ?: windows
+        for (w in on.sortedByDescending { it.layer }) {
             w.getBoundsInScreen(r)
             if (!r.contains(x, y)) continue
             if (w.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY || w.type == AccessibilityWindowInfo.TYPE_SYSTEM) return "That spot is on Android's or Bob's own bar, so Bob won't tap it."
@@ -306,7 +332,7 @@ class HandsService : AccessibilityService() {
     }
 
     private suspend fun gesture(p: Path, ms: Long): Boolean = suspendCancellableCoroutine { k ->
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, ms)).build()
+        val g = GestureDescription.Builder().setDisplayId(frontDisplay()).addStroke(GestureDescription.StrokeDescription(p, 0, ms)).build()
         val ok = dispatchGesture(g, object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) { if (k.isActive) k.resume(true) }
             override fun onCancelled(d: GestureDescription?) { if (k.isActive) k.resume(false) }
@@ -318,7 +344,8 @@ class HandsService : AccessibilityService() {
 
     // A finger moving towards `way` across the middle of the screen.
     private suspend fun swipe(way: String) {
-        val w = resources.displayMetrics.widthPixels.toFloat(); val h = resources.displayMetrics.heightPixels.toFloat()
+        val r = displaySize(frontDisplay())
+        val w = r.width().toFloat(); val h = r.height().toFloat()
         val (x0, y0, x1, y1) = when (way) {
             "up" -> listOf(w / 2, h * 0.7f, w / 2, h * 0.3f)
             "down" -> listOf(w / 2, h * 0.3f, w / 2, h * 0.7f)
@@ -351,44 +378,48 @@ class HandsService : AccessibilityService() {
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT).apply { this.gravity = gravity }
 
-    private fun box(color: Int) = LinearLayout(this).apply {
+    private fun box(ui: Context, color: Int) = LinearLayout(ui).apply {
         setPadding(dp(14), dp(10), dp(14), dp(10))
         background = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat() }
     }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
-    private fun button(words: String, go: () -> Unit) = Button(this).apply { text = words; isAllCaps = false; setOnClickListener { go() } }
+    private fun button(ui: Context, words: String, go: () -> Unit) = Button(ui).apply { text = words; isAllCaps = false; setOnClickListener { go() } }
 
     private fun showBar(words: String, driving: Boolean) {
         closeBar()
-        val b = box(if (driving) Color.rgb(176, 32, 32) else Color.rgb(40, 44, 52)).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val t = TextView(this).apply { text = words; setTextColor(Color.WHITE); textSize = 14f; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        val ui = displayContext(frontDisplay())
+        val wm = ui.getSystemService(WindowManager::class.java)
+        val b = box(ui, if (driving) Color.rgb(176, 32, 32) else Color.rgb(40, 44, 52)).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val t = TextView(ui).apply { text = words; setTextColor(Color.WHITE); textSize = 14f; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
         b.addView(t)
-        if (driving) b.addView(button("Stop") { stopNow() })
-        b.addView(button("Back to Bob") { backToBob() })
-        if (!driving) b.addView(button("✕") { closeBar() })
-        runCatching { wm.addView(b, overlay(Gravity.TOP)) }.onSuccess { bar = b; barWords = t }
+        if (driving) b.addView(button(ui, "Stop") { stopNow() })
+        b.addView(button(ui, "Back to Bob") { backToBob() })
+        if (!driving) b.addView(button(ui, "✕") { closeBar() })
+        runCatching { wm.addView(b, overlay(Gravity.TOP)) }.onSuccess { bar = b; barWords = t; barWm = wm }
     }
 
-    private fun closeBar() { bar?.let { runCatching { wm.removeView(it) } }; bar = null; barWords = null }
+    private fun closeBar() { bar?.let { v -> runCatching { barWm?.removeView(v) } }; bar = null; barWords = null; barWm = null }
 
     private fun showCard(words: String, offerJob: Boolean, done: (String) -> Unit) {
         closeCard("no")
-        val c = box(Color.rgb(28, 31, 38)).apply { orientation = LinearLayout.VERTICAL }
-        c.addView(TextView(this).apply { text = "Bob wants to: $words"; setTextColor(Color.WHITE); textSize = 16f })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("OK") { closeCard("yes") })
-        row.addView(button("No") { closeCard("no") })
-        if (offerJob) row.addView(button("OK for this job") { closeCard("job") })
+        val ui = displayContext(frontDisplay())
+        val wm = ui.getSystemService(WindowManager::class.java)
+        val c = box(ui, Color.rgb(28, 31, 38)).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(TextView(ui).apply { text = "Bob wants to: $words"; setTextColor(Color.WHITE); textSize = 16f })
+        val row = LinearLayout(ui).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(button(ui, "OK") { closeCard("yes") })
+        row.addView(button(ui, "No") { closeCard("no") })
+        if (offerJob) row.addView(button(ui, "OK for this job") { closeCard("job") })
         c.addView(row)
         answerCard = done
-        runCatching { wm.addView(c, overlay(Gravity.BOTTOM)) }.onSuccess { card = c }.onFailure { answerCard = null; done("no") }
+        runCatching { wm.addView(c, overlay(Gravity.BOTTOM)) }.onSuccess { card = c; cardWm = wm }.onFailure { answerCard = null; done("no") }
     }
 
     private fun closeCard(answer: String) {
-        card?.let { runCatching { wm.removeView(it) } }
-        card = null
+        card?.let { v -> runCatching { cardWm?.removeView(v) } }
+        card = null; cardWm = null
         val a = answerCard; answerCard = null
         a?.invoke(answer)
     }
