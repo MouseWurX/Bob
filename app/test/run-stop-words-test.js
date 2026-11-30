@@ -86,7 +86,9 @@ clearInterval(brain.reminderTimer);
 brain.ensureModel = async () => {}; brain.fitCtx = async () => 8192; brain.recall = async () => '';
 let during = null; // what the user sends while the step runs
 let stepMs = 30;
-brain.tools.fetch_page = { ...brain.tools.fetch_page, run: async ({ url }, ctx) => { const f = during; during = null; f?.(); for (let i = 0; i < stepMs / 10 && !ctx?.signal?.aborted; i++) await wait(10); return `Page text of ${url}: the word is PLUM`; } };
+// fetched: each page's url, and whether its step was cut short by a stop (no waiting for the timer on a slow machine).
+const fetched = [];
+brain.tools.fetch_page = { ...brain.tools.fetch_page, run: async ({ url }, ctx) => { const f = during; during = null; f?.(); const rec = { url, cut: false }; fetched.push(rec); for (let i = 0; i < stepMs / 10; i++) { if (ctx?.signal?.aborted) { rec.cut = true; break; } await wait(10); } return `Page text of ${url}: the word is PLUM`; } };
 const calls = [];
 let script = [], quick = [];
 brain.engine = { chat: async ({ tools, messages, signal }) => {
@@ -103,15 +105,16 @@ const notes = (sid) => events.filter((e) => e.type === 'busy-note' && e.sessionI
 
 {
   // "no no" mid-step: stopped at once, not after a reply.
-  calls.length = 0; events.length = 0; stepMs = 400;
+  calls.length = 0; events.length = 0; fetched.length = 0; stepMs = 400;
   script = [call('fetch_page', { url: 'https://example.org/a' }), call('fetch_page', { url: 'https://example.org/b' }), { role: 'assistant', content: 'All done.' }];
   let r;
   during = () => { r = brain.enqueue('main', 'no no'); };
-  const t0 = Date.now();
   const { jobId } = brain.enqueue('main', 'read https://example.org/a then https://example.org/b');
   await until(() => settled(jobId));
   check('"no no": the job is stopped, not answered', job(jobId).state === 'cancelled' && r?.heard === 'stop' && !r.jobId && !calls.some((c) => c.quick), `${job(jobId).state} ${JSON.stringify(r)}`);
-  check('it stopped mid-step, without waiting for the step', Date.now() - t0 < 1500 && !calls.some((c) => c.quick), `${Date.now() - t0} ms, ${calls.length} calls`);
+  // Nov 30: was a wall-clock limit (under 1.5 s), which a busy macOS runner missed (1.7 s) with the stop working. Now it
+  // checks what the stop did: the running step was cut short and the next one never started.
+  check('it stopped mid-step, without waiting for the step', fetched.length === 1 && fetched[0].cut && !calls.some((c) => c.quick), `${JSON.stringify(fetched)}, ${calls.length} calls`);
   await wait(20);
   check('a one-line bubble said so', notes('main').includes(LINES.stop), JSON.stringify(events.filter((e) => e.type === 'busy-note')));
 }

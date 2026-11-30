@@ -79,6 +79,7 @@ Update this file in the same handover as any change to settings.
 | Page | Setting | Default | Review |
 |---|---|---|---|
 | Downloads | At once: 1 / 2 downloads | 1 | ok |
+| Downloads | Pieces at once: Off / 4 pieces / 8 pieces (files over 256 MB, several Range requests at the same time; Windows, Mac, Linux; the Android app always uses 4) | 4 pieces (lossless, the owner's go Nov 27) | new (Nov 27 2026) |
 | Downloads | Carry on unfinished downloads when Bob starts | off | ok (1.5.2) |
 | Style | Theme groups (Bob, Worlds and places, High contrast, From the MouseWurX website), your own theme (name, colours, font, corners, blueprint, outlined), avatars (133), Layout | Moondust (1.5.136; was Bob's Inn; Match system removed, old saved names migrate) | ok (1.5.2); 1.5.136 awaiting review |
 | Personality | What should Bob call you?; personality preset; sliders (humour, puns, side trips, mood, nerd references, talkative, manner…) | Factory Bob | ok, labels are plain |
@@ -437,6 +438,7 @@ Nothing renamed apart from "Address for the phone" → "Address" and the Animati
 | same | Pin messages (`pinMessages`) | off | new, awaiting review |
 | same | Guest chats (`guestChat`) | off | new, awaiting review |
 | same | Per-chat engine cache (`chatPlaces`), Saved chat places count, Clear them | on (Nov 24; off stays off) | new, awaiting review |
+| same | Quick follow-ups in long chats (`quickFollowUps`) | off | new, awaiting review (25 Nov: the cause of slow follow-ups with the engine cache off) |
 | same | Fade old messages (`fadeChat.on`), Fade after (`fadeChat.minutes`: number + minutes/hours/days, quick picks 5 min to 30 days), When they fade (`fadeChat.mode`: Hide them / Delete them for good), 🧹 Clear this chat | off, 1 hour, Hide them | new, awaiting review |
 | same | Amnesia mode (`amnesiaOffer`), Things he made while it was on (`amnesiaMade`: Keep them / Delete them too), Auto-off after (`amnesiaAutoOff`: Never, 1 hour, 4 hours, 1 day) | off, Keep them, Never | new, awaiting review |
 | Chat, top line (with fading on or something faded) | ⌛ N older messages faded, Show them / Hide them again, 🧹 Clear chat (asks first, Delete it for good unticked) | n/a | new, awaiting review |
