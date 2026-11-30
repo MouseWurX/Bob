@@ -25,7 +25,7 @@
     get(k, d) { try { const v = globalThis.BobLock ? globalThis.BobLock.get(k) : localStorage.getItem(`bob.${k}`); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { if (globalThis.BobLock) globalThis.BobLock.set(k, JSON.stringify(v)); else localStorage.setItem(`bob.${k}`, JSON.stringify(v)); } catch { /* full or blocked: carry on in memory */ } }
   };
-  const DEFAULTS = { mode: 'auto', phoneOn: false, phoneTools: false, phoneOnline: false, phoneHands: false, phoneShortcuts: '', voiceLog: false, voiceNames: null, voiceFormulas: '', voiceInputs: null, voiceFile: '', voiceStage: 0, voiceKeepListening: false, phoneModel: 'gemma4-e2b', freeWhenIdle: true, idleMinutes: 5, readAloud: false, mathView: false, userName: '', theme: 'moondust', effort: 'low', resume: false, redo: true, fade: { on: false, minutes: 60, mode: 'hide' }, promptMenu: false, textSize: 100, readableFont: false,
+  const DEFAULTS = { mode: 'auto', phoneOn: false, phoneTools: false, phoneOnline: false, phoneHands: false, phoneShortcuts: '', voiceLog: false, voiceNames: null, voiceFormulas: '', voiceInputs: null, voiceFile: '', voiceStage: 0, voiceKeepListening: false, phoneModel: 'gemma4-e2b', freeWhenIdle: true, idleMinutes: 5, readAloud: false, mathView: false, userName: '', theme: 'moondust', effort: 'low', resume: false, redo: true, fade: { on: false, minutes: 60, mode: 'hide' }, promptMenu: false, textSize: 100, readableFont: false, deskLayout: false,
     // Voice, phone and Bob-Net (items 133 to 142, 2026-11-11): every one off to start with.
     talkOver: false, wakeOn: false, netVoices: false, shareOn: false, widgetReminder: false, lowData: 'off', hfAgain: true, hfShort: false, readerSpeed: 1 };
   const settings = { ...DEFAULTS, ...store.get('settings', {}) };
@@ -77,6 +77,7 @@
       else if (m.event === 'said') onSaid(m);
       else if (m.event === 'ears') onEars(m);
       else if (m.event === 'share') takeShare();
+      else if (m.event === 'display') { display = { desktop: m.desktop === true, why: m.why || '' }; applyDesk(); }
       else if (m.event === 'hands' && m.type === 'stop') { if (current?.kind === 'phone') stopReply(); toast('You stopped Bob\'s hands.'); }
       else if (m.event === 'widget') takeWidget();
     },
@@ -1635,6 +1636,33 @@
   $('text-size')?.addEventListener('input', (e) => { $('text-size-now').textContent = `${e.target.value}%`; });
   $('text-size')?.addEventListener('change', (e) => { settings.textSize = Number(e.target.value); saveSettings(); applyReading(); });
   $('readable-font')?.addEventListener('change', (e) => { settings.readableFont = e.target.checked; saveSettings(); applyReading(); });
+
+  // ---------- 🖥 Desktop layout in desktop mode (off to start with) ----------
+  // Android says when the phone is on a big screen (Samsung DeX, desk mode, another display); with the switch on, the
+  // page takes a PC-like shape: panels beside the chat, a readable chat width, Enter sends, names on hover.
+  let display = { desktop: false, why: '' };
+  function applyDesk() {
+    const on = settings.deskLayout === true && display.desktop === true;
+    document.documentElement.classList.toggle('desk', on);
+    if ($('desk-layout')) $('desk-layout').checked = settings.deskLayout === true;
+    if ($('desk-now')) $('desk-now').textContent = display.desktop ? `Right now: ${display.why || 'desktop mode'}.` : 'Right now: phone screen.';
+    sidePanel();
+  }
+  // A panel open beside the chat makes room for itself (the chat moves over, it isn't covered).
+  function sidePanel() {
+    const open = document.documentElement.classList.contains('desk') && [...document.querySelectorAll('.panel:not(.hidden)')].some((p) => !L.deskFull(p.id));
+    document.documentElement.classList.toggle('side', open);
+  }
+  new MutationObserver(sidePanel).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  function readDisplay() { phone('display.state').then((d) => { if (d) { display = d; applyDesk(); } }).catch(() => {}); }
+  $('desk-layout')?.addEventListener('change', (e) => { settings.deskLayout = e.target.checked; saveSettings(); applyDesk(); });
+  // Names on hover (a phone has no hover, so buttons carry them as labels): only with the desktop layout on.
+  document.addEventListener('mouseover', (e) => {
+    if (!document.documentElement.classList.contains('desk')) return;
+    const t = e.target.closest?.('button[aria-label], [role="button"][aria-label]');
+    if (t && !t.title) t.title = t.getAttribute('aria-label');
+  });
+  applyDesk(); readDisplay();
   applyReading();
   $('resume').addEventListener('change', (e) => { settings.resume = e.target.checked; saveSettings(); });
   $('chat').addEventListener('scroll', drawToBottom, { passive: true });
@@ -2854,6 +2882,10 @@ ${chatOut}
   box.addEventListener('input', () => { box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight, 140)}px`; });
   box.addEventListener('input', drawPromptMenu); // saved prompts: the "/" menu
   box.addEventListener('click', () => { if (settings.promptMenu) drawPromptMenu(); });
+  // 🖥 Desktop layout: Enter sends, Shift+Enter is a new line (as on the PC). On a phone screen Enter stays a new line.
+  box.addEventListener('keydown', (e) => {
+    if (L.deskEnterSends(e, document.documentElement.classList.contains('desk'))) { e.preventDefault(); $('send').click(); }
+  });
   $('send').addEventListener('click', () => {
     if (current) return stopReply();
     const t = box.value; box.value = ''; box.style.height = 'auto'; blanksLeft = false; drawPromptMenu(); if (send(t) === false) box.value = t;

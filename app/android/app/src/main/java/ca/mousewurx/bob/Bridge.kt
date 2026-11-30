@@ -249,6 +249,8 @@ class Bridge(private val activity: MainActivity, private val web: WebView) {
                         val cm = activity.getSystemService(android.content.ClipboardManager::class.java)
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("Bob", o.getString("text"))); answer(id, true)
                     }
+                    // ---- 🖥 Desktop mode (Samsung DeX, desk mode, another display): the page's Desktop layout ----
+                    "display.state" -> answer(id, DeskMode.read(activity))
                     "device" -> answer(id, JSONObject().put("model", Build.MODEL).put("maker", Build.MANUFACTURER).put("android", Build.VERSION.RELEASE)
                         .put("version", activity.packageManager.getPackageInfo(activity.packageName, 0).versionName))
                     else -> fail(id, "unknown op")
@@ -490,6 +492,9 @@ class Bridge(private val activity: MainActivity, private val web: WebView) {
 
     // Hey Bob only listens while Bob's screen is showing: the ears stop when it goes, and the page starts them again.
     fun onBackground() { if (ears.mode == "wake") ears.stop(); inBackground = true; send(JSONObject().put("event", "app").put("visible", false)) }
+    /** The screen changed shape (DeX on or off, a monitor, a resized window): the page re-checks its layout. */
+    fun onDisplay() { send(DeskMode.read(activity).put("event", "display")) }
+
     fun onForeground() { inBackground = false; send(JSONObject().put("event", "app").put("visible", true)) }
 
     fun close() {

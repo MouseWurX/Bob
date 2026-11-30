@@ -159,6 +159,8 @@ final class Bridge: NSObject, AVSpeechSynthesizerDelegate, PHPickerViewControlle
             answer(id, await ShortcutRunner.shared.run(name: String(name.prefix(200)), input: String(str("input").prefix(4000))))
         case "hands.state": answer(id, ["kind": "shortcuts"])
         case "hands.end": answer(id, true)
+        // 🖥 Desktop layout: Bob for Android's (an iPad or iPhone never says it's in desktop mode).
+        case "display.state": answer(id, ["desktop": false, "why": ""])
         // Apple lets no app tap in or read another: Bob's hands are Bob for Android's.
         case "hands.allow", "hands.settings", "hands.apps", "hands.open", "hands.look", "hands.act": throw NetError("Apple doesn't let one app use another. On an iPhone, Bob runs your Shortcuts instead.")
         // Bob's documents and Look things up online (Let the phone brain use tools) are Bob for Android's for now.
