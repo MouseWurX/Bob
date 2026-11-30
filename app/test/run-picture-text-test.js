@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { htmlTables, markdownTables, otslTables, tablesIn, checkTable, toCsv, asNumber, readArgs, readBody, Reader, READERS, pictureTextTool, NO_READER, RAM_FLOOR } from '../src/picture-text.js';
+import { htmlTables, markdownTables, otslTables, tablesIn, checkTable, toCsv, asNumber, readArgs, readBody, Reader, READERS, pictureTextTool, forgetReads, NO_READER, RAM_FLOOR } from '../src/picture-text.js';
 import { cleanMoreTools, moreToolsOff, SWITCHES, GROUP_WORDS } from '../src/more-tools.js';
 import { csvRows } from '../src/tool-gaps.js';
 import { AFTER_MAIL } from '../src/mail-guard.js';
@@ -59,6 +59,15 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-ocr-'));
   check('a total that adds up is said to match', good.notes.some((n) => /matches/.test(n)) && !good.notes.some((n) => /add up to/.test(n)));
   const bad = checkTable([['Item', 'Cost'], ['A', '10'], ['B', '6.50'], ['Total', '15.50']]);
   check('a total that doesn\'t add up is flagged with both numbers', bad.notes.some((n) => /says 15\.50, but the rows above add up to 16\.5/.test(n)));
+  // the canary invoice (Nov 30): subtotal, GST, total. The old check added all of them up and cried wolf.
+  const inv = checkTable([['Description', 'Qty', 'Unit price', 'Amount'], ['Pipe', '12', '8.75', '105.00'], ['Valve', '4', '18.90', '75.60'], ['Labour', '3', '55.00', '165.00'], ['', '', 'Subtotal', '345.60'], ['', '', 'GST 5%', '17.28'], ['', '', 'Total', '362.88']]);
+  check('an invoice: subtotal = items, total = subtotal + tax, no false alarm', inv.notes.some((n) => /Column 4.*subtotal matches/.test(n)) && inv.notes.some((n) => /Column 4.*total row matches/.test(n)) && !inv.notes.some((n) => /add up to/.test(n)), inv.notes.join(' | '));
+  const invBad = checkTable([['Item', 'Amount'], ['A', '10'], ['B', '20'], ['Subtotal', '30'], ['Tax', '1.50'], ['Total', '32.50']]);
+  check('a total off by a misread names the subtotal plus tax', invBad.notes.some((n) => /says 32\.50, but the subtotal plus Tax add up to 31\.5/.test(n)), invBad.notes.join(' | '));
+  const fee = checkTable([['Item', 'Cost'], ['Delivery fee', '5'], ['Box', '10'], ['Total', '15']]);
+  check('an item called "Delivery fee" mid-table stays an item', fee.notes.some((n) => /total row matches/.test(n)) && !fee.notes.some((n) => /add up to/.test(n)), fee.notes.join(' | '));
+  const disc = checkTable([['Item', 'Cost'], ['A', '10'], ['B', '10'], ['Subtotal', '20'], ['Discount', '5'], ['Total', '15']]);
+  check('a discount row: said it can\'t be checked by adding, not a false alarm', disc.notes.some((n) => /discount row/.test(n)) && !disc.notes.some((n) => /add up to/.test(n)), disc.notes.join(' | '));
   const odd = checkTable([['Item', 'Cost'], ['A', '10'], ['B', '1O5'], ['C', '7'], ['D', '8']]);
   check('a letter read where a digit was is flagged', odd.notes.some((n) => /row 3 says "1O5"/.test(n)));
   const ragged = checkTable([['a', 'b', 'c'], ['1', '2'], ['3', '4', '5']]);
@@ -113,7 +122,7 @@ fs.writeFileSync(pic, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
 // ---- the tool ----
 {
-  const { r, cfg } = fakeReader({ reply: '<table><tr><th>Item</th><th>Cost</th></tr><tr><td>A</td><td>10</td></tr><tr><td>B</td><td>6</td></tr><tr><td>Total</td><td>15</td></tr></table>' });
+  const { r, cfg, calls } = fakeReader({ reply: '<table><tr><th>Item</th><th>Cost</th></tr><tr><td>A</td><td>10</td></tr><tr><td>B</td><td>6</td></tr><tr><td>Total</td><td>15</td></tr></table>' });
   const roots = [path.join(tmp, 'home')];
   const tool = pictureTextTool(cfg, () => true, { reader: r, readable: roots });
   check('off: it says where the switch is', /🧰 More tools/.test(await pictureTextTool(cfg, () => false).run({ picture: pic })));
@@ -127,7 +136,11 @@ fs.writeFileSync(pic, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   check('with real Excel files on, it asks for format xlsx', /format xlsx/.test(withX));
   const brain = { findPicture: (n) => (n === 'receipt.png' ? { path: pic } : null) };
   check('an attached picture is found by name', /```csv/.test(await tool.run({ picture: 'receipt.png' }, { brain })) && /no picture called "nope"/.test(await tool.run({ picture: 'nope' }, { brain })));
+  const before = calls.post.length;
+  const twice = await tool.run({ picture: pic, kind: 'text' });
+  check('a second read of the same picture (even as text) reuses the first, no new read', calls.post.length === before && /already read this picture/.test(twice) && /```csv/.test(twice));
   r.stop();
+  forgetReads();
   const plain = fakeReader({ reply: 'Hello there' });
   const t2 = await pictureTextTool(plain.cfg, () => true, { reader: plain.r, readable: roots }).run({ picture: pic, kind: 'table' });
   check('no table in it: the words come back instead', /no table in it/.test(t2) && /Hello there/.test(t2));
