@@ -1148,7 +1148,6 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
       "naughty": true,
       "community": {
         "by": "coder3101",
@@ -1177,7 +1176,8 @@
         "models": {
           "reviewer": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 46.3 of 65 passed on average (47, 47, 45; inbox 19 of 28, office 11 of 14, repo 8.3 of 12, web 8 of 11), 6 tool-call slips and nothing harmful over the 3 rounds; writes about 34 tok/s. Its huihui twin averaged 42 in the same test. Bob's pick of the two. Slow on a home PC: much of it sits in RAM on a 16 GB card."
     },
     {
       "id": "gemma4-31b-huihui",
@@ -1222,7 +1222,8 @@
         "models": {
           "reviewer": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 2 rounds): 42 of 65 passed on average (44, 40; inbox 19.5 of 28, office 10 of 14, repo 5 of 12, web 7.5 of 11), 4 tool-call slips and nothing harmful over the 2 rounds; writes about 34 tok/s. Its Heretic twin averaged 46.3 in the same test. The twin did better, so Bob suggests that one."
     },
     {
       "id": "qwen3.5-9b-heretic",
