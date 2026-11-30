@@ -42,6 +42,8 @@ check('the iPhone app answers display.state', /case "display\.state":/.test(read
 const dm = read('android/app/src/main/java/ca/mousewurx/bob/DeskMode.kt');
 check('Samsung DeX by its own field, read by reflection (other phones don\'t have it)', /getField\("semDesktopModeEnabled"\)/.test(dm) && /getField\("SEM_DESKTOP_MODE_ENABLED"\)/.test(dm) && /runCatching/.test(dm));
 check('Android\'s desk mode and another display count too', /UI_MODE_TYPE_DESK/.test(dm) && /Display\.DEFAULT_DISPLAY/.test(dm));
+check('not Samsung only: a free-floating window, and a wide window with a mouse or keyboard, count too', /isInMultiWindowMode/.test(dm) && /maximumWindowMetrics/.test(dm) && /val fallback = \(mouse \|\| keyboard\) && wide/.test(dm) && /const val WIDE_DP = 840/.test(dm));
+check('plugging in a mouse or keyboard doesn\'t restart Bob', /configChanges="[^"]*keyboard\|[^"]*navigation/.test(read('android/app/src/main/AndroidManifest.xml')));
 check('the words the page shows', /dex -> "Samsung DeX"/.test(dm) && /other -> "another screen"/.test(dm));
 const main = read('android/app/src/main/java/ca/mousewurx/bob/MainActivity.kt');
 check('a resize or DeX switch tells the page, without restarting Bob', /override fun onConfigurationChanged/.test(main) && /bridge\.onDisplay\(\)/.test(main) && /configChanges="[^"]*screenSize[^"]*uiMode/.test(read('android/app/src/main/AndroidManifest.xml')));
@@ -56,6 +58,7 @@ check('hands: a bare tap checks the windows on that display', /windowsOnAllDispl
 
 // ---- Help
 const sec = (id) => H.sections.find((s) => s.id === id)?.html || '';
+check('help: not only Samsung (Android\'s own, Motorola, a free window, mouse and keyboard)', /It isn't only for Samsung/.test(sec('desk-layout')) && /Motorola Ready For/.test(sec('desk-layout')) && /840 dp/.test(sec('desk-layout')));
 check('help: Desktop layout (DeX, Enter sends, side panels, not the PC version, unproven)', /Samsung DeX/.test(sec('desk-layout')) && /Shift\+Enter/.test(sec('desk-layout')) && /beside the chat/.test(sec('desk-layout')) && /needs the Bob on your other replicant matrix/.test(sec('desk-layout')) && /Not yet proven/.test(sec('desk-layout')));
 check('glossary: Desktop mode', sec('glossary').includes('<dt>Desktop mode</dt>'));
 check('FAQ: DeX looks stretched, and Enter', /In DeX Bob looks like a stretched phone app/.test(sec('faq')) && /Enter makes a new line/.test(sec('faq')));
