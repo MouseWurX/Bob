@@ -1275,7 +1275,10 @@
   let dl = null; // { file, have, bytes, state, text }
   let bench = {}; // file -> result line
   // ---------- 🏗 Rented brain on the phone (off until switched on) ----------
+  // Only the Android app has it (its page has these rows); the iPhone and web screens share this file and skip it.
   function drawRent() {
+    if (!$('rent-on')) return;
+    $('rent-box').classList.toggle('hidden', handsKind() !== 'android'); // Bob for Android only, for now
     const r = rentSet();
     $('rent-on').checked = r.on === true;
     const sel = $('rent-service');
@@ -1292,20 +1295,22 @@
     $('rent-why').textContent = r.on && !rentOn() ? `Not answering yet: ${rentWhy()}.` : '';
   }
   function saveRent(change) { settings.phoneRent = { ...rentSet(), ...change }; saveSettings(); drawRent(); drawWho(); }
-  $('rent-on').addEventListener('change', (e) => saveRent({ on: e.target.checked }));
-  $('rent-service').addEventListener('change', (e) => saveRent({ service: e.target.value }));
-  $('rent-model').addEventListener('change', (e) => saveRent({ model: String(e.target.value).trim().slice(0, 120) }));
-  $('rent-in').addEventListener('change', (e) => saveRent({ inPerM: Math.max(0, Number(e.target.value) || 0) }));
-  $('rent-out').addEventListener('change', (e) => saveRent({ outPerM: Math.max(0, Number(e.target.value) || 0) }));
-  $('rent-key-save').addEventListener('click', async () => {
-    const box = $('rent-key'); const key = box.value.trim(); box.value = ''; // the key goes to the locked store and leaves the page at once
-    if (!key) return toast('Paste the key first');
-    const ok = await phone('rent.key', { service: rentSet().service, key }).catch(() => false);
-    toast(ok ? 'Key saved and locked on this phone' : "Couldn't save that key");
-    await refreshPhone();
-  });
-  $('rent-forget').addEventListener('click', async () => { await phone('rent.forget', { service: rentSet().service }).catch(() => {}); toast('Key removed from this phone'); await refreshPhone(); });
-  $('rent-cap').addEventListener('change', async (e) => { try { rentStatus = await phone('rent.cap', { usd: Math.max(0, Number(e.target.value) || 0) }); } catch { /* not on a phone */ } drawRent(); drawWho(); });
+  if ($('rent-on')) {
+    $('rent-on').addEventListener('change', (e) => saveRent({ on: e.target.checked }));
+    $('rent-service').addEventListener('change', (e) => saveRent({ service: e.target.value }));
+    $('rent-model').addEventListener('change', (e) => saveRent({ model: String(e.target.value).trim().slice(0, 120) }));
+    $('rent-in').addEventListener('change', (e) => saveRent({ inPerM: Math.max(0, Number(e.target.value) || 0) }));
+    $('rent-out').addEventListener('change', (e) => saveRent({ outPerM: Math.max(0, Number(e.target.value) || 0) }));
+    $('rent-key-save').addEventListener('click', async () => {
+      const box = $('rent-key'); const key = box.value.trim(); box.value = ''; // the key goes to the locked store and leaves the page at once
+      if (!key) return toast('Paste the key first');
+      const ok = await phone('rent.key', { service: rentSet().service, key }).catch(() => false);
+      toast(ok ? 'Key saved and locked on this phone' : "Couldn't save that key");
+      await refreshPhone();
+    });
+    $('rent-forget').addEventListener('click', async () => { await phone('rent.forget', { service: rentSet().service }).catch(() => {}); toast('Key removed from this phone'); await refreshPhone(); });
+    $('rent-cap').addEventListener('change', async (e) => { try { rentStatus = await phone('rent.cap', { usd: Math.max(0, Number(e.target.value) || 0) }); } catch { /* not on a phone */ } drawRent(); drawWho(); });
+  }
 
   async function refreshPhone() {
     try { phoneStatus = await phone('brain.status'); } catch { /* not on a phone (tests) */ }
