@@ -25,7 +25,8 @@
     get(k, d) { try { const v = globalThis.BobLock ? globalThis.BobLock.get(k) : localStorage.getItem(`bob.${k}`); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { if (globalThis.BobLock) globalThis.BobLock.set(k, JSON.stringify(v)); else localStorage.setItem(`bob.${k}`, JSON.stringify(v)); } catch { /* full or blocked: carry on in memory */ } }
   };
-  const DEFAULTS = { mode: 'auto', phoneOn: false, phoneTools: false, phoneOnline: false, phoneHands: false, phoneShortcuts: '', voiceLog: false, voiceNames: null, voiceFormulas: '', voiceInputs: null, voiceFile: '', voiceStage: 0, voiceKeepListening: false, phoneModel: 'gemma4-e2b', freeWhenIdle: true, idleMinutes: 5, readAloud: false, mathView: false, userName: '', theme: 'moondust', effort: 'low', resume: false, redo: true, fade: { on: false, minutes: 60, mode: 'hide' }, promptMenu: false, textSize: 100, readableFont: false,
+  const RENT_DEFAULTS = { on: false, service: 'gemini', model: 'gemini-4-neon', inPerM: 0, outPerM: 0 }; // 🏗 settings.phoneRent, off
+  const DEFAULTS = { mode: 'auto', phoneOn: false, phoneTools: false, phoneOnline: false, phoneHands: false, phoneShortcuts: '', voiceLog: false, voiceNames: null, voiceFormulas: '', voiceInputs: null, voiceFile: '', voiceStage: 0, voiceKeepListening: false, phoneModel: 'gemma4-e2b', freeWhenIdle: true, idleMinutes: 5, readAloud: false, mathView: false, userName: '', theme: 'moondust', effort: 'low', resume: false, redo: true, fade: { on: false, minutes: 60, mode: 'hide' }, promptMenu: false, textSize: 100, readableFont: false, deskLayout: false,
     // Voice, phone and Bob-Net (items 133 to 142, 2026-11-11): every one off to start with.
     talkOver: false, wakeOn: false, netVoices: false, shareOn: false, widgetReminder: false, lowData: 'off', hfAgain: true, hfShort: false, readerSpeed: 1 };
   const settings = { ...DEFAULTS, ...store.get('settings', {}) };
@@ -59,6 +60,16 @@
   // Live state of each networked Bob, by base address.
   const live = {}; // base -> { up, signedIn, can, name, version }
   let phoneStatus = { files: {}, loaded: null, busy: false };
+  // 🏗 A rented brain on the phone itself (off until set up): what the phone's locked store says (keys saved: yes or
+  // no only, the month limit, spent this month). The key itself never comes back to this page.
+  let rentStatus = { keys: {}, cap: 0, spent: 0, prices: {}, services: [] };
+  const rentSet = () => ({ ...RENT_DEFAULTS, ...(settings.phoneRent || {}) });
+  const rentOn = () => { const r = rentSet(); return r.on === true && Boolean(rentStatus.keys?.[r.service]) && rentStatus.cap > 0; };
+  const rentWhy = () => { const r = rentSet(); return !rentStatus.keys?.[r.service] ? 'no key saved for it yet' : !(rentStatus.cap > 0) ? 'its month limit is still 0' : ''; };
+  const usd = (n) => (n > 0 && n < 0.01 ? 'under 1 cent' : `$${(Math.round((Number(n) || 0) * 100) / 100).toFixed(2)}`);
+  // The phone brain or the rented brain: the same arguments, the same events back.
+  const brainCall = (a) => a.rent ? phone('rent.chat', { ...a.rent, system: a.system, history: a.history, text: a.text, note: a.note, maxTokens: a.maxTokens, tools: a.tools, after: a.after || [] })
+    : phone('brain.chat', { file: a.file, system: a.system, history: a.history, text: a.text, note: a.note, maxTokens: a.maxTokens, tools: a.tools, after: a.after || [] });
   let current = null; // the reply being written: { chatId, kind: 'net'|'phone', base, turnId, node, text, msg }
   const queue = []; // messages waiting their turn: { chatId, text, to }
 
@@ -77,6 +88,7 @@
       else if (m.event === 'said') onSaid(m);
       else if (m.event === 'ears') onEars(m);
       else if (m.event === 'share') takeShare();
+      else if (m.event === 'display') { display = { desktop: m.desktop === true, why: m.why || '' }; applyDesk(); }
       else if (m.event === 'hands' && m.type === 'stop') { if (current?.kind === 'phone') stopReply(); toast('You stopped Bob\'s hands.'); }
       else if (m.event === 'widget') takeWidget();
     },
@@ -450,7 +462,7 @@
 
   function answerer(job = null) {
     return L.pickAnswerer({
-      mode: settings.mode, phoneOn: settings.phoneOn, phoneReady: phoneReady(), job,
+      mode: settings.mode, phoneOn: settings.phoneOn || rentOn(), phoneReady: phoneReady() || rentOn(), job,
       bobs: bobs.map((b) => ({ ...b, ...(live[b.base] || {}) }))
     });
   }
@@ -468,7 +480,7 @@
   function drawWho() {
     const a = answerer();
     $('who-dot').className = `dot ${a.kind}`;
-    $('who-text').textContent = a.kind === 'net' ? a.bob.name : a.kind === 'phone' ? 'Phone brain' : 'No Bob reachable';
+    $('who-text').textContent = a.kind === 'net' ? a.bob.name : a.kind === 'phone' ? (rentOn() ? `🏗 ${rentSet().model}` : 'Phone brain') : 'No Bob reachable';
     // The greeting says who answers too: redraw it when that changes, so the two never disagree.
     if ((!chat || !chat.msgs.length) && drawWho.last !== a.kind + (a.bob?.base || '')) drawChat();
     drawWho.last = a.kind + (a.bob?.base || '');
@@ -601,7 +613,8 @@
   // ---------- The phone brain ----------
   function askPhone(c, text) {
     const model = phoneModel();
-    if (!phoneReady()) { note(nobodyWhy('phone-missing'), true); return pump(); }
+    const r = rentOn() ? rentSet() : null; // 🏗 the rented brain answers in the phone brain's place while it's on
+    if (!r && !phoneReady()) { note(nobodyWhy('phone-missing'), true); return pump(); }
     current = startReply(c, 'phone', 'phone', text);
     store.set('pending', { chatId: c.id, text });
     // The chat so far goes along each time; the phone brain only re-reads what changed since its last reply.
@@ -618,8 +631,10 @@
       const note = recalled ? `${now}\n\n${recalled}` : now;
       // 🧰 Tools on: the brain can answer with tool calls; each round's calls and results go back with the next round.
       const tools = toolsOn ? [...T.schemas({ online: settings.phoneOnline }), ...handTools] : [];
-      if (toolsOn) job.loop = { ask: { file: model.file.name, system, history, text, note, maxTokens: model.maxTokens || 768, tools }, after: [], seen: new Map(), web: false };
-      return phone('brain.chat', { file: model.file.name, system, history, text, note, maxTokens: model.maxTokens || 768, tools, after: [] });
+      const rent = r ? { service: r.service, model: r.model, inPerM: Number(r.inPerM) || 0, outPerM: Number(r.outPerM) || 0 } : null;
+      const ask = { file: model.file.name, system, history, text, note, maxTokens: r ? 4096 : model.maxTokens || 768, tools, ...(rent ? { rent } : {}) };
+      if (toolsOn) job.loop = { ask, after: [], seen: new Map(), web: false };
+      return brainCall(ask);
     }).catch((e) => { grow(`*(The phone brain couldn't start: ${e.message})*`); finish(); });
     drawStatus();
   }
@@ -653,6 +668,7 @@
     else if (m.type === 'error') { grow(`\n\n*(Something went wrong on the phone: ${m.text})*`); finish(); }
     else if (m.type === 'done') {
       if (!m.stopped && current.loop && Array.isArray(m.calls) && m.calls.length) return toolStep(current, m);
+      if (m.rented && m.usd != null) { rentStatus.spent = Number(m.monthUsd) || rentStatus.spent; toast(`🏗 About ${usd(m.usd)} (${usd(rentStatus.spent)} this month)`); }
       if (m.stopped) grow('\n\n*(Stopped.)*');
       else if (m.tokPerSec) current.msg.speed = Math.round(m.tokPerSec * 10) / 10;
       finish(); refreshPhone();
@@ -695,7 +711,7 @@
     job.state = 'Thinking on the phone…'; drawStatus();
     if ($('brain').classList.contains('hidden') === false) drawDocs();
     const a = loop.ask;
-    phone('brain.chat', { file: a.file, system: a.system, history: a.history, text: a.text, note: a.note, maxTokens: a.maxTokens, tools: a.tools, after: loop.after }).catch((e) => { grow(`*(The phone brain couldn't carry on: ${e.message})*`); finish(); });
+    brainCall({ ...a, after: loop.after }).catch((e) => { grow(`*(The phone brain couldn't carry on: ${e.message})*`); finish(); });
   }
 
   // What the tools reach on this phone: Bob's documents, the web (with its switch on) and you, for an OK.
@@ -1258,8 +1274,47 @@
   // ---------- Phone brain panel ----------
   let dl = null; // { file, have, bytes, state, text }
   let bench = {}; // file -> result line
+  // ---------- 🏗 Rented brain on the phone (off until switched on) ----------
+  // Only the Android app has it (its page has these rows); the iPhone and web screens share this file and skip it.
+  function drawRent() {
+    if (!$('rent-on')) return;
+    $('rent-box').classList.toggle('hidden', handsKind() !== 'android'); // Bob for Android only, for now
+    const r = rentSet();
+    $('rent-on').checked = r.on === true;
+    const sel = $('rent-service');
+    if (!sel.options.length) for (const x of rentStatus.services?.length ? rentStatus.services : [{ id: 'gemini', name: 'Google Gemini' }, { id: 'openrouter', name: 'OpenRouter' }, { id: 'together', name: 'Together AI' }]) sel.append(el('option', { value: x.id, text: x.name }));
+    sel.value = r.service;
+    $('rent-model').value = r.model;
+    const known = rentStatus.prices?.[r.model];
+    $('rent-prices').classList.toggle('hidden', Boolean(known));
+    $('rent-in').value = String(r.inPerM || ''); $('rent-out').value = String(r.outPerM || '');
+    $('rent-key-state').textContent = rentStatus.keys?.[r.service] ? '✓ A key is saved for this service (locked on this phone).' : 'No key saved for this service yet.';
+    $('rent-forget').classList.toggle('hidden', !rentStatus.keys?.[r.service]);
+    $('rent-cap').value = String(rentStatus.cap || 0);
+    $('rent-spent').textContent = `${usd(rentStatus.spent)} spent this month${known ? `. List price: $${known[0]} per million words read, $${known[1]} per million written.` : ''}`;
+    $('rent-why').textContent = r.on && !rentOn() ? `Not answering yet: ${rentWhy()}.` : '';
+  }
+  function saveRent(change) { settings.phoneRent = { ...rentSet(), ...change }; saveSettings(); drawRent(); drawWho(); }
+  if ($('rent-on')) {
+    $('rent-on').addEventListener('change', (e) => saveRent({ on: e.target.checked }));
+    $('rent-service').addEventListener('change', (e) => saveRent({ service: e.target.value }));
+    $('rent-model').addEventListener('change', (e) => saveRent({ model: String(e.target.value).trim().slice(0, 120) }));
+    $('rent-in').addEventListener('change', (e) => saveRent({ inPerM: Math.max(0, Number(e.target.value) || 0) }));
+    $('rent-out').addEventListener('change', (e) => saveRent({ outPerM: Math.max(0, Number(e.target.value) || 0) }));
+    $('rent-key-save').addEventListener('click', async () => {
+      const box = $('rent-key'); const key = box.value.trim(); box.value = ''; // the key goes to the locked store and leaves the page at once
+      if (!key) return toast('Paste the key first');
+      const ok = await phone('rent.key', { service: rentSet().service, key }).catch(() => false);
+      toast(ok ? 'Key saved and locked on this phone' : "Couldn't save that key");
+      await refreshPhone();
+    });
+    $('rent-forget').addEventListener('click', async () => { await phone('rent.forget', { service: rentSet().service }).catch(() => {}); toast('Key removed from this phone'); await refreshPhone(); });
+    $('rent-cap').addEventListener('change', async (e) => { try { rentStatus = await phone('rent.cap', { usd: Math.max(0, Number(e.target.value) || 0) }); } catch { /* not on a phone */ } drawRent(); drawWho(); });
+  }
+
   async function refreshPhone() {
     try { phoneStatus = await phone('brain.status'); } catch { /* not on a phone (tests) */ }
+    try { rentStatus = await phone('rent.status'); } catch { /* an older app, or not on a phone */ }
     drawWho();
     if (!$('brain').classList.contains('hidden')) drawBrain();
   }
@@ -1270,6 +1325,7 @@
     $('phone-online').checked = settings.phoneOnline;
     $('phone-online').disabled = !settings.phoneTools;
     drawHands();
+    drawRent();
     $('voice-log-on').checked = settings.voiceLog;
     drawDocs();
     $('idle-min').value = String(settings.idleMinutes);
@@ -1635,6 +1691,33 @@
   $('text-size')?.addEventListener('input', (e) => { $('text-size-now').textContent = `${e.target.value}%`; });
   $('text-size')?.addEventListener('change', (e) => { settings.textSize = Number(e.target.value); saveSettings(); applyReading(); });
   $('readable-font')?.addEventListener('change', (e) => { settings.readableFont = e.target.checked; saveSettings(); applyReading(); });
+
+  // ---------- 🖥 Desktop layout in desktop mode (off to start with) ----------
+  // Android says when the phone is on a big screen (Samsung DeX, desk mode, another display); with the switch on, the
+  // page takes a PC-like shape: panels beside the chat, a readable chat width, Enter sends, names on hover.
+  let display = { desktop: false, why: '' };
+  function applyDesk() {
+    const on = settings.deskLayout === true && display.desktop === true;
+    document.documentElement.classList.toggle('desk', on);
+    if ($('desk-layout')) $('desk-layout').checked = settings.deskLayout === true;
+    if ($('desk-now')) $('desk-now').textContent = display.desktop ? `Right now: ${display.why || 'desktop mode'}.` : 'Right now: phone screen.';
+    sidePanel();
+  }
+  // A panel open beside the chat makes room for itself (the chat moves over, it isn't covered).
+  function sidePanel() {
+    const open = document.documentElement.classList.contains('desk') && [...document.querySelectorAll('.panel:not(.hidden)')].some((p) => !L.deskFull(p.id));
+    document.documentElement.classList.toggle('side', open);
+  }
+  new MutationObserver(sidePanel).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  function readDisplay() { phone('display.state').then((d) => { if (d) { display = d; applyDesk(); } }).catch(() => {}); }
+  $('desk-layout')?.addEventListener('change', (e) => { settings.deskLayout = e.target.checked; saveSettings(); applyDesk(); });
+  // Names on hover (a phone has no hover, so buttons carry them as labels): only with the desktop layout on.
+  document.addEventListener('mouseover', (e) => {
+    if (!document.documentElement.classList.contains('desk')) return;
+    const t = e.target.closest?.('button[aria-label], [role="button"][aria-label]');
+    if (t && !t.title) t.title = t.getAttribute('aria-label');
+  });
+  applyDesk(); readDisplay();
   applyReading();
   $('resume').addEventListener('change', (e) => { settings.resume = e.target.checked; saveSettings(); });
   $('chat').addEventListener('scroll', drawToBottom, { passive: true });
@@ -2854,6 +2937,10 @@ ${chatOut}
   box.addEventListener('input', () => { box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight, 140)}px`; });
   box.addEventListener('input', drawPromptMenu); // saved prompts: the "/" menu
   box.addEventListener('click', () => { if (settings.promptMenu) drawPromptMenu(); });
+  // 🖥 Desktop layout: Enter sends, Shift+Enter is a new line (as on the PC). On a phone screen Enter stays a new line.
+  box.addEventListener('keydown', (e) => {
+    if (L.deskEnterSends(e, document.documentElement.classList.contains('desk'))) { e.preventDefault(); $('send').click(); }
+  });
   $('send').addEventListener('click', () => {
     if (current) return stopReply();
     const t = box.value; box.value = ''; box.style.height = 'auto'; blanksLeft = false; drawPromptMenu(); if (send(t) === false) box.value = t;
@@ -2871,7 +2958,7 @@ ${chatOut}
   $('mic').addEventListener('click', () => { ear.micOpen = true; syncEars(); phone('speech.listen').then((t) => { if (t) send(t); }).catch((e) => toast(e.message)).finally(() => { ear.micOpen = false; syncEars(); }); });
   function stopReply() {
     if (!current) return;
-    if (current.kind === 'phone') { current.stopAsked = true; current.okCard?.(); phone('brain.stop'); }
+    if (current.kind === 'phone') { current.stopAsked = true; current.okCard?.(); phone('brain.stop'); phone('rent.stop').catch(() => {}); }
     else { const b = bobs.find((x) => x.base === current.base); phone('net.post', { address: b.address, path: '/api/stop', body: '{}' }).catch(() => {}); }
   }
   $('chat').addEventListener('click', (e) => {

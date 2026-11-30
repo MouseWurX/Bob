@@ -27,7 +27,15 @@ const NOTES = {
   charts: 'Bob draws a chart from a CSV or a table.',
   spellCheck: 'Spelling and simple grammar, checked offline. He lists slips; he only fixes them if you ask.',
   meetingNotes: 'A meeting recording becomes notes, with who said what (a best guess from voices).',
-  compareFiles: 'Bob compares two files and says what changed, in words.'
+  compareFiles: 'Bob compares two files and says what changed, in words.',
+  forgetMemory: 'Say "forget my budget" and Bob takes that one line out of his memory. If several lines match, he asks which. A copy of the line is kept.',
+  makeFolders: 'Bob makes new folders in the folders you ticked for the Files Hand. Needs the Files Hand on.',
+  readOnlyFiles: 'Bob makes a file read-only, or changeable again. Undo puts it back. Needs the Files Hand on.',
+  printFiles: 'Bob sends a file to your default printer, on a card you press first. Printing can\'t be undone. Windows, Mac and Linux.',
+  realXlsx: 'Spreadsheets Bob saves can be real Excel files (.xlsx), and go where you ask, like your Desktop.',
+  pictureFromFile: 'Bob can paint from a picture in your folders by its full path, not only from his shelf.',
+  honestNothing: 'If a tool found nothing, Bob can\'t say "it\'s gone". And he can\'t say a card is under the chat when none was shown. A note shows under the answer.',
+  ownHelpFiles: 'When you point Bob at your own help, guide or settings file, he reads that file instead of his own Help.'
 };
 
 export function moreToolsHtml() {
@@ -82,6 +90,9 @@ export async function mountMoreTools(box) {
       ${byKey('meetingNotes')}
       <div class="row"><span class="muted">${v.ffmpegHere ? '✓ FFmpeg is here.' : 'Needs FFmpeg (Settings, Get models).'} ${v.hearingHere ? '✓ Bob can hear.' : 'Needs a hearing model (Settings, Voice).'}</span></div>
       ${byKey('compareFiles')}
+      <h4 class="ssub">Gap fixes</h4>
+      <p class="muted">Fixes for jobs Bob got wrong in testing. Each one is off until a test shows it helps.</p>
+      ${['forgetMemory', 'makeFolders', 'readOnlyFiles', 'printFiles', 'realXlsx', 'pictureFromFile', 'honestNothing', 'ownHelpFiles'].map(byKey).join('')}
       <p class="muted" role="status" aria-live="polite">${esc(msg)}</p>`;
   };
   const act = async (data, done = '') => {

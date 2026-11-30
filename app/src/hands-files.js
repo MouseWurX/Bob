@@ -13,9 +13,14 @@ import { recycle, forgetTrashInfo } from './recycle.js';
 import { collect, writeZip, unzip, readZipList } from './zip.js';
 import { handsSettings, readOnlyRoots, limitOn } from './hands-settings.js';
 import { fileSize } from './util.js';
+import { execFileSync } from 'node:child_process';
+import { gapOn, printCommand } from './tool-gaps.js'; // Nov 30 gap fixes: make_folder, read_only, writable, print (each off)
 
 const MAX_ROWS = 500;
 const ACTIONS = ['move', 'copy', 'rename', 'tidy', 'zip', 'unzip', 'recycle', 'delete'];
+// The gap fixes' actions, each only while its switch is on (Settings, How Bob works, 🧰 More tools).
+export const GAP_ACTIONS = { make_folder: 'makeFolders', read_only: 'readOnlyFiles', writable: 'readOnlyFiles', print: 'printFiles' };
+export const fileActions = (cfg) => [...ACTIONS, ...Object.keys(GAP_ACTIONS).filter((a) => gapOn(cfg, GAP_ACTIONS[a]))];
 
 // Where tidy sorts things. Anything else stays where it is.
 export const KINDS = {
@@ -104,7 +109,8 @@ export function freeName(p) {
 // Returns { action, label, rows: [{ id, op, from, to, note, blocked }] }.
 export function planFiles(cfg, args = {}) {
   const action = String(args.action || '');
-  if (!ACTIONS.includes(action)) throw new Error(`Unknown file action. Use one of: ${ACTIONS.join(', ')}.`);
+  if (GAP_ACTIONS[action] && !gapOn(cfg, GAP_ACTIONS[action])) throw new Error(`That's off: "${action}" needs its switch in Settings, How Bob works, 🧰 More tools. Nothing was done; say so in one line. Never use another file action to fake it.`);
+  if (!fileActions(cfg).includes(action)) throw new Error(`Unknown file action. Use one of: ${fileActions(cfg).join(', ')}.`);
   const rows = [];
   const row = (r) => { if (rows.length >= MAX_ROWS) throw new Error(`That is more than ${MAX_ROWS} files in one go. Please split it up.`); rows.push({ id: String(rows.length + 1), note: '', blocked: '', ...r }); };
   const taken = new Set(); // targets already used by earlier rows in this plan
@@ -204,6 +210,41 @@ export function planFiles(cfg, args = {}) {
     return { action, label: `Unzip ${path.basename(zipFile)} into ${to}`, rows };
   }
 
+  // Nov 30 gap fixes (tool-gaps.js). A new folder, one item per path.
+  if (action === 'make_folder') {
+    const dirs = listArg(args.paths).concat(listArg(args.to)).filter((d, i, a) => a.indexOf(d) === i);
+    if (!dirs.length) throw new Error('Which folder? Give its full path.');
+    for (const d of dirs) {
+      const dir = guardPath(cfg, d, { mustExist: false, what: 'That folder' });
+      if (BAD_NAME.test(path.basename(dir))) { row({ op: 'mkdir', from: dir, to: dir, blocked: 'That isn\'t a name Windows allows.' }); continue; }
+      row({ op: 'mkdir', from: dir, to: dir, note: 'new folder', blocked: fs.existsSync(dir) ? (isDir(dir) ? 'That folder is already there.' : 'A file with that name is already there.') : target(dir) });
+    }
+    return { action, label: `Make ${dirs.length === 1 ? `the folder ${say(path.resolve(dirs[0]))}` : `${dirs.length} folders`}`, rows };
+  }
+
+  // Read-only on or off, files only. Undo puts the old setting back.
+  if (action === 'read_only' || action === 'writable') {
+    const from = listArg(args.paths);
+    if (!from.length) throw new Error('Which files? Give their full paths.');
+    for (const f of from) {
+      const src = guardPath(cfg, f);
+      row({ op: 'mode', from: src, to: action === 'read_only' ? 'Read-only' : 'Can be changed', ro: action === 'read_only', blocked: isDir(src) ? 'Only files, not folders.' : '' });
+    }
+    return { action, label: `Make ${from.length} file${from.length === 1 ? '' : 's'} ${action === 'read_only' ? 'read-only' : 'changeable again'}`, rows };
+  }
+
+  // Print on the default printer. Can't be undone.
+  if (action === 'print') {
+    const from = listArg(args.paths);
+    if (!from.length) throw new Error('Which files? Give their full paths.');
+    if (!printCommand('x', args.platform || process.platform)) throw new Error('Printing isn\'t here on this system. Nothing was printed; say so.');
+    for (const f of from) {
+      const src = guardPath(cfg, f);
+      row({ op: 'print', from: src, to: 'Default printer', note: isDir(src) ? '' : mb(sizeOf(src)), blocked: isDir(src) ? 'Only files, not folders.' : '' });
+    }
+    return { action, label: `Print ${from.length} file${from.length === 1 ? '' : 's'} on the default printer (this can't be undone)`, rows };
+  }
+
   // delete for good: only when the user switched off the "Recycle Bin only" hard limit.
   if (action === 'delete') {
     if (limitOn(cfg, 'recycleOnly')) throw new Error('Deleting for good is off ("Recycle Bin only" is on in Settings, Hands). Use recycle instead: it goes to the Recycle Bin.');
@@ -234,7 +275,7 @@ const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 
 export function planCard(plan) {
   const ok = plan.rows.filter((r) => !r.blocked).length;
   return {
-    text: `${plan.label}${plan.rows.length > 1 ? ` (${ok} of ${plan.rows.length} can go)` : ''}. ${plan.action === 'delete' ? 'This skips the Recycle Bin and can\'t be undone.' : 'Nothing is overwritten, and you can undo it.'}`,
+    text: `${plan.label}${plan.rows.length > 1 ? ` (${ok} of ${plan.rows.length} can go)` : ''}. ${plan.action === 'delete' ? 'This skips the Recycle Bin and can\'t be undone.' : plan.action === 'print' ? 'Printing can\'t be undone.' : 'Nothing is overwritten, and you can undo it.'}`,
     plan: plan.rows.map(({ id, op, from, to, note, blocked }) => ({ id, op, from, to, note, blocked }))
   };
 }
@@ -266,7 +307,21 @@ export function applyFiles(cfg, plan, picked = null) {
   for (const r of plan.rows) {
     if (r.blocked || (want && !want.has(r.id))) continue;
     try {
-      if (r.op === 'zip') {
+      if (r.op === 'mkdir') {
+        const dir = guardPath(cfg, r.to, { mustExist: false });
+        if (fs.existsSync(dir)) throw new Error('Something with that name is there now.');
+        mkdirs(dir);
+      } else if (r.op === 'mode') {
+        const src = guardPath(cfg, r.from);
+        const was = fs.statSync(src).mode & 0o777;
+        fs.chmodSync(src, r.ro ? was & ~0o222 : was | 0o200); // on Windows this is the file's read-only box
+        job.steps.push({ op: 'mode', path: src, was });
+      } else if (r.op === 'print') {
+        const src = guardPath(cfg, r.from);
+        const c = printCommand(src, plan.platform || process.platform);
+        if (!c) throw new Error('Printing isn\'t here on this system.');
+        (plan.printer || ((x) => execFileSync(x.cmd, x.args, { env: { ...process.env, ...x.env }, timeout: 60_000, windowsHide: true, stdio: 'ignore' })))(c);
+      } else if (r.op === 'zip') {
         guardPath(cfg, r.to, { mustExist: false });
         if (fs.existsSync(r.to)) throw new Error('Something with that name is there now.');
         const srcs = (r.sources || [r.from]).map((s) => guardPath(cfg, s));
@@ -370,6 +425,9 @@ export function undoJob(cfg, id) {
         else manual.push(s.from);
       } else if (s.op === 'deleted') {
         failed.push(`${s.from} was deleted for good, so it can't come back.`);
+      } else if (s.op === 'mode') {
+        fs.chmodSync(s.path, s.was);
+        done.push(`Read-only setting put back: ${s.path}`);
       }
     } catch (e) { failed.push(e.message); }
   }
@@ -391,6 +449,8 @@ export function undoPreview(job) {
     } else if (s.op === 'create') rows.push(fs.existsSync(s.path) ? { line: `To the Recycle Bin: ${s.path}` } : { line: `Already gone: ${s.path}` });
     else if (s.op === 'recycle') rows.push(s.trashedTo && fs.existsSync(s.trashedTo) && !fs.existsSync(s.from) ? { line: `Put back: ${s.from}` } : { line: `${s.from}: restore it from the Recycle Bin yourself`, cant: true });
     else if (s.op === 'deleted') rows.push({ line: `${s.from} was deleted for good`, cant: true });
+    else if (s.op === 'mode') rows.push(fs.existsSync(s.path) ? { line: `Put the read-only setting back: ${s.path}` } : { line: `${s.path} isn't there any more`, cant: true });
+    else if (s.op === 'mkdir') rows.push({ line: `Remove the new folder if it's still empty: ${s.path}` });
   }
   return rows;
 }

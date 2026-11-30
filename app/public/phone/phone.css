@@ -368,3 +368,18 @@ input[type="range"] { width: 100%; min-height: 44px; }
 .fade-pick input[type="number"] { width: 80px; }
 .fade-modes { border: 0; padding: 0; margin: 6px 0; }
 .fade-modes label { display: block; margin: 6px 0; }
+
+/* 🖥 Desktop layout in desktop mode (Settings, off to start with; html.desk only when Android says the phone is on a
+   big screen). Panels open beside the chat like on a PC; the chat and message box keep a readable width. */
+html.desk { --side: min(460px, 42vw); }
+html.desk #chat { padding-inline: max(12px, calc((100% - 900px) / 2)); }
+html.desk footer { padding-inline: max(12px, calc((100% - 900px) / 2)); }
+html.desk.side body { padding-right: var(--side); }
+html.desk .panel:not(#journey):not(#adventure):not(#games):not(#handsfree) { left: auto; width: var(--side); border-left: 1px solid var(--line); box-shadow: -6px 0 20px rgb(0 0 0 / .25); }
+html.desk button:hover:not(:disabled) { filter: brightness(1.12); }
+html.desk .msg { max-width: 80%; }
+
+/* 🏗 Rented brain on the phone: its rows in the Phone brain panel */
+.rent-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.rent-row label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 140px; }
+.rent-row input, .rent-row select { width: 100%; }
