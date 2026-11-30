@@ -27,10 +27,11 @@ const WORK_GROUPS = {
     tools: ['make_diagram'],
     words: /\b(flow ?charts?|diagrams?|mind ?maps?|org(?:ani[sz]ation(?:al)?)? charts?|family trees?|decision trees?|process (?:map|chart)s?|gantt|timelines?|pie charts?|bar charts?|swim ?lanes?|wireframes?|boxes and arrows|map (?:it |this |that |them )?out|lay (?:it |this |that )?out visually|chart (?:out|how)|(?:draw|sketch|show) (?:me )?(?:how|the steps|the process|the flow)|visual(?:ly)? (?:show|map|lay)|mermaid|uml|er diagram|sequence)\b/i
   },
-  documents: {
+  documents: { // Nov 30: coding asks ("debug ...", "fix the bug", "solution.gd", "GDScript") bring these in too: Bob 1.5.244 offered no
+    // way to change a file for "Can you debug src/main.rs?", so a brain had to ask for its tools first (core-mix gather dry run)
     what: 'write or edit files, save spreadsheets, search inside files and documents, map a codebase, see what changed (git)',
     tools: ['write_file', 'edit_file', 'save_spreadsheet', 'search_files', 'find_in_documents', 'code_map', 'git_look'],
-    words: /\b(save|write|edit|git|commits?|diffs?|what (?:i |we )?changed|uncommitted|documents?|txt|csv|xlsx|spreadsheet|excel|pdfs?|word (?:doc|file)s?|search (?:my|the|in|for)|find (?:in|where|the (?:file|doc|document|pdf))|grep|jot|text file|notes? file|(?:in|through) my (?:files|documents|docs|folders)|where did I (?:mention|write|put|say|save)|which (?:file|document|doc|pdf))\b/i
+    words: /\b(save|write|edit|git|commits?|diffs?|what (?:i |we )?changed|uncommitted|documents?|txt|csv|xlsx|spreadsheet|excel|pdfs?|word (?:doc|file)s?|search (?:my|the|in|for)|find (?:in|where|the (?:file|doc|document|pdf))|grep|jot|text file|notes? file|(?:in|through) my (?:files|documents|docs|folders)|where did I (?:mention|write|put|say|save)|which (?:file|document|doc|pdf)|debug\w*|bugs?|bugfix\w*|gdscript|refactor\w*|fix (?:the |this |that |my |a |its? )?(?:code|bug|tests?|script|function|build|crash)|rename|(?:tests?|build|checks?) (?:\w+ )?fail\w*|fail\w* (?:tests?|checks?)|my [\w.-]+ (?:project|repo|repository|codebase)|[\w/\\-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|rs|gd|tscn|go|java|kt|cs|cpp|cc|c|h|hpp|rb|php|lua|sh|ps1|toml|ya?ml))\b/i
   },
   parts3d: { // "3D parts" (parts3d.js): only while it's on (offTools hides it otherwise)
     what: 'make exact 3D parts (STL files for a 3D printer) from an OpenSCAD recipe: brackets, boxes, lids, spacers, replacement parts; and turn a picture into a textured 3D model (GLB): figurines, characters, props',

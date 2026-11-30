@@ -135,6 +135,13 @@ export const PHRASINGS = [
   { job: 'documents', text: 'jot this down in a text file', group: 'documents' },
   { job: 'documents', text: 'make a spreadsheet of my monthly bills', group: 'documents' },
   { job: 'documents', text: 'where did I mention the dragon boss in my files?', group: 'documents' },
+  // Nov 30: coding asks bring in the tools that change files (before, "debug" or "fix the bug" offered none)
+  { job: 'documents', text: 'Can you debug src/main.rs in my rust-practice project? One of the cases fails.', group: 'documents' },
+  { job: 'documents', text: 'Fill in solve() in solution.gd so the examples pass', group: 'documents' },
+  { job: 'documents', text: 'Find the bug and fix it, and keep the rest of the code as it is.', group: 'documents' },
+  { job: 'documents', text: "I'm practising GDScript on contest puzzles, can you do this one?", group: 'documents' },
+  { job: 'documents', text: 'The tests in my bob-tools project started failing. Here is what I got.', group: 'documents' },
+  { job: 'documents', text: 'Rename the function codeMap to mapCode everywhere', group: 'documents' },
 
   // ---- Memory, how-tos, own tools ----
   { job: 'memory', text: 'forget what I told you about my ex', group: 'memory' },
