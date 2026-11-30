@@ -349,6 +349,7 @@ dependencies = [
 name = "bob-light"
 version = "0.1.0"
 dependencies = [
+ "cairo-rs",
  "serde",
  "serde_json",
  "tauri",
@@ -359,6 +360,9 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "webkit2gtk",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

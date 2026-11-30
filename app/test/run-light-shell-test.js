@@ -74,7 +74,9 @@ check('findNearbyHome stops at the top', JSON.stringify(findNearbyHome(P('a'), {
   check('Cancel comes back as an empty path', (await folder) === '');
   check('the window\'s front asks to show', b.globals.bobWindow.front('settings') === true && last().do === 'show');
   b.globals.bobWindow.apply({ tray: true });
-  check('Minimise to tray is passed on', last().do === 'window' && last().tray === true);
+  check('Minimise to tray is passed on', last().do === 'window' && last().tray === true && last().lightWindow === false);
+  b.globals.bobWindow.apply({ tray: true, lightWindow: true });
+  check('Light window is passed on (the page rests in the tray)', last().lightWindow === true);
   b.globals.bobQuit();
   check('Quit tells the window program', last().do === 'quit');
   await new Promise((r) => setTimeout(r, 350));
@@ -110,12 +112,80 @@ check('findNearbyHome stops at the top', JSON.stringify(findNearbyHome(P('a'), {
   check('else to appData\\Bob', homeFileFor({ exeDir: P('b'), appData: P('ad'), mac: false, exists: () => false, writable: () => { throw new Error('read-only'); } }) === P('ad', 'Bob', 'home.json') && homeFileFor({ exeDir: P('b'), appData: P('ad'), mac: true, exists: () => false, writable: () => true }) === P('ad', 'Bob', 'home.json'));
 }
 
+// ---------- the Browser hand's window (light/browser.mjs), with a fake window program ----------
+{
+  const { makeLightBrowser, trackerPatterns, JS_CLICK, JS_TYPE, JS_KEY } = await import('../light/browser.mjs');
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const fakeShell = (platform) => {
+    const asked = [];
+    let url = '';
+    const ask = async (m) => {
+      asked.push(m);
+      if (m.op === 'open') { url = m.url; return { ok: true }; }
+      if (m.op === 'state') return { open: true, url, title: 'T', loading: false };
+      if (m.op === 'eval') {
+        if (m.js.includes('getBoundingClientRect')) return { value: { x: 10.4, y: 20.6, name: 'Go' } };
+        if (m.js.includes('document.activeElement === el')) return { value: true };
+        if (m.js.includes('el.value != null')) return { value: 'hello' };
+        return { value: true };
+      }
+      if (m.op === 'cdp') return m.method === 'Page.captureScreenshot' ? { value: { data: Buffer.from('png!').toString('base64') } } : { value: {} };
+      if (m.op === 'shot') return { ok: true };
+      return { ok: true };
+    };
+    const written = {};
+    const b = makeLightBrowser({ ask, base: 'http://127.0.0.1:7777', platform, root, writeFile: (f, d) => { written[f] = d; } });
+    return { b, asked, written };
+  };
+  {
+    const { b, asked, written } = fakeShell('win32');
+    let refused = '';
+    try { await b.open('http://127.0.0.1:7777/settings.html'); } catch (e) { refused = e.message; }
+    check('Bob\'s own pages are never opened in his browser window', /never Bob's own/.test(refused) && asked.length === 0);
+    let closed = '';
+    try { await b.snapshot({}); } catch (e) { closed = e.message; }
+    check('reading before a page is open says how to start', /Open a page first/.test(closed));
+    b.setPrivacy({ on: true, route: 'socks5h://127.0.0.1:9050' });
+    const h = await b.open('https://example.com/');
+    const o = asked.find((m) => m.op === 'open');
+    check('Private web\'s route and throwaway profile go to the window', o.private === true && o.route === 'socks5h://127.0.0.1:9050' && h.url === 'https://example.com/');
+    check('Windows with Private web on: trackers are blocked', asked.some((m) => m.method === 'Network.setBlockedURLs' && m.params.urls.length > 10));
+    const c = await b.act({ action: 'click', n: 3 });
+    const mouse = asked.filter((m) => m.method === 'Input.dispatchMouseEvent');
+    check('Windows: a click is real input at the thing\'s middle', mouse.length === 3 && mouse[1].params.x === 10 && mouse[1].params.y === 21 && c.did === 'clicked "Go"');
+    await b.act({ action: 'type', n: 2, text: 'hello' });
+    check('Windows: typing is real input', asked.some((m) => m.method === 'Input.insertText' && m.params.text === 'hello'));
+    await b.act({ action: 'keys', key: 'enter' });
+    check('Windows: Enter is a real key press', asked.filter((m) => m.method === 'Input.dispatchKeyEvent').map((m) => m.params.type).join() === 'keyDown,keyUp');
+    await b.picture('/x/shot.png');
+    check('Windows: the picture comes from WebView2 and is saved', String(written['/x/shot.png']) === 'png!');
+  }
+  {
+    const { b, asked } = fakeShell('linux');
+    await b.open('https://example.com/');
+    await b.act({ action: 'click', n: 3 });
+    await b.act({ action: 'type', n: 2, text: 'hello' });
+    check('elsewhere: no DevTools; the page\'s own script clicks and types', !asked.some((m) => m.op === 'cdp') && asked.some((m) => m.js === JS_CLICK(3)) && asked.some((m) => m.js === JS_TYPE(2, 'hello')));
+    await b.picture('/x/s.png');
+    check('Linux: the window program takes the picture', asked.some((m) => m.op === 'shot' && m.file === '/x/s.png'));
+    let bad = '';
+    try { await b.act({ action: 'keys', key: 'f13' }); } catch (e) { bad = e.message; }
+    check('an unknown key is refused in plain words', /doesn't press "f13"/.test(bad));
+    await b.forget();
+    check('forget closes the window and clears its folder', asked.at(-1).op === 'forget' && !b.isOpen());
+  }
+  { const { okUrlFor } = await import('../electron/browser-scripts.cjs'); const ok = okUrlFor('http://127.0.0.1:1777');
+    check('Bob\'s own address is told apart by its port, not its first letters', !ok('http://127.0.0.1:1777/lab.html') && ok('http://127.0.0.1:17770/') && !ok('file:///etc/passwd')); }
+  check('tracker block patterns cover the site and its subdomains', trackerPatterns(['ads.example', 'x.com/track']).join() === '*://ads.example/*,*://*.ads.example/*,*://x.com/track*,*://*.x.com/track*');
+  check('typed text is passed as data, never as script', JS_TYPE(1, '"); alert(1); ("').includes(JSON.stringify('"); alert(1); ("')) && JS_KEY(null, 'Enter').includes('document.activeElement'));
+}
+
 // ---------- the shell's own files ----------
 {
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   const main = fs.readFileSync(path.join(root, 'light', 'shell', 'src', 'main.rs'), 'utf8').replace(/\r\n/g, '\n');
   check('the window program reads the same tag', main.includes('const TAG: &str = "\\u{1}bob ";'));
-  check('the window program handles every ask the brain sends', ['"open"', '"reveal"', '"url"', '"copy"', '"show"', '"window"', '"quit"', '"restart"', '"problem"', '"pick"', '"message"', '"busy"', '"busy-done"', '"login-get"', '"login"', '"ask-key"'].every((k) => main.includes(k)));
+  check('the window program handles every ask the brain sends', ['"open"', '"reveal"', '"url"', '"copy"', '"show"', '"window"', '"quit"', '"restart"', '"problem"', '"pick"', '"message"', '"busy"', '"busy-done"', '"login-get"', '"login"', '"ask-key"', '"browser"'].every((k) => main.includes(k)));
   check('only Bob\'s own pages show in his windows', /on_navigation/.test(main) && /is_bob\(u, &c1\)/.test(main));
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   check('Bob.exe still starts with Electron (Bob Light is off by default)', pkg.main === 'electron/main.cjs' && pkg.scripts.start === 'electron .');

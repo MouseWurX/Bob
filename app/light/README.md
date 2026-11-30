@@ -39,7 +39,7 @@ bob-light(.exe)  Tauri window, tray, file picker, single instance          light
 | bobQuit, bobShow, bobHome.restart                | Same names, sent to the window program                            |
 | First run: "Where should Bob keep his things?"   | Same question and checks (electron/home-setup.cjs, shared)         |
 | Move Bob's things (bobHome.move)                  | Same: noted in home.json, done at the next start (shared code)     |
-| Browser hand (bobBrowser, its own Chromium)      | Not yet: needs a second web view or Playwright                    |
+| Browser hand (bobBrowser, its own Chromium)      | A second web view (light/browser.mjs, shell/src/browser.rs): own profile folder, Private web's route as its proxy; Windows clicks/types through WebView2's DevTools protocol |
 | Private web's route (bobRoute, Chromium proxy)   | src/route-fetch.js: SOCKS5 (Tor, names resolved by the route) and http proxies, fails closed |
 | Thumbnails (bobImage, nativeImage)               | The brain's own fallback (FFmpeg)                                 |
 | Global Ask shortcut, Launch at start-up          | tauri-plugin-global-shortcut (ask box window) / tauri-plugin-autostart (--hidden) |
@@ -71,6 +71,31 @@ the saving to be Electron's main-process extra (about 50 MB) minus the Tauri win
 likely 10-25 MB), plus whatever WebView2 shares with Edge if Edge is also open. The laptop's 640 MB for Bob
 1.5.211 broke down as main 195, GPU 168, page 135, audio 94, network 49.
 
+## Measured on the Legion Go (Nov 30 2026, chat page, settled, average of 6, private memory)
+
+| | Bob.exe 1.5.255 | Bob.exe + Light window | same, resting in tray | Bob Light |
+|---|---|---|---|---|
+| Graphics helper | ~320 | 321 | 293 | 416 (WebView2) |
+| Main / window program | ~146 | 135 | 133 | 38 + 4 |
+| Page | ~84 | 113 | 21 | 89 |
+| Network, storage, other | 15 | 14 | 14 | 27 |
+| Brain | (in main) | (in main) | (in main) | node 151 |
+| **Total** | **578** | **583** | **461** | **725** |
+
+So on the Go, Bob Light is **heavier**: WebView2 is a whole Chromium of its own, and plain Node can't share
+Electron's main process (Electron's V8 also packs its memory tighter). Node switches save little (on Linux,
+`--max-semi-space-size=1` about 5 MB; try `NODE_OPTIONS` on the Go). The biggest piece either way is the graphics
+helper, about 300-400 MB on a handheld whose graphics share its memory.
+
+Lab keys for the next measurement (unset, nothing changes):
+- Bob.exe: `BOB_GPU=off` (draw without the graphics card; Bob's 3D model view may not show), `BOB_GPU_MEM_MB=64`
+  (cap the graphics helper's tile memory).
+- Bob Light: `BOB_LIGHT_WEBVIEW_ARGS=--disable-gpu` (or any WebView2 switch), `NODE_OPTIONS=--max-semi-space-size=1`.
+  With Light window on, Bob Light's page now rests in the tray too (`BOB_REST_AFTER_MS`), and WebView2 is told to
+  keep its memory low while hidden.
+- Check the Browser hand's window by hand: `set BOB_LIGHT_CORE=light\check-browser.mjs` then `bob-light.exe`
+  (prints PASS/FAIL, then quits).
+
 ## Risks per system
 
 - **Windows (WebView2):** always present on Windows 11; Windows 10 may need the Evergreen runtime. Same Chromium
@@ -86,13 +111,12 @@ likely 10-25 MB), plus whatever WebView2 shares with Edge if Edge is also open. 
 ## Effort to make it a real choice
 
 - Done: window, tray, picker, open/reveal/copy, single instance, Windows kit build, first-run home question and
-  Move Bob's things (shared with Bob.exe), Tor/http route in Node, global Ask shortcut, Launch at start-up.
-- Browser hand in a second web view: Windows through WebView2's DevTools protocol (real clicks and typing, its own
-  data folder and proxy), Mac and Linux through their web views' own script, picture and proxy calls: about 1 week
-  for Windows, 2-3 days each for Mac and Linux.
+  Move Bob's things (shared with Bob.exe), Tor/http route in Node, global Ask shortcut, Launch at start-up, Browser
+  hand in a second web view (Linux checked 12 of 12; Windows built, unproven in our lab, as we have yet to test; a
+  Mac can't take page pictures yet), resting page.
 - Context menu (copy image, save as): 1 day.
 - Installer and update path that can ship bob-light.exe and node.exe (signing, the release zip, the
   install-window file list and its test): 2-3 days.
 - Mac and Linux packaging and testing: 2-3 days each.
 
-About 2-3 weeks in all, and worth it only if the Legion Go measurement shows a real saving.
+About 1-2 weeks more, and worth it only if a Legion Go measurement shows a real saving. The first one didn't (above).

@@ -87,6 +87,11 @@ try {
   const early = lightWin.earlyConfigPath({ home: readHomeFrom(homeFiles()).home || {}, nearby: findNearbyHome(), oldDefault: lightWin.oldDefaultHome() });
   if (lightWin.lightWindowOn(early)) app.commandLine.appendSwitch('disable-features', 'AudioServiceOutOfProcess');
 } catch {}
+// Lab keys for measuring Chromium's graphics helper (Nov 30 2026: about 300 MB of Bob's 580 on a Legion Go). Unset,
+// nothing changes. BOB_GPU=off draws without the graphics card (Bob's 3D model view may then not show);
+// BOB_GPU_MEM_MB=<n> caps the graphics helper's tile memory.
+if (process.env.BOB_GPU === 'off') app.disableHardwareAcceleration();
+if (Number(process.env.BOB_GPU_MEM_MB) > 0) app.commandLine.appendSwitch('force-gpu-mem-available-mb', String(Math.round(Number(process.env.BOB_GPU_MEM_MB))));
 
 function writeHome(home) {
   const f = homeFile();

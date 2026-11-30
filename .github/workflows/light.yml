@@ -59,7 +59,7 @@ jobs:
           Expand-Archive $zip -DestinationPath node-x
           Copy-Item "node-x\node-v$v-win-x64\node.exe", "node-x\node-v$v-win-x64\LICENSE" (Join-Path $kit 'node')
           Copy-Item light\shell\target\release\bob-light.exe $kit
-          Copy-Item light\start-core.mjs, light\README.md, light\measure-ram.ps1 (Join-Path $kit 'light')
+          Copy-Item light\start-core.mjs, light\browser.mjs, light\check-browser.mjs, light\README.md, light\measure-ram.ps1 (Join-Path $kit 'light')
           Get-ChildItem -Recurse $kit | Select-Object FullName, Length
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -9,12 +9,14 @@
 // closes him. Ending this program ends the brain too (its stdin closes).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browser;
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
@@ -37,7 +39,66 @@ struct Core {
     started: AtomicBool, // the brain has found its home (the first-run question may take as long as you like)
     port: Mutex<u16>,
     ask_key: Mutex<String>,
+    browser: Arc<browser::Browser>,
+    light_window: AtomicBool, // Settings > Light window: Bob's page rests while he's hidden in the tray
+    rest_turn: AtomicU64,     // each hide or show starts a new turn; a rest only happens if its turn is still current
+    rested: Mutex<Option<Url>>, // the page that was showing before it rested
 }
+
+// Lab key BOB_LIGHT_WEBVIEW_ARGS (Windows): more WebView2 switches for Bob's own windows, for measuring the graphics
+// helper (e.g. --disable-gpu). Every window of Bob's page shares one WebView2 set-up, so all of them get the same.
+fn webview_args<'a, R: tauri::Runtime, M: Manager<R>>(wb: WebviewWindowBuilder<'a, R, M>) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(windows)]
+    if let Ok(extra) = std::env::var("BOB_LIGHT_WEBVIEW_ARGS") {
+        if !extra.trim().is_empty() {
+            return wb.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {}", extra.trim()));
+        }
+    }
+    wb
+}
+
+// Light window: two minutes (BOB_REST_AFTER_MS) after Bob's window is hidden in the tray, his page is swapped for a
+// blank one, so its page helper gives back its memory; it comes back when he's shown. Like electron/light-window.cjs.
+fn rest_later(app: &AppHandle, core: &Arc<Core>) {
+    let turn = core.rest_turn.fetch_add(1, Ordering::SeqCst) + 1;
+    if !core.light_window.load(Ordering::SeqCst) { return; }
+    let after = std::env::var("BOB_REST_AFTER_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0).unwrap_or(120_000);
+    let (a, c) = (app.clone(), core.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(after));
+        if c.rest_turn.load(Ordering::SeqCst) != turn { return; }
+        let (a2, c2) = (a.clone(), c.clone());
+        let _ = a.run_on_main_thread(move || {
+            let Some(w) = a2.get_webview_window("main") else { return };
+            if w.is_visible().unwrap_or(true) || c2.rested.lock().unwrap().is_some() { return; }
+            let Ok(was) = w.url() else { return };
+            *c2.rested.lock().unwrap() = Some(was);
+            let _ = w.navigate("about:blank".parse().unwrap());
+            low_memory(&w, true);
+            eprintln!("Bob's page is resting while he's in the tray.");
+        });
+    });
+}
+
+fn wake(app: &AppHandle, core: &Arc<Core>) {
+    core.rest_turn.fetch_add(1, Ordering::SeqCst);
+    let back = core.rested.lock().unwrap().take();
+    if let (Some(u), Some(w)) = (back, app.get_webview_window("main")) { low_memory(&w, false); let _ = w.navigate(u); }
+}
+
+// WebView2 can also be told to keep its memory low while hidden (ICoreWebView2_19).
+#[cfg(windows)]
+fn low_memory(w: &WebviewWindow, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
+    use windows_core::Interface;
+    let _ = w.with_webview(move |pv| unsafe {
+        if let Ok(v) = pv.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+            let _ = v.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+        }
+    });
+}
+#[cfg(not(windows))]
+fn low_memory(_w: &WebviewWindow, _low: bool) {}
 
 // Bob's files: BOB_APP_ROOT, else the folder holding src/server.js at or above this program (resources\app when
 // Bob Light sits beside Bob.exe, or the repository's app folder when run from light/shell/target).
@@ -87,6 +148,7 @@ fn is_bob(url: &Url, core: &Core) -> bool {
 }
 
 fn show_main(app: &AppHandle) {
+    if let Some(core) = app.try_state::<Arc<Core>>() { wake(app, &core); }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -118,7 +180,7 @@ fn open_page(app: &AppHandle, core: &Arc<Core>, url: Url, title: &str, w: f64, h
 fn build_window(app: &AppHandle, core: &Arc<Core>, label: &str, url: Url, title: &str, w: f64, h: f64) -> tauri::Result<WebviewWindow> {
     let (c1, c2) = (core.clone(), core.clone());
     let (a1, a2) = (app.clone(), app.clone());
-    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+    webview_args(WebviewWindowBuilder::new(app, label, WebviewUrl::External(url)))
         .title(title)
         .inner_size(w, h)
         .min_inner_size(360.0, 480.0)
@@ -199,13 +261,35 @@ fn handle(app: &AppHandle, core: &Arc<Core>, m: Value) {
                 send(&core, json!({ "id": m.get("id").cloned().unwrap_or(Value::Null), "value": if first { 0 } else { 1 } }));
             });
         }
+        // The Browser hand's window (light/browser.mjs): every step answers on stdin.
+        "browser" => {
+            let (app, core) = (app.clone(), core.clone());
+            std::thread::spawn(move || {
+                let id = m.get("id").cloned().unwrap_or(Value::Null);
+                let txt = |k: &str| m.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let c2 = core.clone();
+                let answer = move |v: Value| { let mut v = v; if let Some(o) = v.as_object_mut() { o.insert("id".into(), id.clone()); } else { v = json!({ "id": id.clone(), "value": v }); } send(&c2, json!({ "id": v["id"].clone(), "value": v })); };
+                let b = core.browser.clone();
+                match txt("op").as_str() {
+                    "open" => answer(match browser::open(&app, &b, &txt("url"), m.get("private").and_then(|v| v.as_bool()).unwrap_or(false), &txt("route"), &txt("base")) { Ok(()) => json!({ "ok": true }), Err(e) => json!({ "error": e }) }),
+                    "state" => answer(browser::state(&app, &b)),
+                    "eval" => browser::eval(&app, txt("js"), answer),
+                    "cdp" => browser::cdp(&app, txt("method"), m.get("params").cloned().unwrap_or(json!({})), answer),
+                    "shot" => browser::shot(&app, txt("file"), answer),
+                    "close" => { browser::close(&app, &b); answer(json!({ "ok": true })) }
+                    "forget" => answer(match browser::forget(&app, &b) { Ok(()) => json!({ "ok": true }), Err(e) => json!({ "error": e }) }),
+                    "focus" => { browser::focus(&app); answer(json!({ "ok": true })) }
+                    _ => answer(json!({ "error": "Unknown browser step." })),
+                }
+            });
+        }
         // A small "please wait" window (moving Bob's things).
         "busy" => {
             let html = format!("<!doctype html><meta charset=utf-8><body style=\"font:15px system-ui;background:#121212;color:#e4e4e4;padding:20px\">{}</body>", s("html"));
             let url = format!("data:text/html;charset=utf-8,{}", urlencode(&html));
             if let Ok(u) = url.parse::<Url>() {
                 let a = app.clone();
-                let _ = app.run_on_main_thread(move || { let _ = WebviewWindowBuilder::new(&a, "busy", WebviewUrl::External(u)).title("Bob").inner_size(460.0, 180.0).resizable(false).build(); });
+                let _ = app.run_on_main_thread(move || { let _ = webview_args(WebviewWindowBuilder::new(&a, "busy", WebviewUrl::External(u))).title("Bob").inner_size(460.0, 180.0).resizable(false).build(); });
             }
         }
         "busy-done" => { if let Some(w) = app.get_webview_window("busy") { let _ = w.close(); } }
@@ -236,7 +320,11 @@ fn handle(app: &AppHandle, core: &Arc<Core>, m: Value) {
         "url" => { let _ = app.opener().open_url(s("url"), None::<&str>); }
         "copy" => { let _ = app.clipboard().write_text(s("text")); }
         "show" => show_main(app),
-        "window" => { core.tray.store(m.get("tray").and_then(|v| v.as_bool()).unwrap_or(false), Ordering::SeqCst); }
+        "window" => {
+            core.tray.store(m.get("tray").and_then(|v| v.as_bool()).unwrap_or(false), Ordering::SeqCst);
+            core.light_window.store(m.get("lightWindow").and_then(|v| v.as_bool()).unwrap_or(false), Ordering::SeqCst);
+            if let Some(w) = app.get_webview_window("main") { if !w.is_visible().unwrap_or(true) { rest_later(app, core); } }
+        }
         "quit" => { core.quitting.store(true, Ordering::SeqCst); app.exit(0); }
         "restart" => { core.quitting.store(true, Ordering::SeqCst); app.restart(); }
         "problem" => {
@@ -276,8 +364,10 @@ fn start_core(app: &AppHandle, core: &Arc<Core>) -> Result<(), String> {
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let root = app_root(&exe_dir).ok_or("I can't find my files (src/server.js). Put Bob Light beside Bob.exe, or set BOB_APP_ROOT.")?;
     // The brain's starter: light/start-core.mjs beside this program (the Bob Light kit), else in Bob's files.
-    let starter = [exe_dir.join("light").join("start-core.mjs"), root.join("light").join("start-core.mjs")]
-        .into_iter().find(|f| f.is_file()).ok_or("I can't find light/start-core.mjs.")?;
+    // BOB_LIGHT_CORE: another starter, for checking Bob Light by hand (light/check-browser.mjs).
+    let starter = std::env::var_os("BOB_LIGHT_CORE").map(PathBuf::from).into_iter()
+        .chain([exe_dir.join("light").join("start-core.mjs"), root.join("light").join("start-core.mjs")])
+        .find(|f| f.is_file()).ok_or("I can't find light/start-core.mjs.")?;
     let mut cmd = Command::new(node_path(&exe_dir));
     cmd.arg(starter)
         .env("BOB_APP_ROOT", &root)
@@ -351,11 +441,12 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
-    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), started: AtomicBool::new(false), port: Mutex::new(7777), ask_key: Mutex::new(String::new()) });
+    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), started: AtomicBool::new(false), port: Mutex::new(7777), ask_key: Mutex::new(String::new()), browser: Arc::new(browser::Browser::default()), light_window: AtomicBool::new(false), rest_turn: AtomicU64::new(0), rested: Mutex::new(None) });
     let c_setup = core.clone();
     let c_win = core.clone();
     let c_run = core.clone();
     let app = tauri::Builder::default()
+        .manage(core.clone())
         // A second Bob Light brings the first one forward instead.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
         .plugin(tauri_plugin_dialog::init())
@@ -393,6 +484,7 @@ fn main() {
                 if w.label() == "main" && c_win.tray.load(Ordering::SeqCst) && !c_win.quitting.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = w.hide();
+                    rest_later(w.app_handle(), &c_win);
                 }
             }
         })
@@ -401,7 +493,7 @@ fn main() {
     app.run(move |app, e| match e {
         RunEvent::ExitRequested { api, code, .. } => {
             // The last window closed (code None): with the tray on, Bob stays; otherwise he closes.
-            if code.is_none() && c_run.tray.load(Ordering::SeqCst) && !c_run.quitting.load(Ordering::SeqCst) {
+            if code.is_none() && (c_run.tray.load(Ordering::SeqCst) || c_run.browser.closing.load(Ordering::SeqCst)) && !c_run.quitting.load(Ordering::SeqCst) {
                 api.prevent_exit();
             } else {
                 c_run.quitting.store(true, Ordering::SeqCst);

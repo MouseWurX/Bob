@@ -7,7 +7,8 @@
 // "\u0001bob " so they can never be confused with a log line. The window program answers on stdin: {"id":n,"value":...}.
 //
 // Lent here: bobShell, bobPick, bobQuit, bobShow, bobWindow, bobHome (the first-run question and Move Bob's things,
-// electron/home-setup.cjs), bobRoute (src/route-fetch.js), bobGlobalAsk and bobLoginItem. Still missing, and the
+// electron/home-setup.cjs), bobRoute (src/route-fetch.js), bobGlobalAsk, bobLoginItem and bobBrowser (light/browser.mjs).
+// Still missing, and the
 // brain copes as it does for `npm run server`: picture thumbnails (bobImage: FFmpeg or plain files instead).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -110,7 +111,7 @@ export function makeBridge({ write = (s) => process.stdout.write(s), exit = (c) 
     bobLoginItem: { on: false, get() { return this.on; }, set(on) { this.on = Boolean(on); tell({ do: 'login', on: this.on }); } },
     bobShow: () => tell({ do: 'show' }),
     bobWindow: {
-      apply: (s) => tell({ do: 'window', tray: Boolean(s?.tray) }),
+      apply: (s) => tell({ do: 'window', tray: Boolean(s?.tray), lightWindow: s?.lightWindow === true }),
       front: (which) => { tell({ do: 'show', which: String(which || '') }); return true; },
       bar: () => {} // Bob Light keeps the system title bar: the page's bar colours have nothing to paint
     }
@@ -166,6 +167,13 @@ async function main() {
   };
   // Private web's route without Chromium: Bob's own SOCKS5 / http proxy code (src/route-fetch.js).
   globalThis.bobRoute = (await import(pathToFileURL(path.join(root, 'src', 'route-fetch.js')).href)).makeNodeRoute();
+
+  // The Browser hand's window: a second web view in Bob Light (light/browser.mjs, light/shell/src/browser.rs).
+  // An older Bob beside the kit may lack its page scripts: then the Browser hand says it's unavailable, as without one.
+  try {
+    const { makeLightBrowser } = await import('./browser.mjs');
+    globalThis.bobBrowser = makeLightBrowser({ ask: bridge.ask, base: `http://127.0.0.1:${port}`, root });
+  } catch (e) { console.error(`Bob Light: no browser window for the Browser hand (${e.message}).`); }
 
   bridge.tell({ do: 'starting', port });
   await import(pathToFileURL(path.join(root, 'src', 'server.js')).href);
