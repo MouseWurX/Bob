@@ -1,5 +1,5 @@
 // Live dials (src/live-dials.js; Engine tuning, both off unless ticked): the picture reader on demand and layers
-// moved onto the card with the brain loaded (Lamplight 0152). The pure picks, the settings, and real switches against
+// moved onto the card with the brain loaded (Lamplight 0171). The pure picks, the settings, and real switches against
 // a fake engine that records what Bob asks it. Nothing here reads the real computer: the engine is a small local fake.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -115,7 +115,11 @@ srv.close();
 // ---------- Help, FAQ, glossary, settings ----------
 check('Settings shows both switches, off unless ticked', /data-tunelive="readerOnDemand"/.test(read('public/cellar-engines.js')) && /data-tunelive="liveLayers"/.test(read('public/cellar-engines.js')) && /tunelive/.test(read('public/cellar.js')));
 check('Help, the FAQ and the glossary explain the live dials', /Picture reader only when a chat has pictures/.test(HELP.find((h) => h.id === 'settings-speed')?.html || '') && /unproven in our lab/.test(HELP.find((h) => h.id === 'faq-live-dials')?.html || '') && /<dt>Live dials<\/dt>/.test(HELP.find((h) => h.id === 'glossary')?.html || ''));
-check('the engine patch and its test are in the tree', fs.existsSync(path.join(here, '..', 'engine', 'patches', '0152-context-change-live-dials.patch')) && fs.existsSync(path.join(here, '..', 'engine', 'tests', 'live-dials.py')));
+// the engine side is Lamplight 0171 (MouseWurX/Lamplight, lamplight/tests/live-dials.py); while Bob still has its own
+// engine folder, its copy of the patch and test must be there too
+const engineDir = path.join(here, '..', 'engine');
+check('the engine patch and its test are in Bob\'s engine folder, or that folder has moved to Lamplight', !fs.existsSync(path.join(engineDir, 'patches'))
+  || (fs.existsSync(path.join(engineDir, 'patches', '0152-context-change-live-dials.patch')) && fs.existsSync(path.join(engineDir, 'tests', 'live-dials.py'))));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 console.log(`\n${pass} passed, ${fail} failed`);
