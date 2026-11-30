@@ -19,8 +19,11 @@
     "dist:dir": "electron-builder --win dir",
     "dist:linux": "electron-builder --linux AppImage --publish never"
   },
+  "testSolo": [],
   "testSuites": [
     "test/run-install-guides-test.js",
+    "test/run-changed-tests-test.js",
+    "test/run-step-fit-test.js",
     "test/run-hf-sign-in-test.js",
     "test/run-engine-min-test.js",
     "test/run-brain-choices-test.js",
@@ -62,12 +65,17 @@
     "test/run-lab-library-test.js",
     "test/run-lab-recipes-test.js",
     "test/run-forge-gptoss-test.js",
+    "test/run-heal-scales-test.js",
+    "test/run-bits-by-word-test.js",
     "test/run-forge-runpod-v2-test.js",
     "test/run-step-thinking-test.js",
     "test/run-cant-retry-test.js",
+    "test/run-solo-effort-test.js",
+    "test/run-effort-tools-test.js",
     "test/run-natural-tools-test.js",
     "test/run-hands-read-test.js",
     "test/run-web-search-test.js",
+    "test/run-facts-first-test.js",
     "test/run-private-web-test.js",
     "test/run-human-check-test.js",
     "test/run-monitoring-log-test.js",
@@ -101,6 +109,7 @@
     "test/run-sessions-test.js",
     "test/run-queue-test.js",
     "test/run-downloads-test.js",
+    "test/run-piece-download-test.js",
     "test/run-update-test.js",
     "test/run-voice-samples-test.js",
     "test/run-public-test.js",
@@ -117,6 +126,7 @@
     "test/run-answer-checks-test.js",
     "test/run-hands-schedules-test.js",
     "test/run-apps-test.js",
+    "test/run-apps-unix-test.js",
     "test/run-apps-route-test.js",
     "test/run-settings-page-test.js",
     "test/run-idle-unload-test.js",
@@ -156,6 +166,9 @@
     "test/run-bob-life-test.js",
     "test/run-phone-access-test.js",
     "test/run-android-test.js",
+    "test/run-phone-tools-test.js",
+    "test/run-phone-hands-test.js",
+    "test/run-desk-mode-test.js",
     "test/run-share-brains-test.js",
     "test/run-job-pick-test.js",
     "test/run-mac-test.js",
@@ -177,6 +190,7 @@
     "test/run-howtos-test.js",
     "test/run-mcp-test.js",
     "test/run-tested-engine-test.js",
+    "test/run-llama-copy-test.js",
     "test/run-telegram-test.js",
     "test/run-brain-ctx-test.js",
     "test/run-replicant-test.js",
@@ -206,6 +220,7 @@
     "test/run-bestiary-test.js",
     "test/run-chest-test.js",
     "test/run-rental-test.js",
+    "test/run-gemini-neon-test.js",
     "test/run-themes-test.js",
     "test/run-page-parts-test.js",
     "test/run-brain-card-test.js",
@@ -294,6 +309,7 @@
     "test/run-users-test.js",
     "test/run-job-helps-test.js",
     "test/run-engine-extras-test.js",
+    "test/run-polystrata-tricks-test.js",
     "test/run-vulkan-lamplight-test.js",
     "test/run-engine-tuning-test.js",
     "test/run-conductor-test.js",
@@ -345,6 +361,7 @@
     "branch": "",
     "build": 307,
     "bundledLlamaTag": "b12359",
+    "bundledLlamaSha": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
     "brainEngineVersion": 46,
     "brainEngine": {
       "tag": "brain-engine-46b12359",
@@ -469,7 +486,9 @@
     "asarUnpack": [
       "audio/**",
       "model3d/**",
-      "engines/**"
+      "engines/**",
+      "installer/bob-apps-linux.py",
+      "installer/bob-apps-mac.js"
     ]
   }
 }
