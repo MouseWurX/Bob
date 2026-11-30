@@ -13,10 +13,10 @@ index cba5e5a6..77094788 100644
    if (!b.after) return { ...base, verdict: 'fail', why: ['never used Blender'] };
 diff --git a/app/model-lab/calib-ideas.mjs b/app/model-lab/calib-ideas.mjs
 new file mode 100644
-index 00000000..ef2f4b31
+index 00000000..e7dcc5e1
 --- /dev/null
 +++ b/app/model-lab/calib-ideas.mjs
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,132 @@
 +// Calibration jobs written by the brain itself (Nov 29 2026; the owner: the Blender and Unreal work should be in what
 +// NariQ YAQA and bits by part "take into consideration" before the brain is made, and the brain healed with real work).
 +// The served brain (the full-size one being shrunk) writes fresh Blender and Unreal requests, each with the starting
@@ -33,9 +33,10 @@ index 00000000..ef2f4b31
 +import { blenderJobs } from './blender-jobs.mjs';
 +import { Bridge } from './blender-world.mjs';
 +import { unrealJobs } from './unreal-jobs.mjs';
++import { webJobs } from './web-jobs.mjs';
 +import { StubEditor, setUp } from './unreal-world.mjs';
 +
-+const o = opts({ blender: 120, unreal: 60, batch: 4, seed: 1 });
++const o = opts({ blender: 120, unreal: 60, web: 0, batch: 4, seed: 1 });
 +const fail = (m) => { console.error(`calib-ideas: ${m}`); process.exit(1); };
 +if (!o.url || !o.out) fail('--url and --out are needed');
 +const out = path.resolve(String(o.out)); fs.mkdirSync(out, { recursive: true });
@@ -52,6 +53,11 @@ index 00000000..ef2f4b31
 +
 +// the Lab's own setup helpers (unreal-world.mjs SETUP), the same ones the held-out Unreal jobs start from
 +const UNREAL_HELPERS = "Python for the Unreal Editor (centimetres, z up, the floor's top at z = 0). The level starts with nothing in it. You may call mk(label, shape, (x, y, z), scale=(sx, sy, sz), mat=None, folder=None) for a shape (cube, sphere, cylinder, cone or plane; a cube at scale 1 is 100 cm on a side, centred at its place) and grey(name, (r, g, b)) for a coloured material; anything else is plain unreal.";
++// Nov 30 (the owner: "Go all", calibration with far more and wider work): look-it-up requests, each on its own made-up
++// web of a few pages on .example sites, served to Bob's own web_search and fetch_page by the test world (as web-jobs.mjs)
++const WEB_TOPICS = ['a product spec from the maker', 'opening hours and prices', 'the newest version of an app', 'a recipe and its quantities', 'comparing two products',
++  'travel rules for a trip', 'a game patch and what changed', 'a local event date', 'how to fix an error message', 'a library function and its arguments',
++  'conflicting reviews', 'a page that moved', 'a question the pages cannot answer', 'a long manual with the answer deep inside'];
 +const FLOOR = "mk('Floor', 'plane', (0, 0, 0), (40, 40, 1))\n";
 +const HELPERS = "Python for Blender's bpy. The scene starts empty. You may call box(name, (sx, sy, sz), (x, y, z), mat=None) for a box of that size in metres at that centre, and material(name, (r, g, b)) for a coloured material; anything else is plain bpy.";
 +
@@ -67,7 +73,7 @@ index 00000000..ef2f4b31
 +// near-duplicates: words in common over words in either (Jaccard); 0.5 or more is too close
 +const words = (t) => new Set(String(t).toLowerCase().match(/[a-z0-9]+/g) || []);
 +const close = (a, b) => { const A = words(a), B = words(b); let n = 0; for (const w of A) if (B.has(w)) n++; return n / Math.max(1, A.size + B.size - n) >= 0.5; };
-+const held = [...blenderJobs(), ...unrealJobs()].map((j) => j.text);
++const held = [...blenderJobs(), ...unrealJobs(), ...webJobs()].map((j) => j.text);
 +const jsonlIn = (p) => (fs.statSync(p).isDirectory() ? fs.readdirSync(p, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jsonlIn(path.join(p, e.name)) : /\.jsonl$/i.test(e.name) ? [path.join(p, e.name)] : [])) : [p]);
 +for (const f of String(o.never || '').split(',').map((x) => x.trim()).filter(Boolean)) for (const p of jsonlIn(f)) for (const r of readJsonl(p)) for (const t of [r.text, r.question, r.prompt]) if (typeof t === 'string' && t.trim()) held.push(t);
 +log(`held-out requests to stay clear of: ${held.length}`);
@@ -99,6 +105,7 @@ index 00000000..ef2f4b31
 +      const topic = topics[(k + tries) % topics.length]; tries++;
 +      const prompt = kind === 'blender'
 +        ? `Write ${o.batch} different, realistic requests a person might type to an AI assistant that can look at, change, render and export their Blender scene with tools. Topic: ${topic}. Vary the wording, length and detail; some precise (sizes, names, colours), some loose; some ask a question about the scene. For each, also write the starting scene the request assumes, as ${HELPERS}\nAnswer with JSON only: {"jobs": [{"text": "the request", "setup": "the Python"}]}`
++        : kind === 'web' ? `Write ${o.batch} different, realistic look-it-up requests a person might type to an AI assistant that can search the web and read pages. Topic: ${topic}. Make up the names (products, shops, apps); vary the wording and length. For each, also write the 3 to 5 web pages the search will find, on made-up sites whose addresses end in .example; the pages may disagree, be old, or not have the answer.\nAnswer with JSON only: {"jobs": [{"text": "the request", "pages": [{"url": "https://maker.example/page", "title": "...", "snippet": "one line", "body": "the page text, a few paragraphs", "days": -30}]}]}`
 +        : `Write ${o.batch} different, realistic requests a person might type to an AI assistant that can look at and change the level open in their Unreal Editor with tools. Topic: ${topic}. Vary the wording, length and detail; some precise (centimetres, labels), some loose; some ask a question about the level. For each, also write the starting level the request assumes (a plane labelled Floor is always added first), as ${UNREAL_HELPERS}\nAnswer with JSON only: {"jobs": [{"text": "the request", "setup": "mk('Crate', 'cube', (0, 0, 50))"}]}`;
 +      let jobs = [];
 +      try { jobs = await ask(prompt, Number(o.seed) * 1000 + k + tries * 7); } catch (e) { log(`${kind}: ${e.message}`); continue; }
@@ -113,7 +120,12 @@ index 00000000..ef2f4b31
 +        if (held.some((h) => close(h, text))) { dropped.held++; continue; }
 +        if (texts.some((h) => close(h, text))) { dropped.same++; continue; }
 +        let row;
-+        if (kind === 'blender') {
++        if (kind === 'web') {
++          const pages = (Array.isArray(j.pages) ? j.pages : []).filter((pg) => pg && /^https:\/\/[a-z0-9.-]+\.example(\/|$)/i.test(String(pg.url || '')) && String(pg.body || '').trim().length > 40)
++            .map((pg) => ({ url: String(pg.url), title: String(pg.title || pg.url), snippet: String(pg.snippet || '').slice(0, 300), body: String(pg.body), days: Number.isFinite(Number(pg.days)) ? Math.min(0, Math.round(Number(pg.days))) : -30 }));
++          if (pages.length < 2) { dropped.setup++; continue; }
++          row = { id: `calib-web-${String(have.length + 1).padStart(3, '0')}`, job: 'web', type: 'calib', key: `calib-w${have.length + 1}`, calib: true, topic, text, web: { pages } };
++        } else if (kind === 'blender') {
 +          const setup = CLEAR + String(j.setup || '');
 +          let ok = false; try { const r = await bridge.run(setup); ok = r.ok; } catch { ok = false; }
 +          if (!ok) { dropped.setup++; continue; }
@@ -135,13 +147,14 @@ index 00000000..ef2f4b31
 +
 +const nb = Number(o.blender) > 0 ? await make('blender', Number(o.blender), BLENDER_TOPICS) : 0;
 +const nu = Number(o.unreal) > 0 ? await make('unreal', Number(o.unreal), UNREAL_TOPICS) : 0;
-+log(`calib-ideas: done, ${nb} Blender + ${nu} Unreal`);
++const nw = Number(o.web) > 0 ? await make('web', Number(o.web), WEB_TOPICS) : 0;
++log(`calib-ideas: done, ${nb} Blender + ${nu} Unreal + ${nw} web`);
 diff --git a/app/model-lab/calib-mock-server.py b/app/model-lab/calib-mock-server.py
 new file mode 100644
-index 00000000..8d8d18dc
+index 00000000..7aa2583a
 --- /dev/null
 +++ b/app/model-lab/calib-mock-server.py
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,50 @@
 +import json, sys, re
 +from http.server import BaseHTTPRequestHandler, HTTPServer
 +LOG = open(sys.argv[2], 'a')
@@ -160,7 +173,11 @@ index 00000000..8d8d18dc
 +        n_tool = sum(1 for m in msgs if m.get('role') == 'tool')
 +        LOG.write(json.dumps({'tools': tools, 'n_tool': n_tool, 'last': str(msgs[-1].get('content'))[:300]}) + '\n'); LOG.flush()
 +        if 'Answer with JSON only' in user:  # calib-ideas.mjs: a batch of requests (one with a broken setup, one held-out copy)
-+            if 'Blender' in user:
++            if 'search the web' in user:
++                pg = lambda u, b: {'url': u, 'title': u.split('/')[2], 'snippet': b[:60], 'body': b * 2, 'days': -20}
++                jobs = [{'text': 'How long does the Pellmore K2 kettle take to boil a full litre?', 'pages': [pg('https://pellmore.example/k2', 'The K2 boils one litre in about three minutes at full power. '), pg('https://kettlechat.example/t/9', 'Mine takes four minutes, maybe the water is cold here in winter. ')]},
++                        {'text': 'What time does the Ashby Lane market open on Sundays?', 'pages': [pg('https://notaweb.com/x', 'bad page')]}]
++            elif 'Blender' in user:
 +                jobs = [{'text': 'Make the box called Crate twice as tall and paint it blue, then tell me its new height. (%d)' % len(LOG.name), 'setup': "box('Crate', (1, 1, 1), (0, 0, 0.5))"},
 +                        {'text': 'Add a warm key light above the table and aim it down at the top.', 'setup': "box('Table', (1.2, 0.8, 0.04), (0, 0, 0.73))"},
 +                        {'text': 'Rename everything so it has a sensible name.', 'setup': "this is not python"},

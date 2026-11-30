@@ -16,12 +16,13 @@
 #
 # Env: GGUF (the brain), TOKENIZER (its Hugging Face folder), PLAIN (plain text), TOKENS, TOOL_SHARE (0.5), OUT, W,
 #      SERVER (llama-server), NODE (a Node 22 bin folder, optional), BPY (a Python with bpy, else installed),
-#      BLENDER_ROUTE (mcp | pyplus | tools), UNREAL (stub | real), UNREAL_ROUTE (python | steps), N_BLENDER (40), N_UNREAL (20), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
+#      BLENDER_ROUTE (mcp | pyplus | tools), UNREAL (stub | real), UNREAL_ROUTE (python | steps), N_BLENDER (40), N_UNREAL (20), N_WEB (0: fresh look-it-up requests with made-up pages),
+#      DEV_SETS (e.g. "mail office repo": the tuning sets, never the held-out ones), OFFICE (1: LibreOffice for the office set), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
 # Writes $OUT/calib.txt, $OUT/calib-test.txt (every 5th job's chats, kept out: the tool-work KLD text), $OUT/calib.json, $OUT/calib-ideas.log, $OUT/calib-jobs-blender.log and calib-jobs-unreal.log; picks up where it stopped.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); TP=$(dirname "$HERE")
 : "${GGUF:?}" "${TOKENIZER:?}" "${PLAIN:?}" "${TOKENS:?}" "${OUT:?}" "${W:?}"
-TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; PARALLEL=${PARALLEL:-4}; SLOT_CTX=${SLOT_CTX:-131072}
+TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; N_WEB=${N_WEB:-0}; DEV_SETS=${DEV_SETS:-}; OFFICE=${OFFICE:-1}; PARALLEL=${PARALLEL:-4}; SLOT_CTX=${SLOT_CTX:-131072}
 MOCK=${MOCK:-0}; PORT=${PORT:-8093}
 # mcp (default): Blender as Bob ships it, his own Python through the Connected apps hand (the owner, 28 Nov: "Python may be
 # the way to go"; Bob's own Blender tools stay off); tools: Bob's Blender tools
@@ -82,21 +83,43 @@ done
 say "brain served: $(basename "$GGUF"), $PARALLEL at once x $SLOT_CTX"
 
 LAB=$L/app/model-lab; I=$W/calib-ideas; mkdir -p "$I"
-( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --unreal-python python3 --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }
-grep -E "^(blender|unreal): " "$OUT/calib-ideas.log" | while read -r l; do say "$l"; done
-[ -s "$I/calib-blender.jsonl" ] || [ -s "$I/calib-unreal.jsonl" ] || die "no requests were kept"
+( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --unreal-python python3 --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" --web "$N_WEB" ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }
+grep -E "^(blender|unreal|web): " "$OUT/calib-ideas.log" | while read -r l; do say "$l"; done
+[ -s "$I/calib-blender.jsonl" ] || [ -s "$I/calib-unreal.jsonl" ] || [ -s "$I/calib-web.jsonl" ] || die "no requests were kept"
+# Nov 30 (the owner: "Go all"): wider work too, from the tuning sets only (mail, office, repo: never the --held ones,
+# which are what the files are scored and picked on after)
+for d in $DEV_SETS; do
+  case $d in
+    mail) mk="mail-jobs.mjs --catalog";; office) mk="office-jobs.mjs";; repo) mk="repo-jobs.mjs";; *) die "DEV_SETS: $d is not mail, office or repo";;
+  esac
+  [ -s "$I/calib-$d.jsonl" ] || ( cd "$LAB" && node $mk --out "$I/calib-$d.jsonl" ) > "$OUT/calib-$d-make.log" 2>&1 || die "$d jobs (calib-$d-make.log)"
+  grep -q '"held":true' "$I/calib-$d.jsonl" && die "$d: a held-out job is in the calibration set"
+  say "$d (tuning set): $(wc -l < "$I/calib-$d.jsonl") jobs"
+done
+SOFFICE=""
+if [[ " $DEV_SETS " == *" office "* ]] && [ "$OFFICE" = 1 ] && [ "$MOCK" != 1 ]; then
+  if ! command -v soffice >/dev/null || ! /usr/bin/python3 -c 'import uno' 2>/dev/null; then
+    { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress python3-uno; } >>"$OUT/office-apt.log" 2>&1 || say "LibreOffice did not install: the office jobs that need it are left out"
+  fi
+  for py in /usr/bin/python3 /usr/bin/python3.10 /usr/bin/python3.12 /usr/bin/python3.11 python3; do
+    command -v soffice >/dev/null && "$py" -c 'import uno' 2>/dev/null && { SOFFICE=$(command -v soffice); export BOB_SOFFICE=$SOFFICE BOB_OFFICE_PYTHON=$(command -v "$py"); break; }
+  done
+  say "LibreOffice for the office set: ${SOFFICE:-none (its LibreOffice jobs are left out)}"
+fi
 # Bob's own loop, no clock (only the loop guard), Effort medium as in the Blender A/B. A real editor holds one level,
 # so Unreal jobs on it go one at a time; on the stand-in each job has its own.
 : > "$OUT/calib-runs.jsonl"
-for k in blender unreal; do
+for k in blender unreal web $DEV_SETS; do
   [ -s "$I/calib-$k.jsonl" ] || continue
   # picked up again: a set whose jobs all ran (their chats are in calib-chats.jsonl) isn't run again
   if [ -s "$W/calib-chats.jsonl" ] && grep -qE '^[0-9]+ runs\.' "$OUT/calib-jobs-$k.log" 2>/dev/null; then say "$k: jobs done in the last run, kept"; cat "$W/calib-lab/calib-$k/runs.jsonl" >> "$OUT/calib-runs.jsonl" 2>/dev/null; continue; fi
   P=$PARALLEL; [ "$k" = unreal ] && [ "$UNREAL" = real ] && P=1
+  X=(); [ "$k" = office ] && [ -n "$SOFFICE" ] && X=(--office "$SOFFICE")
   ( cd "$LAB" && node do-jobs.mjs --url "http://127.0.0.1:$PORT" --bob .. --jobs "$I/calib-$k.jsonl" --dir "calib-$k" --out "$W/calib-lab" --family qwen --effort medium \
       --parallel "$P" --max bob --blender-python "$BPY" --blender-route "$BLENDER_ROUTE" --unreal "$UNREAL" --unreal-route "$UNREAL_ROUTE" \
-      --dump-chats "$W/calib-chats.jsonl" ) </dev/null > "$OUT/calib-jobs-$k.log" 2>&1 || { tail -8 "$OUT/calib-jobs-$k.log"; die "do-jobs ($k)"; }
-  say "$k ($( [ $k = unreal ] && echo "editor $UNREAL, route $UNREAL_ROUTE" || echo "route $BLENDER_ROUTE" )): $(grep -E '^[0-9]+ runs\.' "$OUT/calib-jobs-$k.log" | tail -1)"
+      --dump-chats "$W/calib-chats.jsonl" "${X[@]}" ) </dev/null > "$OUT/calib-jobs-$k.log" 2>&1 || {
+    tail -8 "$OUT/calib-jobs-$k.log"; case $k in blender|unreal) die "do-jobs ($k)";; *) say "$k: do-jobs stopped (calib-jobs-$k.log): its chats so far are kept"; continue;; esac; }
+  say "$k ($( [ $k = unreal ] && echo "editor $UNREAL, route $UNREAL_ROUTE" || { [ $k = blender ] && echo "route $BLENDER_ROUTE" || echo "set $k"; } )): $(grep -E '^[0-9]+ runs\.' "$OUT/calib-jobs-$k.log" | tail -1)"
   cat "$W/calib-lab/calib-$k/runs.jsonl" >> "$OUT/calib-runs.jsonl" 2>/dev/null || true
 done
 

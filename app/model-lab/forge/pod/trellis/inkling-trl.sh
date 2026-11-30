@@ -24,8 +24,10 @@ set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-thinkingmachines/Inkling-2-Mini}
-if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}
-else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; fi
+if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}; N_WEB=${N_WEB:-2}; DEV_SETS=${DEV_SETS-"repo"}
+else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-120}; N_UNREAL=${N_UNREAL:-60}; N_WEB=${N_WEB:-40}; DEV_SETS=${DEV_SETS-"mail office repo"}; fi
+# the owner, 30 Nov ("Go all"): far more and wider tool work in the calibration (fresh Blender, Unreal and web requests,
+# and the mail, office and repo tuning sets; the held-out sets stay for scoring and picking the files after)
 CALIB=${CALIB:-1}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 # Hessian chunks of 512 tokens (try 2: 2048 ran out of card memory in the backward pass); the KLD reads 2048
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # less memory lost to fragments
@@ -171,7 +173,7 @@ if [ "$CALIB" = 1 ]; then
   fi
   if [ ! -s "$OUT/calib.txt" ]; then
     CUDA_VISIBLE_DEVICES=0 GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
-      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" PARALLEL=3 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" PARALLEL=3 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
     grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
     grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
   else say "calibration text kept from the last run: $(cat "$OUT/calib.json" | tr -d '\n ' | head -c 300)"; fi
