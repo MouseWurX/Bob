@@ -51,19 +51,32 @@ fi
 # failed on libXrender.so.1); installed only when import bpy fails and apt is there
 if ! "$BPY" -c 'import bpy' >>"$OUT/bpy.log" 2>&1 && command -v apt-get >/dev/null 2>&1; then
   say "import bpy failed: installing the X11 client libraries it needs"
-  { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libglu1-mesa; } >>"$OUT/bpy.log" 2>&1 || die "apt install of bpy's libraries (bpy.log)"
+  { apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -y -q libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libglu1-mesa; } >>"$OUT/bpy.log" 2>&1 || die "apt install of bpy's libraries (bpy.log)"
 fi
 "$BPY" -c 'import bpy' >>"$OUT/bpy.log" 2>&1 || { tail -5 "$OUT/bpy.log"; die "import bpy (bpy.log)"; }
 "$BPY" "$L/app/test/blender-real-check.py" > "$OUT/blender-real-check.log" 2>&1 || { tail -5 "$OUT/blender-real-check.log"; die "the test Blender fails its real check"; }
 say "test Blender $("$BPY" -c 'import bpy; print(bpy.app.version_string)' 2>/dev/null | tail -1): $(grep -E '^[0-9]+ passed' "$OUT/blender-real-check.log" | tail -1)"
 
 # the brain, served (llama-server, --jinja: its own chat template, as Bob runs it)
-if [ "$MOCK" = 1 ]; then python3 "$L/app/model-lab/calib-mock-server.py" "$PORT" "$OUT/mock.log" & SRV=$!
-else "${SERVER:?}" -m "$GGUF" --host 127.0.0.1 --port "$PORT" --jinja --no-webui -ngl 99 -fa on -np "$PARALLEL" -c $((SLOT_CTX * PARALLEL)) > "$OUT/calib-server.log" 2>&1 & SRV=$!; fi
+# Each slot keeps its full SLOT_CTX (128K, the owner's rule for every job). If the card can't hold PARALLEL slots
+# (canary 4 retry, 30 Nov: Inkling's Q8 frame at 3 x 128K ran out of card memory, as in the Blender A/B v2), the
+# slots are halved until it fits; only fewer jobs run at once, nothing is cut
+start_server() {
+  if [ "$MOCK" = 1 ]; then python3 "$L/app/model-lab/calib-mock-server.py" "$PORT" "$OUT/mock.log" & SRV=$!
+  else "${SERVER:?}" -m "$GGUF" --host 127.0.0.1 --port "$PORT" --jinja --no-webui -ngl 99 -fa on -np "$PARALLEL" -c $((SLOT_CTX * PARALLEL)) > "$OUT/calib-server.log" 2>&1 & SRV=$!; fi
+  for _ in $(seq 600); do curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && return 0; kill -0 $SRV 2>/dev/null || return 1; sleep 2; done
+  return 1
+}
 trap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null' EXIT
-for _ in $(seq 600); do curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break; kill -0 $SRV 2>/dev/null || { tail -5 "$OUT/calib-server.log"; die "llama-server stopped"; }; sleep 2; done
-curl -sf "http://127.0.0.1:$PORT/health" >/dev/null || die "llama-server never answered"
-say "brain served: $(basename "$GGUF")"
+until start_server; do
+  kill $SRV 2>/dev/null; wait $SRV 2>/dev/null
+  if [ "$PARALLEL" -gt 1 ] && grep -qiE "out of memory|cudaMalloc failed|failed to allocate|unable to allocate" "$OUT/calib-server.log" 2>/dev/null; then
+    cp "$OUT/calib-server.log" "$OUT/calib-server-failed-np$PARALLEL.log"
+    say "llama-server ran out of card memory at $PARALLEL x $SLOT_CTX: trying $((PARALLEL / 2)) at once (each still $SLOT_CTX)"
+    PARALLEL=$((PARALLEL / 2))
+  else tail -5 "$OUT/calib-server.log" 2>/dev/null; die "llama-server stopped or never answered (calib-server.log)"; fi
+done
+say "brain served: $(basename "$GGUF"), $PARALLEL at once x $SLOT_CTX"
 
 LAB=$L/app/model-lab; I=$W/calib-ideas; mkdir -p "$I"
 ( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --unreal-python python3 --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }
