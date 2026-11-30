@@ -218,6 +218,7 @@
     "test/run-bestiary-test.js",
     "test/run-chest-test.js",
     "test/run-rental-test.js",
+    "test/run-gemini-neon-test.js",
     "test/run-themes-test.js",
     "test/run-page-parts-test.js",
     "test/run-brain-card-test.js",

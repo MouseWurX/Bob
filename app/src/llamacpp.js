@@ -1701,7 +1701,7 @@ export class LlamaCpp {
         out.push({
           role: 'assistant', content: m.content || '',
           tool_calls: m.tool_calls.map((c, i) => ({
-            id: pending[i].id, type: 'function',
+            id: pending[i].id, type: 'function', ...(c.extra_content && typeof c.extra_content === 'object' ? { extra_content: c.extra_content } : {}),
             function: { name: c.function?.name, arguments: typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments || {}) }
           }))
         });
