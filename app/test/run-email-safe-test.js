@@ -102,7 +102,7 @@ const cfgFor = (extra = {}) => ({ innDir: tmp, dataDir: tmp, userName: 'Sam', mo
   const fresh = await brain.runTool('fetch_page', { url: 'https://example.com' }, { ...ctx(), msgs: [{ role: 'user', content: 'hi' }] });
   check('a chat without e-mail is not locked', ran.includes('fetch_page') && /\bran\b/.test(fresh.text), fresh.text);
   const src = fs.readFileSync(path.join(here, '..', 'src', 'brain-tool-runs.js'), 'utf8');
-  check('the lock is not under the plain loop switch', /mailInChat\(ctx\.msgs\)\) \? mailGate/.test(src) && !/plainLoop[^\n]*mailGate/.test(src));
+  check('the lock is not under the plain loop switch', /mailInChat\(ctx\.msgs\)(?: \|\| ctx\.job\?\.soloMailRead === true)?\) \? mailGate/.test(src) && !/plainLoop[^\n]*mailGate/.test(src));
 }
 
 // ---------------------------------------------------------------- 3. tidying without destroying
