@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { saveFile, saveJson, oneWriter, readSaved } from './saving.js'; // items 229, 231, 233
 import { isInside, insideAny, appDir, findOutput } from './config.js';
+import { writeZip } from './zip.js'; // "Let Bob save real Excel files" (tool-gaps.js)
 import { HATS } from './persona.js';
 import { cloudHelpers, askCloud } from './cloud.js';
 import { copyName } from './clan.js';
@@ -15,6 +16,7 @@ import { listWorkflows, workshopDir } from './workshop.js';
 import { bobHelp } from './self-help.js';
 import { recallOn, tagLine } from './recall.js';
 import { expiryOn, untilTag, fromTag } from './memory-more.js'; // memory items 87 and 88, off by default
+import { gapOn, forgetMemoryLine, forgetReply, keepForgotten, csvRows, xlsxEntries, OWN_HELP_LINE } from './tool-gaps.js'; // Nov 30 gap fixes, each off by default
 import { diagramTool } from './diagram.js';
 import { saveAsTool } from './save-as.js';
 import { isPrivateHost } from './security-web.js';
@@ -439,16 +441,33 @@ export function buildTools(cfg) {
     // is only offered then, so the tool costs nothing extra while the setting is off).
     get schema() {
       const banks = recallOn(cfg) ? Object.keys(cfg.projects || {}) : [];
-      return fn('remember', 'Save a lasting fact about {{USER}}, like a preference or a plan. Never secrets or passwords.', {
-        fact: str('One short sentence.'),
+      // "Let Bob forget one memory" (tool-gaps.js, off by default): action forget takes one line out.
+      const forget = gapOn(cfg, 'forgetMemory');
+      return fn('remember', forget ? 'Save a lasting fact about {{USER}}, like a preference or a plan (never secrets or passwords), or forget one memory line when {{USER}} asks (action forget).' : 'Save a lasting fact about {{USER}}, like a preference or a plan. Never secrets or passwords.', {
+        ...(forget ? { action: str('add (default) or forget', { enum: ['add', 'forget'] }) } : {}),
+        fact: str(forget ? 'add: one short sentence. forget: the memory line, or the words {{USER}} used for it.' : 'One short sentence.'),
         replaces: str('Optional: the earlier memory this corrects, word for word, once the user said which is right.'),
         ...(recallOn(cfg) ? { project: str(`Only for a fact about one project: its name${banks.length ? ` (${banks.join(', ')})` : ''}. Leave out for anything general.`) } : {}),
         // "Expiring memories" (memory-more.js): only offered while that switch is on.
         ...(expiryOn(cfg) ? { keep: str('Only when {{USER}} says how long: day, week, month, "3 days", or a date (YYYY-MM-DD). Leave out to keep it.') } : {})
       }, ['fact']);
     },
-    async run({ fact, project, replaces, keep }, ctx = {}) {
+    async run({ fact, project, replaces, keep, action }, ctx = {}) {
+      if (action === 'forget' || action === 'remove' || action === 'delete') {
+        if (!gapOn(cfg, 'forgetMemory')) throw new Error('Forgetting one memory line is off. It\'s in Settings, How Bob works, 🧰 More tools: "Let Bob forget one memory". Nothing was removed; say so.');
+        if (!fact) throw new Error('Which memory? Give the line, or the words the user used for it.');
+        return oneWriter(cfg.memoryFile, () => {
+          let before = '';
+          try { before = readText(cfg.memoryFile); } catch {}
+          const r = forgetMemoryLine(before, fact);
+          if (!r.gone && !r.matches.length) throw new Error(`Nothing in memory matches "${String(fact).slice(0, 80)}", so nothing was removed. Tell the user that plainly; don't say it's gone. (A chat topic is forget_topic.)`);
+          if (r.gone) { writeText(cfg, cfg.memoryFile, r.text); keepForgotten(cfg, r.gone, today(cfg)); }
+          return forgetReply({ said: fact, ...r }, cfg.userName || 'the user');
+        });
+      }
       if (!fact) throw new Error('Nothing to remember.');
+      // Nov 16 read: "forget budget" became remember with the budget line as both fact and replaces, which only saves it again.
+      if (gapOn(cfg, 'forgetMemory') && replaces && String(replaces).replace(/^\s*-\s*/, '').trim().toLowerCase() === String(fact).trim().toLowerCase()) throw new Error('fact and replaces are the same line, so that would only save it again; nothing was removed. To forget a memory line, call remember with action forget.');
       const clean = String(fact).replace(/\s+/g, ' ').trim();
       let before = '';
       try { before = readText(cfg.memoryFile); } catch {}
@@ -470,7 +489,7 @@ export function buildTools(cfg) {
       const till = until ? ` I'll stop reading it after ${until.match(/\d{4}-\d{2}-\d{2}/)[0]}.` : '';
       return `${done}${till}${dropped ? ' The earlier line it corrects is gone.' : ''}${clashNote(clash, cfg.userName || 'the user')}`;
     },
-    summary: ({ fact, project }) => `remember: ${String(fact).slice(0, 80)}${project ? ` (${project})` : ''}`
+    summary: ({ fact, project, action }) => `${action === 'forget' ? 'forget' : 'remember'}: ${String(fact).slice(0, 80)}${project ? ` (${project})` : ''}`
   };
 
   t.reminders = {
@@ -668,13 +687,52 @@ export function buildTools(cfg) {
     summary: ({ path: p }) => `write ${p}`
   };
 
+  // "Let Bob save real Excel files" (tool-gaps.js, off by default): a real .xlsx, and a folder {{USER}} names.
+  const sheetFile = ({ name, path: p, format }) => {
+    const want = String(format || '').toLowerCase() === 'csv' ? 'csv' : String(format || '').toLowerCase() === 'xlsx' ? 'xlsx' : '';
+    if (p) {
+      let file = resolveUserPath(p);
+      const ext = path.extname(file).toLowerCase();
+      if (!['.xlsx', '.csv'].includes(ext)) file = path.join(file, `${safeName(name)}.${want || 'xlsx'}`);
+      if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
+      if (insideAny(readOnlyRoots(cfg), file)) throw new Error(`${file} is in a read-only project.`);
+      if (!insideAny([...cfg.readRoots, cfg.ledgerDir], file)) throw new Error(`I'm not allowed to save in that folder. Allowed: ${cfg.readRoots.join('; ')}. Leave path out to save in the ledger folder.`);
+      return uniquePath(file);
+    }
+    return uniquePath(path.join(cfg.ledgerDir, `${safeName(name)}-${today(cfg)}.${want || 'csv'}`));
+  };
   t.save_spreadsheet = {
-    schema: fn('save_spreadsheet', 'Save a table as a CSV file in the ledger folder (opens in Excel). Never overwrites.', {
-      name: str('Short file name, like monthly-bills.'),
-      csv: str('CSV text with a header row first.')
-    }),
-    async run({ name, csv }) {
+    get schema() {
+      if (!gapOn(cfg, 'realXlsx')) return fn('save_spreadsheet', 'Save a table as a CSV file in the ledger folder (opens in Excel). Never overwrites.', {
+        name: str('Short file name, like monthly-bills.'),
+        csv: str('CSV text with a header row first.')
+      });
+      return fn('save_spreadsheet', 'Save a table as an Excel (.xlsx) or CSV file: in the ledger folder, or where {{USER}} asks. Never overwrites.', {
+        name: str('Short file name, like monthly-bills.'),
+        csv: str('The table as CSV text, header row first. A cell starting with = is a formula.'),
+        format: str('xlsx or csv. Default: what {{USER}} asked for, else csv.', { enum: ['xlsx', 'csv'] }),
+        path: str('Optional: where {{USER}} asked, a full path ending in .xlsx or .csv, or a folder like their Desktop.')
+      }, ['name', 'csv']);
+    },
+    check(args) {
+      if (!gapOn(cfg, 'realXlsx') || !args.path) return false;
+      const file = sheetFile(args);
+      return isInside(cfg.ledgerDir, file) ? false : `Create ${file}`;
+    },
+    approvalGroup: 'edit',
+    async run({ name, csv, path: p, format }) {
       if (!csv || !csv.trim()) throw new Error('The CSV is empty.');
+      if (gapOn(cfg, 'realXlsx')) {
+        const file = sheetFile({ name, path: p, format });
+        if (path.extname(file).toLowerCase() === '.xlsx') {
+          const rows = csvRows(csv);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          writeZip(file, xlsxEntries(rows, safeName(name)));
+          return `Saved ${file} (an Excel file, ${rows.length} rows including the header). Double-click it to open in Excel.`;
+        }
+        saveFile(file, '\ufeff' + csv.trim() + '\r\n');
+        return `Saved ${file} (${csv.trim().split(/\r?\n/).length} lines including the header). Double-click it to open in Excel.`;
+      }
       const file = uniquePath(path.join(cfg.ledgerDir, `${safeName(name)}-${today(cfg)}.csv`));
       saveFile(file, '\ufeff' + csv.trim() + '\r\n');
       const rows = csv.trim().split(/\r?\n/).length;
@@ -685,9 +743,13 @@ export function buildTools(cfg) {
 
   // Bob knows his own settings and features (self-help.js): the same Help text as the window, plus what's set now.
   t.bob_help = {
-    schema: fn('bob_help', "Look up how you (Bob) work: settings, switches, pages, features, where each is and what is set now. For a setting, feature or one of your own words (Bob-Net, the Lab, fNRI, the Forge, the moot, Hands), look here first, before searching files or the web, and name the exact place to press.", {
-      topic: str('What to look up, like "web search switch".')
-    }),
+    // "Read my own help files first" (tool-gaps.js, off by default): Bob's Help isn't the user's own help file.
+    get schema() {
+      const own = gapOn(cfg, 'ownHelpFiles');
+      return (this._schemas ||= {})[own] ||= fn('bob_help', `Look up how you (Bob) work: settings, switches, pages, features, where each is and what is set now. For a setting, feature or one of your own words (Bob-Net, the Lab, fNRI, the Forge, the moot, Hands), look here first, before searching files or the web, and name the exact place to press.${own ? OWN_HELP_LINE : ''}`, {
+        topic: str('What to look up, like "web search switch".')
+      });
+    },
     async run({ topic }) { return bobHelp(cfg, String(topic || '')); },
     summary: ({ topic }) => `Help: ${topic || 'settings'}`
   };
@@ -837,15 +899,15 @@ export function buildTools(cfg) {
   });
 
   t.make_image = {
-    schema: fn('make_image', "Paint a picture, or change one (give a reference). Also posters, banners, logos and thumbnails.", {
+    get schema() { return fn('make_image', "Paint a picture, or change one (give a reference). Also posters, banners, logos and thumbnails.", {
       prompt: str('New picture: the full prompt. Edit: only what to change, like "Swap his hat for a tiara", or it gets repainted.'),
       width: { type: 'integer', description: 'Default 1024. Leave out for edits.' },
       height: { type: 'integer', description: 'Default 1024. Leave out for edits.' },
-      reference: { type: 'array', items: { type: 'string' }, description: 'Up to 4 pictures to edit or paint from: a shelf or attached name, "last" (your newest) or a painted file.' },
+      reference: { type: 'array', items: { type: 'string' }, description: `Up to 4 pictures to edit or paint from: a shelf or attached name, "last" (your newest) or a painted file${gapOn(cfg, 'pictureFromFile') ? ', or the full path of a picture in {{USER}}\'s folders' : ''}.` },
       mode: str('With a reference: keep_look = edit it, same look (default); start_from = rework the picture (the look can drift); new = paint anew.', { enum: ['keep_look', 'start_from', 'new'] }),
       strength: { type: 'number', description: 'start_from only: how much changes, 0.1 to 0.95. Default 0.6.' },
       save_to: str(SAVE_TO_HELP)
-    }, ['prompt']),
+    }, ['prompt']); },
     async run(args, ctx) { return keepMade(args, ctx, 'image', () => ctx.brain.makeImage(args, ctx)); },
     summary: ({ prompt }) => `image: ${String(prompt).slice(0, 80)}`
   };

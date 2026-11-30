@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { insideAny, isInside, appDir } from './config.js';
 import { HANDS, LIMITS, handOn, handOffWhy, handsSettings, cleanHands, readOnlyRoots, freeOn, limitOn, handsHere, handsOs, computerWord, handHere } from './hands-settings.js';
-import { planFiles, planCard, applyFiles, undoJob, loadJournal, handsRoots, undoPreview } from './hands-files.js';
+import { planFiles, planCard, applyFiles, undoJob, loadJournal, handsRoots, undoPreview, fileActions, GAP_ACTIONS } from './hands-files.js';
 import { planSort, sortSummary } from './sort-library.js';
 import { exampleFor, TOKENS } from './sort-names.js';
 import { checkCommand, runCommand, safeEnv } from './hands-run.js';
@@ -154,8 +154,12 @@ export function handsTools(brain, opts = {}) {
   const t = {};
 
   t.file_hands = {
-    schema: fn('file_hands', "Move, copy, rename (one or many), zip, unzip, tidy a folder into subfolders by kind, or recycle files, in the folders {{USER}} allowed. Act directly; no need to list the folder first. Never overwrites; all but delete undo. Use recycle; delete is for good, only when told and only if {{USER}} turned off Recycle Bin only.", {
-      action: str('What to do', { enum: ['move', 'copy', 'rename', 'tidy', 'zip', 'unzip', 'recycle', 'delete'] }),
+    // Nov 30 gap fixes (tool-gaps.js): make_folder, read_only and writable, print, each only while its switch is on.
+    get schema() {
+      const acts = fileActions(cfg), extra = acts.filter((a) => GAP_ACTIONS[a]);
+      const more = extra.length ? ` Also: ${[extra.includes('make_folder') && 'make_folder (paths: the new folders)', extra.includes('read_only') && 'read_only and writable (files)', extra.includes('print') && 'print (default printer, no undo)'].filter(Boolean).join('; ')}.` : '';
+      return fn('file_hands', `Move, copy, rename (one or many), zip, unzip, tidy a folder into subfolders by kind, or recycle files, in the folders {{USER}} allowed. Act directly; no need to list the folder first. Never overwrites; all but delete undo. Use recycle; delete is for good, only when told and only if {{USER}} turned off Recycle Bin only.${more}`, {
+      action: str('What to do', { enum: acts }),
       paths: list('Full paths (tidy: the folder; unzip: the zip).'),
       to: str('move/copy: the folder to put them in. zip: the new zip (optional). unzip: where to unpack (optional).'),
       newName: str('rename one item: the new name.'),
@@ -164,7 +168,8 @@ export function handsTools(brain, opts = {}) {
       prefix: str('rename many: text to put in front.'),
       suffix: str('rename many: text to put before the extension.'),
       pattern: str('rename many: a pattern like "Holiday {n}" ({n} = 1, 2, 3...; {name} = the old name).')
-    }, ['action', 'paths']),
+    }, ['action', 'paths']);
+    },
     approvalGroup: 'files',
     check(args, ctx) {
       off(cfg, 'files');
