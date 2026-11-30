@@ -110,7 +110,7 @@ if [[ " $DEV_SETS " == *" office "* ]] && [ "$OFFICE" = 1 ] && [ "$MOCK" != 1 ];
 fi
 # Bob's own loop, no clock (only the loop guard), Effort medium as in the Blender A/B. A real editor holds one level,
 # so Unreal jobs on it go one at a time; on the stand-in each job has its own.
-: > "$OUT/calib-runs.jsonl"
+: > "$OUT/calib-runs.jsonl"; : > "$OUT/calib-passed.txt"
 for k in blender unreal web $DEV_SETS; do
   [ -s "$I/calib-$k.jsonl" ] || continue
   # picked up again: a set whose jobs all ran (their chats are in calib-chats.jsonl) isn't run again
@@ -124,15 +124,26 @@ for k in blender unreal web $DEV_SETS; do
   say "$k ($( [ $k = unreal ] && echo "editor $UNREAL, route $UNREAL_ROUTE" || { [ $k = blender ] && echo "route $BLENDER_ROUTE" || echo "set $k"; } )): $(grep -E '^[0-9]+ runs\.' "$OUT/calib-jobs-$k.log" | tail -1)"
   cat "$W/calib-lab/calib-$k/runs.jsonl" >> "$OUT/calib-runs.jsonl" 2>/dev/null || true
 done
+# Nov 30 (the owner: "The heal should be on our successful jobs in the models tool-shape"): each tuning set's runs are
+# scored by Bob's own scorer for that set, and only the passes become the heal's text (calib-heal.txt). The fresh
+# Blender and web requests have no checks to score them by, so they go into the Hessians but not the heal.
+for k in $DEV_SETS; do
+  [ -s "$W/calib-lab/calib-$k/runs.jsonl" ] || continue
+  ( cd "$LAB" && node $k-score.mjs --runs "$W/calib-lab/calib-$k/runs.jsonl" --out "$W/calib-score-$k" ) > "$OUT/calib-score-$k.log" 2>&1 &&
+    python3 "$HERE/passed_ids.py" "$k" "$W/calib-score-$k" > "$W/calib-passed-$k.txt" || { say "$k: not scored (calib-score-$k.log): none of its runs go into the heal"; continue; }
+  cat "$W/calib-passed-$k.txt" >> "$OUT/calib-passed.txt"
+  say "$k: $(wc -l < "$W/calib-passed-$k.txt") of $(grep -c . "$W/calib-lab/calib-$k/runs.jsonl") runs passed Bob's $k scorer (the heal learns only these)"
+done
 
 python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
-  --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
+  --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --heal-ids "$OUT/calib-passed.txt" --heal-out "$OUT/calib-heal.txt" --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
 python3 - "$OUT/calib.json" <<'PY' || die "the chats could not be written with the brain's chat template"
 import json, sys
 r = json.load(open(sys.argv[1]))
 print(f"calib: {r['tokens']} tokens, {100 * r['tool_share']:.0f}% Bob's tool work ({r['chats_used']} pieces of {r['chats_written']}, "
       f"{r['prompt_head_tokens']} of them his prompt and tool lists), {r['chats_not_written']} chats the template refused ({r.get('chats_via_server_template', 0)} written by the served brain's own template{', HF template: ' + r['hf_template_error'][:160] if r.get('hf_template_error') else ''}); {r['test_chats']} chats ({r['test_tokens']} tokens) kept out as the tool-work KLD text" + (f"; NOTE {r['note']}" if r.get("note") else ""))
+if r.get("heal_jobs_passed") is not None: print(f"calib: heal text: {r['heal_chats']} chats ({r['heal_tokens']} tokens) from the {r['heal_jobs_passed']} tuning jobs Bob's scorers passed, {r['heal_check_chats']} more kept back for the heal's own check")
 sys.exit(1 if r["chats_not_written"] > 0.2 * max(1, r["chats_written"] + r["chats_not_written"]) else 0)
 PY
 echo "CALIB DONE"

@@ -96,6 +96,8 @@ def main():
     ap.add_argument("--no-head-once", action="store_true", help="keep Bob's prompt and tool list in every chat")
     ap.add_argument("--test-out", default=None, help="tool chats kept out of the calibration, for the KLD"); ap.add_argument("--test-every", type=int, default=5)
     ap.add_argument("--heal-check-out", default=None, help="another share of the tool chats kept out, for the heal's own checks (never the KLD text)")
+    ap.add_argument("--heal-ids", default=None, help="job ids Bob's scorers passed (tuning sets only): the heal learns only their chats")
+    ap.add_argument("--heal-out", default=None, help="the heal's text: the passed jobs' chats, round-robin, no plain text")
     ap.add_argument("--server", default=None, help="llama-server serving the brain: its /apply-template writes any chat the HF template refuses")
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     from transformers import AutoTokenizer
@@ -103,6 +105,8 @@ def main():
     n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
 
     docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""
+    heal_ids = set(l.strip() for l in open(a.heal_ids, encoding="utf-8") if l.strip()) if a.heal_ids else None
+    heal_docs, heal_train = [], []
     heads, head_list = set(), []
     for jid, c in chats_in([p for p in a.chats.split(",") if p]):
         try: head, t = split(*render(tok, c))
@@ -123,10 +127,18 @@ def main():
         ids = sorted({j for j, _, _ in docs}); out_ids = set(ids[a.test_every - 1::a.test_every])
         test_docs = [d for d in docs if d[0] in out_ids]; docs = [d for d in docs if d[0] not in out_ids]
         open(a.test_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in test_docs))
+        passed = [j for j in ids if j in heal_ids and j not in out_ids] if heal_ids is not None else None
         if a.heal_check_out:  # the heal checks itself on these (kept out of the calibration and of the KLD text)
-            hc_ids = set(ids[a.test_every - 3::a.test_every]) - out_ids if a.test_every > 3 else set()
+            # Nov 30: with --heal-ids, every 4th passed job (the heal's own held-back check, also passes only)
+            hc_ids = (set(passed[3::4]) if passed is not None else set(ids[a.test_every - 3::a.test_every]) - out_ids) if a.test_every > 3 else set()
             heal_docs = [d for d in docs if d[0] in hc_ids]; docs = [d for d in docs if d[0] not in hc_ids]
             open(a.heal_check_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in heal_docs))
+        if a.heal_out and passed is not None:  # the passed jobs' chats (not the check's, not the KLD's), one job at a time in turn
+            tq = [[d for d in docs if d[0] == j] for j in passed if j not in hc_ids]
+            while any(tq):
+                for q in tq:
+                    if q: heal_train.append(q.pop(0))
+            open(a.heal_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in heal_train))
     # Nov 30: the calibration reads the chats in order and stops at --tokens, so they're dealt out round-robin: one chat
     # from each job in turn, the jobs themselves alternating kinds (Blender, Unreal, web, mail, office, repo). A short
     # read then still sees every kind of work, not the first job's chats (canary 4 read 4 of 103 chats, all from 2 jobs)
@@ -168,7 +180,7 @@ def main():
         else: break
     open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
     rep = {"tokens": tool_t + plain_t, "tool_tokens": tool_t, "plain_tokens": plain_t, "tool_share": round(tool_t / max(1, tool_t + plain_t), 3),
-           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "heal_check_chats": len(heal_docs) if a.test_out and a.heal_check_out and a.test_every > 1 else 0, "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
+           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "heal_check_chats": len(heal_docs), "heal_jobs_passed": len(heal_ids) if heal_ids is not None else None, "heal_chats": len(heal_train), "heal_tokens": sum(n for _, _, n in heal_train), "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
     if rep["tool_share"] < a.tool_share - 0.05: rep["note"] = "not enough tool chats for the share asked: the rest is plain text"
     print("calib_text: " + json.dumps(rep), flush=True)
     if a.report: json.dump(rep, open(a.report, "w"), indent=1)

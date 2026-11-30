@@ -25,10 +25,10 @@ CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-thinkingmachines/Inkling-2-Mini}
 if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}; N_WEB=${N_WEB:-2}; DEV_SETS=${DEV_SETS-"repo"}; DEV_N=${DEV_N:-2}; PICK=${PICK:-0}; PICK_SETS=${PICK_SETS:-"repo blender"}
-else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-24}; N_UNREAL=${N_UNREAL:-12}; N_WEB=${N_WEB:-12}; DEV_SETS=${DEV_SETS-"mail office repo"}; DEV_N=${DEV_N:-8}; PICK=${PICK:-1}; PICK_SETS=${PICK_SETS:-"mail office repo web blender unreal"}; fi
+else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-24}; N_UNREAL=${N_UNREAL:-12}; N_WEB=${N_WEB:-12}; DEV_SETS=${DEV_SETS-"mail office repo"}; DEV_N=${DEV_N:-0}; PICK=${PICK:-1}; PICK_SETS=${PICK_SETS:-"mail office repo web blender unreal"}; fi
 # the owner, 30 Nov ("Go all"): far more and wider tool work in the calibration (fresh Blender, Unreal and web requests,
 # and the mail, office and repo tuning sets; the held-out sets stay for scoring and picking the files after). Counts:
-# canary 4 measured 191 s a job (9 jobs, 1 at a time at 128K on one L40S), so 72 jobs is about 3.8 h (a projection);
+# canary 4 measured 191 s a job (9 jobs, 1 at a time at 128K on one L40S), so 135 jobs (every tuning job: they also give the heal its passes) is about 7.2 h (a projection);
 # each job gives about 11 chats of about 3.7K tokens and the chats are dealt out round-robin, so 72 jobs fill the
 # tool half of the Hessian text with every kind of work
 CALIB=${CALIB:-1}; UNREAL=${UNREAL:-off}; PICK_FRAME=${PICK_FRAME:-0}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
@@ -217,15 +217,20 @@ python3 "$TP/trl_parts.py" --codes "$W"/codes-ldlq-{1,2,3,4} --same-as "$W/codes
   --report "$OUT/parts.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail parts
 step "by part + YAQA (the same widths)"; run "$W/codes-part-yaqa" 2 yaqa --plan "$OUT/plan.tsv"
 NC="TRL2-LDLQ=codes-ldlq-2 PART-LDLQ=codes-part-ldlq PART-YAQA=codes-part-yaqa"
+# the owner, 30 Nov: "The heal should be on our successful jobs in the models tool-shape": the heal's text is only the
+# chats of tuning-set jobs (mail, office, repo; never held-out) that Bob's own scorers passed, written by this brain
+# itself (calib-heal.txt); no wikitext, no public chats. With none, there is no heal row.
+HT=$OUT/calib-heal.txt
+if [ "$HEAL" = 1 ] && { [ "$CALIB" != 1 ] || [ ! -s "$HT" ]; }; then say "no heal: no passed tuning jobs to learn from (calib-heal.txt is empty or CALIB=0)"; HEAL=0; fi
 if [ "$HEAL" = 1 ]; then  # the owner, 29 Nov: "heal it with real work": the coded file's side vectors learn the full brain's odds
-  step "heal by part + YAQA against the full brain (side vectors only: same size, same speed) on the calibration text"
+  step "heal by part + YAQA against the full brain (side vectors only: same size, same speed) on its own passed tuning jobs"
   HC=$W/codes-heal-part-yaqa
-  hs=$( { cat "$TP/heal_trl.py"; find "$W/codes-part-yaqa" -name '*.npz' -printf '%P %s %T@\n' 2>/dev/null | sort; sha256sum < "$TRH"; cat "$OUT/calib-heal-check.txt" 2>/dev/null | sha256sum; } | sha256sum | cut -c1-16)
+  hs=$( { cat "$TP/heal_trl.py"; find "$W/codes-part-yaqa" -name '*.npz' -printf '%P %s %T@\n' 2>/dev/null | sort; sha256sum < "$HT"; cat "$OUT/calib-heal-check.txt" 2>/dev/null | sha256sum; } | sha256sum | cut -c1-16)
   # plain-text ceiling: the end of wikitext-2 train (the calibration reads its start; the KLD rows use wikitext-2 test)
   tail -c 3000000 "$TR" > "$W/heal-ceiling.txt"
   CHK=(); [ -s "$OUT/calib-heal-check.txt" ] && CHK=(--check-text "$OUT/calib-heal-check.txt")
   [ -s "$HC/heal-report.json" ] && [ "$(cat "$HC/.heal-sha" 2>/dev/null)" = "$hs" ] || {
-    rm -rf "$HC"; python3 "$TP/heal_trl.py" --model "$HFB" --codes "$W/codes-part-yaqa" --gguf "$REF" --text "$TRH" --out "$HC" --devices "$NGPU" \
+    rm -rf "$HC"; python3 "$TP/heal_trl.py" --model "$HFB" --codes "$W/codes-part-yaqa" --gguf "$REF" --text "$HT" --out "$HC" --devices "$NGPU" \
       --ctx "$CTX" --chunks "$HEAL_CHUNKS" "${CHK[@]}" --ceiling-text "$W/heal-ceiling.txt" --ceiling "$HEAL_CEILING" > "$OUT/heal.log" 2>&1 || { tail -5 "$OUT/heal.log"; fail heal; }
     echo "$hs" > "$HC/.heal-sha"; }
   cp "$HC/heal-report.json" "$OUT/heal-report.json"; say "$(grep '^heal_trl: \(healed\|NOT\)' "$OUT/heal.log" | tail -1)"
