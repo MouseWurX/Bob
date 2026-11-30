@@ -31,7 +31,8 @@ else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS
 # canary 4 measured 191 s a job (9 jobs, 1 at a time at 128K on one L40S), so 135 jobs (every tuning job: they also give the heal its passes) is about 7.2 h (a projection);
 # each job gives about 11 chats of about 3.7K tokens and the chats are dealt out round-robin, so 72 jobs fill the
 # tool half of the Hessian text with every kind of work
-CALIB=${CALIB:-1}; UNREAL=${UNREAL:-off}; PICK_FRAME=${PICK_FRAME:-0}; PICK_ROWS=${PICK_ROWS:-"TRL2-LDLQ PART-YAQA HEAL-PART-YAQA"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
+CALIB=${CALIB:-1}; UNREAL=${UNREAL:-off}; PICK_FRAME=${PICK_FRAME:-0}; WICK=${WICK:-0}; YARD=${YARD:-$([ "$CANARY" = 1 ] && echo 0 || echo "$WICK")}; YARD_REPO=${YARD_REPO:-unsloth/Inkling-2-Mini-GGUF}; YARD_FILE=${YARD_FILE:-UD-Q4_K_M}
+PICK_ROWS=${PICK_ROWS:-"TRL2-LDLQ PART-YAQA HEAL-PART-YAQA WICK-YAQA YARD-UD-Q4"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 # Nov 30 (the owner: "let's try it without the unreal parts"): UNREAL=off (the default) leaves Unreal out of the
 # calibration and the pick (no Unreal requests, no Unreal held-out set); stub (the stand-in editor) or real put it back
 case $UNREAL in off) N_UNREAL=0; PICK_SETS=$(echo " $PICK_SETS " | sed 's/ unreal / /; s/^ //; s/ $//');; stub|real) ;; *) echo "UNREAL is off, stub or real"; exit 1;; esac
@@ -177,10 +178,12 @@ if [ "$CALIB" = 1 ]; then
     [ -x "$W/node-$NODE_V-linux-x64/bin/node" ] || { curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node.tar.xz" && tar -xJf "$W/node.tar.xz" -C "$W"; } || fail node
     export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
   fi
+  # WICK=1 on a kept pod whose calibration has no spans: write the text again (the jobs are kept, only calib_text reruns)
+  [ "$WICK" = 1 ] && [ -s "$OUT/calib.txt" ] && [ ! -s "$OUT/calib.spans.json" ] && { say "WickTrim needs the spans: calibration text written again"; rm -f "$OUT/calib.txt"; }
   if [ ! -s "$OUT/calib.txt" ]; then
     # Nov 30: both cards serve the frame (canary 4: one card held 1 job at a time at 128K; the second card sat idle)
     GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
-      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL="$UNREAL" PARALLEL=4 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL="$UNREAL" SPANS="$WICK" PARALLEL=4 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
     grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
     grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
   else say "calibration text kept from the last run: $(cat "$OUT/calib.json" | tr -d '\n ' | head -c 300)"; fi
@@ -197,27 +200,56 @@ TS=$( { sha256sum < "$TRH"; echo "$CHUNKS $CTX $LAYERS"; } | sha256sum | cut -c1
 echo "$TS" > "$H/.text-sha"
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); d.pop('names'); print(json.dumps(d))" "$H/info.json" | tee "$OUT/hess-info.json" | tee -a "$S"
 say "expert blocks with no match: $(grep -c "no GGUF tensor matches" "$OUT/hess.log" || true)"
+# WickTrim (WICK=1; the owner, 30 Nov: one calibration run for both): a second Hessian set from the same text whose
+# H_out counts only the words the brain itself chose (calib.spans.json, wick_mask.py: not what it read, not what the
+# grammar writes for it). H_in is the same as above; only the backward differs.
+HM=$W/hess-masked
+if [ "$WICK" = 1 ]; then
+  [ -s "$OUT/calib.spans.json" ] || fail "WICK=1 needs calib.spans.json (calibration with SPANS=1; remove calib.txt to make it again)"
+  step "WickTrim Hessians: H_out on the brain's own words only (the same $CHUNKS x $CTX tokens)"
+  TSM=$( { echo "$TS"; sha256sum < "$OUT/calib.spans.json"; } | sha256sum | cut -c1-16)
+  [ -s "$HM/info.json" ] && [ "$(cat "$HM/.text-sha" 2>/dev/null)" != "$TSM" ] && rm -rf "$HM"
+  [ -s "$HM/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --spans "$OUT/calib.spans.json" --out "$HM" --chunks "$CHUNKS" --ctx "$CTX" \
+    --devices "$NGPU" --match-gguf "$REF" --expert-gb "$EXPERT_GB" --only "^blk\.($LAYERS)\." > "$OUT/hess-masked.log" 2>&1 || { tail -5 "$OUT/hess-masked.log"; fail "masked hessians"; }
+  echo "$TSM" > "$HM/.text-sha"
+  say "WickTrim mask: $(grep -h 'spans:' "$OUT/hess-masked.log" | tail -1); $(python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('calls masked', r.get('mask_calls_masked'), ', kept whole', r.get('mask_calls_kept_whole'), ', replies the template moved', r.get('mask_replies_moved'))" "$OUT/calib.json")"
+fi
 
 MATCH="^blk\.($LAYERS)\.(attn_(q|k|v|output|gate)|ffn_(gate_up|down)_exps)\.weight\$"
 run() {  # run <codes dir> <bits> <mode> [--plan file]: one trl_run over every card
   local C=$1 k=$2 m=$3 cs; shift 3
   # finished tensors are kept between runs (trl_run skips them); a git pull that changes the coding code or this
   # step's settings starts the step again (stamp missing = made by this same code before stamps: kept)
-  cs=$( { cat "$TP/trl_quant.py" "$TP/trl_run.py" "$TP/trl_cuda.py"; echo "$k $m $* $MATCH"; cat "$H/info.json"; for x in "$@"; do [ -f "$x" ] && cat "$x"; done; } | sha256sum | cut -c1-16)
+  cs=$( { cat "$TP/trl_quant.py" "$TP/trl_run.py" "$TP/trl_cuda.py"; echo "$k $m $* $MATCH ${HH:-$H}"; cat "${HH:-$H}/info.json"; for x in "$@"; do [ -f "$x" ] && cat "$x"; done; } | sha256sum | cut -c1-16)
   [ -d "$C" ] && [ -s "$C/.code-sha" ] && [ "$(cat "$C/.code-sha")" != "$cs" ] && { say "$(basename "$C"): code or settings changed, coding again"; rm -rf "$C"; }
   mkdir -p "$C"; echo "$cs" > "$C/.code-sha"
-  timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "$H" --out "$C" --bits "$k" --mode "$m" --devices "$NGPU" \
+  timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "${HH:-$H}" --out "$C" --bits "$k" --mode "$m" --devices "$NGPU" \
     --match "$MATCH" "$@" > "$OUT/$(basename "$C").log" 2>&1 || { tail -5 "$OUT/$(basename "$C").log"; fail "trellis $(basename "$C")"; }
   cp "$C/report.tsv" "$OUT/report-$(basename "$C").tsv"
   grep -h "tensors in" "$OUT/$(basename "$C").log" | while read -r l; do say "$l"; done   # where the time went: loading vs coding
   say "$(basename "$C"): $(awk -F'\t' '{n++; s+=$7; d+=$6; b+=$9} END{printf "%d tensors, %.0f s summed per tensor, drift estimate %.4g, %.3f GB", n, s, d, b/1e9}' "$C/report.tsv")"
 }
-for k in 1 2 3 4; do step "trellis $k bits, LDLQ, every coded tensor over $NGPU cards"; run "$W/codes-ldlq-$k" $k ldlq; done
+# WICK=1: the same LDLQ codes (LDLQ reads only H_in) measured a second time against the masked H_out, for WickTrim's plan
+for k in 1 2 3 4; do step "trellis $k bits, LDLQ, every coded tensor over $NGPU cards"
+  if [ "$WICK" = 1 ]; then run "$W/codes-ldlq-$k" $k ldlq --hess2 "$HM" --out2 "$W/mask-ldlq-$k"; else run "$W/codes-ldlq-$k" $k ldlq; fi; done
 step "bits by part: widths within TRL2-LDLQ's bytes"
 python3 "$TP/trl_parts.py" --codes "$W"/codes-ldlq-{1,2,3,4} --same-as "$W/codes-ldlq-2" --out "$OUT/plan.tsv" --merge "$W/codes-part-ldlq" \
   --report "$OUT/parts.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail parts
 step "by part + YAQA (the same widths)"; run "$W/codes-part-yaqa" 2 yaqa --plan "$OUT/plan.tsv"
 NC="TRL2-LDLQ=codes-ldlq-2 PART-LDLQ=codes-part-ldlq PART-YAQA=codes-part-yaqa"
+if [ "$WICK" = 1 ]; then
+  # every masked number from hess-masked (one scale): the cut costs and the rounding costs; compare with plain by rank only
+  step "WickTrim plan: cut and bits from one budget (the same bytes as TRL2-LDLQ), cuts only recorded"
+  [ -s "$W/cuts.tsv" ] && [ "$W/cuts.tsv" -nt "$HM/info.json" ] || python3 "$TP/wick_cut_cost.py" --weights "$REF" --hess "$HM" --out "$W/cuts.tsv" --match "^blk\.($LAYERS)\..*_exps\.weight\$" > "$OUT/wick-cuts.log" 2>&1 || { tail -5 "$OUT/wick-cuts.log"; fail "wick cut costs"; }
+  TOPK=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c=c.get('text_config', c); print(c.get('num_experts_per_tok') or c.get('moe_top_k') or 8)" "$HFB/config.json")
+  python3 "$TP/wick_plan.py" --codes "$W"/mask-ldlq-{1,2,3,4} --cuts "$W/cuts.tsv" --same-as "$W/mask-ldlq-2" --keep-fracs 1,0.9,0.8 --top-k "$TOPK" \
+    --out "$OUT/wick-plan-best.tsv" --keep-out "$OUT/wick-keep.json" --report "$OUT/wick.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan"
+  python3 "$TP/wick_plan.py" --codes "$W"/mask-ldlq-{1,2,3,4} --cuts "$W/cuts.tsv" --same-as "$W/mask-ldlq-2" --keep-fracs 1 --top-k "$TOPK" \
+    --out "$OUT/wick-plan.tsv" --keep-out "$W/wick-keep-all.json" > "$OUT/wick-plan-all.log" 2>&1 || { tail -5 "$OUT/wick-plan-all.log"; fail "wick plan (keep all)"; }
+  say "WickTrim row keeps every expert (a cut file needs prune + reconvert: the best cut above is only recorded)"
+  step "WickTrim by part + YAQA on the masked H_out (the plan's widths)"; HH=$HM run "$W/codes-wick-yaqa" 2 yaqa --plan "$OUT/wick-plan.tsv"
+  NC="$NC WICK-YAQA=codes-wick-yaqa"
+fi
 # the owner, 30 Nov: "The heal should be on our successful jobs in the models tool-shape": the heal's text is only the
 # chats of tuning-set jobs (mail, office, repo; never held-out) that Bob's own scorers passed, written by this brain
 # itself (calib-heal.txt); no wikitext, no public chats. With none, there is no heal row.
@@ -264,6 +296,20 @@ print(f"{sys.argv[2]}: file {os.path.getsize(sys.argv[1]) / 1e9:.3f} GB, coded l
 PY
 done
 
+# the yardstick (YARD=1, on with WICK): the stock file Bob's catalog runs (unsloth UD-Q4_K_M, mainline layout), unchanged
+if [ "$YARD" = 1 ]; then
+  step "yardstick: $YARD_REPO $YARD_FILE (mainline layout), as downloaded"
+  YF=$KEEP/YARD-UD-Q4.gguf
+  [ -s "$YF" ] || python3 - "$YARD_REPO" "$YARD_FILE" "$YF" > "$OUT/yard.log" 2>&1 <<'PY' || { tail -5 "$OUT/yard.log"; fail yardstick; }
+import os, shutil, sys
+from huggingface_hub import HfApi, hf_hub_download
+repo, want, out = sys.argv[1:4]
+fs = [f for f in HfApi().list_repo_files(repo) if want in f and f.startswith("Mainline_Support/") and f.endswith((".gguf", ".gguf_file"))]
+if len(fs) != 1: raise SystemExit(f"yard: want one mainline {want} file in {repo}, found {fs}")
+p = hf_hub_download(repo, fs[0], local_dir=os.path.dirname(out) + "/.yard"); shutil.move(p, out); print("yard:", fs[0], os.path.getsize(out))
+PY
+  ROWS+=("YARD-UD-Q4=$YF")
+fi
 # the frame alone (nothing coded: every coded tensor at Q8_0): the floor the coded rows sit on, so a canary with few
 # coded layers can be read (canary 4, 30 Nov: rows 0.0090-0.0096 were mostly the frame's own drift)
 ROWS+=("FRAME=$FRAME")

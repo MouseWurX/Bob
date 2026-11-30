@@ -17,7 +17,7 @@
 # Env: GGUF (the brain), TOKENIZER (its Hugging Face folder), PLAIN (plain text), TOKENS, TOOL_SHARE (0.5), OUT, W,
 #      SERVER (llama-server), NODE (a Node 22 bin folder, optional), BPY (a Python with bpy, else installed),
 #      BLENDER_ROUTE (mcp | pyplus | tools), UNREAL (stub | real), UNREAL_ROUTE (python | steps), N_BLENDER (40), N_UNREAL (20), N_WEB (0: fresh look-it-up requests with made-up pages),
-#      DEV_N (jobs per tuning set, 0 = all), DEV_SETS (e.g. "mail office repo": the tuning sets, never the held-out ones), OFFICE (1: LibreOffice for the office set), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
+#      DEV_N (jobs per tuning set, 0 = all), DEV_SETS (e.g. "mail office repo": the tuning sets, never the held-out ones), OFFICE (1: LibreOffice for the office set), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run), SPANS=1 (WickTrim: calib.spans.json, the words the brain chose).
 # Writes $OUT/calib.txt, $OUT/calib-test.txt (every 5th job's chats, kept out: the tool-work KLD text), $OUT/calib.json, $OUT/calib-ideas.log, $OUT/calib-jobs-blender.log and calib-jobs-unreal.log; picks up where it stopped.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); TP=$(dirname "$HERE")
@@ -136,7 +136,7 @@ for k in $DEV_SETS; do
 done
 
 python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
-  --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --heal-ids "$OUT/calib-passed.txt" --heal-out "$OUT/calib-heal.txt" --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
+  --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --heal-ids "$OUT/calib-passed.txt" --heal-out "$OUT/calib-heal.txt" $( [ "${SPANS:-0}" = 1 ] && echo --spans-out "$OUT/calib.spans.json" ) --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
 python3 - "$OUT/calib.json" <<'PY' || die "the chats could not be written with the brain's chat template"
 import json, sys

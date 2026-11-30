@@ -54,9 +54,28 @@ def expert_hessians(a, name, K, N, E):
     return H, None, [0] * E
 
 
-def finish(a, name, shape, k, res, Ws, His, Hos, ns, E, N, K, t0, dev, rep, sample=None):
+def measure2(a, name, shape, k, res, Ws, His, Hos2, ns, E, dev, rep2, sample=None):
+    """--hess2 (WickTrim, 30 Nov): the same codes' drift again against another Hessian set's H_out (hess_hf.py --spans),
+    in that set's own scale (its words read), into --out2's report.tsv and experts.tsv, for wick_plan.py. LDLQ rounding
+    reads only H_in, so one ladder serves both; compare the two drifts by rank only."""
+    kron, per = 0.0, []
+    for r, W, hi, ho, n in zip(res, Ws, His, Hos2, ns):
+        if ho is None: continue
+        D = r["W_hat"] - W.to(r["W_hat"].device).double(); Hd = hi.to(D.device).double()
+        ke = 0.5 * float(n) * float(torch.trace(ho.to(D.device).double() @ D @ Hd @ D.T)) / a.tokens2; kron += ke; per.append((float(n), ke))
+    if not per: kron = float("nan")
+    if sample is not None: kron *= sample / max(sum(ns), 1e-30)
+    elif E and len(per) == E:
+        with open(os.path.join(a.out2, f"experts-{dev.replace(':', '')}.tsv"), "a") as f:
+            for e, (n_e, ke) in enumerate(per): f.write(f"{name}\t{e}\t{n_e:.0f}\t{ke:.6g}\n")
+    nbytes = max(E, 1) * (Ws[0].shape[0] * Ws[0].shape[1] * k // 8 + Ws[0].shape[1] // 16 * 2 + Ws[0].shape[1] * 4 + Ws[0].shape[0] * 4)
+    rep2.write(f"{name}\t{shape}\t{a.mode}-hess2\t{k}\tnan\t{kron:.6g}\t0\t{dev}\t{nbytes}\n"); rep2.flush()
+
+
+def finish(a, name, shape, k, res, Ws, His, Hos, ns, E, N, K, t0, dev, rep, sample=None, Hos2=None, rep2=None):
     """measure and save one tensor from its coded parts (res: one dict per coded matrix, experts in order)"""
     import trl_codec as C
+    if rep2 is not None: measure2(a, name, shape, k, res, Ws, His, Hos2, ns, E, dev, rep2, sample)
     lin, kron, n_used, per = 0.0, 0.0, 0.0, []
     for r, W, hi, ho, n in zip(res, Ws, His, Hos, ns):
         D = r["W_hat"] - W.to(r["W_hat"].device).double(); Hd = hi.to(D.device).double(); Wd = W.to(D.device).double()
@@ -90,8 +109,17 @@ def work(rank, dev, jobs, a):
     if dev.startswith("cuda"): torch.cuda.set_device(dev)
     torch.set_num_threads(max(1, os.cpu_count() // max(1, a.devices)))
     rep = open(os.path.join(a.out, f"report-{rank}.tsv"), "a")
+    rep2 = open(os.path.join(a.out2, f"report-{rank}.tsv"), "a") if a.hess2 else None
+    def ho2(name, E):  # the other set's H_out (experts: per expert, the same pooling of rarely picked ones)
+        if not a.hess2: return None
+        p = os.path.join(a.hess2, name + ".pt")
+        if not os.path.exists(p): raise SystemExit(f"trl_run: --hess2 has no {p}")
+        if not E: return torch.load(p).get("H_out")
+        b = a.hess; a.hess = a.hess2
+        try: return expert_hessians(a, name, 0, 0, E)[1]
+        finally: a.hess = b
     yq = a.mode == "yaqa"
-    dense = []  # (name, k, W, H_in, H_out, n) waiting for a shared run
+    dense = []  # (name, k, W, H_in, H_out, n, H_out of --hess2) waiting for a shared run
     tm = {"load": 0.0, "code": 0.0}; t_all = time.time()
     def flush():
         if not dense: return
@@ -101,7 +129,7 @@ def work(rank, dev, jobs, a):
             res = Q.quantize_many([Q._job(d[2], k, d[3], d[4] if yq else None, seed=a.seed, damp_out=a.damp_out) for d in grp], k)
             for d, r in zip(grp, res):
                 N, K = d[2].shape
-                finish(a, d[0], f"{N}x{K}", k, [r], [d[2]], [d[3]], [d[4]], [d[5]], 0, N, K, t0, dev, rep)
+                finish(a, d[0], f"{N}x{K}", k, [r], [d[2]], [d[3]], [d[4]], [d[5]], 0, N, K, t0, dev, rep, Hos2=[d[6]], rep2=rep2)
         dense.clear(); tm["code"] += time.time() - t0
         if dev.startswith("cuda"): torch.cuda.empty_cache()
     for name in jobs:
@@ -111,7 +139,7 @@ def work(rank, dev, jobs, a):
         if W.dim() == 3:  # experts: one coded matrix each, same sides and desc, H per expert (hess_hf.py, or x_dump: H_in only)
             flush()
             E, N, K = W.shape
-            Hi, Ho, n_e = expert_hessians(a, name, K, N, E)
+            Hi, Ho, n_e = expert_hessians(a, name, K, N, E); Ho2 = ho2(name, E)
             if yq and Ho is None: raise SystemExit(f"trl_run: {name}: YAQA needs the experts' H_out (hess_hf.py without --no-out)")
             tc = time.time(); pick = list(range(E))
             if a.sample and a.sample < E:  # price the width from a few experts (the busiest and an even spread)
@@ -122,14 +150,14 @@ def work(rank, dev, jobs, a):
                 res += Q.quantize_many([Q._job(W[e], k, Hi[e].to(dev), Ho[e].to(dev) if yq else None, seed=a.seed + e, damp_out=a.damp_out) for e in es], k)
             finish(a, name, f"{E}x{N}x{K}", k, res, [W[e] for e in pick], [Hi[e] for e in pick],
                    [Ho[e] if Ho is not None else None for e in pick], [n_e[e] for e in pick], E, N, K, t0, dev, rep,
-                   sample=sum(n_e) if len(pick) < E else None)
+                   sample=sum(n_e) if len(pick) < E else None, Hos2=[Ho2[e] if Ho2 is not None else None for e in pick] if a.hess2 else None, rep2=rep2)
             tm["code"] += time.time() - tc; del W, Hi, Ho
             if dev.startswith("cuda"): torch.cuda.empty_cache()
         else:
             tl = time.time(); h = torch.load(os.path.join(a.hess, name + ".pt")); tm["load"] += time.time() - tl
             Ho = h.get("H_out")
             if yq and Ho is None: raise SystemExit(f"trl_run: {name} has no H_out (hess_hf.py ran with --no-out)")
-            dense.append((name, k, W, h["H_in"].to(dev), Ho.to(dev) if Ho is not None else None, h["n"]))
+            dense.append((name, k, W, h["H_in"].to(dev), Ho.to(dev) if Ho is not None else None, h["n"], ho2(name, 0)))
             if sum(d[2].shape[0] // 16 for d in dense) >= a.tiles: flush()
     flush()
     print(f"trl_run[{dev}]: {len(jobs)} tensors in {time.time() - t_all:.0f} s: loading {tm['load']:.0f} s, coding and saving "
@@ -148,16 +176,29 @@ def main():
     ap.add_argument("--tiles", type=int, default=8192, help="tiles a card call aims for (more matrices coded at once)")
     ap.add_argument("--sample", type=int, default=0, help="experts: code only this many per tensor to price a width (no codes saved)")
     ap.add_argument("--damp-out", type=float, default=0.01, help="YAQA: H_out + this x mean(diag) I (more = trust the output side less)")
+    ap.add_argument("--hess2", default=None, help="WickTrim: also measure each code's drift against this Hessian set's H_out (hess_hf.py --spans)")
+    ap.add_argument("--out2", default=None, help="with --hess2: where that drift goes (report.tsv, experts.tsv; no codes)")
     ap.add_argument("--plan", default=None, help="tsv of tensor name and bits (trl_parts.py); others take --bits")
     a = ap.parse_args()
     a.plan = {l.split("\t")[0]: int(l.split("\t")[1]) for l in open(a.plan) if l.strip() and not l.startswith("#")} if a.plan else {}
     info = os.path.join(a.hess, "info.json") if a.hess else None
     a.tokens = (lambda d: d["chunks"] * d["ctx"])(__import__("json").load(open(info))) if info and os.path.exists(info) else 1
+    if bool(a.hess2) != bool(a.out2): raise SystemExit("trl_run: --hess2 and --out2 go together")
+    info2 = os.path.join(a.hess2, "info.json") if a.hess2 else None
+    a.tokens2 = (lambda d: d["chunks"] * d["ctx"])(__import__("json").load(open(info2))) if info2 and os.path.exists(info2) else 1
     import gguf
     os.makedirs(a.out, exist_ok=True)
+    if a.out2: os.makedirs(a.out2, exist_ok=True)
     r = gguf.GGUFReader(a.weights)
+    # with --hess2, a tensor is done only when its second drift is there too (a restart codes it again otherwise)
+    done2 = None
+    if a.out2:
+        done2 = set()
+        for p in [os.path.join(a.out2, "report.tsv")] + glob.glob(os.path.join(a.out2, "report-*.tsv")):
+            if os.path.exists(p): done2 |= {l.split("\t")[0] for l in open(p) if l.strip()}
+    done2 = done2 if done2 is not None else type("All", (), {"__contains__": lambda self, x: True})()
     todo = [(t.name, int(np.prod([int(x) for x in t.shape]))) for t in r.tensors if re.search(a.match, t.name) and len(t.shape) in (2, 3)
-            and not os.path.exists(os.path.join(a.out, t.name + ".npz"))]
+            and not (os.path.exists(os.path.join(a.out, t.name + ".npz")) and t.name in done2)]
     exp = {t.name for t in r.tensors if len(t.shape) == 3}
     bad = [n for n, _ in todo if (n in exp and not (a.x and os.path.exists(os.path.join(a.x, n + ".x")))
                                   and not (a.hess and os.path.exists(os.path.join(a.hess, n + ".pt"))))
@@ -179,9 +220,13 @@ def main():
     with open(os.path.join(a.out, "report.tsv"), "a") as f:
         for p in sorted(glob.glob(os.path.join(a.out, "report-*.tsv"))):  # every worker's, also one from a stopped run on more cards
             f.write(open(p).read()); os.remove(p)
-    with open(os.path.join(a.out, "experts.tsv"), "a") as f:  # per-expert drift (WickTrim), joined the same way
-        for p in sorted(glob.glob(os.path.join(a.out, "experts-*.tsv"))):
-            f.write(open(p).read()); os.remove(p)
+    for o in [a.out] + ([a.out2] if a.out2 else []):
+        if o != a.out:
+            with open(os.path.join(o, "report.tsv"), "a") as f:
+                for p in sorted(glob.glob(os.path.join(o, "report-*.tsv"))): f.write(open(p).read()); os.remove(p)
+        with open(os.path.join(o, "experts.tsv"), "a") as f:  # per-expert drift (WickTrim), joined the same way
+            for p in sorted(glob.glob(os.path.join(o, "experts-*.tsv"))):
+                f.write(open(p).read()); os.remove(p)
 
 
 if __name__ == "__main__":
