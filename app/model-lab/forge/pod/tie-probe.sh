@@ -12,7 +12,7 @@
 #   loop3-nomatch   drift numbers only (no file): the 3-pass average WITHOUT lining up, to show what lining up buys
 # Scored by KLD against the source itself on wikitext-2 test (same text and positions for every file), plus perplexity.
 # The shared experts are written at q8_0, so the drift is the tying's, not a new rounding's.
-# One NVIDIA H200 141 GB (or any card that holds ~100 GB), 128 GB+ RAM, 450 GB container disk, CUDA devel image,
+# One NVIDIA H200 141 GB (or any card that holds ~100 GB), 128 GB+ RAM (each variant is skipped, not crashed, on a smaller pod), 450 GB container disk, CUDA devel image,
 # internet to GitHub + Hugging Face (public, no keys). No time limits on any step; the rental's $ cap is the only stop.
 #   bash tie-probe.sh   -> results in $OUT (default /workspace/tie-results), summary in $OUT/summary.txt
 # Env: OUT, W, CUDA=1 (0 = processor dry run), SRC_GGUF (a local merged GGUF: no download), BOB_DIR / LL_DIR (dry runs),
@@ -38,7 +38,13 @@ step tools
 command -v cmake >/dev/null && command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq cmake git build-essential >"$OUT/apt.log" 2>&1; } || fail tools
 pip install -q numpy scipy huggingface_hub hf_transfer >"$OUT/pip.log" 2>&1 || fail pip
 nvidia-smi --query-gpu=name,memory.total,driver_version,temperature.gpu,clocks.sm,compute_cap --format=csv > "$OUT/gpu.txt" 2>&1 || true
-say "card: $(tail -n +2 "$OUT/gpu.txt" | head -1)"; say "RAM: $(free -g | awk '/Mem:/{print $2}') GB, disk free: $(df -BG --output=avail "$W" | tail -1), processors: $JOBS"
+# the pod's own memory limit (a container's free shows the host's), else the machine's
+ramgb() { local l; l=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null)
+  local h=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1048576 ))
+  if [[ "$l" =~ ^[0-9]+$ ]] && [ $((l / 1073741824)) -lt "$h" ]; then echo $((l / 1073741824)); else echo "$h"; fi; }
+RAM_GB=$(ramgb)
+say "memory limit (cgroup): $(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null || echo none), machine: $(free -g | awk '/Mem:/{print $2}') GB"
+say "card: $(tail -n +2 "$OUT/gpu.txt" | head -1)"; say "RAM: $RAM_GB GB (the pod's limit), disk free: $(df -BG --output=avail "$W" | tail -1), processors: $JOBS"
 CMK=(-DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF)
 if [ "$CUDA" = 1 ]; then
   ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '. '); [[ "$ARCH" =~ ^[0-9]+$ ]] || fail "no compute_cap"
@@ -140,9 +146,12 @@ mkdir -p "$W/acts"
   --act-name hc_mixed --act-nth 2 --act-max "$ACT_MAX" -c "$ACT_MAX" "${NG[@]}" > "$OUT/act-dump.log" 2>&1 || fail act-dump
 cp "$W/acts/info.json" "$OUT/acts-info.json"; say "inputs: $(cat "$W/acts/info.json")"
 
-variant() {  # variant NAME LOOP INIT [--no-match]: plan (kept per loop), apply, score, delete the file
-  local name=$1 loop=$2 init=$3 nm=${4:-}; local plan=$OUT/plan-${loop//:/-}${nm:+-nomatch}.json
+variant() {  # variant NAME LOOP INIT NEED_GB [--no-match]: plan (kept per loop), apply, score, delete the file
+  local name=$1 loop=$2 init=$3 need=$4 nm=${5:-}; local plan=$OUT/plan-${loop//:/-}${nm:+-nomatch}.json
   want "$name" || { say "$name: skipped (ONLY)"; return 0; }
+  # apply keeps every shared expert set at q8_0 plus one group in f32 (estimates from the code, not measured):
+  # a pod too small would be killed part way, so say so and go on to the next variant
+  [ "$RAM_GB" -ge "$need" ] || { say "$name: skipped (RAM: needs about $need GB, the pod has $RAM_GB)"; return 0; }
   step "$name"
   if [ ! -s "$plan" ]; then
     python3 "$POD/expert_tie.py" plan --gguf "$SRC" --loop "$loop" --acts "$W/acts" --probes "$PROBES" $nm --out "$plan" \
@@ -155,10 +164,10 @@ variant() {  # variant NAME LOOP INIT [--no-match]: plan (kept per loop), apply,
   kld "$name" "$f" || say "$name: KLD FAILED (kld-$name.log)"
   rm -f "$f"; pack
 }
-variant loop3-average  "$LOOP3" average
-variant loop3-stepwise "$LOOP3" stepwise
-variant loop2-average  "$LOOP2" average
-variant loop3-nomatch  "$LOOP3" none --no-match
+variant loop3-average  "$LOOP3" average  80
+variant loop3-stepwise "$LOOP3" stepwise 16
+variant loop2-average  "$LOOP2" average  100
+variant loop3-nomatch  "$LOOP3" none     16 --no-match
 
 step summary
 (column -t -s $'\t' "$OUT/kld.tsv" 2>/dev/null || cat "$OUT/kld.tsv") | tee -a "$S"
