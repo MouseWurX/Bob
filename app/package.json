@@ -22,6 +22,7 @@
   "testSolo": [],
   "testSuites": [
     "test/run-install-guides-test.js",
+    "test/run-light-shell-test.js",
     "test/run-changed-tests-test.js",
     "test/run-step-fit-test.js",
     "test/run-hf-sign-in-test.js",

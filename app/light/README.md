@@ -1,0 +1,97 @@
+# Bob Light: Bob's window without Electron (off by default)
+
+Bob Light shows Bob's own page in the computer's own web view (Windows: WebView2, Mac: WKWebView, Linux:
+WebKitGTK) through a small Tauri program, `bob-light`, and runs Bob's brain (`src/server.js`) in plain Node beside
+it. Same files, same home, same settings as Bob.exe. Bob.exe is unchanged and stays the default; Bob Light is only
+used when someone opens `bob-light.exe` instead. The aim is memory: on a Legion Go (16 GB shared between the
+processor and the graphics) every MB the window gives back is room for the brain.
+
+## Try it
+
+- **Windows (Legion Go):** Actions > *Bob Light kit* > Run workflow, download `bob-light-kit-windows`, unzip it into
+  the folder that holds Bob.exe, close Bob, open `bob-light.exe`. Open Bob.exe once first so his home is known.
+- **From the repository (any OS):** `cd app/light/shell && cargo build --release`, then run
+  `target/release/bob-light`. It finds Bob's files above it and uses `node` from the PATH (or `BOB_NODE`).
+- **Measure:** with Bob settled for a minute, `powershell -ExecutionPolicy Bypass -File light\measure-ram.ps1`
+  counts the whole family (Bob.exe and its Chromium helpers, or bob-light.exe, node.exe and its WebView2 helpers).
+  Run it once with Bob.exe and once with bob-light.exe, on the same page, with no brain loaded.
+
+## How it fits together
+
+```
+bob-light(.exe)  Tauri window, tray, file picker, single instance          light/shell/src/main.rs
+   ├─ node light/start-core.mjs   finds Bob's home like Bob.exe, then loads src/server.js
+   │     brain asks the window for things as one JSON line each on stdout ("\u0001bob {...}"), answers on stdin
+   └─ the web view  →  http://127.0.0.1:<port>/   (Bob's own page; web links open in your browser)
+```
+
+## What Bob.exe's Electron does, and Bob Light's answer
+
+| Electron (electron/main.cjs)                     | Bob Light                                                         |
+|--------------------------------------------------|-------------------------------------------------------------------|
+| Brain inside the main process                    | Plain Node (official node.exe in the kit), started and watched    |
+| BrowserWindow + window.open (Settings, Lab, …)   | Tauri windows, one per page, reused when open                     |
+| Links to the web open in the browser             | Same (on_navigation / on_new_window, opener plugin)               |
+| Tray, Minimise to tray, Show / Quit              | Tray with Show Bob / Quit Bob; close hides when the tray is on   |
+| Single instance                                  | tauri-plugin-single-instance                                      |
+| bobPick: file and folder picker                  | tauri-plugin-dialog, asked over the line protocol                 |
+| bobShell: open, show in folder, copy, editor URL | opener + clipboard plugins                                        |
+| bobQuit, bobShow, bobHome.restart                | Same names, sent to the window program                            |
+| First run: "Where should Bob keep his things?"   | Not yet: open Bob.exe once first (Bob Light says so)              |
+| Move Bob's things (bobHome.move)                  | Not yet: Settings says to use Bob.exe                             |
+| Browser hand (bobBrowser, its own Chromium)      | Not yet: needs a second web view or Playwright                    |
+| Private web's route (bobRoute, Chromium proxy)   | The brain's own fallback: an http(s) proxy through undici; SOCKS (Tor) fails closed |
+| Thumbnails (bobImage, nativeImage)               | The brain's own fallback (FFmpeg)                                 |
+| Global Ask shortcut, Launch at start-up          | Not yet (tauri-plugin-global-shortcut / autostart would do it)    |
+| Window buttons on Bob's bar (overlay)            | The system title bar                                              |
+| Updates (Bob.exe swaps itself)                    | Update from Bob.exe                                               |
+| Context menu (copy image, save as)               | The web view's own menu                                           |
+
+## Measured (Nov 30 2026, cloud Linux desktop, Xvfb, no GPU, no brain loaded, 3 runs each, 50 s settled)
+
+Proportional memory (PSS) of every process in the family, Bob 1.5.255 on the Welcome page:
+
+| | Electron 44 (Bob.exe) | Bob Light, WebKitGTK default | Bob Light (as shipped: older drawing) |
+|---|---|---|---|
+| Brain                    | inside main: 154 | node 108 | node 108 |
+| Window program           | (in main)        | 93       | 74       |
+| Page                     | 116              | 450      | 167      |
+| Graphics                 | 87               | (in page)| (in page)|
+| Network                  | 34               | 30       | 30       |
+| Zygote                   | 32               | —        | —        |
+| **Total**                | **425**          | 684      | **381**  |
+
+So on Linux Bob Light saves about 45 MB (10%), not half a GB. WebKitGTK's newer drawing (DMA-BUF) took 450 MB for
+the page here, so bob-light turns it off on Linux unless `WEBKIT_DISABLE_DMABUF_RENDERER` is already set.
+Plain Node runs the brain in 96-108 MB; Electron's main process with the brain in it is about 46 MB more.
+
+**Windows and the Legion Go are unproven in our lab, as we have yet to test.** WebView2 is Chromium too (its own
+GPU, page, network and audio helpers), so expect the page and graphics helpers to cost about what Electron's do, and
+the saving to be Electron's main-process extra (about 50 MB) minus the Tauri window (Windows has no GTK, so
+likely 10-25 MB), plus whatever WebView2 shares with Edge if Edge is also open. The laptop's 640 MB for Bob
+1.5.211 broke down as main 195, GPU 168, page 135, audio 94, network 49.
+
+## Risks per system
+
+- **Windows (WebView2):** always present on Windows 11; Windows 10 may need the Evergreen runtime. Same Chromium
+  engine as Edge, so pages behave like Electron's. Biggest unknown is the saving, measured with measure-ram.ps1.
+- **Mac (WKWebView):** Safari's engine. Bob's page has not been tested in it; WebGL 3D views and a few newer CSS
+  features are the risk. The window program would need signing like Bob.app.
+- **Linux (WebKitGTK 4.1):** needs libwebkit2gtk-4.1 installed (a .deb dependency; AppImage would have to carry it).
+  The DMA-BUF drawing problem above. Flatpak would need the GNOME runtime.
+- **Android and iPhone:** no change. Bob's phone apps are already native (Kotlin with the phone's own WebView, Swift
+  with WKWebView), so there's no Electron there to remove. Tauri 2 can build phone apps, but swapping ours for one
+  would lose nothing to Electron and cost a rewrite.
+
+## Effort to make it a real choice
+
+- Done here: window, tray, picker, open/reveal/copy, single instance, Windows kit build, tests (about 1 day).
+- First-run home question and Move Bob's things in Bob Light: 1 day.
+- Browser hand in a second web view (WebView2 / WKWebView / WebKitGTK each script differently): 3-5 days.
+- Private web's route over SOCKS (Tor) in Node: 1-2 days.
+- Global Ask shortcut, Launch at start-up, context menu: 1 day.
+- Installer and update path that can ship bob-light.exe and node.exe (signing, the release zip, the
+  install-window file list and its test): 2-3 days.
+- Mac and Linux packaging and testing: 2-3 days each.
+
+About 2-3 weeks in all, and worth it only if the Legion Go measurement shows a real saving.

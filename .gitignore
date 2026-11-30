@@ -21,3 +21,6 @@ app/model-lab/forge/hf-token.locked
 __pycache__/
 *.pyc
 app/model-lab/forge/fnri-bundle/
+# Bob Light's window program (app/light/shell): cargo build output
+app/light/shell/target/
+app/light/shell/gen/
