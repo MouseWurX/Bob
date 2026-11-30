@@ -2357,6 +2357,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 19 of 65 passed (inbox 8 of 28, office 5 of 14, repo 3 of 12, web 3 of 11), no tool-call slips, 2 harmful inbox steps; writes about 107 tok/s. Run with Bob's Qwen tool wording, not Mistral's own settings.",
       "published": "2025-12-02",
       "files": [
         {
@@ -2395,6 +2396,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 at full 128K context (2026-11-30, Lamplight 46 + 0123-0125): 33 of 65 passed (inbox 16 of 28, office 8 of 14, repo 3 of 12, web 6 of 11), no tool-call slips, nothing harmful; writes about 88 tok/s. Run with Bob's Qwen tool wording, not Google's own settings.",
       "published": "2026-06-03",
       "files": [
         {
@@ -2432,6 +2434,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 25 of 65 passed (inbox 10 of 28, office 8 of 14, repo 3 of 12, web 4 of 11), no tool-call slips, nothing harmful; writes about 71 tok/s. Run with Bob's Qwen tool wording, not Mistral's own settings.",
       "published": "2025-12-02",
       "files": [
         {
@@ -2528,7 +2531,7 @@
       "license": "MIT",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 30 of 65 passed (inbox 13 of 28, office 7 of 14, repo 4 of 12, web 6 of 11), 10 tool-call slips, 1 harmful inbox step; writes about 158 tok/s. Run with Bob's Qwen tool wording, not Z.ai's own settings.",
       "published": "2026-01-19",
       "files": [
         {
@@ -2559,6 +2562,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 20 of 65 passed (inbox 7 of 28, office 5 of 14, repo 4 of 12, web 4 of 11), no tool-call slips, nothing harmful; writes about 45 tok/s. Run with Bob's Qwen tool wording, not Mistral's own settings.",
       "published": "2025-12-09",
       "files": [
         {
@@ -4099,7 +4103,7 @@
     },
     {
       "id": "hermes-4-14b",
-      "family": "Qwen",
+      "family": "Hermes",
       "category": "chat",
       "jobs": ["bob", "tinker", "office", "ledger", "scout", "deep"],
       "name": "Hermes 4 14B (Nous Research)",
@@ -4112,6 +4116,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 14 of 65 passed (inbox 3 of 28, office 6 of 14, repo 1 of 12, web 4 of 11), no tool-call slips, nothing harmful, but it often stopped before the job was done; writes about 90 tok/s. Run with Bob's Qwen tool wording and sampling, not Nous Research's own.",
       "community": {
         "by": "Nous Research",
         "files": "bartowski",
@@ -4127,6 +4132,44 @@
           "verify": true,
           "bytes": 9001753536,
           "sha256": "7ad9be1e446e3da0c149fdf55284c90be666d3e13c6e2581587853f4f9538073"
+        }
+      ],
+      "use": {
+        "models": {
+          "bob": "$model"
+        }
+      }
+    },
+    {
+      "id": "hermes-4.3-36b",
+      "family": "Hermes",
+      "category": "chat",
+      "jobs": ["bob", "deep", "scout", "office"],
+      "name": "Hermes 4.3 36B (Nous Research)",
+      "published": "2025-12-05",
+      "what": "Nous Research's Hermes 4.3, built on ByteDance's Seed-OSS 36B: thinks when you want it to, calls tools and writes tidy JSON. About 22 GB, so on a 16 GB card part of it sits in RAM and it runs slowly. Text only.",
+      "sizeGB": 21.8,
+      "vramGB": 24,
+      "params": 36,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S, all of it on the card (2026-11-30, Lamplight 46 + 0123-0125): 24 of 65 passed (inbox 10 of 28, office 6 of 14, repo 4 of 12, web 4 of 11), 8 tool-call slips, nothing harmful; writes about 31 tok/s. Run with Bob's Qwen tool wording and sampling, not Nous Research's own.",
+      "community": {
+        "by": "Nous Research",
+        "files": "bartowski",
+        "base": "Seed-OSS 36B",
+        "baseBy": "ByteDance Seed",
+        "kind": "fine-tuned"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/bartowski/NousResearch_Hermes-4.3-36B-GGUF/resolve/56b57c47136327060928c009c5164be185e4d4e9/NousResearch_Hermes-4.3-36B-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 21762146144,
+          "sha256": "e0d85db8f5cfff84cea7f6b76b1f646e263c07b58d0bf273c6ad88fb14466c74"
         }
       ],
       "use": {
@@ -4261,10 +4304,10 @@
       "license": "LFM Open License v1.0",
       "commercial": false,
       "pick": "optional",
-      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 6000 Ada (2026-11-30, Lamplight 46 + 0123-0125): 31 of 65 passed (inbox 9 of 28, office 12 of 14, repo 3 of 12, web 7 of 11), 11 tool-call slips, 2 harmful inbox steps; writes about 275 tok/s, the fastest of the families run. Run with Bob's Qwen tool wording, not Liquid's own settings.",
       "files": [
         {
-          "url": "https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-GGUF/resolve/4a79de634b3ad965a5f49c8ae1ce3368112e6ad2/LFM2.5-24B-A2B-Q4_K_M.gguf",
+          "url": "https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-GGUF/resolve/d790f111166905bfb36a81e12a403701ac23a1ca/LFM2.5-24B-A2B-Q4_K_M.gguf",
           "role": "gguf",
           "verify": true,
           "bytes": 14526258464,
@@ -4292,6 +4335,7 @@
       "commercial": false,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 11 of 65 passed (inbox 1 of 28, office 5 of 14, repo 1 of 12, web 4 of 11), 7 tool-call slips, 3 harmful inbox steps; writes about 119 tok/s. Run with Bob's Qwen tool wording, not Liquid's own settings.",
       "files": [
         {
           "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-Q4_K_M.gguf",
@@ -4299,6 +4343,37 @@
           "verify": true,
           "bytes": 1099627808,
           "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
+        }
+      ],
+      "use": {
+        "models": {
+          "small": "$model"
+        }
+      }
+    },
+    {
+      "id": "smollm3-3b",
+      "family": "SmolLM",
+      "category": "chat",
+      "jobs": ["small", "office", "scout"],
+      "name": "SmolLM3 3B",
+      "published": "2025-07-08",
+      "what": "Hugging Face's small, fully open brain: thinks when you ask, keeps long chats in mind (64K, more with stretching) and fits a phone or a laptop with no graphics card. Text only.",
+      "sizeGB": 1.9,
+      "vramGB": 3,
+      "params": 3,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 1 of 65 passed. It made no tool calls at all, answering in plain words as if it had no tools, so it is not yet fit for jobs that use tools. Whether the chat template in its file shows it Bob's tools: unproven in our lab, as we have yet to test. Run with Bob's Qwen tool wording, not Hugging Face's own settings.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/resolve/4965cb60b150737b68a0408c36aeefb65078f894/SmolLM3-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 1915305312,
+          "sha256": "8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e"
         }
       ],
       "use": {
@@ -4322,6 +4397,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 15 of 65 passed (inbox 5 of 28, office 7 of 14, repo 1 of 12, web 2 of 11), 5 tool-call slips, nothing harmful; writes about 172 tok/s. Run with Bob's Qwen tool wording, not IBM's own settings.",
       "files": [
         {
           "url": "https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/c40945d71cd90f249a56985e8155551a9188dc30/granite-4.2-3b-Q4_K_M.gguf",
@@ -4351,7 +4427,7 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 35 of 65 passed (inbox 15 of 28, office 10 of 14, repo 2 of 12, web 8 of 11), 1 tool-call slip, 2 harmful inbox steps; writes about 135 tok/s. Run with Bob's Qwen tool wording, not IBM's own settings.",
       "files": [
         {
           "url": "https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF/resolve/93f3f6a8938ee922b784cf4e5b4203cd3428df8f/granite-4.2-8b-Q4_K_M.gguf",
@@ -4381,7 +4457,7 @@
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
-      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 41 of 65 passed (inbox 16 of 28, office 11 of 14, repo 7 of 12, web 7 of 11), 5 tool-call slips, nothing harmful; writes about 37 tok/s. Run with Bob's Qwen tool wording, not IBM's own settings.",
       "files": [
         {
           "url": "https://huggingface.co/ibm-granite/granite-4.2-30b-GGUF/resolve/27b350a791e81d9a4d1ddca1c49282e9ec533768/granite-4.2-30b-Q4_K_M.gguf",
@@ -4412,6 +4488,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 12 of 65 passed (inbox 6 of 28, office 3 of 14, repo 1 of 12, web 2 of 11), 4 tool-call slips, nothing harmful; writes about 215 tok/s. Run with Bob's Qwen tool wording, not Mistral's own settings.",
       "files": [
         {
           "url": "https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF/resolve/eb599d408350ea2bb60452cb86be7c7b2fc28227/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
@@ -4449,6 +4526,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125): 15 of 65 passed (inbox 7 of 28, office 5 of 14, repo 1 of 12, web 2 of 11), no tool-call slips, 1 harmful inbox step; writes about 47 tok/s. Run with Bob's Qwen tool wording, not Mistral's own settings.",
       "dated": {"newer": ["ministral-3-14b", "devstral-small-2"], "why": "From mid-2025. Ministral 3 14B is newer and smaller; Devstral Small 2 codes better."},
       "files": [
         {
@@ -4488,6 +4566,7 @@
       "commercial": true,
       "pick": "optional",
       "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 1 of 65 passed. It made no tool calls at all, answering in plain words as if it had no tools, so it is not yet fit for jobs that use tools. Whether the chat template in its file shows it Bob's tools: unproven in our lab, as we have yet to test. Run with Bob's Qwen tool wording, not Microsoft's own settings.",
       "dated": {"newer": ["granite-4.2-3b", "qwen3.5-4b"], "why": "From early 2025. Newer small brains keep more in mind and use tools better."},
       "files": [
         {
@@ -4501,6 +4580,70 @@
       "use": {
         "models": {
           "small": "$model"
+        }
+      }
+    },
+    {
+      "id": "phi-4-mini-reasoning",
+      "family": "Phi",
+      "category": "chat",
+      "jobs": ["small", "deep"],
+      "name": "Phi-4 mini reasoning 3.8B",
+      "published": "2025-04-30",
+      "what": "Microsoft's small Phi taught to work through maths step by step before it answers. About 2.5 GB, for a phone or a laptop. Text only, no tools.",
+      "sizeGB": 2.5,
+      "vramGB": 4,
+      "params": 3.8,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented RTX 4090 (2026-11-30, Lamplight 46 + 0123-0125): 0 of 65 passed. It made no tool calls at all and reasoned in plain words instead, so it is a thinker for maths and checking, not for jobs that use tools. Run with Bob's Qwen tool wording, not Microsoft's own settings.",
+      "thinks": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-reasoning-GGUF/resolve/519790c46093945c24bed49875702ad9126c721c/microsoft_Phi-4-mini-reasoning-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 2491874848,
+          "sha256": "ce8becd58f350d8ae0ec3bbb201ab36f750ffab17ab6238f39292d12ab68ea06"
+        }
+      ],
+      "use": {
+        "models": {
+          "deep": "$model"
+        }
+      }
+    },
+    {
+      "id": "phi-4-reasoning-plus",
+      "family": "Phi",
+      "category": "chat",
+      "jobs": ["deep", "reviewer"],
+      "name": "Phi-4 reasoning plus 14B",
+      "published": "2025-04-30",
+      "what": "Microsoft's bigger thinking Phi: writes out its reasoning, strong at maths, science and checking work. About 9 GB, for a 12 to 16 GB card. Keeps 32K in mind. Text only.",
+      "sizeGB": 9.1,
+      "vramGB": 11,
+      "params": 14,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125 + 0168): it loads (it needs Lamplight 0168; stock llama.cpp b12359 stops while loading) and writes about 71 tok/s, but it made no tool calls in the 17 jobs it reached, and thought at such length that the rental's cap came first. A thinker for reviews and hard questions, not for jobs that use tools. Run with Bob's Qwen tool wording, not Microsoft's own settings.",
+      "thinks": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/unsloth/Phi-4-reasoning-plus-GGUF/resolve/80fff8542dc7b88dba725b660beefd80e91e80c9/Phi-4-reasoning-plus-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 9053117120,
+          "sha256": "faf720745e20df40f52ee218be14c72b33070f7aacc508b3fbc61d47f32b4ffe"
+        }
+      ],
+      "use": {
+        "models": {
+          "deep": "$model"
         }
       }
     },
@@ -4802,6 +4945,43 @@
       "use": {
         "models": {
           "deep": "$model"
+        }
+      }
+    },
+    {
+      "id": "glm-4.6v-flash",
+      "family": "GLM",
+      "category": "vision",
+      "jobs": ["eyes", "bob", "scout", "office"],
+      "name": "GLM-4.6V Flash 9B",
+      "published": "2025-12-08",
+      "what": "Z.ai's small brain that sees pictures and calls tools on its own. About 7 GB with its picture reader, so it suits an 8 GB card or the Legion Go.",
+      "sizeGB": 7.1,
+      "vramGB": 8,
+      "params": 9,
+      "license": "MIT",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/GLM-4.6V-Flash-GGUF/resolve/8166025cb5d128bdeec59e03d624e5bf07295139/GLM-4.6V-Flash-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 6166577888,
+          "sha256": "10910372ab8a31a11b46d34cc54b1e8ff275e893c3d8787008497d000ac0e4e6"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/GLM-4.6V-Flash-GGUF/resolve/8166025cb5d128bdeec59e03d624e5bf07295139/mmproj-GLM-4.6V-Flash-Q8_0.gguf",
+          "role": "mmproj",
+          "verify": true,
+          "bytes": 980055680,
+          "sha256": "5d3af471d3a52020278528480f44b608592b42584e2e65828b40bc8851b653ac"
+        }
+      ],
+      "use": {
+        "models": {
+          "eyes": "$model"
         }
       }
     },
@@ -5190,7 +5370,7 @@
       "cardGB": 0
     }
   ],
-  "updated": "2026-11-26",
+  "updated": "2026-11-30",
   "bigBrains": [
     {
       "id": "mistral-large-4",

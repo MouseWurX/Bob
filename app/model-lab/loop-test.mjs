@@ -28,7 +28,7 @@ const { pathToFileURL } = await import('node:url');
 const { textCalls } = await import(pathToFileURL(path.join(L.bob, 'src', 'llamacpp.js')).href);
 const { LlamaCpp } = await import(pathToFileURL(path.join(L.bob, 'src', 'llamacpp.js')).href);
 const { checkArgs } = await import(pathToFileURL(path.join(L.bob, 'src', 'loop-help.js')).href);
-const { MID_SYSTEM_REFUSED, foldSystem } = await import(pathToFileURL(path.join(L.bob, 'src', 'system-notes.js')).href);
+const { MID_SYSTEM_REFUSED, ALTERNATE_ROLES, foldSystem } = await import(pathToFileURL(path.join(L.bob, 'src', 'system-notes.js')).href);
 const brain = kit.brain;
 const plain = Boolean(o.plain);
 const offList = o.off ? String(o.off).split(',').map((x) => x.trim()).filter(Boolean) : [];
@@ -79,20 +79,21 @@ let asks = 0;
 // 1.5.206 PC check: Bob's real engine (llamacpp.js) folds mid-chat system notes into user notes for a template that
 // only takes a system message first (Riker's does). This stand-in didn't, so every "where we are" note was a 500 and
 // those jobs ended with no words. It folds the same way now: from /props up front, or after the first refusal.
-let strict = null, refusals = 0;
+let strict = null, refusals = 0, alternate = false; // Nov 30: Mistral templates also want plain turns to alternate (ALTERNATE_ROLES)
 const strictTemplate = async () => {
-  if (strict === null) { try { strict = MID_SYSTEM_REFUSED.test(String((await (await fetch(`${url}/props`)).json())?.chat_template || '')); } catch { strict = false; } }
+  if (strict === null) { try { const t = String((await (await fetch(`${url}/props`)).json())?.chat_template || ''); strict = MID_SYSTEM_REFUSED.test(t); alternate = ALTERNATE_ROLES.test(t); } catch { strict = false; } }
   return strict;
 };
 brain.engine = {
   async chat(q) {
     asks++;
-    const msgs = (await strictTemplate()) ? foldSystem(q.messages) : q.messages;
+    const msgs = (await strictTemplate()) ? foldSystem(q.messages, { alternate }) : q.messages;
     const body = { cache_prompt: true, messages: LlamaCpp.toOpenAI(msgs), ...(q.tools?.length ? { tools: q.tools } : {}), max_tokens: 1536, stream: false,
       chat_template_kwargs: { enable_thinking: q.think === undefined ? true : Boolean(q.think) }, temperature: q.tools?.length ? 0.6 : 0.7, top_p: 0.8, top_k: 20 };
     const r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: q.signal });
     if (!r.ok) {
       const full = await r.text();
+      if (!alternate && ALTERNATE_ROLES.test(full)) { strict = true; alternate = true; refusals++; asks--; return this.chat(q); }
       if (!strict && MID_SYSTEM_REFUSED.test(full)) { strict = true; refusals++; asks--; return this.chat(q); }
       throw new Error(`llama-server ${r.status}: ${full.slice(0, 300)}`);
     }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 // 1.5.52: brains whose chat template only takes a system message first (Qwen 3.8 on Bob's engine) used to fail with
 // "500 ... System message must be at the beginning" as soon as Bob added a note mid-chat. Now the notes are folded in.
-import { LlamaCpp, foldSystem, MID_SYSTEM_REFUSED } from '../src/llamacpp.js';
+import { LlamaCpp, foldSystem, MID_SYSTEM_REFUSED, ALTERNATE_ROLES } from '../src/llamacpp.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra && !ok ? ' ' + extra : ''}`); };
@@ -27,8 +27,21 @@ check('the "must be first" wording is recognised too (Riker, PC check 1.5.206)',
   const ft = foldSystem(turn);
   check('a system-first template takes a folded loop turn, with the where-we-are note as a user note', strictOk(ft) && !strictOk(turn) && ft.at(-1).role === 'user' && /^\[Note from Bob's own system\] Where we are/.test(ft.at(-1).content) && ft.length === turn.length);
 }
+{ // Nov 30: Mistral templates (Ministral 3, Devstral Small 2) want plain user/assistant turns to alternate, tool rounds aside
+  const turn = [{ role: 'system', content: 'You are Bob.' }, { role: 'user', content: 'tidy my inbox' },
+    { role: 'assistant', content: '', tool_calls: [{ function: { name: 'mail_list', arguments: {} } }] }, { role: 'tool', tool_name: 'mail_list', content: '3 mails' },
+    { role: 'system', content: 'Where we are (step 2 of 12).' }, { role: 'assistant', content: 'Two are ads.' }, { role: 'assistant', content: 'One needs a reply.' }];
+  const plainRoles = (ms) => ms.filter((m, i) => i > 0 && m.role !== 'tool' && !m.tool_calls?.length).map((m) => m.role);
+  const alternates = (ms) => plainRoles(ms).every((r, i, a) => i === 0 || r !== a[i - 1]);
+  const fa = foldSystem(turn, { alternate: true });
+  check('Mistral: a note after a tool result goes into that result, so plain turns alternate', alternates(fa) && !alternates(foldSystem(turn)) && /3 mails\n\n\[Note from Bob's own system\] Where we are/.test(fa[3].content) && fa.filter((m) => m.role === 'system').length === 1, JSON.stringify(plainRoles(fa)));
+  check('Mistral: two plain assistant turns in a row are joined', fa.at(-1).role === 'assistant' && fa.at(-1).content === 'Two are ads.\n\nOne needs a reply.');
+  check('without the option, folding is exactly as before (Qwen 3.8 was tested that way)', JSON.stringify(foldSystem(turn)) === JSON.stringify(foldSystem(turn, {})) && foldSystem(turn)[4].role === 'user');
+  check('the Mistral wording is recognised', ALTERNATE_ROLES.test("raise_exception('After the optional system message, conversation roles must alternate user and assistant roles except for tool calls and results.')") && !ALTERNATE_ROLES.test('System message must be at the beginning'));
+}
 const loopTest = fs.readFileSync(new URL('../model-lab/loop-test.mjs', import.meta.url), 'utf8');
-check('the loop test folds notes the way Bob\'s engine does', /foldSystem\(q\.messages\)/.test(loopTest) && /MID_SYSTEM_REFUSED\.test\(full\)/.test(loopTest));
+check('the loop test folds notes the way Bob\'s engine does', /foldSystem\(q\.messages, \{ alternate \}\)/.test(loopTest) && /ALTERNATE_ROLES\.test\(full\)/.test(loopTest) && /MID_SYSTEM_REFUSED\.test\(full\)/.test(loopTest));
+check('Ministral 3\'s wording is recognised too (families rental, Nov 30)', MID_SYSTEM_REFUSED.test("{{- raise_exception('Only user, assistant and tool roles are supported, got ' + message['role'] + '.') }}") && MID_SYSTEM_REFUSED.test('Jinja Exception: Only user, assistant and tool roles are supported, got system') && !MID_SYSTEM_REFUSED.test('Only user and assistant can take turns'));
 check('the exact llama-server error is recognised', MID_SYSTEM_REFUSED.test("Value is not callable: raise_exception('System message must be at the beginning.')"));
 
 // Through the engine: a mock llama-server whose template refuses mid-chat system messages.
@@ -89,6 +102,29 @@ check('any other error is still reported, not retried', /llama-server returned 5
   globalThis.fetch = async () => new Response('other trouble', { status: 500 });
   let t2 = ''; try { await ol.chat({ model: 'y', messages: chat }); } catch (e) { t2 = e.message; }
   check('Ollama: any other error is still reported, not retried', /Ollama chat returned 500: other trouble/.test(t2), t2);
+}
+
+{ // Nov 30: through the engine, a Mistral template that refuses user, (tools), user is tried again with the notes in the tool result
+  const MSG = "After the optional system message, conversation roles must alternate user and assistant roles except for tool calls and results.";
+  let n = 0, body = null;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith('/props')) return new Response(JSON.stringify({ chat_template: '' }));
+    n++; body = JSON.parse(init.body);
+    const plain = body.messages.filter((m, i) => i > 0 && m.role !== 'tool' && !m.tool_calls?.length).map((m) => m.role);
+    const bad = body.messages.some((m, i) => m.role === 'system' && i > 0) || plain.some((r, i) => i > 0 && r === plain[i - 1]);
+    if (bad) return new Response(JSON.stringify({ error: { code: 500, message: `Jinja Exception: ${MSG}` } }), { status: 500 });
+    return new Response(sse('Done.'));
+  };
+  const lm = new LlamaCpp({ agentDir: '.', dataDir: '.', llamacpp: {} });
+  const ml = []; lm.log = (k, x) => ml.push(x);
+  const turn = [{ role: 'system', content: 'You are Bob.' }, { role: 'user', content: 'tidy my inbox' },
+    { role: 'assistant', content: '', tool_calls: [{ function: { name: 'mail_list', arguments: {} } }] }, { role: 'tool', content: '3 mails' },
+    { role: 'system', content: 'Where we are.' }];
+  const r = await lm.chatStream({ model: 'ministral-3-8b', messages: turn });
+  check('Mistral through the engine: the refused request is tried again so turns alternate, and answers', r.content === 'Done.' && n === 2 && /Where we are/.test(body.messages.at(-1).content) && body.messages.at(-1).role === 'tool', `n=${n}`);
+  check('Mistral: the logbook says why', ml.some((x) => /want[s]? user and assistant turns to alternate/.test(x)));
+  n = 0; await lm.chatStream({ model: 'ministral-3-8b', messages: turn });
+  check('Mistral: that brain is folded that way straight away next time', n === 1);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

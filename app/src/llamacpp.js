@@ -70,6 +70,49 @@ export function textCalls(content, names) {
   for (const c of Array.isArray(o) ? o : [o]) if (c && typeof c === 'object' && typeof c.name === 'string') add(c.name, c.arguments ?? c.parameters ?? {});
   return calls.length ? { calls, text: '' } : null;
 }
+// Nov 30 (families pass; the owner: "get them fixed, those are perfect brains for phones"): small brains write their
+// calls as text in forms textCalls doesn't read. SmolLM3: several bare {"name", "arguments"} lines, then a note.
+// Phi-4 mini: [{"action": NAME, "action_input": {...}}]. Off unless llamacpp.wideTextCalls is true. Read only when the
+// reply STARTS with the calls and every leading JSON value is a call of an offered tool, so a call quoted as an example
+// inside an explanation, or a tool's own description echoed back, never runs.
+export const WIDE_CALL_START = /^(\{|\[|```|<tool_call>|<\|)/;
+const jsonAt = (t, i) => { // the balanced JSON value starting at t[i] ({ or [), or null
+  const open = t[i], close = open === '{' ? '}' : ']';
+  let depth = 0, inStr = false;
+  for (let j = i; j < t.length; j++) {
+    const c = t[j];
+    if (inStr) { if (c === '\\') j++; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') { depth--; if (depth === 0) return c === close ? t.slice(i, j + 1) : null; }
+  }
+  return null;
+};
+export function wideTextCalls(content, names) {
+  const t = String(content || '');
+  const calls = [];
+  let i = 0, rest = '';
+  const asCall = (c) => {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+    const fn = c.function && typeof c.function === 'object' && !('description' in c.function) ? c.function : null;
+    const name = typeof c.name === 'string' && !('description' in c) ? c.name : typeof c.action === 'string' ? c.action : fn && typeof fn.name === 'string' ? fn.name : null;
+    if (!name || !names.has(name)) return false;
+    let a = c.arguments ?? c.parameters ?? c.action_input ?? fn?.arguments ?? {};
+    if (typeof a === 'string') a = parseJson(a) ?? {};
+    calls.push({ function: { name, arguments: a && typeof a === 'object' && !Array.isArray(a) ? a : {} } });
+    return true;
+  };
+  for (;;) {
+    const skip = t.slice(i).match(/^(?:\s|,|```(?:json)?|<\/?tool_call>|<\|\/?tool_call\|>)+/i);
+    if (skip) i += skip[0].length;
+    if (t[i] !== '{' && t[i] !== '[') { rest = t.slice(i).trim(); break; }
+    const raw = jsonAt(t, i), v = raw && parseJson(raw);
+    if (v === undefined || v === null) { if (!calls.length) return null; rest = t.slice(i).trim(); break; }
+    for (const c of Array.isArray(v) ? v : [v]) if (!asCall(c)) return null;
+    i += raw.length;
+  }
+  return calls.length ? { calls, text: rest } : null;
+}
 const samePath = (a, b) => Boolean(a && b) && path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
 export const DEFAULT_CTX = 32768;
 const LOAD_LOG_MAX = 256 * 1024; // 1.5.133: how much llama-server output a failed load keeps
@@ -165,9 +208,9 @@ export function besideThreads(cpus = os.cpus()) {
 }
 
 // 1.5.52 / 1.5.61: the mid-chat system note fold lives in system-notes.js, so Ollama uses it too.
-import { MID_SYSTEM_REFUSED, foldSystem } from './system-notes.js';
+import { MID_SYSTEM_REFUSED, ALTERNATE_ROLES, foldSystem } from './system-notes.js';
 import { stepFitOn, copyPerPassEnv, stepFitPlan, fitPlanEarly, growCap, ubOf, withStep, stepFitLine } from './step-fit.js'; // Nov 27: a smaller step when the working memory doesn't fit the card
-export { MID_SYSTEM_REFUSED, foldSystem };
+export { MID_SYSTEM_REFUSED, ALTERNATE_ROLES, foldSystem };
 
 // 1.5.35 (a function since 1.5.72, so the housekeeper can find the embedding file too): see catalogFile below.
 export function catalogFileFor(cfg, id) {
@@ -1859,6 +1902,7 @@ export class LlamaCpp {
   async chatStream({ model, messages, tools, signal, onToken, onThink, think, budget, onOver, task, temperature }) {
     // 1.5.52: a brain whose template refused a mid-chat system note gets them folded in from then on (foldSystem).
     this.noMidSystem ||= new Set();
+    this.altRoles ||= new Set();
     // 1.5.60: ask the loaded brain's chat template up front, so a template that refuses mid-chat system notes is
     // folded from the very first request (the retry below stays as a second line of defence).
     this.templateRead ||= new Set();
@@ -1867,13 +1911,14 @@ export class LlamaCpp {
       try {
         const props = await (await fetch(this.url + '/props', { signal: AbortSignal.timeout(3000) })).json();
         this.checkBuild?.(props?.build_info);
+        if (ALTERNATE_ROLES.test(String(props?.chat_template || ''))) this.altRoles.add(model);
         if (MID_SYSTEM_REFUSED.test(String(props?.chat_template || ''))) {
           this.noMidSystem.add(model);
           this.log?.('engine', `${model}: its chat template only takes a system message first, so Bob's notes go in as user notes`);
         }
       } catch {}
     }
-    if (this.noMidSystem.has(model)) messages = foldSystem(messages);
+    if (this.noMidSystem.has(model)) messages = foldSystem(messages, { alternate: this.altRoles.has(model) });
     await this.sendPerWord(model);
     await this.conduct({ model, messages, tools, think, task, temperature, signal }).catch((e) => this.condStop(model, e.message));
     // Item 14 (Nov 11): a reply that stops sending words is stopped, not waited on until someone presses Stop. Once
@@ -1909,6 +1954,11 @@ export class LlamaCpp {
       // 1.5.60: the template's refusal sits deep in a long error (after the template source), so look at all of it.
       const full = await res.text();
       const text = full.slice(0, 300);
+      if (!this.altRoles?.has(model) && ALTERNATE_ROLES.test(full)) {
+        (this.altRoles ||= new Set()).add(model); this.noMidSystem.add(model);
+        this.log?.('engine', `${model}: its chat template wants user and assistant turns to alternate, so Bob's notes after a tool result go into that result from now on`);
+        return this.chatStream({ model, messages, tools, signal, onToken, onThink, think, budget, onOver, task, temperature });
+      }
       if (!this.noMidSystem.has(model) && MID_SYSTEM_REFUSED.test(full)) {
         this.noMidSystem.add(model);
         this.log?.('engine', `${model}: its chat template only takes a system message first, so Bob's notes go in as user notes from now on`);
@@ -2142,7 +2192,7 @@ export class LlamaCpp {
           // 1.5.29: a reply that starts like a tool call written as text is held back until the end, so a rescued
           // call (textCalls below) never shows up in the chat as raw JSON.
           if (!tools?.length) onToken && onToken(d.content);
-          else if (held === null) { if (content.trim()) { if (TEXT_CALL_START.test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
+          else if (held === null) { if (content.trim()) { if ((this.lc?.wideTextCalls === true ? WIDE_CALL_START : TEXT_CALL_START).test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
           else if (held === false) onToken && onToken(d.content);
           else held += d.content;
         }
@@ -2175,7 +2225,7 @@ export class LlamaCpp {
     if (end === 'length' && !looping) this.log?.('engine', `${model}'s reply hit the length limit${tool_calls.some((c) => c.cut) ? ' in the middle of a tool call' : ''}`);
     if (!tool_calls.length && tools?.length) {
       const names = new Set(tools.map((t) => t.function?.name).filter(Boolean));
-      const rescued = textCalls(content, names);
+      const rescued = textCalls(content, names) || (this.lc?.wideTextCalls === true ? wideTextCalls(content, names) : null);
       this.textCallNote(model, { offered: true, rescued: Boolean(rescued) }); // 228
       if (rescued) return { role: 'assistant', content: rescued.text, tool_calls: rescued.calls };
     } else if (tool_calls.length) this.textCallNote(model, { offered: true, real: true });
