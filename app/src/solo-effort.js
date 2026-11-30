@@ -5,7 +5,8 @@
 //   Medium  thinking on to plan (the first call of a turn), off for the doing (every call after a tool ran).
 //   High    Medium, then a forced review of his own work (thinking on) and one round to improve it, or to say
 //           plainly what he isn't happy with.
-//   Max     (the Extreme button, shown as Max) thinking on for everything. A plan in small jobs, a gated review of the
+//   Max     (the Extreme button, shown as Max) thinking as at Medium (the owner, 30 Nov: Maximus changes only the
+//           workflow, never the brain's own effort or thinking; more thinking tested worse). A plan in small jobs, a gated review of the
 //           plan, each step run as its own full job (its own step budget), then a gated review of the whole.
 // A gate holds until his review says "Looks right." or SOLO_ROUNDS reviews have run; then he goes on and says plainly
 // what still isn't right. Reviews say "Improve it:", not "fix it" (the owner's word).
@@ -25,6 +26,16 @@ export const REVIEW_STEPS = 6;
 export const MAX_JOBS = 6; // small jobs in a Max plan
 
 export const soloEffortOn = (cfg) => cfg?.soloEffort === true;
+// Subagents (the owner, 28 Nov: "each with their own context window and kV cache so each could focus on their
+// instructions", then "dump their kV cache and context after each one is done its job, and reloading with important
+// parts, dropping previous tool calls"). Off unless switched on, and only with Effort on one brain at Maximus: each
+// job in the plan runs as a subagent on the same main brain, one at a time. A subagent starts fresh with only its
+// brief (the ask, the plan, its own job, the earlier jobs' short reports and the chat's own words without old tool
+// calls), does its job with the usual tools and checks, and hands back a short report. Then its context is thrown
+// away and the engine forgets its reading (llamacpp.js forgetReading). The main conversation keeps only the reports.
+export const subagentsOn = (cfg) => soloEffortOn(cfg) && cfg?.soloSubagents === true;
+export const REPORT_CHARS = 1500; // a subagent's report kept for the main conversation
+const EARLIER_CHARS = 6000, EARLIER_MSGS = 8, EARLIER_EACH = 1200;
 // Which jobs it applies to: the owner's own jobs. Side jobs and guests (Discord, Telegram) keep their usual way.
 export const soloJob = (cfg, job) => Boolean(job) && soloEffortOn(cfg) && !job.side && !job.guest;
 // 'high' or 'max' when this job needs Bob's own review turns; null otherwise (Low and Medium only set thinking).
@@ -40,7 +51,8 @@ export function soloThink(cfg, job, { think, doing = false, lastRound = false } 
   if (!soloJob(cfg, job)) return undefined;
   const e = cleanEffort(job.effort);
   if (e === 'low') return false;
-  if (e === 'extreme') return 'high';
+  // Maximus thinks like Medius (30 Nov, the owner: "the effort setting of the model should not go up ... just the harness").
+  // Its loop sets the phase for each part: the plan and the answer keep the turn's own thinking, the jobs' tool steps none.
   const phase = job.soloPhase || (lastRound ? 'answer' : doing ? 'do' : 'plan');
   return phase === 'plan' ? (think == null || think === false ? true : think) : false;
 }
@@ -54,9 +66,9 @@ export function soloPrompt(effort, user = 'the user') {
 }
 
 // The line the chat shows when the job starts.
-export function soloOpening(level) {
+export function soloOpening(level, { subagents = false } = {}) {
   return level === 'max'
-    ? '🛰 Maximus: thinking on throughout. I plan in small jobs, check the plan, do each job on its own, then check the whole thing. Slowest.'
+    ? `🛰 Maximus: I plan in small jobs, check the plan, ${subagents ? 'hand each job to a subagent with a fresh memory (one at a time, only its report comes back)' : 'do each job on its own'}, then check the whole thing. Slowest.`
     : '🛰 Magnus: I plan, do the steps, then check my own work and improve it once.';
 }
 
@@ -103,6 +115,36 @@ export const DIRECT_NOTE = 'Max effort: do the whole ask now, completely, with y
 export const userChangeNote = (note, user = 'the user') => `${user} looked at your plan and wants a change: "${String(note || '').slice(0, 500)}". Nothing has been done yet. Write the whole new plan with that change, numbered, ${MAX_JOBS} steps at most. End with only the plan.`;
 export const replanNote = (review) => `Improve the plan. Your review said:\n${points(review)}\n\nWrite the whole improved plan, numbered, ${MAX_JOBS} steps at most. You may look things up, but don't change anything yet. End with only the plan.`;
 export const stepNote = (i, n, step, plan) => `Max effort, step ${i} of ${n}: ${step}\n\nThe whole plan, for context:\n${String(plan).slice(-3000)}\n\nSteps already done are above; don't redo them. Do only this step, completely, with your tools, and check that it worked. If a tool says no, or fails the same way twice, stop and report it; don't try it again in a later step. End with a short report: what you did and the real result (worked, failed, or not checked).`;
+// The brief a subagent starts from: everything it needs, nothing else.
+// What a subagent may not use (after Hermes Agent's delegate tool: a child starts fresh, can't write memory or message
+// anyone, and can't hand work on, so it goes one level deep). It says what it needs in its report instead.
+export const SUBAGENT_NO = new Set(['remember', 'forget_topic', 'pass_note', 'discord_mod', 'ask_specialist', 'ask_user']);
+export const subagentTool = (name) => !SUBAGENT_NO.has(String(name || ''));
+export function subagentNote(i, n, step, plan, reports = []) {
+  const done = reports.length ? `\n\nWhat the earlier jobs reported (their own work is gone; this is all that is kept):\n${reports.map((r, k) => `Job ${k + 1}: ${String(r).slice(0, REPORT_CHARS)}`).join('\n\n')}` : '';
+  return `Max effort, you are a subagent: job ${i} of ${n}. Your job, and only this job: ${step}\n\nThe whole plan, for context (other subagents do the other jobs; don't do them):\n${String(plan).slice(-3000)}${done}\n\nDo your job completely, with your tools, and check that it worked. If a tool says no, or fails the same way twice, stop and report it. You can't save memories, message anyone, ask the user or hand work on: if you need something, say so in your report. Your tool calls and their results are thrown away when you finish, so end with a short report (under 150 words): what you did, the real result (worked, failed, or not checked), and every name, path, number or value the later jobs or the answer will need.`;
+}
+// The chat a subagent starts with: the user's and Bob's own words from before this turn (no tool calls, no tool results,
+// no hidden notes, no reviews), newest kept, then this turn's ask. A copy: the main conversation is never changed.
+export function subagentChat(msgs) {
+  const at = msgs.map((m) => m.role).lastIndexOf('user');
+  if (at < 0) return [];
+  const words = (m) => (m.role === 'user' || (m.role === 'assistant' && !m.tool_calls?.length && !m.moot)) && !m.hidden && String(m.text ?? m.content ?? '').trim();
+  const kept = [];
+  let used = 0;
+  for (let i = at - 1; i >= 0 && kept.length < EARLIER_MSGS; i--) {
+    const m = msgs[i];
+    if (!words(m)) continue;
+    const t = String(m.role === 'user' ? (m.text ?? m.content) : m.content);
+    const clip = t.length > EARLIER_EACH ? `${t.slice(0, EARLIER_EACH)} ...` : t;
+    if (used + clip.length > EARLIER_CHARS) break;
+    kept.unshift({ role: m.role, content: clip });
+    used += clip.length;
+  }
+  while (kept.length && kept[0].role !== 'user') kept.shift(); // a chat starts with the user
+  return [...kept, { ...msgs[at] }];
+}
+
 export const improveNote = (review, last = true, ledger = '') => `Improve it. Your review of your own work found:\n${points(review)}\n\nMake the real improvements (use your tools if files need changing). Then write the whole improved answer for the user, fresh, as if it were your first: it is the only reply they see (the review and everything before it are folded away). Never mention the review, the checks, the plan or the steps; never thank or agree with the review ("You're right", "Good catch"); never point to "above". Give the result itself, complete.${last ? ' If something can\'t be improved, or you disagree with a point, end with "Not happy with:" and say what, plainly.' : ''}${doneNote(ledger)}`;
 export const ANSWER_NOTE = `Max effort, the answer. This is the only reply the user sees: the plan, the step reports and the reviews above are folded away, so never point to them ("above", "as shown"). Write the final answer once, complete: the result itself (the table, code, text, numbers or files made), then anything still not right, said plainly. This is the most careful level, so make it the fullest answer you would give: the details, the steps and an example where they help, and why, not just what. Don't end by asking the user to do something you could have done or looked up yourself. Don't repeat the plan or the reports. Never claim something a tool result doesn't show. ${WORDS_ONLY}`;
 
@@ -163,7 +205,7 @@ export function soloMinutes(level, rounds) {
   const gates = rounds.filter((r) => r.kind === 'gate');
   if (gates.length) words.push(`plan checked ${gates.length === 1 ? 'once' : `${gates.length} times`}${gates.at(-1).verdict === 'ok' ? '' : ', points still open'}`);
   const jobs = rounds.filter((r) => r.kind === 'step').length;
-  if (jobs) words.push(`${jobs} ${jobs === 1 ? 'job' : 'jobs'} done`);
+  if (jobs) words.push(`${jobs} ${jobs === 1 ? 'job' : 'jobs'} done${rounds.some((r) => r.kind === 'step' && r.sub) ? ', each by a subagent with its own memory' : ''}`);
   const halted = rounds.find((r) => r.kind === 'stopped');
   if (halted) words.push(`stopped before job ${halted.at}: the same call kept coming back`);
   for (const r of rounds) {
@@ -195,8 +237,12 @@ export const soloBrain = (cfg, { noTools = false } = {}) => (cfg?.models?.bob ? 
 // { go }, { no } or { change: 'their words' }. null when that setting is off.
 // What the user sees at the end is always the last reply Bob wrote (pickAnswer marks the rest as steps), so every
 // review here improves that reply, and the improved one is what's shown (the owner, 16 Nov: "robust, well reviewed").
-export async function soloRun(brain, level, { run, review, emit, signal, msgs, turnText, card = null, planShown = () => {}, forget = () => {} }) {
+// sub(note, { left }): with Subagents on, runs one Max job as a subagent and resolves to { report, calls, ledger,
+// repeatStop }; null when they're off (each job then runs in the main conversation, as before).
+export async function soloRun(brain, level, { run, review, emit, signal, msgs, turnText, card = null, planShown = () => {}, forget = () => {}, sub = null }) {
   const rounds = [];
+  let subCalls = 0; // brain replies the subagents used (their own chats are gone, so they are counted here)
+  const subLines = []; // what the subagents did, for the turn's record (their tool calls never reach msgs)
   const jobReports = []; // what each Max job said at its end, in case the answer doesn't hold the result
   const start = msgs.length;
   const user = brain.cfg.userName || 'the user';
@@ -207,14 +253,15 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
   const stopped = () => Boolean(signal?.aborted);
   // The budget: every brain reply in the job's parts, plus each review at its most (REVIEW_STEPS).
   let reviews = 0;
-  const spent = () => msgs.slice(start).filter((m) => m.role === 'assistant' && !m.moot).length + reviews * REVIEW_STEPS;
+  const spent = () => msgs.slice(start).filter((m) => m.role === 'assistant' && !m.moot).length + reviews * REVIEW_STEPS + subCalls;
+  const ledger = () => [...subLines, soloLedger(msgs, start)].filter(Boolean).join('\n').split('\n').slice(-25).join('\n');
   const left = () => Math.max(0, SOLO_CALLS - spent());
   let blocked = false; // a part hit the repeat guard: improve rounds after it get no tools, so the loop can't start again
   const go = async (note, o) => { const r = await run(note, { ...o, left: Math.max(2, left()), ...(blocked ? { noTools: true } : {}) }); if (r?.repeatStop) blocked = true; return r; };
   const check = async (n, answer) => {
     say(`\n\n---\n**Checking my own work${n > 1 ? ' (again)' : ''}:**\n\n`);
     reviews++;
-    const text = await review(reviewTask(turnText, user, { answer, ledger: soloLedger(msgs, start), better: level === 'max' }));
+    const text = await review(reviewTask(turnText, user, { answer, ledger: ledger(), better: level === 'max' }));
     keep(`My own review: ${text}`, 'check');
     const v = soloVerdict(text);
     rounds.push({ kind: 'check', n, verdict: v });
@@ -223,7 +270,7 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
   const improve = async (text, last) => {
     say('\n\n---\n**Improving it:**\n\n');
     const from = msgs.length;
-    await go(improveNote(text, last, soloLedger(msgs, start)), { phase: 'do' });
+    await go(improveNote(text, last, ledger()), { phase: 'do' });
     rounds.push({ kind: 'improve', unhappy: notHappy(lastSaid(from)) });
   };
   // The shown reply must hold the result: one more go if it doesn't, then the last full version (or the job reports).
@@ -231,7 +278,7 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
     const last = () => [...msgs.slice(start)].reverse().find((m) => m.role === 'assistant' && !m.tool_calls?.length && !m.moot);
     if (stopped() || (last() && !weakAnswer(last().content))) return;
     say('\n\n---\n');
-    await run(ANSWER_AGAIN + doneNote(soloLedger(msgs, start)), { phase: 'answer', noTools: true });
+    await run(ANSWER_AGAIN + doneNote(ledger()), { phase: 'answer', noTools: true });
     const end = last();
     if (stopped() || (end && !weakAnswer(end.content))) return;
     const good = msgs.slice(from).filter((m) => shown(m) && !weakAnswer(m.content)).at(-1)?.content;
@@ -317,10 +364,23 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
       for (let i = 0; i < list.length && !stopped(); i++) {
         if (i > 0 && left() <= ANSWER_RESERVE) { say(`\n\n_That's my time for this job, so I'm stopping before job ${i + 1} and finishing with what's done._`); rounds.push({ kind: 'budget', at: i + 1 }); break; }
         say(`\n\n---\n**Job ${i + 1} of ${list.length}:** ${list[i]}\n\n`);
-        const before = msgs.length;
-        const r = await go(stepNote(i + 1, list.length, list[i], plan), { phase: 'do' });
-        { const said = lastSaid(before); if (said) jobReports.push(said); }
-        rounds.push({ kind: 'step', n: i + 1 });
+        let r;
+        if (sub) {
+          // A subagent: its own fresh chat, one at a time. Only its short report comes back.
+          r = await sub(subagentNote(i + 1, list.length, list[i], plan, jobReports), { left: Math.max(2, left()), ...(blocked ? { noTools: true } : {}) });
+          subCalls += Number(r?.calls) || 0;
+          if (r?.ledger) subLines.push(r.ledger);
+          if (r?.repeatStop) blocked = true;
+          const report = String(r?.report || '').trim().slice(0, REPORT_CHARS) || '(This job ended without a report.)';
+          jobReports.push(report);
+          keep(`Job ${i + 1} of ${list.length} (${list[i]}), the subagent's report: ${report}`, 'subagent');
+          rounds.push({ kind: 'step', n: i + 1, sub: true });
+        } else {
+          const before = msgs.length;
+          r = await go(stepNote(i + 1, list.length, list[i], plan), { phase: 'do' });
+          { const said = lastSaid(before); if (said) jobReports.push(said); }
+          rounds.push({ kind: 'step', n: i + 1 });
+        }
         // The repeat guard counts across all the small jobs (Bob's loop shares it). Once it stops one, the rest wait.
         if (r?.repeatStop && i < list.length - 1) { say(`\n\n_The same call kept coming back, so I stopped before job ${i + 2}._`); rounds.push({ kind: 'stopped', at: i + 2 }); break; }
       }
@@ -330,7 +390,7 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
     if (!stopped()) {
       say('\n\n---\n');
       const answerFrom = msgs.length;
-      const did = () => doneNote(soloLedger(msgs, start));
+      const did = () => doneNote(ledger());
       await run(ANSWER_NOTE + did(), { phase: 'answer', noTools: true });
       if (!stopped() && weakAnswer(lastSaid(answerFrom))) await run(ANSWER_AGAIN + did(), { phase: 'answer', noTools: true });
       for (let n = 1; n <= SOLO_ROUNDS && !stopped(); n++) {

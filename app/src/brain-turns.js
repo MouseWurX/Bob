@@ -12,7 +12,7 @@ import { SLEEPY_SESSION, sleepyAfterReply } from '../public/sleepy.js';
 import { cleanPersonality } from '../public/personality.js';
 import path from 'node:path';
 import { careful, mootOpening, runMoot } from './moot.js';
-import { soloJob, soloLevel, soloOpening, soloRun, soloBrain, mailEffort, MAIL_BULK_NOTE } from './solo-effort.js';
+import { soloJob, soloLevel, soloOpening, soloRun, soloBrain, mailEffort, MAIL_BULK_NOTE, subagentsOn, subagentChat, soloLedger } from './solo-effort.js';
 import { planOn, showPlan } from './plan.js';
 import { pickAnswer } from './clean-answer.js';
 import { markReplaced, correctionStep } from './honesty-score.js';
@@ -202,7 +202,8 @@ export const turnParts = {
       const solo = ['picture', 'video'].includes(job?.kind) ? null : soloLevel(this.cfg, job); // nothing to read over in a picture
       if (careful(job)) emit({ type: 'announce', text: mootOpening(this.cfg, job.effort, base) });
       if (solo) {
-        emit({ type: 'announce', text: soloOpening(solo) });
+        const subs = solo === 'max' && subagentsOn(this.cfg);
+        emit({ type: 'announce', text: soloOpening(solo, { subagents: subs }) });
         let ran = false;
         // The repeat guard's count is shared by every part of the job (the distill test: a refused write was tried again in 3 small jobs).
         Object.defineProperty(job, 'soloSeen', { value: new Map(), configurable: true, enumerable: false, writable: true });
@@ -226,7 +227,27 @@ export const turnParts = {
         // The plan tries left the chat (no plan came): the repeat guard and the turn's record forget them too, so the job
         // can run its calls again and see the results (16 Nov rental: "already ran this turn" on a call nobody could see).
         const forget = () => { job.soloSeen?.clear?.(); if ('soloLedger' in job) job.soloLedger = null; };
-        mooted = await soloRun(this, solo, { run, review, emit: keep, signal, msgs, turnText: text, card, planShown, forget });
+        // Subagents (solo-effort.js, off unless switched on): a Max job runs on a fresh copy of the chat that holds only the
+        // words, never old tool calls, plus its brief. The copy is thrown away after; only the report reaches msgs. Then
+        // the engine forgets the subagent's reading (llamacpp.js forgetReading), so the main chat's reading comes back.
+        const sub = subs ? async (note, { left = null, noTools = false } = {}) => {
+          const chat = subagentChat(msgs);
+          const from = chat.length;
+          const subOut = {};
+          Object.assign(job, { soloStep: note, soloAgain: true, soloPhase: 'do', soloNoTools: noTools, soloLeft: left, soloSub: true });
+          this.log('effort', `subagent starts: ${from} messages of chat, no old tool calls`);
+          try { await this.runOn(chat, text, keep, signal, [], job, sessionId, subOut); }
+          finally {
+            Object.assign(job, { soloStep: '', soloAgain: false, soloPhase: null, soloNoTools: false, soloLeft: null, soloSub: false });
+            try { await this.engine?.forgetReading?.(); } catch (e) { this.log('effort', `the subagent's reading wasn't dropped (${e.message})`); }
+          }
+          const added = chat.slice(from);
+          const report = [...added].reverse().find((m) => m.role === 'assistant' && !m.tool_calls?.length && String(m.content || '').trim())?.content || '';
+          const calls = added.filter((m) => m.role === 'assistant').length;
+          this.log('effort', `subagent done: ${calls} brain replies, a ${String(report).length}-character report kept, the rest dropped`);
+          return { report, calls, ledger: soloLedger(chat, from), repeatStop: Boolean(subOut.ctx?.repeatStop) };
+        } : null;
+        mooted = await soloRun(this, solo, { run, review, emit: keep, signal, msgs, turnText: text, card, planShown, forget, sub });
       }
       else {
         const bulkNote = mail?.bulk ? MAIL_BULK_NOTE.replace('{{USER}}', this.cfg.userName || 'the user') : '';
