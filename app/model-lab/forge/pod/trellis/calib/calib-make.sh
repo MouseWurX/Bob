@@ -101,7 +101,7 @@ for k in blender unreal; do
 done
 
 python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
-  --test-out "$OUT/calib-test.txt" --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
+  --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
 python3 - "$OUT/calib.json" <<'PY' || die "the chats could not be written with the brain's chat template"
 import json, sys

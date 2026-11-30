@@ -99,6 +99,11 @@ def main():
     # canary 4 (30 Nov): learning KL fell 0.19 -> 0.008 while held-back KL rose 0.042 -> 0.047 (it learned the text by
     # heart); the held-back KL is now measured along the way and the side vectors at its lowest point are the ones kept
     ap.add_argument("--checks", type=int, default=8, help="held-back measurements during the run (the best point is kept)")
+    # the owner, 30 Nov ("should we reconsider the drift rule?"): a heal on Bob's real work may drift from plain text on
+    # purpose. It checks itself on Bob tool chats it never learns from (--check-text), and plain text is only a loose
+    # ceiling (--ceiling-text, at most --ceiling times its drift before the heal); Bob's held-out jobs decide after.
+    ap.add_argument("--check-text", default=None, help="held-back chunks from this text instead of from --text")
+    ap.add_argument("--ceiling-text", default=None); ap.add_argument("--ceiling", type=float, default=1.10)
     ap.add_argument("--devices", type=int, default=1); ap.add_argument("--attn", default="sdpa"); a = ap.parse_args()
     t0 = time.time(); os.makedirs(a.out, exist_ok=True)
     from transformers import AutoTokenizer
@@ -118,13 +123,20 @@ def main():
     unknown = [g for g in codes if g not in by_g and g not in by_ge]
     if unknown: raise SystemExit(f"heal_trl: {len(unknown)} coded tensors match no weight of the brain, e.g. {unknown[:2]}")
     tok = AutoTokenizer.from_pretrained(a.model)
-    ids = torch.tensor(tok(open(a.text, encoding="utf-8").read())["input_ids"])
-    n = min(a.chunks + a.eval_chunks, len(ids) // a.ctx)
-    if n < a.eval_chunks + 1: raise SystemExit(f"heal_trl: the text has only {len(ids)} tokens")
+    cut = lambda path, k: (lambda t: [t[c * a.ctx:(c + 1) * a.ctx][None] for c in range(min(k, len(t) // a.ctx))])(torch.tensor(tok(open(path, encoding="utf-8").read())["input_ids"]))
     dev0 = next(m.parameters()).device
-    chunks = [ids[c * a.ctx:(c + 1) * a.ctx][None] for c in range(n)]
-    # every eval_every'th chunk is held back (measured, never learned from)
-    ev = set(range(0, n, max(1, n // a.eval_chunks))[:a.eval_chunks]); train = [c for c in range(n) if c not in ev]
+    if a.check_text and os.path.exists(a.check_text) and os.path.getsize(a.check_text) > 0:
+        chunks = cut(a.text, a.chunks); n_tr = len(chunks); chunks += cut(a.check_text, a.eval_chunks)
+        if n_tr < 1 or len(chunks) == n_tr: raise SystemExit("heal_trl: --text or --check-text is too short")
+        train = list(range(n_tr)); ev = set(range(n_tr, len(chunks)))
+    else:
+        chunks = cut(a.text, a.chunks + a.eval_chunks)
+        if len(chunks) < a.eval_chunks + 1: raise SystemExit("heal_trl: the text is too short")
+        # every eval_every'th chunk is held back (measured, never learned from)
+        ev = set(range(0, len(chunks), max(1, len(chunks) // a.eval_chunks))[:a.eval_chunks]); train = [c for c in range(len(chunks)) if c not in ev]
+    ceil = set()
+    if a.ceiling_text: k0 = len(chunks); chunks += cut(a.ceiling_text, a.eval_chunks); ceil = set(range(k0, len(chunks)))
+    n = len(chunks)
 
     # 1. the teacher: the full brain's top-k odds at every position
     teach = {}
@@ -158,9 +170,11 @@ def main():
         tp = F.softmax(v.float().to(lg.device), -1)  # the teacher's top-k, renormalised
         return (tp * (tp.clamp_min(1e-30).log() - (sl - sl.logsumexp(-1, keepdim=True)))).sum(-1).mean()
 
-    def measure():
-        with torch.no_grad(): return float(np.mean([kl(c).item() for c in sorted(ev)]))
-    before = measure(); print(f"heal_trl: held-back KL before {before:.5f}", flush=True)
+    def measure(on=None):
+        with torch.no_grad(): return float(np.mean([kl(c).item() for c in sorted(ev if on is None else on)]))
+    before = measure(); print(f"heal_trl: held-back KL before {before:.5f}{' (Bob tool chats it never learns from)' if a.check_text else ''}", flush=True)
+    ceil_before = measure(ceil) if ceil else None
+    if ceil: print(f"heal_trl: plain-text KL before {ceil_before:.5f} (ceiling {a.ceiling:g}x)", flush=True)
     opt = torch.optim.Adam(params, lr=a.lr); losses = []
     steps = len(train) * a.epochs; sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, steps // 10)) * 0.5 * (1 + math.cos(math.pi * min(s, steps) / steps)))
     g = torch.Generator().manual_seed(0)
@@ -183,6 +197,10 @@ def main():
     if keep:
         with torch.no_grad():
             for p, v in zip(params, best_vals): p.copy_(v)
+    why = 'held-back KL did not go down'
+    ceil_after = measure(ceil) if ceil and keep else ceil_before
+    if keep and ceil and ceil_after > a.ceiling * ceil_before:
+        print(f"heal_trl: plain-text KL {ceil_before:.5f} -> {ceil_after:.5f}, over the {a.ceiling:g}x ceiling: not kept", flush=True); keep = False; why = f'plain-text KL over the {a.ceiling:g}x ceiling'
     after = best if keep else before
     print(f"heal_trl: held-back KL best {best:.5f} at step {best_at} of {steps} (before {before:.5f})", flush=True)
     for g, s in sides:
@@ -190,12 +208,12 @@ def main():
         if keep: z["pre"] = s.pre().detach().float().cpu().numpy(); z["post"] = s.post().detach().float().cpu().numpy()
         np.savez(os.path.join(a.out, g + ".npz"), **z)
     rep = {"tensors": len(sides), "side_values": sum(p.numel() for p in params), "chunks": len(train), "held_back": len(ev), "ctx": a.ctx,
-           "topk": a.topk, "lr": a.lr, "epochs": a.epochs, "kl_before": before, "kl_after": after, "kept": keep, "best_step": best_at, "checks": checks, "seconds": round(time.time() - t0, 1), "losses": losses}
+           "topk": a.topk, "lr": a.lr, "epochs": a.epochs, "kl_before": before, "kl_after": after, "kept": keep, "best_step": best_at, "checks": checks, "plain_kl_before": ceil_before, "plain_kl_after": ceil_after, "ceiling": a.ceiling if ceil else None, "check_text": bool(a.check_text), "seconds": round(time.time() - t0, 1), "losses": losses}
     json.dump(rep, open(os.path.join(a.out, "heal-report.json"), "w"), indent=1)
     for f in ("report.tsv",):
         p = os.path.join(a.codes, f)
         if os.path.exists(p): open(os.path.join(a.out, f), "w").write(open(p).read())
-    print(f"heal_trl: {'healed' if keep else 'NOT healed (held-back KL did not go down): codes copied as they were'}, "
+    print(f"heal_trl: {'healed' if keep else f'NOT healed ({why}): codes copied as they were'}, "
           f"KL {before:.5f} -> {after:.5f}, {time.time() - t0:.0f} s -> {a.out}", flush=True)
 
 

@@ -26,7 +26,7 @@ OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/worksp
 HF_MODEL=${HF_MODEL:-thinkingmachines/Inkling-2-Mini}
 if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}
 else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; fi
-CALIB=${CALIB:-1}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; NODE_V=${NODE_V:-v22.23.5}
+CALIB=${CALIB:-1}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 # Hessian chunks of 512 tokens (try 2: 2048 ran out of card memory in the backward pass); the KLD reads 2048
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # less memory lost to fragments
 CTX=${CTX:-512}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}; EXPERT_GB=${EXPERT_GB:-0}
@@ -212,10 +212,13 @@ NC="TRL2-LDLQ=codes-ldlq-2 PART-LDLQ=codes-part-ldlq PART-YAQA=codes-part-yaqa"
 if [ "$HEAL" = 1 ]; then  # the owner, 29 Nov: "heal it with real work": the coded file's side vectors learn the full brain's odds
   step "heal by part + YAQA against the full brain (side vectors only: same size, same speed) on the calibration text"
   HC=$W/codes-heal-part-yaqa
-  hs=$( { cat "$TP/heal_trl.py"; find "$W/codes-part-yaqa" -name '*.npz' -printf '%P %s %T@\n' 2>/dev/null | sort; sha256sum < "$TRH"; } | sha256sum | cut -c1-16)
+  hs=$( { cat "$TP/heal_trl.py"; find "$W/codes-part-yaqa" -name '*.npz' -printf '%P %s %T@\n' 2>/dev/null | sort; sha256sum < "$TRH"; cat "$OUT/calib-heal-check.txt" 2>/dev/null | sha256sum; } | sha256sum | cut -c1-16)
+  # plain-text ceiling: the end of wikitext-2 train (the calibration reads its start; the KLD rows use wikitext-2 test)
+  tail -c 3000000 "$TR" > "$W/heal-ceiling.txt"
+  CHK=(); [ -s "$OUT/calib-heal-check.txt" ] && CHK=(--check-text "$OUT/calib-heal-check.txt")
   [ -s "$HC/heal-report.json" ] && [ "$(cat "$HC/.heal-sha" 2>/dev/null)" = "$hs" ] || {
     rm -rf "$HC"; python3 "$TP/heal_trl.py" --model "$HFB" --codes "$W/codes-part-yaqa" --gguf "$REF" --text "$TRH" --out "$HC" --devices "$NGPU" \
-      --ctx "$CTX" --chunks "$HEAL_CHUNKS" > "$OUT/heal.log" 2>&1 || { tail -5 "$OUT/heal.log"; fail heal; }
+      --ctx "$CTX" --chunks "$HEAL_CHUNKS" "${CHK[@]}" --ceiling-text "$W/heal-ceiling.txt" --ceiling "$HEAL_CEILING" > "$OUT/heal.log" 2>&1 || { tail -5 "$OUT/heal.log"; fail heal; }
     echo "$hs" > "$HC/.heal-sha"; }
   cp "$HC/heal-report.json" "$OUT/heal-report.json"; say "$(grep '^heal_trl: \(healed\|NOT\)' "$OUT/heal.log" | tail -1)"
   NC="$NC HEAL-PART-YAQA=codes-heal-part-yaqa"

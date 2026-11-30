@@ -95,6 +95,7 @@ def main():
     ap.add_argument("--head-share", type=float, default=0.25, help="share of the tool tokens that is Bob's prompt and tool lists")
     ap.add_argument("--no-head-once", action="store_true", help="keep Bob's prompt and tool list in every chat")
     ap.add_argument("--test-out", default=None, help="tool chats kept out of the calibration, for the KLD"); ap.add_argument("--test-every", type=int, default=5)
+    ap.add_argument("--heal-check-out", default=None, help="another share of the tool chats kept out, for the heal's own checks (never the KLD text)")
     ap.add_argument("--server", default=None, help="llama-server serving the brain: its /apply-template writes any chat the HF template refuses")
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     from transformers import AutoTokenizer
@@ -122,6 +123,10 @@ def main():
         ids = sorted({j for j, _, _ in docs}); out_ids = set(ids[a.test_every - 1::a.test_every])
         test_docs = [d for d in docs if d[0] in out_ids]; docs = [d for d in docs if d[0] not in out_ids]
         open(a.test_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in test_docs))
+        if a.heal_check_out:  # the heal checks itself on these (kept out of the calibration and of the KLD text)
+            hc_ids = set(ids[a.test_every - 3::a.test_every]) - out_ids if a.test_every > 3 else set()
+            heal_docs = [d for d in docs if d[0] in hc_ids]; docs = [d for d in docs if d[0] not in hc_ids]
+            open(a.heal_check_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in heal_docs))
     plain = open(a.plain, encoding="utf-8").read()
     pids = tok(plain, add_special_tokens=False)["input_ids"]
 
@@ -147,7 +152,7 @@ def main():
         else: break
     open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
     rep = {"tokens": tool_t + plain_t, "tool_tokens": tool_t, "plain_tokens": plain_t, "tool_share": round(tool_t / max(1, tool_t + plain_t), 3),
-           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
+           "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "heal_check_chats": len(heal_docs) if a.test_out and a.heal_check_out and a.test_every > 1 else 0, "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
     if rep["tool_share"] < a.tool_share - 0.05: rep["note"] = "not enough tool chats for the share asked: the rest is plain text"
     print("calib_text: " + json.dumps(rep), flush=True)
     if a.report: json.dump(rep, open(a.report, "w"), indent=1)
