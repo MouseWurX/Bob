@@ -31,7 +31,7 @@ The thesis asks five questions. Each one is taken up by one or more studies, and
 1. **How many faults does a synthetic agent lesson set really hold, and of which kinds?** A script-level cleaning pass is the baseline. A full read by a strong model gives a better count. The question is how large the gap is and what the missed faults look like (Chapters 5 and 6).
 2. **Do those faults show up as habits in the trained model, and how far does cleaning fix them?** A fault in a lesson set is only a problem if the model learns it. The question is whether a fault found in the lessons can be seen in the trained model's behavior, and whether removing it changes that behavior (Chapter 5, and Chapter 9 for the effect of a cut).
 3. **How much do leaked test items distort the scores we used to make decisions?** Part of this question can be answered now: how many test items leaked. Part cannot: how much past scores were inflated (Chapter 7).
-4. **Does tool shape or lesson content matter more for tool use?** "Tool shape" means the names, descriptions and argument layout that the model sees for each tool. "Lesson content" means what the lessons show. The question is which of the two moves tool-use scores more (Chapter 8).
+4. **Does tool shape or lesson content matter more for tool use?** "Tool wording" means the text of a tool's description. "Tool shape" means the tool set itself: which tools a brain is offered, how they divide the work, their names and inputs, and the format the brain writes its calls in. "Lesson content" means what the lessons show. The question is which of the two moves tool-use scores more (Chapter 8).
 5. **Where does an unwanted habit sit inside the model: in a part that causes it, or in a part that holds it back?** This is an interpretability question. We expected to find a small part that causes a harsh habit. What we found was different (Chapter 10).
 
 The questions are ordered from the data, through the model, to the instruments that measure it. Questions 1 to 3 concern how we know what is in the lessons and the tests. Question 4 concerns what the model needs from them. Question 5 concerns what the model does with them.
@@ -40,7 +40,7 @@ The questions are ordered from the data, through the model, to the instruments t
 
 The thesis makes six contributions. Some are measurements and some are tools. We separate them because a tool is only as good as the use it has been put to.
 
-**1. Instruments to change and measure a model live.** The project forked llama.cpp into an inference engine called Brain Engine. It can switch experts on and off, steer activations and trace routing while a model runs. A rental pipeline, called the Forge, trains and heals models on rented cards under hard limits on hours and dollars. A set of Lab scripts runs the judged tests. The engine's expert switch with nothing switched off gives byte-identical output, and live steering at 8 times strength matches loading the same vector at 8 times strength (PR #227). Chapter 3 describes these tools and Chapter 4 describes the rules for using them.
+**1. Instruments to change and measure a model live.** The project forked llama.cpp into an inference engine called Lamplight. It can switch experts on and off, steer activations and trace routing while a model runs. A rental pipeline, called the Forge, trains and heals models on rented cards under hard limits on hours and dollars. A set of Lab scripts runs the judged tests. The engine's expert switch with nothing switched off gives byte-identical output, and live steering at 8 times strength matches loading the same vector at 8 times strength (PR #227). Chapter 3 describes these tools and Chapter 4 describes the rules for using them.
 
 **2. A measured count of faults in a synthetic tool lesson set.** Opus read all 5,788 non-held-out tool lessons. It kept 189 as written, marked 1,381 as small fixes, 4,208 as rewrites and 10 as discards. It changed 1,922 of the verdicts that a cheaper reader, Haiku, had given first (checked-numbers.md). Only about 3% of the lessons were fit to teach as written. Chapter 6 reports this.
 
@@ -70,7 +70,7 @@ The thesis is a case study of one project, and its claims are limited to it. Sev
 
 **Not a training-data release.** The thesis does not publish lesson text, model answers or prompts meant for training. Where a model's words are quoted, they are a few words of evidence, not material for others to train on.
 
-**Privacy.** The thesis names no person, computer, folder on anyone's machine or account. It refers to "the project" and "the owner". Model names and paths inside the public repository are used freely.
+**Privacy.** The thesis names no person, computer or folder on anyone's machine. It refers to "the project", and the project's owner appears only as MouseWurX, the GitHub account the project is published under. Model names and paths inside the public repository are used freely.
 
 ## 1.6 Summary of the findings
 
@@ -107,8 +107,8 @@ The decisive experiment has not been run. It would train a model on the full set
 
 Several other limits should be stated at the start.
 
-- The status of the code matters. Pull requests #254 and #257 shipped in release 1.5.238, together with #251, #263 and #232. That release passed 276 of 276 tests on Windows in its lab-PC check on 15 November. Pull request #251 (a Qwen tool shape v2 and a GPT-OSS shape) has shipped but has not been re-tested on models, so we do not know whether it raises scores. Pull request #232, which covers patching and autoencoders, ran on 15 November.
-- The 534 held-out test items were sorted by Haiku, with a 5% spot-check by Opus. On 15 November the owner chose to keep the held-out tests as they are while the full Opus re-sort of the lessons runs. The tests may therefore still hold faults and leaks, and Chapter 7 treats them as such.
+- The status of the code matters. Pull requests #254 and #257 shipped in release 1.5.238, together with #251, #263 and #232. That release passed 276 of 276 tests on Windows in its lab-PC check on 15 November. Pull request #251 (Qwen tool shape 2) has shipped but has not been re-tested on models, so we do not know whether it raises scores. The GPT-OSS shape was locked later, in pull request #271 (release 1.5.240), together with the Qwen fixes from the coached runs: Qwen brains use tool shape 4 and GPT-OSS brains tool shape 3 (Chapter 8, section 8.10). Neither locked shape has been re-scored. Pull request #232, which covers patching and autoencoders, ran on 15 November.
+- The 534 held-out test items were sorted by Haiku, with a 5% spot-check by Opus. On 15 November MouseWurX chose to keep the held-out tests as they are while the full Opus re-sort of the lessons runs. The tests may therefore still hold faults and leaks, and Chapter 7 treats them as such.
 - The reviewers are models. One reader model made each pass, and no person has checked a sample yet. The effect of the rewritten lessons on a trained model has not been measured.
 - The clean-lesson pipeline is slow and strict, and its keep rates are low so far (Chapter 11). A recent round kept 17 of 215 lessons as they stood, but that figure was reported in the project notes and not yet checked against a file, so we do not rely on it.
 - The harshness tests are small and the judge is a model, not people. An earlier claim that a steering push "drives hostility" was withdrawn, because the model was looping a single word and the first judge rated loops as harsh. The judge now counts loops and wrong-language text as broken.
@@ -121,7 +121,7 @@ The thesis has 13 chapters. This one is the first.
 
 **Chapter 2, Background and related work,** reviews the literature the thesis stands on. It covers transformers and mixture-of-experts models, model compression, distillation and parameter-efficient fine-tuning, synthetic data and its quality, test contamination, tool use, reasoning, preference training, interpretability and local inference. It ends with the gaps this thesis addresses.
 
-**Chapter 3, Building the instruments,** describes Brain Engine, the Forge and the Lab scripts, and what is still missing from them.
+**Chapter 3, Building the instruments,** describes Lamplight, the Forge and the Lab scripts, and what is still missing from them.
 
 **Chapter 4, Method and rules,** sets out the rules that make the later measurements trustworthy: the held-out split, gates before and during a paid rental, full passes only, measured-only reporting, a ledger of cost and failures, and the quiz-noise level.
 

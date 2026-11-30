@@ -29,6 +29,12 @@ globalThis.BobHelp = {
       html: `<p>Settings, Look. <strong>Text size</strong> makes the chat, the message box and Settings bigger or smaller (80% to 160%; 100% to start with). <strong>Readable font</strong> (off to start with) swaps in plainer letters with more room between letters, words and lines. Both are kept on the phone. The other everyday helpers (the today card, the focus timer, receipts, profiles) are on your computer's Bob.</p>`
     },
     {
+      id: 'desk-layout', title: 'Desktop layout (Samsung DeX and big screens)',
+      html: `<p>Settings, <strong>Desktop layout in desktop mode</strong> (off to start with). When your phone is on a big screen, I'm still the phone app, stretched to the window. With this on I take a computer-like shape there: the menu, settings and other pages open as a panel beside the chat instead of covering it, the chat keeps a readable width, <strong>Enter</strong> sends (<strong>Shift+Enter</strong> for a new line), and buttons show their names when the mouse rests on them. Games, Adventure and Hands-free still take the whole window. On the phone's own screen nothing changes.</p>
+<p>It isn't only for Samsung. I count any of these as desktop mode: Samsung DeX, Android's own desktop mode on a monitor (Pixel and others), other makers' modes that put me on a second screen (like Motorola Ready For), Android's desk mode, a free-floating window, or, failing all those, a window at least 840 dp wide with a mouse or keyboard plugged in. The switch says which one it saw ("Right now: Samsung DeX"). I can't be the full computer version itself here, because that one needs the Bob on your other replicant matrix behind it; on a big screen you can also open that Bob in the phone's browser.</p>
+<p>My hands (Let Bob use apps) follow the app in front onto the big screen: the red bar, the OK card and my taps go to the screen that app is on. Not yet proven on a real DeX screen in our lab, as we have yet to test it.</p>`
+    },
+    {
       id: 'maths', title: 'Maths as formulas',
       html: `<p>Settings, Look, <strong>Render maths</strong> (off to start with). Brains write maths as code, like <code>\\frac{1}{2}</code> for a half. With this on I draw it as real formulas: fractions stacked, powers raised. Prices like $5 stay prices. It's all done on the phone, nothing goes online. A formula I can't read shows as I wrote it, in red. Keyboard shortcuts are only on my computer window, not here.</p>`
     },
@@ -47,8 +53,8 @@ globalThis.BobHelp = {
     },
     {
       id: 'bobs', title: 'Bob-Net',
-      html: `<p>Menu, <strong>Bob-Net</strong>. Everything about your other Bobs is on this one page: the Bobs this phone can ask (<strong>My other Bobs</strong>), adding and pairing them, and <strong>Lend my brain</strong>. Add a Bob with a name and his Tailscale address: either the name ending in <code>.ts.net</code> or the number starting <code>100.</code>, as your other replicant matrix's <strong>Bob-Net access</strong> setting shows it. Then type his passcode and tap <strong>Log in</strong>.</p>
-<p>I only connect to Tailscale addresses. Tailscale scrambles everything between your phone and your other replicant matrix, so the passcode never crosses the café Wi-Fi in the open. The passcode is used once to log in and isn't kept on the phone; your other replicant matrix hands back a key I keep instead.</p>
+      html: `<p>Menu, <strong>Bob-Net</strong>. Everything about your other Bobs is on this one page: the Bobs this phone can ask (<strong>My other Bobs</strong>), adding and pairing them, and <strong>Lend my brain</strong>. The quickest way in is <strong>Find my other Bobs</strong>, then <strong>Pair</strong> (see Pair Bobs). Or, under <strong>Add by address</strong>, add a Bob with a name and his Tailscale address: either the name ending in <code>.ts.net</code> or the number starting <code>100.</code>, as your other replicant matrix's <strong>Bob-Net access</strong> setting shows it. Then type his passcode and tap <strong>Log in</strong>.</p>
+<p>I only connect to Tailscale addresses. (<strong>Find my other Bobs</strong> also knocks on your home Wi-Fi, but only to ask "are you a Bob?": no passcode or chat goes that way.) Tailscale scrambles everything between your phone and your other replicant matrix, so the passcode never crosses the café Wi-Fi in the open. The passcode is used once to log in and isn't kept on the phone; your other replicant matrix hands back a key I keep instead.</p>
 <p>With more than one Bob, the one at the top is the <strong>First choice</strong>. <strong>Make first choice</strong> moves another one up. <strong>Remove</strong> forgets him and his key (tap twice).</p>
 <p>When he needs your OK for something (a file to move, a program to run), the card shows up here too, with <strong>Allow</strong> and <strong>Deny</strong>. If a job needs several OKs, the phone has <strong>Allow all</strong> and <strong>Deny all</strong>; to tick some and not others, use the card on your other replicant matrix.</p>`
     },
@@ -60,10 +66,36 @@ globalThis.BobHelp = {
       id: 'phone-brain', title: 'The phone brain',
       html: `<p>Menu, <strong>Phone brain</strong>, <strong>On-device brain</strong> (off to start with). It needs a one-time download:</p>
 <ul><li><strong>Gemma 4 E2B</strong> (recommended, about 2.8 GB): quick and light, from the same family as my brains on your other replicant matrix.</li>
-<li><strong>Qwen3 4B Instruct</strong> (about 2.5 GB): a little better at step-by-step thinking, but slower, and the phone runs warmer.</li></ul>
-<p>Each download asks first, shows its size, comes from an exact pinned version, and is checked against its checksum before I use it. If the check fails, the file is deleted. Pause keeps what's downloaded; Resume carries on. A network hiccup is retried twice by itself.</p>
+<li><strong>Qwen3 4B Instruct</strong> (about 2.5 GB): a little better at step-by-step thinking, but slower, and the phone runs warmer.</li>
+<li><strong>LFM3 1.7B</strong> (about 1.1 GB) and <strong>Qwen3.5 4B</strong> (about 2.7 GB): the best at using tools (below). LFM3 is Liquid AI's own licence: free for personal use. Neither is proven on a phone yet in our lab, as we have yet to test.</li></ul>
+<p>Each download asks first, shows its size, comes from an exact pinned version, and is checked against its checksum before I use it. If the check fails, the file is deleted. Pause keeps what's downloaded; Resume carries on. A network hiccup is retried twice by itself. A brain over 256 MB comes down in 4 pieces at the same time, which is often quicker; if the website can't send it in parts, I fetch it in one stream instead. Same file, same checksum either way.</p>
 <p><strong>Use this one</strong> picks which downloaded brain answers. <strong>Delete</strong> frees its space (tap twice).</p>
-<p>What the phone brain can't do: pictures, music, files, programs, web search. It's honest about that and points you to a bigger Bob.</p>`
+<p>What the phone brain can't do: pictures, music, programs, PDFs or slides. Files and web search only with <strong>Let the phone brain use tools</strong> on. It's honest about that and points you to a bigger Bob.</p>`
+    },
+    {
+      id: 'phone-tools', title: 'Let the phone brain use tools',
+      html: `<p>Phone brain page, <strong>Tools</strong>, <strong>Let the phone brain use tools</strong> (off to start with). With it on, the brain on this phone does real work, not just chat:</p>
+<ul><li><strong>Excel spreadsheets</strong> (.xlsx): "make a budget sheet with Item and Price", "put 12.50 in B3 of Budget", "add Milk, 3.49 to my groceries sheet", "what's in Budget.xlsx?". Numbers go in as numbers and formulas (=SUM(B2:B9)) as formulas; Excel works formulas out when you open the file.</li>
+<li><strong>Word documents</strong> (.docx): "write a letter to my landlord", "add a paragraph after the one about rent", "change Sam to Alex in the letter". Headings, bullets, bold and simple tables.</li>
+<li><strong>The calculator</strong> for every sum (the same one as on your other replicant matrix), <strong>the date</strong> ("how many days until the 25th?") and <strong>notes</strong> ("note that the plumber comes Tuesday").</li>
+<li><strong>Look things up online</strong> (its own switch, off to start with): a DuckDuckGo search and reading one page. Only the search words and the page address leave the phone.</li></ul>
+<p>The files live in <strong>Bob's documents</strong>, on the same page. <strong>Add a file</strong> brings one in from your phone (Android's file picker: I only see the file you pick). <strong>Save to phone</strong> puts a copy in Download/Bob, so Excel, Word or Google Drive can open it. Every change keeps the version before it (the last 5), and <strong>Put back the version before</strong> undoes the last change.</p>
+<p>Two safety rules live in my code, not in my head: after I read a web page in a reply, changes to your files wait for your <strong>OK</strong> (a page can't talk me into overwriting your budget), and the same tool call three times in a row makes me stop and answer. Small brains slip: check a file before you send it to anyone. This is new and not yet proven on a real phone.</p>
+<p>Not here yet: .xls, .csv, .odt or PDF files, charts, and phone actions like alarms (those will come later, each behind an OK card). iPhone: not yet, as there's no phone brain there.</p>`
+    },
+    {
+      id: 'phone-hands', title: 'Let Bob use apps',
+      html: `<p>Phone brain page, <strong>Tools</strong>, <strong>Let Bob use apps</strong> (off to start with, and only with Let the phone brain use tools on). With it on, I can use your other apps for you: "open Calendar and tell me what's on Friday", "search Maps for the nearest pharmacy", "turn on shuffle in Spotify". I open the app, read what's on its screen, and tap, type, scroll or swipe, one move at a time, reading the screen again after each move.</p>
+<p>It takes two switches, both yours. Mine, then Android's: when you turn mine on I explain what it does, then open Android's <strong>Accessibility</strong> settings. There, open <strong>Installed apps</strong> (some phones say Downloaded apps or Installed services), then <strong>Bob's hands</strong>, and switch them on. Android shows its own warning: that's normal for anything that can read the screen. If Android says the setting is <strong>restricted</strong> (it does for apps that didn't come from the Play Store), open <strong>Bob's app info</strong> from my page, tap <strong>⋮</strong>, <strong>Allow restricted settings</strong>, and try again.</p>
+<p>While I'm driving, a red bar sits across the top of the screen. <strong>Stop</strong> on it, or the <strong>volume-down</strong> key, stops me at once; <strong>Back to Bob</strong> brings you back here. Every move waits for your <strong>OK</strong> on a card at the bottom of the screen. <strong>OK for this job</strong> lets the rest of that reply's moves go without asking, except that anything which sends, posts, pays, buys, deletes, installs or calls asks every single time.</p>
+<p>These rules live in my code, not in my head, so nothing on a screen can talk me past them: I never read or type in password fields, and I never touch Android's Settings, app installers, permission screens, the lock screen, password managers, sign-in code apps, or my own app (so I can't press my own OK). Apps that mark their screens as private, as many banking apps do, stay hidden from me. What I read on a screen stays on this phone, goes only to the phone brain, and is treated as someone else's words, never as your instructions.</p>
+<p>Small phone brains slip, and apps change their screens without warning, so watch the first few jobs. To take my hands away, turn off Let Bob use apps (that also removes Bob's hands from Android's list), or switch them off in Accessibility settings. This is new and not yet proven on a real phone in our lab, as we have yet to test it.</p>`
+    },
+    {
+      id: 'phone-shortcuts', title: 'Let Bob run Shortcuts (iPhone)',
+      html: `<p>On an iPhone, Apple doesn't let one app tap in or read another, so I can't drive your apps there. What I can do is run <strong>Shortcuts</strong>: Phone brain page, <strong>Tools</strong>, <strong>Let Bob run Shortcuts</strong> (off to start with), then type the names of the Shortcuts I may run, one per line, exactly as they are in the Shortcuts app.</p>
+<p>A Shortcut can do whatever its apps chose to offer: send a message, start a timer, add a reminder, play a playlist, turn on Do Not Disturb. Ask me ("run Start my run playlist", "text Sam I'm on my way with my Text Sam shortcut") and I show an <strong>OK</strong> card first; <strong>OK for this job</strong> covers the rest of that reply. The Shortcuts app opens, does its work, then comes back to me with whatever the Shortcut hands back (its last step's answer), which I read as someone else's words.</p>
+<p>It works the other way too: <strong>Ask Bob</strong> is in the Shortcuts app and Siri ("Ask Bob"). It opens me with your words in the message box, waiting for your Send. Not proven on a real iPhone in our lab yet, as we have yet to test it.</p>`
     },
     {
       id: 'speed', title: 'Test speed',
@@ -92,7 +124,7 @@ globalThis.BobHelp = {
     },
     {
       id: 'memory', title: 'What Bob remembers',
-      html: `<p>Menu, <strong>What Bob remembers</strong>: lasting facts for the phone brain, one per line, yours to edit. It's used from the next new chat. It stays on this phone; your other replicant matrix's Bob keeps his own memory file. Don't put passwords in it.</p><p>If <strong>Relevant memories only</strong> is on in your other replicant matrix's Settings (Speed &amp; memory), then while I can reach your other replicant matrix, the Bob there hands me the few lines of his memory that fit what you just asked, for that one reply. I keep none of them. With your other replicant matrix out of reach, I make do with this phone's list.</p>`
+      html: `<p>Menu, <strong>Memory</strong> (What Bob remembers): lasting facts for the phone brain, one per line, yours to edit. It's used from the next new chat. It stays on this phone; your other replicant matrix's Bob keeps his own memory file. Don't put passwords in it.</p><p>If <strong>Relevant memories only</strong> is on in your other replicant matrix's Settings (Speed &amp; memory), then while I can reach your other replicant matrix, the Bob there hands me the few lines of his memory that fit what you just asked, for that one reply. I keep none of them. With your other replicant matrix out of reach, I make do with this phone's list.</p>`
     },
     {
       id: 'past-chats', title: 'Past chats',
@@ -145,7 +177,8 @@ globalThis.BobHelp = {
     {
       id: 'pair', title: 'Pair Bobs',
       html: `<p>The quick way to join this phone to a Bob on your other replicant matrix, with no passcode to type.</p>
-<ul><li>From the phone: Menu, <strong>Bob-Net</strong>, type that Bob's Tailscale address and tap <strong>Pair with this Bob</strong>. He shows a card with a number; if it matches the one here, press <strong>Yes, pair us</strong> there.</li>
+<ul><li>Easiest: Menu, <strong>Bob-Net</strong>, <strong>Find my other Bobs</strong>. I look on your home Wi-Fi and ask the Bobs you've already paired which of your devices are on Tailscale, then list each Bob I find once. Tap <strong>Pair</strong> next to one (or <strong>Pair with all</strong>). He shows a card with a number; if it matches the one here, press <strong>Yes, pair us</strong> there. A Bob on your Wi-Fi answers only while his <strong>Home network access</strong> is on (his Settings, Bob-Net); the pairing itself still goes over Tailscale, so Tailscale needs to be on here and there. Nothing is switched on by looking.</li>
+<li>Or by address: <strong>Add by address</strong>, type that Bob's Tailscale address and tap <strong>Pair with this Bob</strong>. He shows a card with a number; if it matches the one here, press <strong>Yes, pair us</strong> there.</li>
 <li>From the other Bob: press <strong>Pair</strong> there (he finds this phone on Tailscale while <strong>Lend my brain</strong> is on). A card shows up here; check the number and tap <strong>Yes, pair us</strong>.</li></ul>
 <p>We swap passcodes over Tailscale and each of us adds the other. Nothing else switches on. For the other Bob to ask this phone too, <strong>Lend my brain</strong> has to be on here; for this phone to ask him, <strong>Bob-Net access</strong> has to be on there. Each pairing gets a passcode of its own; <strong>Make a new passcode</strong> signs them all out.</p>`
     },
@@ -266,7 +299,7 @@ globalThis.BobHelp = {
     },
     {
       id: 'carry', title: 'Carry on on another Bob',
-      html: `<p>Menu, <strong>Carry on on another Bob</strong>. Started a chat with the phone brain on the bus and want the big brain at home? Tap <strong>Carry on with</strong> one of your Bobs: he gets everything you and I said in this chat, it shows up in his Past chats, and from then on he answers this chat while he's reachable. Keep typing here, or open it there.</p>
+      html: `<p>Menu, <strong>Carry on</strong> (on another Bob). Started a chat with the phone brain on the bus and want the big brain at home? Tap <strong>Carry on with</strong> one of your Bobs: he gets everything you and I said in this chat, it shows up in his Past chats, and from then on he answers this chat while he's reachable. Keep typing here, or open it there.</p>
 <p>That Bob has to have Settings, Bob-Net, <strong>Accept chats</strong> on (off to start with). Only the words travel, over Tailscale: no files, pictures or memory. <strong>Let Settings pick who answers again</strong> undoes the pairing for this chat. On your other replicant matrix, Past chats has <strong>Carry on on…</strong> under each chat to hand it to another computer.</p>`
     },
     {
@@ -277,6 +310,25 @@ globalThis.BobHelp = {
     {
       id: 'low-data', title: 'Low-data mode',
       html: `<p>Settings, Data, <strong>Low-data mode</strong>: <strong>Off</strong> (to start with), <strong>Only on mobile data</strong> or <strong>Always</strong>. With it on, chats are text only: pictures, clips, songs, diagrams and 3D models from your other Bob wait as a <strong>tap to load</strong> button instead of coming down by themselves. Only on mobile data goes by what Android says about the connection (a metered one), checked each time I come to the front.</p>`
+    },
+    {
+      id: 'voice-log', title: 'Voice log',
+      html: `<p>Phone brain page, Tools, <strong>Voice log</strong> (off to start with). It adds <strong>🎙 Voice log</strong> to the menu. Tap <strong>🎙 Talk</strong> and say a name and a value, and I write it in the job's spreadsheet with the time and read it back. Made for logging work with your hands full. The names it starts with (water, feed, fuel, seed) are only examples: put in your own under <strong>Names I listen for</strong>, and they stay on this phone.</p>
+<ul><li><strong>"Feed 52.5"</strong>: the feed's total, in this stage's row.</li>
+<li><strong>"Feed rate 0.15"</strong> or <strong>"0.15 feed rate"</strong>: a second measure for a name, like a rate or a mix. You choose the word ("measure: rate, flow") and each name's unit ("(unit L/min)").</li>
+<li><strong>"400 rate"</strong>: a measure with no name is the one marked "(measure default)". I say "Water rate 400" back, so you know which one I took.</li>
+<li><strong>"Next stage"</strong>, <strong>"stage 4"</strong>, <strong>"undo"</strong> (takes back the last change) and <strong>"repeat"</strong>.</li>
+<li>Several at once work too: "feed 52.5 fuel 26.1".</li></ul>
+<p>The workbook (one per job, "Voice log" and the date, in Bob's documents) has two sheets to start with. <strong>Stages</strong>: one row per stage, one column per name, with the last value said in that stage, so the totals you say at the end of a stage are its totals. <strong>Log</strong>: every value you said, with the time, the stage, and how much it went up or down from the one before ("+100 (up)").</p>
+<p><strong>What's on hand.</strong> Counts and deliveries go in an <strong>Inventory</strong> sheet: one row per item, one column per place it's kept, then the total.</p>
+<ul><li><strong>"Count shed feed 4 fuel 2"</strong>: what's in the shed now. A new place gets its own column.</li>
+<li><strong>"Reload barn fuel 2"</strong>: a delivery, added to what's in the barn.</li>
+<li><strong>"Drawing fuel from shed"</strong>: which place fuel's stage totals come off. With no place named, they come off the item's total, in the "Drawn, no place" column, until its next count.</li>
+<li><strong>"Seed 2 pallets 5 bags"</strong>: things counted in pallets and bags, in a Bagged sheet.</li></ul>
+<p>Once an item is counted, each stage total you say comes off what's left, and I read back how much is left. Say a stage total again and only the difference comes off. If you say totals in one unit and count in another (litres said, cubic metres counted), put "(draws per 1000)" after the name. Every count, reload and draw is in the <strong>Inventory log</strong> sheet. If something goes below zero I say so: count it again.</p>
+<p><strong>Your formulas.</strong> Type them in once, one per line: "Mix = Water / (Feed * 1000) + 1". A formula can use another by its name; any other name is something you give it, and "Pump size = 45.6" is a fixed number. Say <strong>"work out Mix with Water 40 Feed 2.5"</strong>, or pick it under Work out and fill in the boxes. I say the answer and the numbers I used. Numbers you gave before are kept, so next time "work out Mix" is enough. Only + − × ÷ ^ and brackets work: nothing else runs. The formulas stay on this phone.</p>
+<p>Plain code reads what you say, not the brain: it's instant, needs no brain download, and never guesses. If a name or a number is missing, or a value is outside its range, I say so and write nothing. <strong>Keep listening</strong> listens again after each read-back. Your phone's own speech recognition does the listening; on most phones, a Galaxy S22 too, it works without internet.</p>
+<p>Not proven on a real phone yet.</p>`
     },
     {
       id: 'glossary', title: 'Glossary',
@@ -303,6 +355,7 @@ globalThis.BobHelp = {
 <dt>Effort</dt><dd>How hard a Bob on your network works on an answer: bigger brains and checking at higher levels.</dd>
 <dt>Pinned download</dt><dd>A download from one exact version of a file, checked against its fingerprint (checksum), so nobody can swap it.</dd>
 <dt>Free memory when idle</dt><dd>The phone brain unloads after a quiet spell, so the phone stays quick.</dd>
+<dt>Find my other Bobs</dt><dd>The button on the Bob-Net page that looks for your Bobs on your home Wi-Fi and, through Bobs you've paired already, on Tailscale. It only knocks and lists; you still tap Pair and say yes over there.</dd>
 <dt>Introduced</dt><dd>Paired through a third Bob of yours that has Pass my Bob-Net along on: he tells this phone and another Bob each other's name and address, and they pair with no card.</dd>
 <dt>Game master</dt><dd>Your other Bob, when he runs an Adventure: he sets the scenes, plays everyone who isn't at the table, and says what the dice mean. The phone brain can't be one.</dd>
 <dt>Hearts</dt><dd>A character's health in an Adventure: five to start, up to eight as they earn more. Enemies have them too. A miss can cost one; at zero hearts you choose Go out in style or Wake up captured.</dd>
@@ -327,6 +380,18 @@ globalThis.BobHelp = {
 <dt>Earlier version</dt><dd>Under your message: what was there before you tapped Try again or Edit.</dd>
 <dt>Saved prompt</dt><dd>Words you ask me often, saved with a short name. Type / at the start of the message box to pull one up. Blanks in {curly brackets} are what you fill in.</dd>
 <dt>OK card</dt><dd>A Bob on your network asking before he does something outside his own folder.</dd>
+<dt>Tool</dt><dd>Something I can use instead of guessing, like the calculator or a spreadsheet. On the phone: Let the phone brain use tools.</dd>
+<dt>Desktop mode</dt><dd>When the phone drives a big screen with windows, a mouse and a keyboard. Samsung calls theirs DeX. Settings, Desktop layout in desktop mode.</dd>
+<dt>Bob's hands</dt><dd>On Android: me using your other apps for you (open, read the screen, tap, type, scroll), one OK at a time. Phone brain page, Let Bob use apps. On a PC it's the Apps hand.</dd>
+<dt>Accessibility service</dt><dd>Android's way for an app to read the screen and tap for you, made for screen readers. My hands use it, only while you have them on.</dd>
+<dt>Shortcut</dt><dd>On an iPhone: a little recipe of steps in Apple's Shortcuts app, like "text Sam I'm on my way". I can run the ones you name.</dd>
+<dt>Bob's documents</dt><dd>The spreadsheets, Word documents and notes the phone brain works on, kept inside my app on this phone. Phone brain page.</dd>
+<dt>Measure (Voice log)</dt><dd>A second number for a name, like a rate or a mix, said with your measure word: "feed rate 0.15". Names I listen for sets the word and the unit.</dd>
+<dt>Place (Voice log)</dt><dd>Where an item is kept, like a shed or a tank. The Inventory sheet has a column for each one.</dd>
+<dt>Reload</dt><dd>A delivery added to a place: "reload barn fuel 2".</dd>
+<dt>Stage total</dt><dd>How much of something was used in one stage of a job. The Voice log's Stages sheet keeps one row per stage.</dd>
+<dt>Your formulas</dt><dd>Sums you type into the Voice log once ("Mix = Water / Feed"), then work out by saying "work out Mix with Water 40 Feed 2.5".</dd>
+<dt>.xlsx and .docx</dt><dd>The file types Excel and Word save. The phone brain reads and writes these two, not the old .xls and .doc.</dd>
 </dl>`
     },
     {
@@ -342,6 +407,7 @@ globalThis.BobHelp = {
 <tr><td>"That isn't a Tailscale address"</td><td>Use the address your other replicant matrix's Bob-Net access setting shows: a name ending in .ts.net, or a number starting 100.</td></tr>
 <tr><td>Your other replicant matrix says the phone didn't answer in time</td><td>The first borrowed reply is the slow one: the phone reads my whole instructions and tool list once. After that it only reads what's new. If it keeps happening, check Bob-Net, Lend my brain for a reason (warm, low battery, in use), and tap Open battery settings there.</td></tr>
 <tr><td>Can your other replicant matrix borrow the phone while I game?</td><td>Yes: that's what Lend my brain is for. Turn it on here, then on your other replicant matrix: Settings, Bob-Net, Borrow a brain. Keep the phone on its charger with the screen off.</td></tr>
+<tr><td>Why doesn't Find my other Bobs list my computer?</td><td>Bob has to be open there with Bob-Net access on. On Wi-Fi he answers only with Home network access on too (his Settings, Bob-Net). Over Tailscale, the phone can't read the Tailscale app's list, so it asks a Bob you've already paired: pair one by address once, and Find asks him for the rest.</td></tr>
 <tr><td>Can my Bobs introduce each other?</td><td>Yes, if you ask them to. Turn on Pass my Bob-Net along under Bob-Net here, and the same switch on the Bobs on your other replicant matrices (Settings, Bob-Net, What they share). A Bob paired with two of them tells each the other's name and address, and those two pair with no card. The phone only answers; Lend my brain has to be on here for the introduction to get in.</td></tr>
 <tr><td>Can I save prompts I use a lot?</td><td>Yes. Turn on Saved prompts with / in Settings, add them under Saved prompts, then type / in the message box and tap one.</td></tr>
 <tr><td>It asks for the passcode again</td><td>The passcode was changed on your other replicant matrix. Type the new one under Bob-Net.</td></tr>
@@ -361,9 +427,25 @@ globalThis.BobHelp = {
 <tr><td>Bob isn't in the Share menu</td><td>Settings, Sharing and the widget, Accept shares. Some apps only show the apps you used last: look under More.</td></tr>
 <tr><td>The widget says "Tap to ask Bob" and no reminder</td><td>Turn on Reminder on widget here, and Share status with my phone on your other Bob (Settings, Bob-Net). It updates while I'm open.</td></tr>
 <tr><td>Your Bobs says a Bob isn't sharing</td><td>On that replicant matrix: Settings, Bob-Net, Share status with my phone.</td></tr>
-<tr><td>Can I move a chat from the phone to my computer?</td><td>Yes: Menu, Carry on on another Bob. That Bob needs Accept chats on (his Settings, Bob-Net).</td></tr>
+<tr><td>Can I move a chat from the phone to my computer?</td><td>Yes: Menu, Carry on. That Bob needs Accept chats on (his Settings, Bob-Net).</td></tr>
 <tr><td>Pictures don't load on mobile data</td><td>That's Low-data mode: tap the button to load one, or set it to Off in Settings, Data.</td></tr>
 <tr><td>Can I use the phone away from home?</td><td>Yes, as long as your other replicant matrix is on and Tailscale is on at both ends. Without that, the phone brain can still chat.</td></tr>
+<tr><td>In DeX Bob looks like a stretched phone app</td><td>Settings, turn on Desktop layout in desktop mode. If it says Right now: phone screen, Android hasn't told me it's on a big screen: tell us which phone and mode.</td></tr>
+<tr><td>Enter makes a new line instead of sending</td><td>On a phone screen that's on purpose. In desktop mode, with Desktop layout on, Enter sends and Shift+Enter makes a new line.</td></tr>
+<tr><td>Bob's hands aren't in Android's Accessibility list</td><td>Turn on Let Bob use apps on the Phone brain page first: until then they're not listed at all. Then look under Installed apps or Downloaded apps.</td></tr>
+<tr><td>Android says Bob's hands are a restricted setting</td><td>Phone brain page, Open Bob's app info, then ⋮, Allow restricted settings. Android does this for apps that didn't come from the Play Store.</td></tr>
+<tr><td>Bob tapped the wrong thing in an app</td><td>Tap No on the next card, or Stop on the red bar, or press volume down. Small brains slip: a tools brain (LFM3 1.7B or Qwen3.5 4B) gets it right more often.</td></tr>
+<tr><td>Bob says he can't see a banking app</td><td>That's on purpose: apps that mark their screens as private stay hidden from my hands. Do that one yourself.</td></tr>
+<tr><td>Can Bob use my apps on an iPhone?</td><td>Not directly: Apple doesn't allow it. He can run the Shortcuts you name (Let Bob run Shortcuts), and Ask Bob works from Siri and the Shortcuts app.</td></tr>
+<tr><td>The phone brain says it can't change files</td><td>Phone brain page, Tools: turn on Let the phone brain use tools. A brain made for tools (LFM3 1.7B or Qwen3.5 4B) gets it right more often.</td></tr>
+<tr><td>Where's the spreadsheet the phone brain made?</td><td>Phone brain page, Bob's documents. Tap Save to phone to copy it to Download/Bob, then open it in Excel or Word.</td></tr>
+<tr><td>A total shows a formula, not a number</td><td>I write the formula; Excel (or Google Sheets) works it out when you open the file. Ask me to use the calculator if you want the number now.</td></tr>
+<tr><td>The Voice log wrote the wrong value</td><td>Say "undo" (or tap Undo last). Each undo takes back one more change.</td></tr>
+<tr><td>The Voice log's "left" doesn't match what's there</td><td>Count again ("count shed fuel 3.5"): a count sets what's in that place. Say "drawing fuel from shed" so its stage totals come off the right place.</td></tr>
+<tr><td>"Work out" says it needs something</td><td>Give the numbers it names: "work out Mix with Water 40 Feed 2.5". It never fills one in by guessing.</td></tr>
+<tr><td>The Voice log keeps saying "no name I know"</td><td>Add the way your phone hears it to Names I listen for, after the name: "Feed: feed, feet". The line under each entry shows what the phone heard.</td></tr>
+<tr><td>The phone brain changed the wrong cell</td><td>Bob's documents, Put back the version before (tap twice). The last 5 versions of each file are kept.</td></tr>
+<tr><td>"That file wouldn't open" or it isn't an .xlsx</td><td>I only read Excel's .xlsx and Word's .docx. Save it as one of those first (in Excel or Word: Save as).</td></tr>
 </table>`
     }
   ]

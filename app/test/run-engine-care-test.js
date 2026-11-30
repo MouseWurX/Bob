@@ -28,7 +28,7 @@ const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Dat
   check(unpinnedEnv(base, { card: 'none' }) === base, 'unpinned: not set when the engine can\'t see the card');
   check(unpinnedEnv(base, { lc: { pinnedSteps: true } }) === base, 'unpinned: llamacpp.pinnedSteps true keeps locked RAM');
   check(unpinnedEnv({ [UNPINNED_ENV]: '0' })[UNPINNED_ENV] === '0', 'unpinned: an env that already sets it wins');
-  check(/env = unpinnedEnv\(env, \{ card, lc: this\.lc \}\);[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n\s*const child = safeSpawn/.test(read('src/llamacpp.js')), 'unpinned: wired into the engine start, before the spawn');
+  check(/let env = card === 'none'[^\n]*\n\s*env = unpinnedEnv\(env, \{ card, lc: this\.lc \}\);[^]*?\n\s*const child = safeSpawn/.test(read('src/llamacpp.js')), 'unpinned: wired into the engine start, before the spawn');
 }
 
 // ---------- pure parts ----------

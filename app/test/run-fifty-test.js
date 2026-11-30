@@ -26,7 +26,7 @@ const pub = (f) => fs.readFileSync(path.join(here, '..', 'public', f), 'utf8').r
 {
   const b = brainText();
   check('1: the instructions say where the time is, not the time', /now: NOW_IN_NOTE, memory: (?:pub|hush) \? '' : this\.memory\(\)/.test(b) && NOW_IN_NOTE === 'given in the note just before the latest message');
-  check('1: the local brain gets the steady instructions and the turn note before the latest message', /\[steadySys, \.\.\.meanwhileNear\(meanwhileNear\(loopView\(/.test(b) && /const turnNote = `Current date and time for/.test(b));
+  check('1: the local brain gets the steady instructions and the turn note before the latest message', /\[steadySys, \.\.\.meanwhileNear\(\(quickFollowUpsOn\(this\.cfg\) \? noteAfterAsk : meanwhileNear\)\(loopView\(/.test(b) && /const turnNote = `Current date and time for/.test(b));
   check('1: a lender gets the same steady instructions', /const lentSys = steadySys;/.test(b));
   check('1: reading ahead uses the same steady instructions', /startPrompt\(\) \{[\s\S]{0,200}now: NOW_IN_NOTE/.test(b));
 }
@@ -48,7 +48,7 @@ check('3: characters counted like fitContext counts them', promptChars([{ conten
 check('4: a 32K brain keeps 40 messages, a 128K brain more, 240 at most', historyKeep(32768) === 40 && historyKeep(131072) === 163 && historyKeep(1e7) === 240 && historyKeep(0) === 40);
 
 // ---------- 5. Steps by effort ----------
-check('5: Low 8 steps, Medium 12, High 16, Extreme 24', loopSteps('low') === 8 && loopSteps('medium') === 12 && loopSteps('high') === 16 && loopSteps('extreme') === 24 && loopSteps('nonsense') === 8);
+check('5: no step cap at any effort (Nov 23, was 8, 12, 16, 24)', ['low', 'medium', 'high', 'extreme', 'nonsense'].every((e) => loopSteps(e) === Infinity));
 
 // ---------- 7. A long result keeps the lines that match the ask ----------
 {
@@ -233,8 +233,8 @@ const job = (extra = {}) => ({ brain, emit: (e) => events.push(e), signal: new A
   check('21: DuckDuckGo results read', JSON.stringify(parseDdg(ddg)) === JSON.stringify([{ title: 'Example A', url: 'https://example.org/a', snippet: 'About & more' }]));
   const mj = '<li><h2><a class="title" href="https://example.org/b">Example B</a></h2><p class="s">Some <strong>words</strong></p></li>';
   check('21: Mojeek results read', JSON.stringify(parseMojeek(mj)) === JSON.stringify([{ title: 'Example B', url: 'https://example.org/b', snippet: 'Some words' }]));
-  // Item 194: the look-ups go through fetchRetry, which puts the same webSignal time limit on every try.
-  check('20: every look-up has a time limit', /signal: webSignal\(signal\)/.test(src('tools.js')) && (src('tools.js').match(/webSignal\(signal\)|fetchRetry\([^\n]*\bsignal\);/g) || []).length >= 3);
+  // Item 194: the look-ups go through fetchRetry, which puts the same webSignal time limit on every try (Nov 16: web_search hands fetchRetry to web-search.js).
+  check('20: every look-up has a time limit', /signal: webSignal\(signal\)/.test(src('tools.js')) && (src('tools.js').match(/webSignal\(signal\)|fetchRetry\([^\n]*\bsignal(\)[;,) ]|, fetchImpl)/g) || []).length >= 3);
 }
 { // 17 how big the front desk's start is
   const { messages, tools } = brain.startPrompt();

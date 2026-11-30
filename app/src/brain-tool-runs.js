@@ -1,11 +1,14 @@
 // Running a tool call: limits, saving what it made, checking the result, offering a fix, and handing results back.
 // Methods of the Brain class. Split out of brain.js.
+import { planStep } from './loop-guard.js';
+import { FOLDER_REFUSED } from './folder-offer.js';
 import { SAVING_TOOLS, saysNoSave, noSaveLine } from './no-save.js';
 import { gate as qGate, after as qAfter, noteStrike } from './quarantine.js';
 import { WATCH_TOOLS } from './meanwhile.js';
 import { receiptBefore, cachedLook, keepLook, receiptAfter, noteNo } from './job-helps.js';
 import { inTurn as inChangeTurn, afterChanges } from './turn-changes.js';
 import { recordCall } from './tool-learn.js';
+import { traced, toolStatus } from './trace-log.js'; // Nov 16 Monitoring log
 import { keepRecord } from './tool-record.js';
 import { SAVE_AS, saveAs } from './save-as.js';
 import path from 'node:path';
@@ -60,7 +63,8 @@ export const toolRunParts = {
     // Items 237-238: every save the tool makes is tied to this turn (Undo takes the whole turn back; memory changes say
     // which turn wrote them). Not for another Bob's, Telegram's or Discord's jobs.
     const scope = ctx?.askId && !ctx.job?.guest ? { cfg: this.cfg, sessionId: ctx.sessionId, askId: ctx.askId, jobId: ctx.job?.id, tool: name } : null;
-    const res = cachedLook(this, name, args, ctx) || await inChangeTurn(scope, async () => { try { return await this.runToolNow(name, args, ctx, tool); } finally { if (scope && afterChanges(scope)) { ctx.changed = true; ctx.emit?.({ type: 'turn-changed', askId: ctx.askId }); } } }); // Jobs: Reuse look-ups
+    // Monitoring log (trace-log.js): one span per call, with the tool's name, time, status and the answer's size only.
+    const res = await traced('tool', name === 'use_my_tool' && args?.name ? `use_my_tool:${args.name}` : name, async () => cachedLook(this, name, args, ctx) || await inChangeTurn(scope, async () => { try { return await this.runToolNow(name, args, ctx, tool); } finally { if (scope && afterChanges(scope)) { ctx.changed = true; ctx.emit?.({ type: 'turn-changed', askId: ctx.askId }); } } }), (r) => ({ status: toolStatus(r?.text), chars: String(r?.text ?? '').length, detail: { in: args, out: r?.text } }), { signal: ctx?.signal, before: { in: args } }); // Jobs: Reuse look-ups
     keepLook(this, name, args, res);
     receiptAfter(this, name, args, res, ctx, before);
     noteNo(this, ctx, name, args, res?.text); // Jobs: Remember a "no" for the whole chat
@@ -108,8 +112,8 @@ export const toolRunParts = {
       const hand = Object.entries(HANDS).find(([, h]) => h.tools.includes(name))?.[0];
       return { text: hand ? handOffWhy(this.cfg, hand) : `Error: ${name} can't be used on this replicant matrix right now.` };
     }
-    // Item 200: this tool failed three times in a row in this job, so it's set aside (no card, no run).
-    if (ctx && ctx.strikes?.blocked(name)) { this.log('tool', `${name} not run: it failed three times in this job`); return { text: STRUCK_OUT(name, this.cfg.userName || 'the user', ctx.strikes.lastError(name)), hinted: true, struck: true }; }
+    // Item 200: this tool failed STRIKES times in a row in this job, so it's set aside (no card, no run).
+    if (ctx && ctx.strikes?.blocked(name)) { this.log('tool', `${name} not run: it failed ${STRIKES} times in this job`); return { text: STRUCK_OUT(name, this.cfg.userName || 'the user', ctx.strikes.lastError(name)), hinted: true, struck: true }; }
     // 1.5.34 House style: what the call left out comes from the defaults set in Settings, House style, and the chat says so.
     const house = applyHouseStyle(name, args, this.cfg.houseStyle);
     args = house.args;
@@ -133,7 +137,13 @@ export const toolRunParts = {
         // "Work without asking" (Settings, Hands; off by default): no card, but the hard limits in check()
         // still apply, every action still goes in the logbook and the chat, and ✋ Hands turns it off at once.
         // Tools marked alwaysAsk (cloud helpers: they cost money) still show their card.
-        if (need && !tool.alwaysAsk && !ctx.alwaysAsk && !afterOutside && freeOn(this.cfg)) { // a call from another app always shows its card
+        // Routines (routines.js): a step of a routine you switched on with your OK on its card, which listed this step
+        // and its target. No second card, but check() above still ran, so the hard limits and the Hand's folders hold.
+        if (need && ctx.routineOk && !tool.alwaysAsk && !mailGo?.card) {
+          const text = typeof need === 'string' ? need : need.text;
+          this.log('approval', `routine step, OK'd on the routine's card: ${text}${need.command ? ` [${need.command}]` : ''}`);
+          ctx.emit({ type: 'auto-approved', text, command: need.command || '' });
+        } else if (need && !tool.alwaysAsk && !ctx.alwaysAsk && !afterOutside && freeOn(this.cfg)) { // a call from another app always shows its card
           const text = typeof need === 'string' ? need : need.text;
           this.log('approval', `done without asking: ${text}${need.command ? ` [${need.command}]` : ''}`);
           ctx.emit({ type: 'auto-approved', text, command: need.command || '', rows: Array.isArray(need.plan) ? need.plan.filter((r) => !r.blocked).length : null });
@@ -211,12 +221,13 @@ export const toolRunParts = {
       const ok = v.ok !== false && !/^Error:/.test(text);
       ctx.ledger?.action(name, args, ok || Boolean(v.declined), text, startedAt, v);
       // Item 207: the logbook keeps the real cause (the first error), not the last wrapper.
+      if (!ok && name !== 'offer_setup') ctx.lastFailed = { name, text: String(text).slice(0, 400) }; // Nov 18: offer_setup says what really stopped it
       this.log(ok ? 'tool' : 'error', ok ? (tool.summary ? tool.summary(args) : name) : `${name}: ${(ctx.toolError?.cause || text.replace(/^Error:\s*/, '')).slice(0, 400)}`);
       let strikeNote = '';
       if (!v.declined && !(!ok && badAddress(text))) { // 1.5.210: a made-up or missing address isn't the tool's fault
         if (!ok) this.noteToolError(name); // item 206
         // Item 200: the third failure in a row of this tool in this job: it's set aside, and offered for fixing after.
-        if ((ctx.strikes ||= new ToolStrikes()).record(name, ok, text) === STRIKES) { strikeNote = STRIKE_NOTE(name, this.cfg.userName || 'the user'); this.log('tool', `${name} failed three times in this job; set aside for the rest of it`); }
+        if ((ctx.strikes ||= new ToolStrikes()).record(name, ok, text) === STRIKES) { strikeNote = STRIKE_NOTE(name, this.cfg.userName || 'the user'); this.log('tool', `${name} failed ${STRIKES} times in this job; set aside for the rest of it`); }
       }
       const hinted = Boolean(ctx.toolError?.hinted) || Boolean(strikeNote);
       ctx.toolError = null;
@@ -238,6 +249,8 @@ export const toolRunParts = {
       this.log('error', `${name}: ${causeLine(e).slice(0, 400)}`); // item 207
       this.noteToolError(name);
       const te = toolErrorText(e);
+      if (FOLDER_REFUSED.test(String(e?.message || ''))) te.text += this.offerFolder(args, ctx); // Nov 18: the Add it card
+      if (name !== 'offer_setup') ctx.lastFailed = { name, text: te.text.slice(0, 400) };
       return { text: te.text, ok: false, ...(te.hinted ? { hinted: true } : {}) };
     }
   },
@@ -265,6 +278,7 @@ export const toolRunParts = {
       }
       // Item 198: plain words, from the error's own code (retry.js); the logbook keeps the real cause.
       const te = toolErrorText(e); te.cause = causeLine(e); ctx.toolError = te;
+      if (FOLDER_REFUSED.test(String(e?.message || ''))) { const more = this.offerFolder(args, ctx); if (more) return te.text + more; } // Nov 18: the Add it card
       return te.text;
     }
     const clean = cleanResult(raw);
@@ -321,6 +335,7 @@ export const toolRunParts = {
   // Bob gets one more go (again = true) with the tools it needs; if it still didn't, the user is told plainly.
   // Returns true when the turn should go round once more.
   checkTurn(ctx, reply, again) {
+    if (planStep(ctx)) return false; // Max's plan step: the file or the action comes in the jobs after it (loop-guard.js)
     let v = null;
     try { v = afterTurn(ctx, reply?.content || ''); } catch (e) { this.brokenCheck(ctx, 'end-of-turn check', e); }
     if (!v) return false;

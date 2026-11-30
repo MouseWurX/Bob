@@ -2,13 +2,14 @@
 // "Now running" panel on the right (Ctrl+J) with tasks, downloads and graphics card memory.
 // Both remember how you left them. In a narrow window the right panel slides over the chat.
 import { brainPlace, cardLevel, ramLevel, cpuLevel, cpuShare, quietBaseline } from './mem-colours.js';
+import { bringToFront } from './window-front.js'; // Nov 16: an open window comes to the front
 import { makeSortable, neighbour, taskRow, downloadRow } from './lists.js';
 import { currentStyle } from './themes.js';
 import { catMoment } from './patches.js';
 import { createBrainBay } from './brain-swap.js';
 import { esc } from './util.js';
 import { drawVoxels } from './net-overlay.js'; // the cubes on the Bob-Net list (Nov 13)
-import { createMindCube } from './mind-cube.js';
+import { createMindCube, CUBE_LIVE_DEFAULT } from './mind-cube.js';
 import { createMindView } from './mind-view.js'; // 1.5.138: Bob's thinking, docked
 import { DEFAULT_ORDER, SECTION_NAME, applyOrder, dropBefore } from './now-sections.js';
 import { createPanels } from './panels.js'; // 1.5.210: panels you build from Now running's sections
@@ -214,12 +215,12 @@ export function createLayout({ post, openTasks, openDownloads }) {
     window.dispatchEvent(new CustomEvent('bob-mind-dock', { detail: { docked } }));
   }
   dockBtn.onclick = () => { docked = !docked; store.set('bob-mind-dock', docked ? '1' : '0'); drawDock(); if (docked) $('mindDockLog').focus({ preventScroll: true }); };
-  $('mindDockPop').onclick = () => { const w = window.open('/mind.html', 'bob-mind', 'popup,width=380,height=480'); try { w?.focus(); } catch {} };
+  $('mindDockPop').onclick = () => { const w = window.open('/mind.html', 'bob-mind', 'popup,width=380,height=480'); try { w?.focus(); } catch {} bringToFront('mind'); };
   document.addEventListener('visibilitychange', mindListen);
   // fNRI's small cube: it only listens while the section is showing. Its glow is for show unless Real experts is on
   // (off to begin with), which makes Bob ask Brain Engine for the experts each reply used, and that slows his replies.
   const cubeBtn = $('mindDockCube'), liveBtn = $('mindCubeLive');
-  let cubeLive = store.get('bob-cube-live', '0') === '1';
+  let cubeLive = store.get('bob-cube-live', CUBE_LIVE_DEFAULT) === '1'; // Nov 23: on to begin with (mind-cube.js)
   const drawLive = () => { if (!liveBtn) return; liveBtn.setAttribute('aria-checked', String(cubeLive)); liveBtn.querySelector('.st').textContent = cubeLive ? 'On' : 'Off'; };
   drawLive();
   if (liveBtn) liveBtn.onclick = () => { cubeLive = !cubeLive; store.set('bob-cube-live', cubeLive ? '1' : '0'); drawLive(); cubeOk = true; if (cube) cube.relive(); cubeListen(); window.dispatchEvent(new CustomEvent('bob-cube-live')); }; // the cube avatar (app.js) follows it too

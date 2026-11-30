@@ -47,6 +47,7 @@ import { cloudStatus } from './cloud.js';
 import { rentRoute } from './rental-routes.js'; // 1.5.127 rented brains
 import { Lab, labRoute, labOn, labRoom } from './lab.js'; // 1.5.141 Computer Science Lab
 import { startCalibrate, useCalibrated, calResult, calibrated, speedJob } from './brain-calibrate.js'; // 1.5.205
+import { startGuppiCalibrate, guppiCalView, forgetProfile as forgetGuppiProfile, pcNow as guppiPcNow } from './guppi-calibrate.js'; // Nov 26 GUPPI calibrates this PC
 import { splitRemoved } from './catalog-removed.js'; // 1.5.205
 import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, stopVoices } from './tts.js';
 import { receiveCarry, sendCarry, carryInOn } from './carry.js'; // Carry on on another Bob (item 140, off unless turned on)
@@ -72,6 +73,7 @@ import { ownKitCounts } from './own-kit.js';
 import { quarantineRoute } from './quarantine-routes.js';
 import { moreToolsRoute } from './more-tools-routes.js'; // 🧰 More tools (Settings, How Bob works)
 import { schedulesRoute, startSchedules } from './hands-schedules.js';
+import { routinesRoute, startRoutines } from './hands-routines.js'; // Routines (Settings, Hands; the editor is public/routines.html)
 import { checkinsRoute, startCheckins } from './checkins.js';
 import { adventureRoute } from './adventure.js';
 import { gamesRoute } from './games.js';
@@ -85,7 +87,9 @@ import { tuning, TUNING_KEYS, pictureFitReset } from './tuning.js';
 import { gatherFacts, tipsFrom } from './pc-check.js';
 import { speedTest, speedHistory } from './speed-test.js';
 import { startEngineExtras, currentEngineNote } from './engine-extras-run.js'; // list items 94-100
-import { EXTRA_SWITCHES, batteryNow, readingPick, readingSteps, READING_PICKS } from './engine-extras.js';
+import { effortSpeed } from './effort-speed.js'; // Effort: how much longer each level takes than Minimus
+import { TUNING_FIELDS, cleanTuning, mergeTuning } from './engine-tuning.js';
+import { EXTRA_SWITCHES, batteryNow, readingPick, readingSteps, READING_PICKS, TURBO_MEMS, turboMem, memTypeOf } from './engine-extras.js';
 import { readSpeedLog, speedSeries } from './speed-log.js';
 import { trainerState } from './lab-teach.js'; // 1.5.16x the Lab's Trainer pack, shown in Settings so it can be removed
 import { phoneView, cleanPhonePatch, findAddresses, newPasscode, isTailscaleIp, homeNetOn } from './phone-access.js';
@@ -143,12 +147,17 @@ import { netFilesRoute } from './net-files-routes.js'; // Nov 14 Bob-Net file sh
 import { Outbox, Inbox } from './bob-net-files.js';
 import { saveRoute } from './save-routes.js';
 import { voiceRoute } from './voice-routes.js';
+import { searchBackupRoute } from './search-backup-routes.js'; // Nov 16: Backup search with a key
+import { cleanFactsFirst } from './facts-first.js'; // Nov 16: Facts first
+import { privateWebRoute } from './private-web-routes.js'; // Nov 16: Private web
+import { traceLogRoute } from './trace-log-routes.js'; // Nov 16: Monitoring log
 import { talkView } from './talk.js'; // Talk with Bob (1.5.210)
 import { refsRoute } from './refs-routes.js';
 import { queueRoute } from './queue-routes.js';
 import { updateRoute } from './update-routes.js';
 import { tidyRoute } from './tidy-routes.js';
 import { filesRoute } from './files-routes.js';
+import { hfKeySaved } from './hf-sign-in.js'; // Nov 22 2026 gated brains: only whether a key is saved, never the key
 // Catch crashes and Safe start (crash-catch.js): the "Bob is running" marker; a report of an unclean last end (switch on).
 const logTail = () => { try { const t = fs.readFileSync(cfg.logbook, 'utf8'); return t.slice(-20000); } catch { return ''; } };
 const crashState = watchRuns(cfg, { version: VERSION.label, logText: logTail });
@@ -162,7 +171,7 @@ const publicDir = path.join(appDir, 'public');
 // llama.cpp speed settings, as the app shows them.
 function speedView() {
   const lc = cfg.llamacpp || {};
-  return { fit: typeof lc.fit === 'boolean' ? lc.fit : null, threads: lc.threads || null, batch: lc.batch || null, ubatch: lc.ubatch || null, ctx: lc.ctx || null, draft: lc.draft || { enabled: false, model: '', max: 16, min: 1, ngld: 99 }, modelArgs: lc.modelArgs || {}, args: lc.args || null, turbo: lc.turbo || {}, expertsPerWord: lc.expertsPerWord || {}, trainer: trainerState(cfg).ok, brainEngine: lc.brainEngine !== false, onBrainEngine: /[\\/]brain-engine[\\/]/.test(lc.exe || '') }; // 1.5.16x Turbo per brain, the Lab's Trainer pack
+  return { fit: typeof lc.fit === 'boolean' ? lc.fit : null, threads: lc.threads || null, batch: lc.batch || null, ubatch: lc.ubatch || null, ctx: lc.ctx || null, draft: lc.draft || { enabled: false, model: '', max: 16, min: 1, ngld: 99 }, modelArgs: lc.modelArgs || {}, args: lc.args || null, turbo: lc.turbo || {}, expertsPerWord: lc.expertsPerWord || {}, trainer: trainerState(cfg).ok, brainEngine: lc.brainEngine !== false, onBrainEngine: /[\\/]brain-engine[\\/]/.test(lc.exe || '') }; // 1.5.16x MTP per brain, the Lab's Trainer pack
 }
 // 1.5.41 Save folder, as Settings shows it: the folder now, Bob's own, and whether a picked one has gone.
 // 1.5.79: the memory banks for Settings (general + one per project), and what the last message recalled.
@@ -356,7 +365,9 @@ setInterval(() => { if (listUpdates.due()) checkList().catch(() => {}); }, 3600_
 // aside for them, the same as the catalogue does here.
 let myRoom = null;
 shop.hardware().then((h) => { myRoom = { vramGB: h?.gpu?.integrated ? Number(h.gpu.reservedGraphicsGB) || 0 : Number(h?.vramGB) || 0, ramGB: Number(h?.ramGB) || 0 }; }).catch(() => {});
-if (!cfg.gpuVramGB) shop.hardware().then((h) => { if (h?.gpu?.vramGB && !h.gpu.integrated) cfg.cardGB = h.gpu.vramGB; /* 1.5.71: built-in graphics aren't a card for pictures */ if (h?.gpu?.integrated) { cfg.sharedGraphics = true; cfg.reservedGraphicsGB = Number(h.gpu.reservedGraphicsGB) || 0; /* 1.5.133: the set-aside counts as room (apuRoom) */ } /* 1.5.79: but they get their own picture settings */ }).catch(() => {});
+// Nov 22 (Legion Go test): a chat in the first seconds loaded before this answered, so built-in graphics were missed;
+// apuRoom waits for it (up to a few seconds). Not enumerable, so it's never saved or backed up.
+if (!cfg.gpuVramGB) Object.defineProperty(cfg, 'hardwareReady', { configurable: true, enumerable: false, value: shop.hardware().then((h) => { if (h?.gpu?.vramGB && !h.gpu.integrated) cfg.cardGB = h.gpu.vramGB; /* 1.5.71: built-in graphics aren't a card for pictures */ if (h?.gpu?.integrated) { cfg.sharedGraphics = true; cfg.reservedGraphicsGB = Number(h.gpu.reservedGraphicsGB) || 0; /* 1.5.133: the set-aside counts as room (apuRoom) */ } /* 1.5.79: but they get their own picture settings */ }).catch(() => {}) });
 brain.shop = shop; // so Bob can tell when a model is on this replicant matrix but not assigned to a job
 // 1.5.91: Bob fills a slot himself once its download is in (Get Bob ready, the chat's Set it up card): the same saves
 // the window's Equip makes.
@@ -369,10 +380,12 @@ shop.equipHook = async (slot, value) => {
 };
 shop.applyEquip().catch(() => {}); // anything finished while Bob was closed
 startSchedules(brain); // ticks once a minute; nothing is ever due while the Schedules hand is off
+startRoutines(brain); // Routines: a look at what starts each one, once a minute; nothing runs while the Routines Hand is off
 startCheckins(brain); // 1.5.78: ticks once a minute; does nothing while Check-ins are off
 telegram = startTelegram(brain); // does nothing (no request at all) unless Bob on Telegram is on and a bot token is set
 discord = startDiscord(brain); // does nothing (no connection at all) unless Bob on Discord is on and a bot token is set
-if (!shop.found.at) shop.scan().catch(() => {});
+// Nov 18 2026: look for brains at every start, not only the first (a brain copied in by hand later was never seen).
+shop.scan().catch(() => {});
 
 function workshopView() {
   return { enabled: cfg.workshop?.enabled === true, port: Number(cfg.workshop?.port) || 8188, folder: workshopDir(cfg), count: listWorkflows(cfg).filter((w) => w.ok).length };
@@ -422,7 +435,7 @@ const safeChatId = (id) => String(id || '').replace(/[^a-zA-Z0-9-]/g, '').slice(
 
 async function body(req) {
   let s = '';
-  for await (const c of req) { s += c; if (s.length > 1e6) throw new Error('too big'); }
+  for await (const c of req) { s += c; if (s.length > 16e6) throw new Error('too big'); } // Nov 24: 16 MB, past any brain's whole context (was 1 MB)
   return s ? JSON.parse(s) : {};
 }
 
@@ -599,6 +612,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p !== '/api/quit') brain.lastActivity = Date.now();
     if (req.method === 'POST' && p === '/api/activity') return send(res, 200, { ok: true });
     // 1.5.228 Window buttons on Bob's bar: the page says its top-bar colours so the buttons match (main.cjs checks them).
+    // Nov 16 Open brings it to the front: an already open Settings, Lab, fNRI viewer or thinking window comes forward (main.cjs).
+    if (req.method === 'POST' && p === '/api/window-front') { const b = await body(req); let shown = false; if (isLocal) try { shown = Boolean(globalThis.bobWindow?.front?.(String(b?.which || ''))); } catch {} return send(res, 200, { ok: true, shown }); }
     if (req.method === 'POST' && p === '/api/window-bar') { const b = await body(req); if (isLocal) try { globalThis.bobWindow?.bar?.(b); } catch {} return send(res, 200, { ok: true }); }
 
     if (req.method === 'GET' && p === '/api/events') {
@@ -629,7 +644,7 @@ const server = http.createServer(async (req, res) => {
       if (brain.cardBusyNow) st.cardBusy = brain.cardBusyNow.short; // Nov 13: another program holds the card (card-guard.js)
       // Nov 14 (the owner): the brain line says when this Bob's card is lent out, or his brain runs on other Bobs' cards too.
       try { const v = brain.cardLender?.view?.() || {}; if (v.lending) st.lendingTo = String(v.to || 'another Bob').slice(0, 40); } catch {}
-      try { const u = brain.engine?.spread?.using || []; if (u.length) st.borrowingFrom = u.map((x) => String(x?.bob?.name || 'another Bob').slice(0, 40)).slice(0, 16); } catch {}
+      try { const u = brain.engine?.spreadNow ? (brain.engine.spread?.inUse?.() || []) : []; if (u.length) st.borrowingFrom = u.map((x) => String(x?.bob?.name || 'another Bob').slice(0, 40)).slice(0, 16); } catch {}
       return send(res, 200, st);
     }
     if ((await howtosRoute({ req, res, p, isLocal, cfg, brain, body, send })) !== false) return;
@@ -670,7 +685,8 @@ const server = http.createServer(async (req, res) => {
       const attach = [].concat(refs).map(String).filter((id) => /^[0-9a-f]{8}$/.test(id) && brain.refs.list().some((r) => r.id === id));
       // redo: after /api/chat/redo, the message is already in the chat (Try again and Edit, redo.js): it isn't added twice.
       const extra = { ...(rent === true ? { rent: true } : {}), ...(redoOn(cfg) && (again === 'again' || again === 'edit') ? { redo: again } : {}) };
-      return send(res, 200, brain.enqueue(String(sessionId), String(text).slice(0, 20000), extra.redo ? [] : attach, String(effort), extra));
+      return send(res, 200, brain.enqueue(String(sessionId), String(text), // Nov 24: no 20,000-character cut (the owner's no-caps rule; a 16K-token paste was cut to 5.5K)
+         extra.redo ? [] : attach, String(effort), extra));
     }
     // Try again and Edit (redo.js): takes back the answer (or changes your message), keeps what was there as an earlier
     // version, and says what to send. { sessionId, id?, text? }: no text is Try again; text is Edit (by id, or last: true).
@@ -778,6 +794,18 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return send(res, 400, { error: e.message }); }
       return send(res, 404, { error: 'no' });
     }
+    // Nov 26, GUPPI calibrates this PC (Settings, Engine tuning): GET what it found, POST start / stop / forget. Local only.
+    if (req.method === 'GET' && p === '/api/guppi-cal') return send(res, 200, guppiCalView(cfg, lab, guppiPcNow(cfg, { beNo: brain.engine?.beNo?.() || 0 })));
+    if (req.method === 'POST' && p.startsWith('/api/guppi-cal/')) {
+      if (!isLocal) return send(res, 403, { error: 'GUPPI can only be calibrated on this computer itself.' });
+      const b = (await body(req)) || {};
+      try {
+        if (p === '/api/guppi-cal/start') return send(res, 200, await startGuppiCalibrate(lab, { model: String(b.model || '').slice(0, 300), name: String(b.name || '').slice(0, 120), unload: b.unload === true }));
+        if (p === '/api/guppi-cal/stop') return send(res, 200, lab.job?.run?.kind === 'guppi-calibrate' ? lab.stop() : { stopped: false });
+        if (p === '/api/guppi-cal/forget') return send(res, 200, forgetGuppiProfile(cfg, brain.engine));
+      } catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 404, { error: 'no' });
+    }
     // What an Ollama model can do (completion, vision, audio, tools, thinking), for the Brains page's "also use it for".
     if (req.method === 'GET' && p === '/api/models/caps') {
       const name = String(url.searchParams.get('name') || '');
@@ -801,7 +829,7 @@ const server = http.createServer(async (req, res) => {
     // 1.5.74: whether the core engines start (first-run step 1, and Settings, Engines).
     if (req.method === 'GET' && p === '/api/engines/check') return send(res, 200, { checks: await Promise.all(['llamacpp', 'sdcpp', 'whispercpp'].map((id) => checkEngine(cfg, id))) });
     if (req.method === 'GET' && p === '/api/settings') {
-      return send(res, 200, { timeZone: cfg.timeZone || '', timeZoneSet: cfg.timeZoneSet === true, jobHelps: cleanJobHelps(cfg.jobHelps), apuHoldbackGB: apuHoldbackGB(cfg), lockSecrets: cfg.lockSecrets !== false, autostart: autostartOn(), tray: cfg.tray !== false, lookIcon: cfg.lookIcon === true, ownBar: cfg.ownBar !== false, ownBarNow: Boolean(globalThis.bobWindow?.barNow?.()), chatHeads: cleanChatHeads(cfg.chatHeads), netFiles: cfg.netFiles === true, catalogUpdates: cfg.catalogUpdates === true, computerLab: labOn(cfg), labSaveQuestions: labOn(cfg) && cfg.labExtras?.saveQuestions === true, computerLabRoom: labRoom(), qwenPresets: cleanPresets(cfg.qwenPresets), qwenDefaults: Object.fromEntries(Object.entries(QWEN_PRESETS).map(([id, p]) => [id, { label: p.label, ...qwenPreset(id) }])), trayHere: Boolean(globalThis.bobWindow), setupDone: Boolean(cfg.setupDone), wantsAsked: cfg.wantsAsked === true, look: cfg.look || null, lookText: lookText(cfg.look), personality: cleanPersonality(cfg.personality), lookComments: cfg.lookComments === true, userName: cfg.userName || '', callMe: cfg.callMe || '', windowsName: cfg.windowsName || '', engine: cfg.engine, workshop: workshopView(), catName: cfg.catName || 'Patches', language: LANGUAGES.includes(cfg.language) ? cfg.language : 'en', version: VERSION, oneBrain: cfg.oneBrain === true, allTools: cfg.allTools === true, memoryRecall: cfg.memoryRecall === true, memoryBanks: memoryBanksView(), resumeJobs: cfg.resumeJobs === true, planFirst: cfg.planFirst === true, autoSession: autoSessionOn(cfg), gamingLock: cfg.gamingLock === true, sessionBy: cfg.sessionBy === 'bob' ? 'bob' : 'you', quickOnCpu: cfg.quickOnCpu === true, chatWhileBusy: cfg.chatWhileBusy !== false, mootBeside: cfg.mootBeside === true, netReview: cfg.netReview === true, webSearch: cfg.webSearch === true, naughtyList: cfg.naughtyList === true, howtos: cfg.howtos === true, editOwn: cfg.editOwn === true, quickNotes: cfg.quickNotes === true, quickSeesJob: cfg.quickSeesJob === true, ...Object.fromEntries(EXTRA_SWITCHES.map((k) => [k, cfg[k] === true])), readingSpeed: readingPick(cfg), readingSteps: readingSteps(cfg, { recent: brain.engine?.recentPrompts }), readingWhy: brain.engine?.readingWhy || '', hotExpertsGB: cfg.hotExpertsGB ?? null, brainMemType: cfg.brainMemType || {}, onBattery: batteryNow(), engineNote: cfg.engineNotes === true ? currentEngineNote(cfg) : '', docMeaning: cfg.docMeaning === true, docIndex: brain.housekeeper?.docIndexView() || null, chatPresets: presetsOn(cfg), chatRedo: cfg.chatRedo !== false, docView: cfg.docView === true, parts3d: cfg.parts3d === true, openscadHere: Boolean(findOpenscad(cfg)), model3d: cfg.model3d === true, model3dHere: model3dReady(cfg), promptMenu: cfg.promptMenu === true, mathView: cfg.mathView === true, talkOver: cfg.talkOver === true, ...talkView(cfg), readDocs: cfg.readDocs === true, netVoices: cfg.netVoices === true, netVoiceMap: cfg.netVoiceMap || {}, netBobs: (brain.lenders?.bobs?.() || []).map((x) => x.name).slice(0, 30), carryIn: cfg.carryIn === true, phoneGlance: cfg.phoneGlance === true, netOverlay: cfg.netOverlay === true, shortcuts: cfg.shortcuts === true, chatFiles: cfg.chatFiles === true, smartNotes: cfg.smartNotes === true, quickNotesFile: notesFile(cfg), docTools: cfg.docTools === true, sandboxCode: cfg.sandboxCode === true, toolLearning: cfg.toolLearning === true, toolScores: cfg.toolLearning === true ? scorecard(cfg).slice(0, 12) : [], howtoCount: brain.howtos?.load().length || 0, ownKit: ownKitCounts(cfg, brain), gamingCard: gamingCard(cfg), gamingCardNow: brain.engine?.currentCard || null, pictureNoWait: cfg.pictureNoWait !== false, ...tuning(cfg), downloads: { concurrent: cfg.downloads?.concurrent === 2 ? 2 : 1, resumeOnStart: cfg.downloads?.resumeOnStart === true }, updates: { autoCheck: cfg.updates?.autoCheck === true }, engineUpdates: engineKeeper.view(), ollamaKeepAlive: keepTime(cfg), brainMode: brainMode(cfg), tts: { provider: cfg.tts?.provider || '', voice: cfg.tts?.voice || DEFAULT_KOKORO_VOICE, speed: cfg.tts?.speed || 1, windowsVoice: cfg.tts?.windowsVoice || '', voicesFolder: path.join(cfg.innDir, 'voices') }, kokoroVoices: KOKORO_VOICES, kokoroDefault: DEFAULT_KOKORO_VOICE, session: currentSession(cfg), sessions: Object.entries(SESSIONS).map(([id, x]) => ({ id, ...x, ...(OS === 'mac' && x.whatMac ? { what: x.whatMac } : {}) })), sessionBrains: sessionBrains(cfg, { picked: true }), activeModels: cfg.activeModels || {}, sessionCtx: cfg.sessionCtx || {}, brainCtxOn: cfg.brainCtxOn === true, brainCtxStretch: cfg.brainCtxStretch === true, brainCtx: cfg.brainCtx || {}, speed: speedView(), style: cfg.style || {}, painter: cfg.painter?.engine || 'comfy', platform: process.platform, os: OS, features: features(), home: cfg.agentDir, housekeeping: hkSettings(cfg), hands: handsSettings(cfg), houseStyle: cleanHouseStyle(cfg.houseStyle), projectList: Object.entries(cfg.projects || {}).filter(([, p]) => !isInside(codeCopyRoot(cfg), p)).map(([name, p]) => ({ name, path: p, missing: !fs.existsSync(p) })), selfWork: selfWorkNow(), defaultProject: cfg.defaultProject || '', saveDir: saveDirView(), toolHelp: cfg.toolHelp !== false, toolSets: cfg.toolSets !== false, stepThinking: cfg.stepThinking !== false, toolRecord: cfg.toolRecord !== false, thinkBubble: cfg.thinkBubble !== false, statusJokes: cfg.statusJokes !== false, passcodeLock: lockView(cfg), ...everydayView(cfg), focusNow: focus.view(), profiles: profiles.view(), memorySources: cfg.memorySources === true, memoryExpiry: cfg.memoryExpiry === true, memoryWhere: cfg.memoryWhere === true, docFresh: cfg.docFresh === true, docPlaces: cfg.docPlaces === true, notesFolders: cleanNotesFolders(cfg.notesFolders).map((n) => ({ ...n, missing: !fs.existsSync(n.path), vault: n.kind === 'obsidian' && isVault(n.path) })), weeklyDigest: cfg.weeklyDigest === true, answerMidJob: cfg.answerMidJob !== false, stopWords: cfg.stopWords !== false, labPro: cfg.labPro === true, labLessons: cfg.labLessons === true });
+      return send(res, 200, { useOllama: cfg.useOllama === true, timeZone: cfg.timeZone || '', timeZoneSet: cfg.timeZoneSet === true, jobHelps: cleanJobHelps(cfg.jobHelps), apuHoldbackGB: apuHoldbackGB(cfg), lockSecrets: cfg.lockSecrets !== false, autostart: autostartOn(), tray: cfg.tray !== false, lookIcon: cfg.lookIcon === true, ownBar: cfg.ownBar !== false, ownBarNow: Boolean(globalThis.bobWindow?.barNow?.()), chatHeads: cleanChatHeads(cfg.chatHeads), netFiles: cfg.netFiles === true, catalogUpdates: cfg.catalogUpdates === true, hfGated: cfg.hfGated === true, hfKeySaved: hfKeySaved(), computerLab: labOn(cfg), labSaveQuestions: labOn(cfg) && cfg.labExtras?.saveQuestions === true, computerLabRoom: labRoom(), qwenPresets: cleanPresets(cfg.qwenPresets), qwenDefaults: Object.fromEntries(Object.entries(QWEN_PRESETS).map(([id, p]) => [id, { label: p.label, ...qwenPreset(id) }])), trayHere: Boolean(globalThis.bobWindow), setupDone: Boolean(cfg.setupDone), wantsAsked: cfg.wantsAsked === true, look: cfg.look || null, lookText: lookText(cfg.look), personality: cleanPersonality(cfg.personality), lookComments: cfg.lookComments === true, userName: cfg.userName || '', callMe: cfg.callMe || '', windowsName: cfg.windowsName || '', engine: cfg.engine, workshop: workshopView(), catName: cfg.catName || 'Patches', language: LANGUAGES.includes(cfg.language) ? cfg.language : 'en', version: VERSION, oneBrain: cfg.oneBrain === true, allTools: cfg.allTools === true, memoryRecall: cfg.memoryRecall === true, memoryBanks: memoryBanksView(), resumeJobs: cfg.resumeJobs === true, planFirst: cfg.planFirst === true, autoSession: autoSessionOn(cfg), gamingLock: cfg.gamingLock === true, sessionBy: cfg.sessionBy === 'bob' ? 'bob' : 'you', quickOnCpu: cfg.quickOnCpu === true, chatWhileBusy: cfg.chatWhileBusy !== false, mootBeside: cfg.mootBeside === true, netReview: cfg.netReview === true, webSearch: cfg.webSearch === true, naughtyList: cfg.naughtyList === true, quantPicker: cfg.quantPicker === true, howtos: cfg.howtos === true, editOwn: cfg.editOwn === true, quickNotes: cfg.quickNotes === true, quickSeesJob: cfg.quickSeesJob === true, ...Object.fromEntries(EXTRA_SWITCHES.map((k) => [k, cfg[k] === true])), readingSpeed: readingPick(cfg), readingSteps: readingSteps(cfg, { recent: brain.engine?.recentPrompts }), readingWhy: brain.engine?.readingWhy || '', hotExpertsGB: cfg.hotExpertsGB ?? null, turboMem: turboMem(cfg), turboExperts: cfg.turboExperts !== false, turboStandins: cfg.turboStandins === true, turboDriveStandins: cfg.turboDriveStandins === true, turboKeepGuesses: cfg.turboKeepGuesses === true, turboSink: cfg.turboSink === true, brainMemType: cfg.brainMemType || {}, engineTuning: cleanTuning(cfg.engineTuning), tuningFields: TUNING_FIELDS, onBattery: batteryNow(), engineNote: cfg.engineNotes === true ? currentEngineNote(cfg) : '', docMeaning: cfg.docMeaning === true, docIndex: brain.housekeeper?.docIndexView() || null, chatPresets: presetsOn(cfg), chatRedo: cfg.chatRedo !== false, docView: cfg.docView === true, parts3d: cfg.parts3d === true, openscadHere: Boolean(findOpenscad(cfg)), model3d: cfg.model3d === true, model3dHere: model3dReady(cfg), promptMenu: cfg.promptMenu === true, mathView: cfg.mathView === true, talkOver: cfg.talkOver === true, ...talkView(cfg), readDocs: cfg.readDocs === true, netVoices: cfg.netVoices === true, netVoiceMap: cfg.netVoiceMap || {}, netBobs: (brain.lenders?.bobs?.() || []).map((x) => x.name).slice(0, 30), carryIn: cfg.carryIn === true, phoneGlance: cfg.phoneGlance === true, netOverlay: cfg.netOverlay === true, shortcuts: cfg.shortcuts === true, chatFiles: cfg.chatFiles === true, smartNotes: cfg.smartNotes === true, quickNotesFile: notesFile(cfg), docTools: cfg.docTools === true, sandboxCode: cfg.sandboxCode === true, toolLearning: cfg.toolLearning === true, toolScores: cfg.toolLearning === true ? scorecard(cfg).slice(0, 12) : [], howtoCount: brain.howtos?.load().length || 0, ownKit: ownKitCounts(cfg, brain), gamingCard: gamingCard(cfg), gamingCardNow: brain.engine?.currentCard || null, pictureNoWait: cfg.pictureNoWait !== false, ...tuning(cfg), downloads: { concurrent: cfg.downloads?.concurrent === 2 ? 2 : 1, resumeOnStart: cfg.downloads?.resumeOnStart === true, pieces: [0, 4, 8].includes(cfg.downloads?.pieces ?? 4) ? (cfg.downloads?.pieces ?? 4) : 4 }, updates: { autoCheck: cfg.updates?.autoCheck === true }, engineUpdates: engineKeeper.view(), ollamaKeepAlive: keepTime(cfg), brainMode: brainMode(cfg), tts: { provider: cfg.tts?.provider || '', voice: cfg.tts?.voice || DEFAULT_KOKORO_VOICE, speed: cfg.tts?.speed || 1, windowsVoice: cfg.tts?.windowsVoice || '', voicesFolder: path.join(cfg.innDir, 'voices') }, kokoroVoices: KOKORO_VOICES, kokoroDefault: DEFAULT_KOKORO_VOICE, session: currentSession(cfg), sessions: Object.entries(SESSIONS).map(([id, x]) => ({ id, ...x, ...(OS === 'mac' && x.whatMac ? { what: x.whatMac } : {}) })), sessionBrains: sessionBrains(cfg, { picked: true }), activeModels: cfg.activeModels || {}, sessionCtx: cfg.sessionCtx || {}, brainCtxOn: cfg.brainCtxOn === true, brainCtxStretch: cfg.brainCtxStretch === true, brainCtx: cfg.brainCtx || {}, speed: speedView(), style: cfg.style || {}, painter: cfg.painter?.engine || 'comfy', platform: process.platform, os: OS, features: features(), home: cfg.agentDir, housekeeping: hkSettings(cfg), hands: handsSettings(cfg), houseStyle: cleanHouseStyle(cfg.houseStyle), projectList: Object.entries(cfg.projects || {}).filter(([, p]) => !isInside(codeCopyRoot(cfg), p)).map(([name, p]) => ({ name, path: p, missing: !fs.existsSync(p) })), selfWork: selfWorkNow(), defaultProject: cfg.defaultProject || '', saveDir: saveDirView(), toolHelp: cfg.toolHelp !== false, toolSets: cfg.toolSets !== false, stepThinking: cfg.stepThinking !== false, soloEffort: cfg.soloEffort === true, factsFirst: cleanFactsFirst(cfg.factsFirst), readFirst: cfg.readFirst === true, effortSpeed: effortSpeed(cfg.models?.bob), toolRecord: cfg.toolRecord !== false, thinkBubble: cfg.thinkBubble !== false, statusJokes: cfg.statusJokes !== false, patchesSteps: cfg.patchesSteps !== false, guppiNotes: cfg.guppiNotes !== false, passcodeLock: lockView(cfg), ...everydayView(cfg), focusNow: focus.view(), profiles: profiles.view(), memorySources: cfg.memorySources === true, memoryExpiry: cfg.memoryExpiry === true, memoryWhere: cfg.memoryWhere === true, docFresh: cfg.docFresh === true, docPlaces: cfg.docPlaces === true, notesFolders: cleanNotesFolders(cfg.notesFolders).map((n) => ({ ...n, missing: !fs.existsSync(n.path), vault: n.kind === 'obsidian' && isVault(n.path) })), weeklyDigest: cfg.weeklyDigest === true, answerMidJob: cfg.answerMidJob !== false, stopWords: cfg.stopWords !== false, labPro: cfg.labPro === true, labLessons: cfg.labLessons === true });
     }
     // 🔒 Passcode lock (Settings, This replicant matrix). Only from this replicant matrix, only once you're in.
     if (p === '/api/lock' && (req.method === 'GET' || req.method === 'POST')) {
@@ -1033,6 +1061,11 @@ const server = http.createServer(async (req, res) => {
       const r = introductions.receive(await body(req).catch(() => ({})), req.socket.remoteAddress);
       return send(res, r.code, r);
     }
+    // Nov 25 Find my other Bobs on the phone: your Tailscale devices, for a phone signed in through the door.
+    if (req.method === 'GET' && p === '/api/bob-net/tailnet') {
+      if (!isRemote) return send(res, 403, { error: 'only from your phone or another of your Bobs' });
+      return send(res, 200, await pairing.tailnet());
+    }
     // Your Bobs on the phone (src/glance.js, item 141): how this Bob is doing, for the phone's Your Bobs page and its
     // widget. Signed in through the door, or here; only with "Share status with my phone" on.
     if (req.method === 'GET' && p === '/api/bob-net/glance') {
@@ -1177,6 +1210,8 @@ const server = http.createServer(async (req, res) => {
           // Every settings change goes in the logbook with its keys, so nothing changes without a trace.
           brain.log('settings', `changed: ${Object.keys(b).join(', ')}${b.engine ? ` (engine -> ${b.engine})` : ''}`);
           if ('autostart' in b) out.autostart = await setAutostart(cfg, b.autostart === true);
+          // Nov 16 2026: Ollama is an outside program, so Bob uses it only with this switch on (src/ollama-optin.js).
+          if (typeof b.useOllama === 'boolean') { saveSettings(cfg, { useOllama: b.useOllama }); out.useOllama = cfg.useOllama === true; }
           if ('setupDone' in b) { saveSettings(cfg, { setupDone: b.setupDone === true }); out.setupDone = cfg.setupDone; }
           if ('wantsAsked' in b) { saveSettings(cfg, { wantsAsked: b.wantsAsked === true }); out.wantsAsked = cfg.wantsAsked === true; } // public/wants.js
           if (b.cloudHelpers && typeof b.cloudHelpers === 'object') { saveSettings(cfg, { cloudHelpers: b.cloudHelpers }); out.cloud = cloudStatus(cfg); }
@@ -1264,6 +1299,8 @@ const server = http.createServer(async (req, res) => {
           for (const k of TUNING_KEYS) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; if (k === 'pictureFit') pictureFitReset(); }
           if (typeof b.autoSession === 'boolean') { saveSettings(cfg, { autoSession: b.autoSession }); out.autoSession = autoSessionOn(cfg); brain.armIdleCheck(); }
           if (typeof b.webSearch === 'boolean') { saveSettings(cfg, { webSearch: b.webSearch }); out.webSearch = cfg.webSearch === true; }
+          if (typeof b.hfGated === 'boolean') { saveSettings(cfg, { hfGated: b.hfGated }); out.hfGated = cfg.hfGated === true; out.hfKeySaved = hfKeySaved(); } // Nov 22 2026 gated brains (src/hf-sign-in.js)
+          for (const k of ['quantPicker']) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; } // Nov 19 2026 quant levels for big brains
           if (typeof b.naughtyList === 'boolean') { saveSettings(cfg, { naughtyList: b.naughtyList }); out.naughtyList = cfg.naughtyList === true; } // 1.5.132
           if (typeof b.catalogUpdates === 'boolean') { saveSettings(cfg, { catalogUpdates: b.catalogUpdates }); out.catalogUpdates = cfg.catalogUpdates === true; shop.catalog = mergeAdded(listUpdates.merge(shop.shipped), cfg); if (out.catalogUpdates) out.listCheck = await checkList(); } // 1.5.137
           for (const k of ['labPro', 'labLessons']) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; } // 15 Nov Settings, Brains: Lab switches (labPro was shown but never saved here)
@@ -1274,9 +1311,16 @@ const server = http.createServer(async (req, res) => {
           if (b.netVoiceMap && typeof b.netVoiceMap === 'object') { saveSettings(cfg, { netVoiceMap: b.netVoiceMap }); out.netVoiceMap = cfg.netVoiceMap || {}; }
           if (typeof b.howtos === 'boolean') { saveSettings(cfg, { howtos: b.howtos }); out.howtos = cfg.howtos === true; }
           if (typeof b.editOwn === 'boolean') { saveSettings(cfg, { editOwn: b.editOwn }); out.editOwn = cfg.editOwn === true; }
+          if (typeof b.turboMem === 'string' && TURBO_MEMS.includes(b.turboMem)) { saveSettings(cfg, { turboMem: b.turboMem }); out.turboMem = turboMem(cfg); } // Turbo
+          if (typeof b.turboExperts === 'boolean') { saveSettings(cfg, { turboExperts: b.turboExperts }); out.turboExperts = cfg.turboExperts !== false; }
+          if (typeof b.turboStandins === 'boolean') { saveSettings(cfg, { turboStandins: b.turboStandins }); out.turboStandins = cfg.turboStandins === true; }
+          if (typeof b.turboDriveStandins === 'boolean') { saveSettings(cfg, { turboDriveStandins: b.turboDriveStandins }); out.turboDriveStandins = cfg.turboDriveStandins === true; }
+          if (typeof b.turboKeepGuesses === 'boolean') { saveSettings(cfg, { turboKeepGuesses: b.turboKeepGuesses }); out.turboKeepGuesses = cfg.turboKeepGuesses === true; } // Turbo: keep more guesses (0120)
+          if (typeof b.turboSink === 'boolean') { saveSettings(cfg, { turboSink: b.turboSink }); out.turboSink = cfg.turboSink === true; } // Turbo: sharp start (0122)
           if ('hotExpertsGB' in b) { saveSettings(cfg, { hotExpertsGB: b.hotExpertsGB }); out.hotExpertsGB = cfg.hotExpertsGB ?? null; } // 104
           if (typeof b.readingSpeed === 'string' && READING_PICKS.includes(b.readingSpeed)) { saveSettings(cfg, { readingSpeed: b.readingSpeed }); out.readingSpeed = readingPick(cfg); out.readingSteps = readingSteps(cfg, { recent: brain.engine?.recentPrompts }); } // 101
           for (const k of EXTRA_SWITCHES) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; if (k === 'laptopMode') { extras.laptopChanged(); out.onBattery = batteryNow(); } if (k === 'newCardTest' && b[k]) extras.cardCheck({ saveSettings }).catch(() => {}); if (k === 'engineNotes') out.engineNote = b[k] ? currentEngineNote(cfg) : ''; } // list items 94-100
+          if (b.engineTuning && typeof b.engineTuning === 'object' && !Array.isArray(b.engineTuning)) { saveSettings(cfg, { engineTuning: mergeTuning(cfg.engineTuning, b.engineTuning) }); out.engineTuning = cleanTuning(cfg.engineTuning); } // Engine tuning
           if (b.brainMemType && typeof b.brainMemType === 'object' && !Array.isArray(b.brainMemType)) { saveSettings(cfg, { brainMemType: b.brainMemType }); out.brainMemType = cfg.brainMemType || {}; } // 100
           if (b.jobHelps && typeof b.jobHelps === 'object' && !Array.isArray(b.jobHelps)) { saveSettings(cfg, { jobHelps: cleanJobHelps({ ...cleanJobHelps(cfg.jobHelps), ...b.jobHelps }) }); out.jobHelps = cleanJobHelps(cfg.jobHelps); } // Settings, Jobs
           if (typeof b.stopWords === 'boolean') { saveSettings(cfg, { stopWords: b.stopWords }); out.stopWords = cfg.stopWords !== false; }
@@ -1285,11 +1329,16 @@ const server = http.createServer(async (req, res) => {
           if (typeof b.chatRedo === 'boolean') { saveSettings(cfg, { chatRedo: b.chatRedo }); out.chatRedo = cfg.chatRedo !== false; }
           if (typeof b.quickNotes === 'boolean') { saveSettings(cfg, { quickNotes: b.quickNotes }); out.quickNotes = cfg.quickNotes === true; if (out.quickNotes) { try { ensureNotesFile(cfg); } catch {} } } // notes.js
           if (typeof b.smartNotes === 'boolean') { saveSettings(cfg, { smartNotes: b.smartNotes, ...(b.smartNotes ? { quickNotes: true } : {}) }); out.smartNotes = cfg.smartNotes === true; out.quickNotes = cfg.quickNotes === true; if (out.quickNotes) { try { ensureNotesFile(cfg); } catch {} } } // notes.js: needs quick notes, so turning it on turns them on too
+          if (typeof b.guppiNotes === 'boolean') { saveSettings(cfg, { guppiNotes: b.guppiNotes }); out.guppiNotes = cfg.guppiNotes !== false; } // Nov 23 guppi-notes.js, on unless turned off
+          if (typeof b.patchesSteps === 'boolean') { saveSettings(cfg, { patchesSteps: b.patchesSteps }); out.patchesSteps = cfg.patchesSteps !== false; } // Nov 16 patches-steps.js, on unless turned off
           if (typeof b.statusJokes === 'boolean') { saveSettings(cfg, { statusJokes: b.statusJokes }); out.statusJokes = cfg.statusJokes !== false; } // 1.5.216 status-line.js, on unless turned off
           if (typeof b.thinkBubble === 'boolean') { saveSettings(cfg, { thinkBubble: b.thinkBubble }); out.thinkBubble = cfg.thinkBubble !== false; } // 1.5.210 think-bubble.js, on unless turned off
           if (typeof b.toolHelp === 'boolean') { saveSettings(cfg, { toolHelp: b.toolHelp }); out.toolHelp = cfg.toolHelp !== false; } // loop-help.js, on unless turned off
           if (typeof b.toolRecord === 'boolean') { saveSettings(cfg, { toolRecord: b.toolRecord }); out.toolRecord = cfg.toolRecord !== false; if (!b.toolRecord) forgetRecord(cfg); } // tool-record.js: off deletes the record
           if (typeof b.toolSets === 'boolean') { saveSettings(cfg, { toolSets: b.toolSets }); out.toolSets = cfg.toolSets !== false; brain.toolSetCache?.clear(); } // tool-sets.js, on unless turned off
+          if (typeof b.soloEffort === 'boolean') { saveSettings(cfg, { soloEffort: b.soloEffort }); out.soloEffort = cfg.soloEffort === true; } // solo-effort.js, off unless switched on
+          if (typeof b.factsFirst === 'string') { saveSettings(cfg, { factsFirst: b.factsFirst }); out.factsFirst = cleanFactsFirst(cfg.factsFirst); } // facts-first.js: off unless changed
+          if (typeof b.readFirst === 'boolean') { saveSettings(cfg, { readFirst: b.readFirst }); out.readFirst = cfg.readFirst === true; } // facts-first.js: off unless switched on
           if (typeof b.stepThinking === 'boolean') { saveSettings(cfg, { stepThinking: b.stepThinking }); out.stepThinking = cfg.stepThinking !== false; } // step-thinking.js, on unless turned off
           if (typeof b.toolLearning === 'boolean') { saveSettings(cfg, { toolLearning: b.toolLearning }); out.toolLearning = cfg.toolLearning === true; } // tool-learn.js
           if (b.toolLearningForget === true) { forgetLearning(cfg); out.toolScores = []; }
@@ -1445,6 +1494,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, brain.answerApproval(id, allow, rows, items, note) ? 200 : 404, { ok: true });
     }
     if (p === '/api/checkins' && await checkinsRoute({ req, res, p, isLocal, brain, body, send })) return;
+    if (p === '/api/routines' && await routinesRoute({ req, res, p, url, isLocal, brain, body, send })) return; // Routines (the Routines Hand)
     if (p.startsWith('/api/everyday/') && await everydayRoute({ req, res, p, isLocal, cfg, brain, focus, profiles, body, send })) return; // 🗓 Everyday helpers
     if (p.startsWith('/api/adventure') && await adventureRoute({ req, res, p, isLocal, brain, body, send })) return; // 1.5.117 🎲 Adventure
     if (p.startsWith('/api/games') && await gamesRoute({ req, res, p, isLocal, brain, body, send })) return; // 1.5.121 🧩 Games
@@ -1462,6 +1512,9 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/quarantine') && await quarantineRoute({ req, res, p, isLocal, brain, cfg, body, send })) return;
     if (p === '/api/more-tools' && await moreToolsRoute({ req, res, p, isLocal, brain, cfg, body, send })) return;
     if ((await voiceRoute({ req, res, p, isLocal, cfg, shop, body, send, TYPES })) !== false) return;
+    if ((await searchBackupRoute({ req, res, p, isLocal, cfg, body, send, log: (k, t) => brain.log(k, t) })) !== false) return;
+    if ((await privateWebRoute({ req, res, p, isLocal, cfg, body, send, log: (k, t) => brain.log(k, t) })) !== false) return;
+    if ((await traceLogRoute({ req, res, p, isLocal, cfg, body, send, log: (k, t) => brain.log(k, t) })) !== false) return;
     if ((await refsRoute({ req, res, p, url, brain, body, send, serveFile })) !== false) return;
     if ((await queueRoute({ req, res, p, brain, body, send })) !== false) return;
     if (req.method === 'GET' && p === '/api/downloads') return send(res, 200, shop.downloadsView());
@@ -1651,7 +1704,7 @@ function brainPlaceView() {
   for (const model of models) {
     const info = cfg.engine === 'llamacpp' ? brain.engine?.placeInfo?.(model) || null : null;
     const cal = calResult(cfg, model);
-    brains[model] = { layers: info?.layers || null, set: cfg.brainPlace?.[model] || { mode: 'auto' }, memType: cfg.brainMemType?.[model] || 'standard', kv32: cfg.engine === 'llamacpp' ? brain.engine?.kvGB?.(model, 32768) ?? null : null, memEngine: cfg.engine === 'llamacpp', pinned: Number.isInteger(cfg.llamacpp?.nCpuMoe?.[model]), cal: cal ? { when: cal.when, best: cal.best, rows: cal.rows, speed: cal.speed || null, speedWork: cal.speedWork || null, speedRows: cal.speedRows || [] } : null, job: speedJob(cfg, model) };
+    brains[model] = { layers: info?.layers || null, set: cfg.brainPlace?.[model] || { mode: 'auto' }, memType: cfg.brainMemType?.[model] || 'standard', memQ3: cfg.engine === 'llamacpp' ? Boolean(brain.engine?.kvQ3?.()) : false, memTiers: cfg.engine === 'llamacpp' ? Boolean(brain.engine?.kvTiers?.()) : false, turboMem: cfg.turbo === true ? memTypeOf(cfg, model, brain.engine?.memCaps?.() || {}) : null, kv32: cfg.engine === 'llamacpp' ? brain.engine?.kvGB?.(model, 32768) ?? null : null, memEngine: cfg.engine === 'llamacpp', pinned: Number.isInteger(cfg.llamacpp?.nCpuMoe?.[model]), cal: cal ? { when: cal.when, best: cal.best, rows: cal.rows, speed: cal.speed || null, speedRows: cal.speedRows || [], speedWork: cal.speedWork || null } : null, job: speedJob(cfg, model) };
   }
   const run = lab.job?.run?.kind === 'calibrate' ? lab.runView(lab.job.run) : null;
   return { engine: cfg.engine || '', brains, job: run, busy: Boolean(lab.job) && !run, engineHere: cfg.engine === 'llamacpp' && lab.tools().server.found };

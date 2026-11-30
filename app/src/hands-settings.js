@@ -1,4 +1,5 @@
-import { cleanSortRules } from './sort-names.js'; // no imports of its own, so config.js can still use this file
+import { cleanSortRules } from './sort-names.js';
+import { cleanPath } from './clean-path.js'; // no imports either // no imports of its own, so config.js can still use this file
 // Hands settings (no other imports, so config.js can use it). Hands are the things Bob can do on the PC beyond chatting:
 // work with files, run commands, schedules, and open and use apps. Every Hand is OFF until the user turns it on,
 // and there is one master switch over all of them. Bob asks before every action unless the user switches on
@@ -9,6 +10,8 @@ import { cleanSortRules } from './sort-names.js'; // no imports of its own, so c
 // whatOn (optional): a different description for one computer, e.g. { mac: '...' }.
 // shares (optional): another Hand's tools this one needs too (Sort and rename uses Files' Undo).
 // toolsOnlyOn (optional): tools inside a Hand that only exist on some computers, e.g. { defender_scan: ['win'] }.
+// trial (optional): computers where the Hand is a trial, unproven in our lab. It shows in Settings, Hands, marked as a
+// trial, and only its own switch there turns it on (never the chat page's Screen use button or a switch card).
 //
 // To add a Hand, add an entry to HANDS. Its switch, its line in Settings and its tool filtering all follow from it.
 export const HANDS = {
@@ -37,7 +40,13 @@ export const HANDS = {
     label: 'Open and use apps',
     what: 'Open apps from your Start menu, read a window\'s buttons and fields, and click, type or press keys in it, one approved action at a time. A red "Bob is driving" bar shows while he does; move the mouse or press Esc to stop him at once. Never terminals, admin tools, password managers, password fields, sign-in or security prompts, or his own window.',
     tools: ['open_app', 'app_look', 'app_act'],
-    platforms: ['win'] // Windows UI Automation (installer/bob-apps.ps1)
+    whatOn: {
+      mac: 'A trial on a Mac, unproven in our lab, as we have yet to test it. Open apps from your Applications folder, read a window\'s buttons and fields (through macOS Accessibility), and click, type or press keys in it, one approved action at a time. macOS asks you once to allow Bob under Accessibility (and Screen Recording for pictures). A red "Bob is driving" bar shows while he does; move the mouse or press Esc to stop him at once. Ctrl in a key Bob presses means Command. Never terminals, admin tools, password managers, password fields, sign-in or security prompts, or his own window.',
+      linux: 'A trial on Linux (tested on an X11 desktop; Wayland is unproven in our lab, as we have yet to test it). Open apps from your app menu, read a window\'s buttons and fields (through AT-SPI, the Linux accessibility bus), and click, type or press keys in it, one approved action at a time. Needs python3-gi and gir1.2-atspi-2.0, plus xdotool on X11 or ydotool on Wayland. On X11 a red "Bob is driving" bar shows while he does; move the mouse or press Esc to stop him at once. On Wayland there is a notification instead, and only Esc stops him. Never terminals, admin tools, password managers, password fields, sign-in or password prompts, or his own window.'
+    },
+    // Windows UI Automation (installer/bob-apps.ps1); macOS Accessibility (installer/bob-apps-mac.js) and Linux
+    // AT-SPI (installer/bob-apps-linux.py) are a trial: the Screen use button and chat cards never switch them on.
+    trial: ['mac', 'linux']
   },
   office: {
     label: 'Office documents and converting',
@@ -66,6 +75,11 @@ export const HANDS = {
     what: 'Works inside apps that offer Bob their tools through MCP, such as Unreal Engine or Blender with their MCP add-on: placing things in a level, changing a scene, reading what is there. You add each app below and switch it on; Bob starts or reaches it only when a job needs it and lets it go after 5 minutes unused. Every step shows a card with the app, the tool and its exact inputs. Only apps on this replicant matrix while "Don\'t send anything out" is on.',
     tools: ['mcp_tools', 'mcp_use']
   },
+  routines: {
+    label: 'Routines',
+    what: 'Jobs you build yourself in the Routines editor by wiring boxes together, like Blueprints: something starts it (a time, a new file in a folder, new e-mail, a web page changing, or Run now), then Bob\'s tools, checks and results run in the order you wired them, by themselves, with no brain except at "Ask the brain" boxes. Bob never makes or changes a routine. Each one needs your OK on its card before it runs, and any change needs a new OK. The other Hands a routine uses must be on too, and the hard limits still apply.',
+    tools: ['routines']
+  },
   packs: {
     label: 'Tool packs from other people',
     what: 'Use tools and jobs that someone else made for Bob, from a folder or .zip you add below. Each pack comes in switched off and is checked first: plain JavaScript only, no programs. Its tools run in the same locked sandbox as the tools Bob makes himself, see only the files named on their card, and ask you every time, even when Bob works without asking. A job is written steps that Bob follows with his own Hands, each asking as usual.',
@@ -93,7 +107,9 @@ export const computerWord = (os_ = handsOs()) => ({ win: 'Windows PC', mac: 'Mac
 // Does this Hand exist on this computer?
 export const handHere = (id, os_ = handsOs()) => Boolean(HANDS[id]) && (!HANDS[id].platforms || HANDS[id].platforms.includes(os_));
 // The Hands this computer has, with their description for it.
-export const handsHere = (os_ = handsOs()) => Object.entries(HANDS).filter(([id]) => handHere(id, os_)).map(([id, h]) => ({ id, label: h.label, what: h.whatOn?.[os_] || h.what }));
+export const handsHere = (os_ = handsOs()) => Object.entries(HANDS).filter(([id]) => handHere(id, os_)).map(([id, h]) => ({ id, label: h.label, what: h.whatOn?.[os_] || h.what, ...(handTrial(id, os_) ? { trial: true } : {}) }));
+// Is this Hand only a trial on this computer (see trial above)?
+export const handTrial = (id, os_ = handsOs()) => Boolean(HANDS[id]?.trial?.includes(os_));
 
 const isAbs = (p) => typeof p === 'string' && p.length < 400 && !p.includes('\0') && (/^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('/'));
 
@@ -104,9 +120,9 @@ export function cleanHands(v = {}) {
   // today = item 12 (Nov 11): command cards also offer "Allow this here for today". Off unless the user turns it on.
   const out = { enabled: v.enabled === true, held: v.held === true, free: v.free === true, today: v.today === true };
   for (const id of Object.keys(HANDS)) out[id] = { on: v[id]?.on === true };
-  out.folders = [...new Set([].concat(v.folders || []).filter(isAbs))].slice(0, 30);
+  out.folders = [...new Set([].concat(v.folders || []).map(cleanPath).filter(isAbs))].slice(0, 30);
   out.sortRules = cleanSortRules(v.sortRules); // Sort and rename: the naming rule for each kind of file (sort-names.js)
-  out.readOnlyFolders = [...new Set([].concat(v.readOnlyFolders || []).filter(isAbs))].slice(0, 30); // 1.5.117: read-only projects added in Settings
+  out.readOnlyFolders = [...new Set([].concat(v.readOnlyFolders || []).map(cleanPath).filter(isAbs))].slice(0, 30); // 1.5.117: read-only projects added in Settings
   out.limits = {};
   for (const k of Object.keys(LIMITS)) out.limits[k] = v.limits?.[k] !== false;
   out.timeoutMin = [1, 5, 15, 30, 60, 120].includes(Number(v.timeoutMin)) ? Number(v.timeoutMin) : 15;

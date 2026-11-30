@@ -1,6 +1,9 @@
 // Bob's model shop: what models exist, which are already on this PC (Ollama, ComfyUI, Maestro...),
 // downloading new ones one at a time with progress and a checksum, and switching Bob over to them.
 // Every download starts from a click in Bob's window. Bob never downloads a model on his own.
+import { ollamaOn, ollamaUrl } from './ollama-optin.js'; // Nov 16 2026: Ollama only when switched on
+import { canHear } from './hearing.js';
+import { sttProvider } from './stt.js';
 import { deadline as withDeadline, quietGuard } from './hang-guard.js'; // item 212
 import { recordBrainFile } from './engine-care.js';
 import { ownEntries, ownModels, ownResolve } from './own-models.js';
@@ -19,6 +22,9 @@ import { packFor } from '../public/fit.js';
 import { allSlots, slotValue } from '../public/equip.js';
 import { mergeMadeBrains } from './lab.js'; // 1.5.141
 import { jitter } from './retry.js'; // item 194
+import { gatedBlock, gatedToken, withHfKey, signedFetch, refusedWords } from './hf-sign-in.js'; // Nov 22 2026 gated brains
+import { fetchInPieces, pieceCount, stateFileOf, dropPieces, hashFile } from './piece-download.js'; // Nov 27 2026 pieces at once
+import { brainEngineBuild } from '../public/engine-name.js';
 
 const MODEL_EXT = new Set(['.gguf', '.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.sft']);
 const SKIP = new Set(['node_modules', '.git', '__pycache__', 'site-packages', 'venv', '.venv', 'env', 'cache', '.cache', 'Lib', 'include', 'temp', 'tmp', 'logs', 'blobs']);
@@ -69,6 +75,8 @@ export function ownerOf(p) {
 export function fileNameOf(url) {
   return decodeURIComponent(new URL(url).pathname.split('/').pop());
 }
+// The other parts of a brain that comes in parts: role "gguf-part-2", "gguf-part-3" and so on, saved beside part 1.
+export const isPartRole = (role) => /^gguf-part-\d+$/.test(String(role || ''));
 // 1.5.56: the name a catalog file is saved under. Several repos call their picture reader "mmproj-F16.gguf", so those
 // entries give it a name of their own (saveAs, a plain file name only); everything else keeps the name in the link.
 export function saveNameOf(f) {
@@ -131,7 +139,8 @@ export function ticker(pub, emit) {
 
 // What a failed link means, in plain words. 401/403: the model is gated (an account and accepted terms);
 // 404: the file moved. Neither is worth retrying.
-export function linkError(name, status) {
+export function linkError(name, status, signed = false) {
+  if (signed && (status === 401 || status === 403)) return refusedWords(name, status);
   if (status === 401 || status === 403) return `This model needs a Hugging Face account to download (${name}, ${status}). Bob doesn't sign in for you.`;
   return `The link for ${name} is broken (${status}).`;
 }
@@ -139,10 +148,11 @@ export function linkError(name, status) {
 // 1.5.32: HEAD a download link, following up to 5 same-site redirects (301/302/307/308, relative or not) until a hop
 // carries x-linked-size or answers 200. A redirect to another host (the file storage) stops there: that hop's headers
 // already describe the file.
-export async function headFile(url, signal) {
+// token (a gated brain, src/hf-sign-in.js): sent to huggingface.co only, and this never leaves that host anyway.
+export async function headFile(url, signal, token = '') {
   let u = url, r;
   for (let hop = 0; hop < 6; hop++) {
-    r = await fetch(u, { method: 'HEAD', redirect: 'manual', signal: withDeadline(signal, 30_000) }); // item 212
+    r = await fetch(u, { method: 'HEAD', headers: withHfKey(u, {}, token), redirect: 'manual', signal: withDeadline(signal, 30_000) }); // item 212
     if (![301, 302, 307, 308].includes(r.status) || r.headers.get('x-linked-size')) return r;
     const loc = r.headers.get('location');
     if (!loc) return r;
@@ -154,13 +164,13 @@ export async function headFile(url, signal) {
 }
 
 // 1.5.32: { size, sha256 } of a Hugging Face file from its repo's file list (the same host), or null if it can't be read.
-export async function hfFileInfo(url, signal) {
+export async function hfFileInfo(url, signal, token = '') {
   const m = String(url).match(/^https:\/\/huggingface\.co\/([\w.-]+\/[\w.-]+)\/resolve\/([\w.-]+)\/(.+)$/);
   if (!m) return null;
   const [, repo, rev, file] = m;
   const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '';
   try {
-    const r = await fetch(`https://huggingface.co/api/models/${repo}/tree/${rev}${dir ? '/' + dir.split('/').map(encodeURIComponent).join('/') : ''}`, { signal: withDeadline(signal, 30_000) });
+    const r = await fetch(`https://huggingface.co/api/models/${repo}/tree/${rev}${dir ? '/' + dir.split('/').map(encodeURIComponent).join('/') : ''}`, { headers: withHfKey('https://huggingface.co/', {}, token), signal: withDeadline(signal, 30_000) });
     if (!r.ok) return null;
     const hit = (await r.json()).find((x) => x.path === decodeURIComponent(file));
     if (!hit) return null;
@@ -202,6 +212,18 @@ export function rentAsOf(m) {
   return hit ? `${hit[1]}/${hit[2]}` : '';
 }
 
+// Nov 23 2026: a brain that only a newer Brain Engine runs (catalogue engineMin, the build number, e.g. 37 for Raon-1).
+// Read from the installed Brain Engine's own marker. '' when it's new enough, else plain words. Download still works,
+// so the brain can come down while the engine update waits.
+export function engineShort(entry, { agentDir = '', read = fs.readFileSync } = {}) {
+  const min = Number(entry?.engineMin) || 0;
+  if (!min) return '';
+  let n = 0;
+  try { n = brainEngineBuild(JSON.parse(String(read(path.join(agentDir, 'brain-engine', 'bob-brainengine.json'), 'utf8')).replace(/^\uFEFF/, '')).version)?.n || 0; } catch {}
+  if (n >= min) return '';
+  return `${entry.name} needs Brain Engine ${min} or newer${n ? ` (this replicant matrix has Brain Engine ${n})` : ' (this replicant matrix has none)'}. Settings, Engines, Brain Engine gets or updates it.`;
+}
+
 export class ModelShop {
   constructor(cfg, emit, engine) {
     this.cfg = cfg;
@@ -220,6 +242,13 @@ export class ModelShop {
 
   roots() {
     return [...new Set([this.dir, ...(this.cfg.modelSearchRoots || [])])].filter((r) => fs.existsSync(r));
+  }
+
+  // Nov 18 2026: a scan older than ten minutes is run again in the background, so a brain copied into a model
+  // folder while Bob is open shows up on the next look without pressing Look again. Never waits for it.
+  freshen(maxAgeMs = 10 * 60e3) {
+    const at = Date.parse(this.found?.at || '') || 0;
+    if (!this.scanning && Date.now() - at > maxAgeMs) this.scan().catch(() => {});
   }
 
   // Walk the model folders (Ollama, ComfyUI, Maestro, Pinokio) and remember every big model file.
@@ -251,9 +280,11 @@ export class ModelShop {
   }
 
   async ollamaNames() {
-    if (this.cfg.engine === 'llamacpp' && !this.cfg.ollamaUrl) return null;
+    // Nov 16 2026: Bob asks Ollama nothing unless "Use Ollama too" is on (src/ollama-optin.js).
+    const url = ollamaUrl(this.cfg);
+    if (!url) return null;
     try {
-      const r = await fetch(this.cfg.ollamaUrl.replace(/\/$/, '') + '/api/tags', { signal: AbortSignal.timeout(3000) });
+      const r = await fetch(url + '/api/tags', { signal: AbortSignal.timeout(3000) });
       return new Set((await r.json()).models.map((m) => m.name));
     } catch { return null; }
   }
@@ -298,6 +329,9 @@ export class ModelShop {
       const hit = this.found.files.find((x) => alt.includes(x.name.toLowerCase()));
       if (hit && fs.existsSync(hit.path)) out[f.role] = hit.path; // the scan can be out of date
     }
+    // Nov 16 2026: a big brain can come in parts (role "gguf" is part 1, "gguf-part-2" and on the rest). The engine opens
+    // part 1 and finds the others beside it, so a part only counts when it sits in the same folder as part 1.
+    for (const role of Object.keys(out)) if (isPartRole(role) && (!out.gguf || path.dirname(out[role]) !== path.dirname(out.gguf))) delete out[role];
     return out;
   }
 
@@ -312,11 +346,15 @@ export class ModelShop {
     if (pulled || (need && have === need) || byHand) state = 'installed';
     else if (have) state = 'partial';
     const where = pulled ? ['Ollama'] : byHand ? ['config.json'] : [...new Set(Object.values(located).map(ownerOf))];
-    const canDownload = Boolean((entry.ollama && ollama) || need);
-    return { state, where, located, canDownload };
+    const canDownload = Boolean((this.viaOllama(entry) && ollama) || need);
+    // Nov 22 2026: a gated brain says whether it can download yet (src/hf-sign-in.js); never the key, only words.
+    const sign = entry.gated ? gatedBlock(this.cfg, entry) : '';
+    const engineWhy = engineShort(entry, { agentDir: this.cfg.agentDir });
+    return { state, where, located, canDownload, ...(entry.gated ? { signIn: sign ? 'needed' : 'ready', signInWhy: sign } : {}), ...(engineWhy ? { engineWhy } : {}) };
   }
 
   async list() {
+    this.freshen();
     const ollama = await this.ollamaNames();
     const models = [];
     for (const m of this.catalog.models) models.push({ ...m, files: (m.files || []).map((f) => ({ name: saveNameOf(f), role: f.role })), rentAs: rentAsOf(m), status: await this.statusOf(m, ollama) });
@@ -441,8 +479,9 @@ export class ModelShop {
     }
     const entry = this.catalog.models.find((m) => m.id === id);
     if (!entry) throw new Error('No such model in the catalog.');
-    if (entry.gated) throw new Error(`${entry.name} needs a Hugging Face account to download. ${entry.gatedWhy || ''}`.trim());
-    return { id, name: entry.name, kind: 'model', total: Math.round(entry.sizeGB * 1e9), viaOllama: Boolean(entry.ollama) };
+    const blocked = gatedBlock(this.cfg, entry); // Nov 22 2026: a gated brain downloads only with the switch on and a key saved
+    if (blocked) throw new Error(blocked);
+    return { id, name: entry.name, kind: 'model', total: Math.round(entry.sizeGB * 1e9), viaOllama: this.viaOllama(entry) };
   }
 
   // Put downloads on the list (the user already confirmed each one). Returns the first one's progress.
@@ -481,7 +520,7 @@ export class ModelShop {
     const entry = engine ? null : this.catalog.models.find((m) => m.id === d.id);
     const after = () => this.dl.filter((x) => x.state === 'queued' && x.id !== d.id).map((x) => x.id);
     const pub = { id: d.id, name: d.name, done: 0, total: d.total || 0, file: '', phase: engine ? 'finding' : 'starting', kind: d.kind, queue: after(),
-      steps: engine ? ['finding', 'downloading', 'checking', 'unpacking', 'done'] : entry?.ollama ? ['starting', 'downloading', 'checking', 'done'] : ['starting', 'links', 'downloading', 'checking', 'done'] };
+      steps: engine ? ['finding', 'downloading', 'checking', 'unpacking', 'done'] : this.viaOllama(entry) ? ['starting', 'downloading', 'checking', 'done'] : ['starting', 'links', 'downloading', 'checking', 'done'] };
     d.state = 'downloading'; d.error = undefined; d.note = undefined; d.startedAt = Date.now();
     this.active.set(d.id, { ac, pub, kind: d.kind });
     const { tick, stop } = ticker(pub, (e) => { pub.queue = after(); this.emit(e); });
@@ -520,11 +559,16 @@ export class ModelShop {
     return pub;
   }
 
+  // Native only by default: a brain with an Ollama name still downloads Bob's own pinned GGUF (checked against its
+  // sha256) for Brain Engine, even when Ollama happens to be running. Pulling through Ollama is the opt-in path,
+  // only while Ollama is the engine written by hand into config.json.
+  viaOllama(entry) { return Boolean(entry?.ollama) && this.cfg.engine === 'ollama'; }
+
   async runModel(entry, pub, signal, tick) {
-    const ollama = await this.ollamaNames();
-    if (entry.ollama && ollama) return this.pullOllama(entry, pub, signal, tick);
+    const ollama = this.viaOllama(entry) ? await this.ollamaNames() : null;
+    if (ollama) return this.pullOllama(entry, pub, signal, tick);
     if (entry.files?.length) return this.fetchFiles(entry, pub, signal, tick);
-    throw new Error(`${entry.name} comes through Ollama, and Ollama isn't running.`);
+    throw new Error(ollamaOn(this.cfg) ? `${entry.name} comes through Ollama, and Ollama isn't running.` : `${entry.name} comes only through Ollama, and Ollama is off (Settings, Engines, Use Ollama too).`);
   }
 
   async runEngine(eid0, pub, signal, tick) {
@@ -541,7 +585,7 @@ export class ModelShop {
   }
 
   dropParts(entry) {
-    for (const f of entry.files || []) { try { fs.rmSync(this.dest(entry, f) + '.part', { force: true }); } catch {} }
+    for (const f of entry.files || []) dropPieces(this.dest(entry, f) + '.part'); // the half-done file and its pieces note
   }
 
   pause(id) {
@@ -612,7 +656,8 @@ export class ModelShop {
     pub.phase = 'downloading';
     const q = quietGuard(signal, 10 * 60_000); // item 212: ten quiet minutes (checking a big file can be quiet a while)
     try {
-    const res = await fetch(this.cfg.ollamaUrl.replace(/\/$/, '') + '/api/pull', {
+    if (!ollamaOn(this.cfg)) throw new Error('Ollama is off (Settings, Engines, Use Ollama too).');
+    const res = await fetch(ollamaUrl(this.cfg) + '/api/pull', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: entry.ollama, stream: true }), signal: q.signal
     });
@@ -639,9 +684,19 @@ export class ModelShop {
     finally { q.done(); }
   }
 
+  // One HTTP Range request for a piece (src/piece-download.js): the same redirects, sign-in and host checks as one stream.
+  async openRange(url, token, range, signal) {
+    let res, at;
+    if (token) ({ res, url: at } = await signedFetch(url, { token, headers: { range }, signal, allowed: modelHostAllowed }));
+    else { res = await fetch(url, { headers: { range }, redirect: 'follow', signal }); at = res.url; }
+    if (!modelHostAllowed(at)) { try { await res.body?.cancel(); } catch {} throw new Error('The download was redirected somewhere I don\'t trust. Stopped.'); }
+    return res;
+  }
+
   async fetchFiles(entry, pub, signal, tick) {
     const located = this.locate(entry);
     const todo = entry.files.filter((f) => !located[f.role]);
+    const token = gatedToken(this.cfg, entry); // '' for every brain that doesn't need a Hugging Face account
     pub.phase = 'links'; pub.fileCount = todo.length; tick();
     // Ask each link for its size and checksum first, so a broken link or a full disk is caught before anything downloads.
     const heads = [];
@@ -649,16 +704,16 @@ export class ModelShop {
       if (!modelHostAllowed(f.url)) throw new Error(`I only download from Hugging Face, ModelScope and GitHub. ${f.url} isn't one of those.`);
       // 1.5.32: follow a renamed repo's redirect (Hugging Face answers 307 with a relative address and no file details)
       // until a hop names the file's size; the storage hop itself (another host) isn't asked.
-      const r = await headFile(f.url, signal);
+      const r = await headFile(f.url, signal, token);
       // 1.5.32: a redirect's content-length is the size of the redirect itself, not the file. Only x-linked-size, or the
       // length of a plain 200 answer, is the file's size.
       let size = Number(r.headers.get('x-linked-size') || (r.status === 200 ? r.headers.get('content-length') : 0) || 0);
-      if (r.status >= 400) throw new Error(linkError(fileNameOf(f.url), r.status));
+      if (r.status >= 400) throw new Error(linkError(fileNameOf(f.url), r.status, Boolean(token)));
       let linked = String(r.headers.get('x-linked-etag') || '').replace(/^W\//, '').replace(/"/g, '');
       // 1.5.32: when the quick check disagrees with the pin, ask Hugging Face's file list before giving up. Some storage
       // answers with headers that don't describe the file (a Wan 2.2 file was refused although it had not changed).
       if ((f.bytes && size && size !== f.bytes) || (f.sha256 && /^[0-9a-f]{64}$/.test(linked) && linked !== f.sha256)) {
-        const info = await hfFileInfo(f.url, signal);
+        const info = await hfFileInfo(f.url, signal, token);
         if (info) { size = info.size; linked = info.sha256 || linked; }
       }
       // Every catalog file is pinned (1.5.0): its size, and its sha256 unless marked sizeOnly. A file that changed
@@ -682,6 +737,33 @@ export class ModelShop {
       const final = this.dest(entry, h.f);
       fs.mkdirSync(path.dirname(final), { recursive: true });
       const part = final + '.part';
+      const base = pub.done;
+      let got = 0, digest = '', pieced = false;
+      // Nov 27 2026: a big file in 4 or 8 pieces at once (Downloads settings, off by default; src/piece-download.js). A
+      // pieces note left by an earlier try carries on in pieces even if the setting was turned off since.
+      const resumePieces = fs.existsSync(stateFileOf(part)) && fs.existsSync(part);
+      if (h.size && (resumePieces || pieceCount(this.cfg, h.size, this.pieceMin) > 1)) {
+        pub.phase = 'downloading'; tick();
+        const q = quietGuard(signal);
+        let last = 0;
+        try {
+          const r = await fetchInPieces({ part, size: h.size, pieces: Math.max(2, pieceCount(this.cfg, h.size, this.pieceMin)), signal: q.signal,
+            open: (range, sig) => this.openRange(h.f.url, token, range, sig),
+            onBytes: (n) => { q.poke(); pub.done = base + n; if (Date.now() - last > 500) { last = Date.now(); tick(); } } });
+          pieced = r.ok; // no: the server ignored ranges; nothing was kept, one stream below
+        } catch (e) {
+          if (q.quiet() && !signal?.aborted) throw new Error(`Download of ${name} stopped coming (nothing for 2 minutes). Try again; it picks up where it stopped.`);
+          if (e.status) throw new Error(e.status === 401 || e.status === 403 || e.status === 404 ? linkError(name, e.status, Boolean(token)) : `Download of ${name} failed (${e.status}).`);
+          throw e;
+        } finally { q.done(); }
+        if (pieced) {
+          pub.phase = 'checking'; tick();
+          got = fs.statSync(part).size;
+          if (got !== h.size) { dropPieces(part); throw new Error(`${name} came through the wrong size. I deleted it; try again.`); }
+          digest = await hashFile(part);
+        }
+      }
+      if (!pieced) {
       const hash = crypto.createHash('sha256');
       let have = 0;
       if (fs.existsSync(part)) {
@@ -689,16 +771,22 @@ export class ModelShop {
         pub.phase = 'resuming'; tick();
         for await (const c of fs.createReadStream(part)) { hash.update(c); have += c.length; }
       }
-      const base = pub.done;
       const q = quietGuard(signal); // item 212: two quiet minutes and the download stops (it resumes from here next time)
       let res;
-      try { res = await fetch(h.f.url, { headers: have ? { range: `bytes=${have}-` } : {}, redirect: 'follow', signal: q.signal }); } catch (e) { q.done(); throw q.quiet() && !signal?.aborted ? new Error(`Download of ${name} didn't start (nothing for 2 minutes). Try again; it picks up where it stopped.`) : e; }
-      if (!modelHostAllowed(res.url)) throw new Error('The download was redirected somewhere I don\'t trust. Stopped.');
+      let at = '';
+      try {
+        const headers = have ? { range: `bytes=${have}-` } : {};
+        // A gated brain: redirects followed by hand so the key stays on huggingface.co (src/hf-sign-in.js).
+        if (token) ({ res, url: at } = await signedFetch(h.f.url, { token, headers, signal: q.signal, allowed: modelHostAllowed }));
+        else { res = await fetch(h.f.url, { headers, redirect: 'follow', signal: q.signal }); at = res.url; }
+      } catch (e) { q.done(); throw q.quiet() && !signal?.aborted ? new Error(`Download of ${name} didn't start (nothing for 2 minutes). Try again; it picks up where it stopped.`) : e; }
+      if (!modelHostAllowed(at)) throw new Error('The download was redirected somewhere I don\'t trust. Stopped.');
       // The server ignored the Range request: start this file again from nothing.
       if (have && res.status === 200) { have = 0; hash.destroy?.(); fs.rmSync(part, { force: true }); return this.fetchFiles(entry, pub, signal, tick); }
-      if (!res.ok && res.status !== 206) throw new Error(res.status === 401 || res.status === 403 || res.status === 404 ? linkError(name, res.status) : `Download of ${name} failed (${res.status}).`);
+      if (!res.ok && res.status !== 206) throw new Error(res.status === 401 || res.status === 403 || res.status === 404 ? linkError(name, res.status, Boolean(token)) : `Download of ${name} failed (${res.status}).`);
       const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
-      let last = 0, got = have;
+      let last = 0;
+      got = have;
       try {
         for await (const c of res.body) {
           q.poke();
@@ -712,7 +800,8 @@ export class ModelShop {
       finally { q.done(); await new Promise((r) => out.end(r)); }
       pub.phase = 'checking';
       tick();
-      const digest = hash.digest('hex');
+      digest = hash.digest('hex');
+      }
       if (h.f.bytes && got !== h.f.bytes) { fs.rmSync(part, { force: true }); throw new Error(`${name} came through the wrong size. I deleted it; try again.`); }
       if (h.sha && digest !== h.sha) { fs.rmSync(part, { force: true }); throw new Error(`${name} came through damaged (checksum didn't match). I deleted it; try again.`); }
       fs.renameSync(part, final);
@@ -793,11 +882,18 @@ export class ModelShop {
       const note = m.downloaded === false ? ', downloads on first use' : '';
       opts[m.kind].push({ value: `maestro:${m.modelType}`, label: `Maestro: ${m.label}${note}`, group: 'maestro' });
     }
-    if (names.has(this.cfg.stt?.model || 'gemma4:e4b') || names.has('gemma4:e4b')) opts.voice.push({ value: 'ollama:gemma4:e4b', label: 'Gemma 4 E4B through Ollama' });
+    // Nov 16 2026: Bob's own engine hears with a brain that can (Gemma 4 E4B and its reader file), on the processor.
+    for (const m of this.catalog.models) {
+      if (!canHear(m)) continue;
+      const loc = this.locate(m);
+      if (loc.gguf && loc.mmproj) opts.voice.unshift({ value: `be:${m.id}`, label: `${m.name} on Brain Engine (processor)` });
+    }
+    if (ollamaOn(this.cfg) && (names.has(this.cfg.stt?.model || 'gemma4:e4b') || names.has('gemma4:e4b'))) opts.voice.push({ value: 'ollama:gemma4:e4b', label: 'Gemma 4 E4B through Ollama' });
     const p = this.cfg.painter || {};
     const imgNow = p.engine === 'comfy' ? (this.cfg.comfy?.workflowFile && fs.existsSync(this.cfg.comfy.workflowFile) ? 'comfy' : '') : this.catalog.models.find((m) => m.category === 'images' && m.use?.painter && p.sdcpp?.image?.diffusionModel && this.locate(m).diffusionModel === p.sdcpp.image.diffusionModel)?.id || '';
     const vidNow = this.catalog.models.find((m) => m.category === 'video' && p.sdcpp?.video?.diffusionModel && this.locate(m).diffusionModel === p.sdcpp.video.diffusionModel)?.id || '';
-    const sttNow = this.cfg.stt?.provider === 'whispercpp' ? this.catalog.models.find((m) => m.category === 'voice' && this.locate(m).model === this.cfg.stt.model)?.id || '' : this.cfg.stt?.provider === 'ollama' ? `ollama:${this.cfg.stt.model || 'gemma4:e4b'}` : '';
+    const sp = sttProvider(this.cfg);
+    const sttNow = sp === 'whispercpp' ? this.catalog.models.find((m) => m.category === 'voice' && this.cfg.stt?.model && this.locate(m).model === this.cfg.stt.model)?.id || '' : sp === 'ollama' ? `ollama:${this.cfg.stt.model || 'gemma4:e4b'}` : sp === 'brainengine' ? (opts.voice.find((o) => o.value === `be:${this.cfg.stt?.provider === 'brainengine' && this.cfg.stt?.model || 'gemma4-e4b'}`)?.value || '') : '';
     const mz = this.cfg.maestro || {};
     const imgCur = p.engine === 'maestro' && mz.image ? `maestro:${mz.image}` : imgNow;
     const vidCur = mz.video ? `maestro:${mz.video}` : vidNow;
@@ -846,7 +942,17 @@ export class ModelShop {
     if (job === 'music' || job === 'sfx') return {}; // one choice each for now; the workshop decides
     if (job === 'speech' && value === 'chatterbox') { if (!voicesReady(this.cfg).chatterbox) throw new Error('Chatterbox isn\'t set up yet (Settings, Engines).'); const patch = { tts: { provider: 'chatterbox' } }; saveSettings(this.cfg, patch); return patch; }
     if (job === 'speech' && value === 'windows') { const patch = { tts: { provider: '' } }; saveSettings(this.cfg, patch); return patch; }
-    if (job === 'voice' && value.startsWith('ollama:')) { const patch = { stt: { provider: 'ollama', model: value.slice(7) } }; saveSettings(this.cfg, patch); return patch; }
+    if (job === 'voice' && value.startsWith('ollama:')) {
+      if (!ollamaOn(this.cfg)) throw new Error('Ollama is off. Switch on "Use Ollama too" in Settings, Engines first.');
+      const patch = { stt: { provider: 'ollama', model: value.slice(7) } }; saveSettings(this.cfg, patch); return patch;
+    }
+    // Nov 16 2026: Bob's own engine hears (be:<id>, or a brain that can hear put straight into the slot by a setup).
+    const hearer = this.catalog.models.find((m) => canHear(m) && (value === `be:${m.id}` || value === m.id));
+    if (job === 'voice' && hearer) {
+      const loc = this.locate(hearer);
+      if (!loc.gguf || !loc.mmproj) throw new Error(`${hearer.name} isn't fully on this replicant matrix yet.`);
+      const patch = { stt: { provider: 'brainengine', model: hearer.id } }; saveSettings(this.cfg, patch); return patch;
+    }
     const entry = this.catalog.models.find((m) => m.id === value && (j.kind === 'edit' ? m.use?.painter?.sdcpp?.edit : m.category === j.kind && !m.use?.painter?.sdcpp?.edit));
     if (!entry) throw new Error('That model doesn\'t do this job.');
     return this.use(value);

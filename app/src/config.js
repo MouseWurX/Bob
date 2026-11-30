@@ -8,6 +8,7 @@ import { cleanPresetList } from './presets.js';
 import { cleanHousekeeping } from './hk-settings.js';
 import { cleanBrainCtx } from './model-ctx.js';
 import { cleanBrainPlace } from './brain-place.js';
+import { cleanTuning, savedTuning } from './engine-tuning.js';
 import { EXTRA_SWITCHES, cleanMemType, cleanReadingFor, READING_PICKS } from './engine-extras.js';
 import { cleanHotGB } from './hot-experts.js'; // list items 94-103
 import { cleanCheckins } from './checkin-settings.js';
@@ -30,7 +31,13 @@ import { applyWaitingRestore } from './backup-apply.js';
 import { openBox, useBox, lockOn, mapSecrets, plainCount, writeSecretJson, openCopy, useKeysFile, memoryKeeper, IN_TEST, ensureBox } from './secret-box.js';
 import { HARNESS_KEYS, cleanHarness } from './harness.js'; // items 62 to 72
 import { cleanPerWordMap } from './experts-per-word.js'; // Brain Engine 0013
+import { cleanPrivateWeb } from './private-web.js'; // Nov 16: Private web, off unless turned on
+import { cleanTraceLog } from './trace-log.js'; // Nov 16: Monitoring log, off unless turned on
+import { cleanSearchBackup } from './web-search.js'; // Nov 16: backup search with a key, off unless turned on
+import { cleanFactsFirst } from './facts-first.js'; // Nov 16: Facts first
 import { cleanChatHeads } from './net-overlay.js'; // 1.5.228 a chat head per company
+import { moveBobBrains } from './brain-move.js'; // 1.5.245 stock Qwen in place of Riker and Bobert, once
+import { catalogFileFor } from './llamacpp.js'; // Nov 16 2026: is Gemma 4 E4B here, for the hearing move
 
 
 // Where Ollama keeps its models on this PC: OLLAMA_MODELS if it's set, else Bob's own models folder if Ollama's files
@@ -161,6 +168,21 @@ export function loadConfig() {
     // (share.x) is dropped there too, once, at the same moment.
     shareDefaults(cfg, applied);
     try { mergeSettings(cfg, kept); } catch (e) { notes.push(`settings.json couldn't be applied (${e.message}); using the defaults`); }
+    // 1.5.245: stock Qwen is the default brain in place of Riker and Bobert. Once, and only where Qwen's file is here.
+    if (applied.includes('stock-qwen-brains')) {
+      try {
+        const { models, moved } = moveBobBrains(cfg);
+        if (moved.length) { saveSettings(cfg, { models }); notes.push(`Moved ${moved.map((m) => m.job).join(', ')} from Bob's own brain to stock Qwen3.6 35B-A3B, the new default (Settings, Brains switches it back)`); }
+      } catch (e) { notes.push(`The move to stock Qwen didn't go in (${e.message}); the brains stay as they were`); }
+    }
+    // Nov 16 2026 (the owner: "by default i want bob to only use the things that are native to him"): Hearing you on
+    // Ollama moves to Bob's own engine once. Ollama stays an opt-in (Settings, Engines, Use Ollama too).
+    if (applied.includes('native-hearing')) {
+      let gemma = false;
+      try { const f = catalogFileFor(cfg, 'gemma4-e4b'); gemma = Boolean(f?.gguf && f?.mmproj); } catch {}
+      const stt = nativeHearing(cfg, { gemma });
+      if (stt) { saveSettings(cfg, { stt }); notes.push(`Hearing you moved from Ollama to ${stt.provider === 'brainengine' ? 'my own engine (Gemma 4 E4B on the processor)' : stt.model ? 'whisper.cpp (Whisper)' : 'whisper.cpp; get Whisper base in Get models, Hearing you'}. Ollama is off unless you switch on "Use Ollama too" in Settings, Engines`); }
+    }
   }
   // Nov 14 2026 (the owner: "existing installs get converted"): Moondust, the old starting theme, becomes the Mercury
   // lamp once, on the first start after the update. Any other theme is left alone; Moondust can still be picked again.
@@ -234,6 +256,23 @@ export function onlyBrainEngine(cfg, { platform, arch, hand = {} } = {}) {
   return moved;
 }
 
+// What Hearing you becomes on the first start after Nov 16 2026: Ollama's hearing (the old default) moves to Bob's own
+// parts, unless Ollama was switched on. whisper.cpp first (the owner's pick), with a Whisper model already here; else
+// Gemma 4 E4B on Bob's engine when its files are here (so nobody who could hear goes deaf); else whisper.cpp, and
+// Get models offers Whisper base. Anything else (whisper.cpp, Bob's engine, an address set by hand) stays.
+// null: nothing moves. whisper/gemma: the files found here ({ model } / truthy), passed in by tests.
+export const WHISPER_FILES = ['ggml-base.en.bin', 'ggml-large-v3-turbo-q5_0.bin'];
+export function nativeHearing(cfg, { whisper, gemma, exists = fs.existsSync } = {}) {
+  const p = cfg.stt?.provider;
+  if (cfg.useOllama === true || cfg.engine === 'ollama') return null;
+  if (p !== 'ollama' && p !== undefined && p !== '') return null;
+  const dir = cfg.bobModelsDir || path.join(cfg.agentDir || '', 'models', 'bob');
+  const found = whisper !== undefined ? whisper : WHISPER_FILES.map((f) => path.join(dir, 'voice', f)).find((f) => exists(f) && !exists(f + '.part'));
+  if (found) return { provider: 'whispercpp', model: found };
+  if (gemma) return { provider: 'brainengine', model: 'gemma4-e4b' };
+  return { provider: 'whispercpp' };
+}
+
 export function findExe(configured, dir, names, platform = process.platform) {
   if (configured && fs.existsSync(configured)) return configured;
   // Linux and Mac programs have no .exe; on Linux one the distro installed (on the PATH) counts too.
@@ -265,7 +304,7 @@ export const VERSION = (() => {
 // Languages Bob's screens come in (public/i18n.js has the names and words). English is the default.
 export const LANGUAGES = ['en', 'fr', 'es'];
 export const cleanRemoved = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => typeof k === 'string' && /^[\w.:/-]{1,100}$/.test(k)))].slice(0, 500);
-export const SETTING_KEYS = ['moreTools', 'answerMidJob', 'stopWords', 'copyGuess', 'turboEveryday', 'lockBrainMemory', 'readingSpeed', 'readingFor', 'hotExperts', 'hotExpertsGB', 'hotExpertsCopy', 'preloadNext', 'speedLog', 'newCardTest', 'laptopMode', 'engineNotes', 'brainMemType', 'language', 'catalogRemoved', 'catalogAdded', 'catalogAddedGot', 'brainPlace', 'smartNotes', 'toolLearning', 'toolHelp', 'toolSets', 'toolRecord', 'thinkBubble', 'statusJokes', 'quickNotes', 'docTools', 'docView', 'sandboxCode', 'parts3d', 'model3d', 'planFirst', 'engine', 'models', 'painter', 'stt', 'llamacpp', 'autostart', 'setupDone', 'wantsAsked', 'gpuVramGB', 'maestro', 'look', 'cloudHelpers', 'tts', 'workshop', 'catName', 'oneBrain', 'ollamaKeepAlive', 'style', 'session', 'sessionBrains', 'sessionCtx', 'downloads', 'updates', 'housekeeping', 'personality', 'lookComments', 'lookChange', 'callMe', 'hands', 'scheduleTask', 'brainMode', 'allTools', 'quickOnCpu', 'chatWhileBusy', 'mootBeside', 'quarantine', 'resumeJobs', 'autoSession', 'gamingLock', 'sessionBy', 'pictureNoWait', 'readyWhileTyping', 'gamesFirst', 'pictureFit', 'webSearch', 'howtos', 'gamingCard', 'houseStyle', 'memoryRecall', 'projectList', 'defaultProject', 'saveDir', 'saveDirsUsed', 'activeModels', 'checkins', 'brainCtxOn', 'brainCtxStretch', 'brainCtx', 'tray', 'lookIcon', 'ownBar', 'chatHeads', 'netFiles', 'adventure', 'games', 'rentals', 'naughtyList', 'ownModels', 'catalogUpdates', 'computerLab', 'qwenPresets', 'labForgeStart', 'labConsole', 'labRecheck', 'labExtras', 'labPro', 'labEngine', 'selfWork', 'engineUpdates', 'netReview', 'editOwn', 'quickSeesJob', 'string', 'docMeaning', 'chatPresets', 'presetList', 'chatRedo', 'chatFiles', 'mathView', 'shortcuts', 'promptMenu', 'backup', 'lockSecrets', ...HARNESS_KEYS, 'jobHelps', 'textSize', 'readableFont', 'profilesOn', 'todayCard', 'todayPlace', 'focusTimer', 'receipts', 'updateTour', 'tourSeen', 'trayDot', 'talkOver', 'readDocs', 'netVoices', 'netVoiceMap', 'carryIn', 'phoneGlance', 'netOverlay', 'memorySources', 'memoryExpiry', 'memoryWhere', 'docFresh', 'docPlaces', 'notesFolders', 'weeklyDigest', 'talkWithBob', 'talkCloud', 'talkCloudVoice', 'stepThinking', 'labLessons', 'apuHoldbackGB'];
+export const SETTING_KEYS = ['hfGated', 'moreTools', 'answerMidJob', 'stopWords', 'copyGuess', 'turboEveryday', 'lockBrainMemory', 'smallStepFit', 'readingSpeed', 'readingFor', 'hotExperts', 'hotExpertsGB', 'hotExpertsCopy', 'turbo', 'turboMem', 'turboExperts', 'turboStandins', 'turboDriveStandins', 'turboKeepGuesses', 'turboSink', 'preloadNext', 'speedLog', 'newCardTest', 'laptopMode', 'engineNotes', 'brainMemType', 'engineTuning', 'language', 'catalogRemoved', 'catalogAdded', 'catalogAddedGot', 'brainPlace', 'smartNotes', 'toolLearning', 'toolHelp', 'toolSets', 'toolRecord', 'thinkBubble', 'statusJokes', 'patchesSteps', 'guppiNotes', 'quickNotes', 'docTools', 'docView', 'sandboxCode', 'parts3d', 'model3d', 'planFirst', 'engine', 'models', 'painter', 'stt', 'llamacpp', 'autostart', 'setupDone', 'wantsAsked', 'gpuVramGB', 'maestro', 'look', 'cloudHelpers', 'tts', 'workshop', 'catName', 'oneBrain', 'ollamaKeepAlive', 'style', 'session', 'sessionBrains', 'sessionCtx', 'downloads', 'updates', 'housekeeping', 'personality', 'lookComments', 'lookChange', 'callMe', 'hands', 'scheduleTask', 'brainMode', 'allTools', 'quickOnCpu', 'chatWhileBusy', 'mootBeside', 'quarantine', 'resumeJobs', 'autoSession', 'gamingLock', 'sessionBy', 'pictureNoWait', 'readyWhileTyping', 'gamesFirst', 'pictureFit', 'webSearch', 'howtos', 'gamingCard', 'houseStyle', 'memoryRecall', 'projectList', 'defaultProject', 'saveDir', 'saveDirsUsed', 'activeModels', 'checkins', 'brainCtxOn', 'brainCtxStretch', 'brainCtx', 'tray', 'lookIcon', 'ownBar', 'chatHeads', 'netFiles', 'adventure', 'games', 'rentals', 'naughtyList', 'quantPicker', 'ownModels', 'catalogUpdates', 'computerLab', 'qwenPresets', 'labForgeStart', 'labConsole', 'labRecheck', 'labExtras', 'labPro', 'labEngine', 'selfWork', 'engineUpdates', 'netReview', 'editOwn', 'quickSeesJob', 'string', 'docMeaning', 'chatPresets', 'presetList', 'chatRedo', 'chatFiles', 'mathView', 'shortcuts', 'promptMenu', 'backup', 'lockSecrets', ...HARNESS_KEYS, 'jobHelps', 'textSize', 'readableFont', 'profilesOn', 'todayCard', 'todayPlace', 'focusTimer', 'receipts', 'updateTour', 'tourSeen', 'trayDot', 'talkOver', 'readDocs', 'netVoices', 'netVoiceMap', 'carryIn', 'phoneGlance', 'netOverlay', 'memorySources', 'memoryExpiry', 'memoryWhere', 'docFresh', 'docPlaces', 'notesFolders', 'weeklyDigest', 'talkWithBob', 'talkCloud', 'talkCloudVoice', 'stepThinking', 'labLessons', 'searchBackup', 'privateWeb', 'traceLog', 'useOllama', 'soloEffort', 'factsFirst', 'readFirst', 'apuHoldbackGB'];
 const LOCKED_LLAMACPP = ['exe', 'preArgs'];
 
 function deepMerge(into, from) {
@@ -289,6 +328,7 @@ function clean(patch) {
   if ('brainMode' in out) out.brainMode = out.brainMode === 'always' ? 'always' : 'wake';
   if ('ollamaKeepAlive' in out) out.ollamaKeepAlive = /^\d+[smh]$|^-1$/.test(String(out.ollamaKeepAlive)) ? String(out.ollamaKeepAlive) : undefined;
   if ('oneBrain' in out) out.oneBrain = out.oneBrain === true;
+  if ('useOllama' in out) out.useOllama = out.useOllama === true; // Nov 16 2026: Ollama is opt-in (src/ollama-optin.js)
   if ('allTools' in out) out.allTools = out.allTools === true;
   if ('memoryRecall' in out) out.memoryRecall = out.memoryRecall === true; // 1.5.79, off unless switched on
   if ('resumeJobs' in out) out.resumeJobs = out.resumeJobs === true; // 1.5.16, off unless switched on
@@ -304,8 +344,13 @@ function clean(patch) {
   if ('netReview' in out) out.netReview = out.netReview === true; // #30, off unless switched on
   if ('lockSecrets' in out) out.lockSecrets = out.lockSecrets !== false; // 🔐 Locked secrets, ON unless switched off (src/secret-box.js)
   if ('webSearch' in out) out.webSearch = out.webSearch === true;
+  if ('traceLog' in out) out.traceLog = cleanTraceLog(out.traceLog); // Nov 16 Monitoring log: { on, maxMB }, off and 1 GB to start
+  if ('privateWeb' in out) out.privateWeb = cleanPrivateWeb(out.privateWeb); // Nov 16: { on, route, otherSources }, off and no route to start
+  if ('searchBackup' in out) out.searchBackup = cleanSearchBackup(out.searchBackup); // Nov 16: never a key (keys.json), off unless turned on
   if ('backup' in out) out.backup = cleanBackup(out.backup); // Back up and move: the automatic backup, off unless switched on
+  if ('quantPicker' in out) out.quantPicker = out.quantPicker === true; // Nov 19 2026 "Pick a quant level", off unless switched on
   if ('naughtyList' in out) out.naughtyList = out.naughtyList === true; // 1.5.132 "Show the naughty list", off unless switched on
+  if ('hfGated' in out) out.hfGated = out.hfGated === true; // Nov 22 2026 "Download brains that need a Hugging Face account", off unless switched on
   if ('catalogUpdates' in out) out.catalogUpdates = out.catalogUpdates === true; // 1.5.137 "Auto-update the brain list", off unless switched on
   if ('ownModels' in out) out.ownModels = cleanOwnModels(out.ownModels); // 1.5.135 brains of your own (GGUF files on this replicant matrix)
   if ('computerLab' in out) out.computerLab = out.computerLab !== false; // 1.5.172 "Show the Lab", on unless switched off (was off until 1.5.171)
@@ -322,8 +367,15 @@ function clean(patch) {
   if ('wantsAsked' in out) out.wantsAsked = out.wantsAsked === true; // the chat's one-time "Do you want me to" offer (wants.js)
   // List items 94-100, engine and speed extras (engine-extras.js), each off unless switched on
   for (const k of EXTRA_SWITCHES) if (k in out) out[k] = out[k] === true;
+  if ('engineTuning' in out) out.engineTuning = savedTuning(cleanTuning(out.engineTuning)); // Engine tuning, set by hand
   if ('brainMemType' in out) out.brainMemType = cleanMemType(out.brainMemType); // 100 memory type per brain; Standard when not set
   if ('readingSpeed' in out) out.readingSpeed = READING_PICKS.includes(out.readingSpeed) ? out.readingSpeed : 'normal'; // 101, Normal unless picked
+  if ('turboMem' in out && !['smallest', 'small', 'progressive', 'progressive2', 'progressive83', 'progressive84', 'progressive82'].includes(out.turboMem)) delete out.turboMem; // Turbo's chat memory
+  if ('turboExperts' in out && typeof out.turboExperts !== 'boolean') delete out.turboExperts;
+  if ('turboStandins' in out && typeof out.turboStandins !== 'boolean') delete out.turboStandins;
+  if ('turboDriveStandins' in out && typeof out.turboDriveStandins !== 'boolean') delete out.turboDriveStandins;
+  if ('turboKeepGuesses' in out && typeof out.turboKeepGuesses !== 'boolean') delete out.turboKeepGuesses; // Turbo: keep more guesses (0120)
+  if ('turboSink' in out && typeof out.turboSink !== 'boolean') delete out.turboSink; // Turbo: sharp start (0122)
   if ('hotExpertsGB' in out) out.hotExpertsGB = cleanHotGB(out.hotExpertsGB); // 104: null = a quarter of the card, at most 4 GB
   if ('hotExpertsCopy' in out) out.hotExpertsCopy = Object.fromEntries(Object.entries(out.hotExpertsCopy && typeof out.hotExpertsCopy === 'object' ? out.hotExpertsCopy : {}).filter(([k, v]) => typeof k === 'string' && k.length <= 300 && typeof v === 'boolean').slice(0, 200)); // Nov 17: per brain, from Calibrate's Use recommended
   if ('readingFor' in out) out.readingFor = cleanReadingFor(out.readingFor); // 101 per brain, from Calibrate's Use recommended
@@ -332,6 +384,8 @@ function clean(patch) {
   if ('quickSeesJob' in out) out.quickSeesJob = out.quickSeesJob === true; // "Quick brain sees the job", off by default (meanwhile.js)
   if ('jobHelps' in out) out.jobHelps = cleanJobHelps(out.jobHelps); // Settings, Jobs: eleven switches, all off by default (job-helps.js)
   if ('editOwn' in out) out.editOwn = out.editOwn === true; // "Edit his own messages", off by default (edit-own.js)
+  if ('guppiNotes' in out) out.guppiNotes = out.guppiNotes !== false; // Nov 23 guppi-notes.js, GUPPI's records in the chat, ON unless turned off (the owner asked for it; they only show while GUPPI drives, which is off unless picked)
+  if ('patchesSteps' in out) out.patchesSteps = out.patchesSteps !== false; // Nov 16 patches-steps.js, the cat tells the steps, ON unless turned off (the owner asked for it)
   if ('statusJokes' in out) out.statusJokes = out.statusJokes !== false; // 1.5.216 status-line.js, ON unless turned off (the owner asked for it)
   if ('thinkBubble' in out) out.thinkBubble = out.thinkBubble !== false; // 1.5.210 think-bubble.js, ON unless turned off (the owner asked for it)
   if ('chatRedo' in out) out.chatRedo = out.chatRedo !== false; // "Try again, Edit and Delete", ON unless turned off (owner's exception, redo.js)
@@ -362,6 +416,9 @@ function clean(patch) {
   if ('docView' in out) out.docView = out.docView === true; // "Documents in the side panel", off by default (files.js docPeek)
   if ('toolRecord' in out) out.toolRecord = out.toolRecord !== false; // tool-record.js: on unless turned off
   if ('toolSets' in out) out.toolSets = out.toolSets !== false; // tool-sets.js, tool wording for each brain family: on unless turned off
+  if ('soloEffort' in out) out.soloEffort = out.soloEffort === true; // solo-effort.js: Effort on one brain, off unless switched on
+  if ('factsFirst' in out) out.factsFirst = cleanFactsFirst(out.factsFirst); // facts-first.js: off unless changed
+  if ('readFirst' in out) out.readFirst = out.readFirst === true; // facts-first.js: read what you were given, off unless switched on
   if ('stepThinking' in out) out.stepThinking = out.stepThinking !== false; // step-thinking.js: think to plan and review, not on each step; on unless turned off
   if ('toolLearning' in out) out.toolLearning = out.toolLearning === true; // "Learn from tool errors", off by default (tool-learn.js)
   if ('chatPresets' in out) out.chatPresets = out.chatPresets === true; // "Assistant presets", off by default (presets.js)
@@ -374,7 +431,7 @@ function clean(patch) {
   if ('tourSeen' in out) out.tourSeen = typeof out.tourSeen === 'string' && /^\d+\.\d+\.\d+$/.test(out.tourSeen) ? out.tourSeen : '';
   if ('promptMenu' in out) out.promptMenu = out.promptMenu === true; // "Saved prompts with /", off by default (prompts.js)
   if ('sandboxCode' in out) out.sandboxCode = out.sandboxCode === true; // "Code sandbox", off by default (sandbox-code.js)
-  if ('moreTools' in out) out.moreTools = cleanMoreTools(out.moreTools); // 🧰 More tools, every switch off by default (more-tools.js)
+  if ('moreTools' in out) out.moreTools = cleanMoreTools(out.moreTools); // 🧰 More tools, every switch off by default except the calculator (more-tools.js DEFAULT_ON)
   if ('parts3d' in out) out.parts3d = out.parts3d === true; // "3D parts", off by default (parts3d.js)
   if ('model3d' in out) out.model3d = out.model3d === true; // "Pictures to 3D models", off by default (model3d.js)
   if ('tray' in out) out.tray = out.tray !== false; // 1.5.94 "Minimise to tray"; on unless switched off since 1.5.134 (the owner asked for it)
@@ -399,14 +456,14 @@ function clean(patch) {
   if ('adventure' in out) { const a = out.adventure || {}; const x = a.extras || {}; const extras = Object.fromEntries(['dice', 'sounds', 'voice', 'pictures', 'scenePics', 'portraits', 'music'].map((k) => [k, x[k] === true])); if (!extras.pictures) extras.scenePics = false; const r = a.rules || {}; const rules = Object.fromEntries(['map', 'coins', 'breath', 'secrets', 'riddles', 'badges'].map((k) => [k, r[k] === true])); out.adventure = { gm: a.gm === 'main' ? 'main' : 'biggest', players: a.players === 'gm' ? 'gm' : 'own', extras, rules, difficulty: ['easy', 'hard'].includes(a.difficulty) ? a.difficulty : 'normal' }; } // 1.5.206 table rules (all off) and difficulty (Normal) // 1.5.117 🎲 Adventure (defaults, nothing on); 1.5.204 table extras, all off unless ticked
   if ('hands' in out) out.hands = cleanHands(out.hands || {});
   if ('quarantine' in out) out.quarantine = { on: out.quarantine?.on === true };
-  if ('downloads' in out) { const d = out.downloads || {}; out.downloads = { concurrent: Number(d.concurrent) === 2 ? 2 : 1, resumeOnStart: d.resumeOnStart === true }; }
+  if ('downloads' in out) { const d = out.downloads || {}; out.downloads = { concurrent: Number(d.concurrent) === 2 ? 2 : 1, resumeOnStart: d.resumeOnStart === true, pieces: [0, 4, 8].includes(Number(d.pieces ?? 4)) ? Number(d.pieces ?? 4) : 4 }; }
   if ('session' in out) out.session = ['normal', 'art', 'coding', 'office', 'light'].includes(out.session) ? out.session : 'normal'; // 1.5.23: a saved 'deep' becomes Normal
   if ('sessionBrains' in out) {
     const sb = out.sessionBrains || {};
     out.sessionBrains = {};
     // '' takes a brain off that job (Nov 13: it was dropped, so the ✕ and the One brain setup never took Quick, Office or
-    // Deep thinking off). Gaming always has one.
-    for (const k of ['small', 'gaming', 'coding', 'office', 'deep']) if (typeof sb[k] === 'string' && (/^[\w.:/-]{1,100}$/.test(sb[k]) || (sb[k] === '' && k !== 'gaming'))) out.sessionBrains[k] = sb[k];
+    // Deep thinking off). Nov 16: Gaming too ('' = no brain while you play).
+    for (const k of ['small', 'gaming', 'coding', 'office', 'deep']) if (typeof sb[k] === 'string' && (/^[\w.:/-]{1,100}$/.test(sb[k]) || sb[k] === '')) out.sessionBrains[k] = sb[k];
     // 1.5.56: the owner's rule, kept here too: Gemma 4 E4B is never the Gaming brain, whatever asks for it.
     if (/e4b/i.test(out.sessionBrains.gaming || '')) delete out.sessionBrains.gaming;
   }
@@ -485,7 +542,7 @@ function cleanLlamacpp(lc) {
       ngld: Number.isInteger(d.ngld) && d.ngld >= 0 && d.ngld <= 999 ? d.ngld : 99
     };
   }
-  // 1.5.16x Turbo, per brain (from the Lab's Turbo page or Settings): on/off, the draft brain by its model name (never
+  // 1.5.16x MTP, per brain (from the Lab's MTP page or Settings): on/off, the draft brain by its model name (never
   // a path), or the brain's own built-in guesser, and how many words it guesses ahead. null removes a brain's row.
   if ('turbo' in out) {
     const t = {};
@@ -668,7 +725,9 @@ const kindOf = (v) => (v === null || v === undefined ? '' : Array.isArray(v) ? '
 // these it has had (defaultsSeen), so a pick made later is never dropped again. Add a line here with each new default.
 export const NEW_DEFAULTS = [
   { id: 'tesseract-icon', keys: ['lookIcon'] }, // 1.5.228: Bob's icon is the tesseract (the pixel look only if switched on again)
-  { id: 'scut-400', keys: ['share.scutMbps', 'share.scutMbpsChosen'] } // Nov 14, the owner: SCUT's cap is 400 Mbit/s by default, never 100
+  { id: 'scut-400', keys: ['share.scutMbps', 'share.scutMbpsChosen'] }, // Nov 14, the owner: SCUT's cap is 400 Mbit/s by default, never 100
+  { id: 'stock-qwen-brains', keys: [], moves: 'models' }, // 1.5.245: nothing dropped; jobs on Riker or Bobert move to stock Qwen once (brain-move.js, below)
+  { id: 'native-hearing', keys: [], moves: 'stt' } // Nov 16 2026: Hearing you on Ollama moves to Bob's own engine once (nativeHearing, below)
 ];
 // A key is a top-level setting, or a.b for one inside a group (e.g. share.scutMbps).
 const dropKey = (kept, k) => { const [g, sub] = k.split('.'); if (sub === undefined) delete kept[g]; else if (kept[g] && typeof kept[g] === 'object' && !Array.isArray(kept[g])) delete kept[g][sub]; };

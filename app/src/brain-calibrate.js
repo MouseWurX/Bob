@@ -10,8 +10,8 @@ import fs from 'node:fs';
 //   speedRows, speed }].
 // Nov 16 (the owner: "an automatic calibration for performance, as well as configurable, manual switches"): after the
 // placement tries, the best placement is timed again with each Reading speed (Normal, Faster, Fastest) and, for a
-// brain with its own guesser, with Turbo. Each speed try reads one long prompt (about 8,000 tokens: reading speed and
-// time to the first word) and writes one short answer (writing speed, and for Turbo how many guesses were kept).
+// brain with its own guesser, with MTP. Each speed try reads one long prompt (about 8,000 tokens: reading speed and
+// time to the first word) and writes one short answer (writing speed, and for MTP how many guesses were kept).
 // Then, with Brain Engine on llama.cpp b12359 or newer, the hot-expert profiles: the brain reads the fixed mix of each
 // kind of work (src/hot-experts-mix.js) with the expert trace on, the picks are counted, and one profile per kind is
 // saved; then one more try times the cache filled from the mixed profile against Normal.
@@ -20,13 +20,15 @@ import path from 'node:path';
 import { labDir, slugOf } from './lab.js';
 import { startServer } from './lab-test.js';
 import { ggufInfo } from './gguf.js';
-import { draftNumArgs, TURBO_EVERYDAY_MAX, READING_STEPS } from './engine-extras.js';
+import { draftNumArgs, TURBO_EVERYDAY_MAX, READING_STEPS, mtpArgs } from './engine-extras.js';
 import { BRAIN_ENGINE_PIN } from './engines.js';
 import { HOT_KINDS, mixFor, addMass, saveProfile, profileStamp, rankingFile, hotCacheMB, parseCacheLog, RANKING_ENV } from './hot-experts.js';
 import { saveSettings } from './config.js';
 import { sharedGpuMB, SPILL_MB } from './card-busy.js';
 import { gaming } from './sessions.js';
 import { readJson, writeJson, makeRoom, runJob, pageLog, chatOnce } from './lab-jobs.js';
+import { append as measuredAdd, rowFromTry } from './measured-db.js';
+import { pcNow } from './guppi-profile.js';
 
 export const calibrateDir = (cfg) => path.join(labDir(cfg), 'calibrate');
 export const CAL_CTX = 32768; // the chat memory brains usually load with, so the card is as full as in real use
@@ -54,7 +56,7 @@ export function calBest(rows) {
   return { mode: 'auto', tps: auto.tps, autoTps: auto.tps, why: hand ? `Auto was as fast as anything set by hand (about ${auto.tps} words a second; the best by hand was ${hand.tps}).` : `Auto ran at about ${auto.tps} words a second. Nothing set by hand started.` };
 }
 
-// ---- Speed options (Reading speed, Turbo), timed on the best placement ----
+// ---- Speed options (Reading speed, MTP), timed on the best placement ----
 // One fixed long prompt: the same paragraph many times over (about 8,000 tokens with Qwen's words), then a short ask.
 const CAL_PARA = 'A bicycle gear system moves the chain between sprockets of different sizes. A small front ring with a large rear sprocket makes pedalling light for climbing hills, while a large front ring with a small rear sprocket makes each turn of the pedals carry the bike further on flat roads. The derailleurs push the chain sideways when the rider shifts, and the chain climbs onto the next sprocket as the pedals turn. ';
 export const CAL_LONG = CAL_PARA.repeat(90) + '\n\nIn one sentence, what does the text above explain?';
@@ -63,7 +65,8 @@ export const CAL_LONG = CAL_PARA.repeat(90) + '\n\nIn one sentence, what does th
 // results.md: step 2048 with a 4 GB cache that copies missed experts to the card wrote 14 to 28% faster than Normal and
 // read 1.9 times as fast; either one alone did much less). cacheMB > 0 adds each step with the cache, the copy kind
 // (--moe-cache-cpu-share 0), which beat working missed experts out on the processor at every size tried.
-export function calSpeedTries({ mtp = 0, cacheMB = 0 } = {}) {
+export function calSpeedTries({ mtp = 0, cacheMB = 0, guesser = null } = {}) {
+  const g = guesser || (mtp > 0 ? ['--spec-type', 'draft-mtp'] : []); // Nov 22: or the mtp- file beside the brain
   const r = (pick, n, label) => ({ id: `read-${pick}`, reading: pick, extra: n ? ['-b', String(n), '-ub', String(n)] : [], label });
   const out = [r('normal', 0, 'Reading speed Normal (512 at a time)'), r('faster', READING_STEPS.faster, 'Reading speed Faster (2,048 at a time)'), r('fastest', READING_STEPS.fastest, 'Reading speed Fastest (4,096 at a time)')];
   if (cacheMB > 0) {
@@ -73,13 +76,13 @@ export function calSpeedTries({ mtp = 0, cacheMB = 0 } = {}) {
     const sizes = [cacheMB]; for (let mb = cacheMB - 1024; mb >= 2048; mb -= 1024) sizes.push(mb);
     for (const t of out.slice(0, 3)) out.push({ ...t, id: `${t.id}-hot`, cache: true, sizes, extra: [...t.extra, ...hotCopyArgs(cacheMB)], base: t.extra, label: `${t.label}, with ${gb} GB of hot experts on the card` });
   }
-  if (mtp > 0) out.push({ id: 'turbo', turbo: true, extra: ['--spec-type', 'draft-mtp', ...draftNumArgs(0, TURBO_EVERYDAY_MAX)], label: 'Turbo: the brain\'s own guesser' });
+  if (g.length) out.push({ id: 'turbo', turbo: true, extra: [...g, ...draftNumArgs(0, TURBO_EVERYDAY_MAX)], label: 'MTP: the brain\'s own guesser' });
   return out;
 }
 const hotCopyArgs = (mb) => ['--moe-cache-mib', String(mb), '--moe-cache-cpu-share', '0', '-lv', '4'];
 // The recommendation, over every pair that ran (writing within 10% of Normal's): the fastest writer, and among those
 // writing within 3% of it, the fastest reader (the rule set before the Nov 17 calibration run). When that isn't a
-// pair with the cache, the old reading rule decides: the fastest reader if it reads over 10% faster. Turbo when it writes
+// pair with the cache, the old reading rule decides: the fastest reader if it reads over 10% faster. MTP when it writes
 // more than 5% faster than Normal. -> { reading, cache, turbo, why } or null when Normal didn't run.
 export function calSpeedBest(rows) {
   const ok = rows.filter((r) => !r.failed && r.tps > 0);
@@ -98,7 +101,7 @@ export function calSpeedBest(rows) {
   const cache = top.cache === true;
   const what = `Reading speed ${name}${cache ? ' with hot experts' : ''}`;
   const readWhy = top === base ? `Reading speed Normal: bigger pieces didn't read the long prompt more than 10% faster without slowing writing (${base.readTps} tokens a second)${pool.some((r) => r.cache) ? ', and hot experts didn\'t write faster' : ''}.` : cache ? `${what}: wrote ${top.tps} words a second against ${base.tps} on Normal, and read the long prompt at ${top.readTps} tokens a second against ${base.readTps} (first word ${top.firstWordS} s against ${base.firstWordS} s).` : `Reading speed ${name}: read the long prompt at ${top.readTps} tokens a second against ${base.readTps} on Normal (first word ${top.firstWordS} s against ${base.firstWordS} s), writing ${top.tps} against ${base.tps}.`;
-  const turboWhy = !t ? '' : turbo ? ` Turbo on: ${t.tps} words a second against ${base.tps}${t.accepted != null ? `, ${t.accepted}% of its guesses kept` : ''}.` : ` Turbo off: ${t.tps} words a second against ${base.tps}, not enough to be worth it.`;
+  const turboWhy = !t ? '' : turbo ? ` MTP on: ${t.tps} words a second against ${base.tps}${t.accepted != null ? `, ${t.accepted}% of its guesses kept` : ''}.` : ` MTP off: ${t.tps} words a second against ${base.tps}, not enough to be worth it.`;
   return { reading: top.reading, cache, ...(cache && top.cacheMB ? { cacheMB: top.cacheMB } : {}), turbo, why: readWhy + turboWhy };
 }
 
@@ -174,7 +177,7 @@ export async function startCalibrate(lab, brains = [], { unload = false } = {}) 
   const log = pageLog(lab.cfg, 'calibrate');
   const exe = lab.tools().server.path;
   const fx = { serve: (o) => startServer({ exe, log, ...o }), chat: chatOnce, trace: traceOnce, sharedMB: () => sharedGpuMB(), ...lab.stepFns };
-  const plans = list.map((b) => { const r = lab.brain.engine.resolve(b.model); const info = ggufInfo(r.gguf); const layers = info?.shape?.layers || lab.brain.engine.placeInfo(b.model).layers; return { ...b, name: b.name || b.model, gguf: r.gguf, layers, tries: calTries(layers), speedTries: calSpeedTries({ mtp: info?.mtp || 0, cacheMB: (lab.brain.engine.buildNo?.() || 0) >= 12359 ? hotCacheMB(lab.cfg) : 0 }), hot: (lab.brain.engine.buildNo?.() || 0) >= 12359 }; });
+  const plans = list.map((b) => { const r = lab.brain.engine.resolve(b.model); const info = ggufInfo(r.gguf); const layers = info?.shape?.layers || lab.brain.engine.placeInfo(b.model).layers; return { ...b, name: b.name || b.model, gguf: r.gguf, layers, tries: calTries(layers), speedTries: calSpeedTries({ mtp: info?.mtp || 0, guesser: mtpArgs(r.gguf), cacheMB: (lab.brain.engine.buildNo?.() || 0) >= 12359 ? hotCacheMB(lab.cfg) : 0 }), hot: (lab.brain.engine.buildNo?.() || 0) >= 12359 }; });
   const steps = plans.flatMap((p, i) => [...p.tries, ...p.speedTries, ...(p.hot ? HOT_STEPS : [])].map((t) => [`${i}:${t.id}`, plans.length > 1 ? `${p.name}: ${t.label}` : t.label]));
   const total = steps.length;
   return runJob(lab, { kind: 'calibrate', name: plans.length === 1 ? `Calibrate ${plans[0].name}` : `Calibrate ${plans.length} brains`, from: plans[0].model, fromName: plans[0].name, steps }, async (r, { set, signal, progress }) => {
@@ -230,7 +233,7 @@ export async function startCalibrate(lab, brains = [], { unload = false } = {}) 
             const long = await fx.chat(srv.url, [{ role: 'user', content: CAL_LONG }], { maxTokens: 24, signal });
             const short = await fx.chat(srv.url, msg, { maxTokens: 200, signal });
             const dn = Number(short.timings?.draft_n) || 0, da = Number(short.timings?.draft_n_accepted) || 0;
-            row = { ...row, readTps: round1(Number(long.timings?.prompt_per_second) || 0), firstWordS: long.timings?.prompt_ms ? round1(long.timings.prompt_ms / 1000) : null, tps: round1(Number(short.timings?.predicted_per_second) || 0), ...(t.turbo && dn ? { accepted: Math.round((100 * da) / dn) } : {}) };
+            row = { ...row, readN: Number(long.timings?.prompt_n) || null, readTps: round1(Number(long.timings?.prompt_per_second) || 0), firstWordS: long.timings?.prompt_ms ? round1(long.timings.prompt_ms / 1000) : null, tps: round1(Number(short.timings?.predicted_per_second) || 0), ...(t.turbo && dn ? { accepted: Math.round((100 * da) / dn) } : {}) };
             if (!(row.tps > 0)) row.failed = 'It answered, but gave no speed.';
             const shared1 = Number.isFinite(shared0) ? await readShared() : null;
             if (Number.isFinite(shared1)) {
@@ -253,6 +256,9 @@ export async function startCalibrate(lab, brains = [], { unload = false } = {}) 
         }
         if (head.steppedDown) row.steppedDown = head.steppedDown;
         speedRows.push(row);
+        // Nov 27: each timed speed option goes into GUPPI's test-results database (not the guesser's: his speeds are
+        // without one)
+        if (!row.failed && !t.turbo) { try { let bytes = 0; try { bytes = fs.statSync(p.gguf).size; } catch {} const be = Number(lab.brain.engine.beNo?.() || 0) || null; measuredAdd(lab.cfg, rowFromTry({ at: lab.now(), source: 'brain-calibrate', gguf: p.gguf, fileBytes: bytes, pc: pcNow(lab.cfg, { beNo: be || 0, ramBytes: lab.brain.engine.totalRam ? lab.brain.engine.totalRam() : undefined }), be, extra: [...(t.extra || []), ...(place || [])], ctx: CAL_CTX, promptN: row.readN, result: { readTps: row.readTps, writeTps: row.tps, firstWordS: row.firstWordS } })); } catch {} }
         set(id, row.failed ? 'failed' : 'done');
         progress((100 * ++done) / total);
       }
@@ -337,7 +343,7 @@ export function useCalibrated(lab, model, { job } = {}) {
   const cur = lab.cfg.brainPlace?.[model] || {};
   const set = rec.best.mode === 'hand' ? { mode: 'hand', cpuMoe: rec.best.cpuMoe } : { ...cur, mode: 'auto' };
   saveSettings(lab.cfg, { brainPlace: { ...(lab.cfg.brainPlace || {}), [model]: set } });
-  // Nov 16: the speed options too, for this brain only. Turbo only goes on (a Turbo set by hand is never switched off).
+  // Nov 16: the speed options too, for this brain only. MTP only goes on (an MTP set by hand is never switched off).
   if ((rec.hot?.on || rec.speed?.cache) && lab.cfg.hotExperts !== true) saveSettings(lab.cfg, { hotExperts: true });
   // Nov 17: the pair grid's cache is the copy kind; remembered per brain (a big brain may still do better without copying)
   // a pick that only fitted with a smaller cache sets Room for hot experts to that size (it's one setting for every brain)

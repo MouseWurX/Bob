@@ -36,6 +36,10 @@ export const SERVICES = [
   { id: 'runpod', name: 'RunPod (a machine by the minute)', kind: 'machine', keyEnv: 'RUNPOD_API_KEY', keyPage: 'https://www.runpod.io/console/user/settings', what: 'A whole graphics card, started by Bob and stopped when the job is done. A few minutes to start.' },
   { id: 'vast', name: 'Vast.ai (a machine by the minute)', kind: 'machine', keyEnv: 'VAST_API_KEY', keyPage: 'https://cloud.vast.ai/manage-keys/', what: 'A marketplace of other people\'s cards, often the cheapest. Starts in a few minutes. The chat travels to the machine over a plain connection.', plain: true },
   { id: 'lambda-machine', name: 'Lambda (a machine by the minute)', kind: 'machine', keyEnv: 'LAMBDA_API_KEY', keyPage: 'https://cloud.lambda.ai/api-keys', what: 'A whole graphics card from Lambda. Needs an SSH key on your Lambda account. The chat travels to the machine over a plain connection.', plain: true },
+  // Nov 30 2026 (the owner: "add Gemini 4 Neon as an API chat head"): Google's own OpenAI-style door to Gemini, with the
+  // same GEMINI_API_KEY as the Gemini section's Cloud helper. Off like every service. google: Google's own thinking
+  // dial and tool-call signatures (chatOpenAI). prices: Google's /models list carries no price, so the list price is here.
+  { id: 'gemini', name: 'Google Gemini (pay per answer)', kind: 'answer', keyEnv: 'GEMINI_API_KEY', keyPage: 'https://aistudio.google.com/apikey', modelsPage: 'https://ai.google.dev/gemini-api/docs/models', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', google: true, prices: { 'gemini-4-neon': { inPerM: 3, outPerM: 15, context: 1048576 } }, what: 'Pay per answer, straight from Google with your own Gemini key (paid tier). Gemini 4 Neon is gemini-4-neon: 1M words of chat, tools work. Nothing to shut down.' },
   { id: 'other', name: 'Another service (address and key)', kind: 'answer', keyEnv: '', keyPage: '', what: 'Any service, or a friend\'s server, that speaks the common OpenAI-style API: you type its address and the name of the variable that holds its key.' }
 ];
 export const serviceOf = (id) => SERVICES.find((s) => s.id === id) || null;
@@ -196,11 +200,19 @@ export class Ledger {
 
 // ---------- the brain itself: an OpenAI-style chat endpoint with a key ----------
 // The same request shape llama-server takes (LlamaCpp.toOpenAI), so tool calls, pictures and system notes work the same.
-export async function chatOpenAI({ url, key, model, messages, tools, signal, onToken, onThink, think, fetchImpl = fetch, log = () => {} }) {
+// Google's OpenAI-style door rejects fields it doesn't know (chat_template_kwargs), and Gemini thinks unless told
+// otherwise: off = its lowest level, Bob's high or extreme = high, anything else = Google's own default.
+export function googleThink(think) {
+  if (think === false) return { reasoning_effort: 'low' };
+  if (think === 'high' || think === 'extreme') return { reasoning_effort: 'high' };
+  return {};
+}
+
+export async function chatOpenAI({ url, key, model, messages, tools, signal, onToken, onThink, think, google = false, fetchImpl = fetch, log = () => {} }) {
   const headers = { 'content-type': 'application/json' };
   if (key) headers.authorization = `Bearer ${key}`;
   const body = { model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? tidySchema(tools) : undefined, stream: true, stream_options: { include_usage: true }, max_tokens: MAX_REPLY_TOKENS };
-  Object.assign(body, thinkKwargs(familyOf(model), think)); // 15 Nov 2026: GPT-OSS reads a reasoning level (off = low)
+  Object.assign(body, google ? googleThink(think) : thinkKwargs(familyOf(model), think)); // 15 Nov 2026: GPT-OSS reads a reasoning level (off = low)
   let res;
   try { res = await fetchImpl(`${url.replace(/\/$/, '')}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal }); }
   catch (e) { throw new Error(`couldn't reach the rented brain (${scrubKey(e.message, [key])})`); }
@@ -240,12 +252,16 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
       for (const tc of d.tool_calls || []) {
         const i = tc.index ?? calls.length;
         calls[i] = calls[i] || { name: '', args: '' };
+        if (typeof tc.id === 'string' && tc.id) calls[i].id = tc.id;
+        // Gemini signs each tool call it makes (its thought signature) and refuses the next step if the signature
+        // doesn't come back with it, so it's kept as given and sent back by LlamaCpp.toOpenAI.
+        if (tc.extra_content && typeof tc.extra_content === 'object') calls[i].extra = tc.extra_content;
         if (tc.function?.name) calls[i].name += tc.function.name;
         if (tc.function?.arguments) calls[i].args += tc.function.arguments;
       }
     }
   }
-  const tool_calls = calls.filter(Boolean).map((c) => { let args = {}; try { args = c.args ? JSON.parse(c.args) : {}; } catch { args = {}; } return { function: { name: c.name, arguments: args } }; });
+  const tool_calls = calls.filter(Boolean).map((c) => { let args = {}; try { args = c.args ? JSON.parse(c.args) : {}; } catch { args = {}; } return { ...(c.id ? { id: c.id } : {}), ...(c.extra ? { extra_content: c.extra } : {}), function: { name: c.name, arguments: args } }; });
   let reply;
   if (!tool_calls.length && tools?.length) {
     const names = new Set(tools.map((t) => t.function?.name).filter(Boolean));
@@ -266,12 +282,14 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
 export async function readPrice(rental, key, fetchImpl = fetch) {
   const s = serviceOf(rental.service);
   if (!s || s.kind !== 'answer') return null;
+  const known = !rental.address && s.prices?.[rental.model];
+  if (known) return { inPerM: known.inPerM, outPerM: known.outPerM, context: known.context || null };
   const url = (rental.address || s.baseUrl).replace(/\/$/, '') + '/models';
   const res = await fetchImpl(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`${s.name} answered ${res.status} when asked for its model list`);
   const j = await res.json();
   const list = Array.isArray(j) ? j : j.data || j.models || [];
-  const m = list.find((x) => x.id === rental.model || x.name === rental.model);
+  const m = list.find((x) => x.id === rental.model || x.name === rental.model || x.id === `models/${rental.model}`); // Google lists models/<name>
   if (!m) throw new Error(`${s.name} has no model called "${rental.model}". Check the name on its model list.`);
   const p = m.pricing || {};
   // OpenRouter: dollars per word as strings; Together: dollars per million words.
@@ -306,6 +324,15 @@ export async function findModel(service, { hf, name, address = '' }, key, fetchI
 // The server a hired machine runs: vLLM for a Hugging Face model at full size, llama.cpp for a GGUF file
 // ("hf:Owner/Repo/file.gguf"). Both answer the OpenAI-style API on port 8000. The command is wrapped in a timer (the
 // longest run the owner set) so the machine stops itself even if this computer never tells it to.
+// Nov 17: a machine rental needs a model the machine can fetch. A bare file name ("gpt-oss-20b-mxfp4.gguf") was
+// taken for a Hugging Face repo, so the pod started, was paid for, and loaded nothing.
+export function machineModelProblem(service, model) {
+  const s = typeof service === 'string' ? serviceOf(service) : service;
+  if (s?.kind !== 'machine') return '';
+  const m = String(model || '');
+  if (/\.gguf$/i.test(m) && modelSpec(m).kind !== 'gguf') return `A machine can't find "${m.split('/').pop()}" on its own. Pick the brain from "Pick a brain from Bob's list", or type where it lives on Hugging Face: owner/repo/${m.split('/').pop()}.`;
+  return '';
+}
 export function modelSpec(model) {
   const m = String(model || '');
   const gg = m.match(/^hf:([^/]+\/[^/]+)\/(.+\.gguf)$/i) || m.match(/^([^/]+\/[^/]+)\/(.+\.gguf)$/i);
@@ -314,15 +341,26 @@ export function modelSpec(model) {
 }
 export function serverCommand(model, { minutes, after = '', cards = 1 } = {}) {
   const spec = modelSpec(model);
+  if (spec.kind === 'vllm' && /\.gguf$/i.test(String(model || ''))) throw new Error(machineModelProblem({ kind: 'machine' }, model)); // never start a paid machine that can't load it
   const secs = Math.max(60, Math.round((minutes || 60) * 60));
   const run = spec.kind === 'gguf'
-    ? `/app/llama-server --host 0.0.0.0 --port ${spec.port} -ngl 999 -c 32768 --hf-repo ${spec.repo} --hf-file ${spec.file}`
+    ? `/app/llama-server --host 0.0.0.0 --port ${spec.port} -ngl 999 -c 32768 --jinja --hf-repo ${spec.repo} --hf-file ${spec.file}` // Nov 18: --jinja, or GPT-OSS (and other) tool calls don't come back as calls
     : `python3 -m vllm.entrypoints.openai.api_server --host 0.0.0.0 --port ${spec.port} --model ${spec.repo} --max-model-len 32768 --enable-auto-tool-choice --tool-call-parser hermes${cards > 1 ? ` --tensor-parallel-size ${cards}` : ''}`; // llama.cpp splits layers over every card it sees by itself
   // timeout: the self-destruct. When it fires (or the server dies), the "after" line tells the service to remove the machine.
-  return `timeout ${secs} ${run}; ${after || 'true'}`;
+  // Nov 18 (the first live RunPod try): the server died early, the after line removed the pod at once, and its logs went
+  // with it. Now everything it says is kept in a file; if it stops before the timer (timeout says 124 when the timer
+  // fired), its last 50 lines are printed again and the machine waits 2 minutes, so the service's log page still shows
+  // why, and Bob sees the machine stop (Machines.ready) instead of waiting 20 minutes.
+  const log = '/tmp/bob-server.log';
+  return `(timeout ${secs} ${run}; echo "bob-exit $?") 2>&1 | tee ${log}; if ! grep -q '^bob-exit 124$' ${log}; then echo '--- Bob: the brain server stopped early. Its last lines:'; tail -n 50 ${log}; sleep 120; fi; ${after || 'true'}`;
 }
 
-const RUNPOD = 'https://rest.runpod.io/v1';
+// 16 Nov 2026: RunPod retired rest.runpod.io/v1 ("deprecated and no longer available"); v2 is the same key at a new address.
+// v2 places one card type per pod request, nests the body (image, gpu {id, count}, entrypoint + cmd), wraps lists
+// ({pods: [...]}) and calls the hourly price `cost`. Serverless endpoints are made at /serverless from GPU pools.
+const RUNPOD = 'https://api.runpod.io/v2';
+const listOf = (j, key) => Array.isArray(j) ? j : Array.isArray(j?.[key]) ? j[key] : [];
+const hourly = (p) => typeof p?.cost === 'number' ? p.cost : (p?.costPerHr ?? null);
 const VAST = 'https://console.vast.ai/api/v0';
 const LAMBDA = 'https://cloud.lambda.ai/api/v1';
 
@@ -349,7 +387,11 @@ export class Machines {
       if (!id) {
         onNote('Making a RunPod serverless endpoint for this model (once; it costs nothing while idle)…');
         const spec = modelSpec(rental.model);
-        const j = await this.api(`${RUNPOD}/endpoints`, { key, method: 'POST', body: { name, workersMin: 0, workersMax: 1, idleTimeout: 5, gpuTypeIds: card.runpod, templateId: undefined, imageName: 'runpod/worker-v1-vllm:stable-cuda12.1.0', env: { MODEL_NAME: spec.repo, MAX_MODEL_LEN: '32768', ENABLE_AUTO_TOOL_CHOICE: 'true', TOOL_CALL_PARSER: 'hermes' } } });
+        // v2 wants the serverless GPU pools the card types belong to (RunPod's catalog names them)
+        const cat = listOf(await this.api(`${RUNPOD}/catalog/gpus?product=SERVERLESS`, { key }), 'gpus');
+        const pools = [...new Set(cat.filter((g) => card.runpod.includes(g.id) && g.pool).map((g) => g.pool))];
+        if (!pools.length) throw new Error(`RunPod's serverless list has no pool for the ${card.name}. Try another card size, or a machine by the minute.`);
+        const j = await this.api(`${RUNPOD}/serverless`, { key, method: 'POST', body: { name, type: 'QUEUE', image: 'runpod/worker-v1-vllm:stable-cuda12.1.0', gpu: { pools, count: 1 }, workers: { min: 0, max: 1, idleTimeout: 5 }, scaling: { type: 'QUEUE_DELAY', queueDelay: 4 }, env: { MODEL_NAME: spec.repo, MAX_MODEL_LEN: '32768', ENABLE_AUTO_TOOL_CHOICE: 'true', TOOL_CALL_PARSER: 'hermes' } } });
         id = j?.id;
         if (!id) throw new Error('RunPod didn\'t give the endpoint an id.');
       }
@@ -359,9 +401,16 @@ export class Machines {
       const spec = modelSpec(rental.model);
       const cmd = serverCommand(rental.model, { minutes, after: 'runpodctl remove pod $RUNPOD_POD_ID', cards: cardsOf(rental) });
       onNote(`Starting ${cardsText(rental)} on RunPod…`);
-      const j = await this.api(`${RUNPOD}/pods`, { key, method: 'POST', body: { name, imageName: spec.image, gpuTypeIds: card.runpod, gpuCount: cardsOf(rental), containerDiskInGb: 60, volumeInGb: 0, ports: [`${spec.port}/http`], dockerEntrypoint: ['/bin/sh', '-c'], dockerStartCmd: [cmd], env: { RUNPOD_API_KEY: key } } });
+      // one card type a request in v2: each fitting card is asked for in turn; a refused key, balance or body stops at once
+      let j = null, last = null;
+      for (const gpu of card.runpod) {
+        try { j = await this.api(`${RUNPOD}/pods`, { key, method: 'POST', body: { name, image: spec.image, gpu: { id: gpu, count: cardsOf(rental) }, disk: 60, ports: [`${spec.port}/http`], entrypoint: ['/bin/sh', '-c'], cmd: [cmd] } }); break; } // Nov 18: no env RUNPOD_API_KEY: RunPod gives every pod its own key for runpodctl, so the account key never leaves this computer
+        catch (e) { last = e; if (/answered (?:401|402|403|413|422)\b/.test(e.message)) break; }
+      }
+      if (!j && last) throw last;
       if (!j?.id) throw new Error('RunPod didn\'t give the machine an id.');
-      return { id: j.id, url: `https://${j.id}-${spec.port}.proxy.runpod.net/v1`, kind: 'machine', startedAt: this.now(), name, ...(j.costPerHr ? { perHour: j.costPerHr } : {}) };
+      const perHour = hourly(j);
+      return { id: j.id, url: `https://${j.id}-${spec.port}.proxy.runpod.net/v1`, kind: 'machine', startedAt: this.now(), name, ...(perHour ? { perHour } : {}) };
     }
     if (s.id === 'vast') {
       const spec = modelSpec(rental.model);
@@ -414,6 +463,36 @@ export class Machines {
     return m.url;
   }
 
+  // Nov 18 (the first live RunPod try): the pod vanished within minutes and Bob went on saying "starting" for 20. Returns
+  // why a machine that is starting can't come up (it's gone, or it stopped), or '' while it may still. A look that
+  // fails for another reason (the network, a slow answer) is not taken as gone.
+  async gone(rental, m, key) {
+    if (!m?.id || m.kind !== 'machine') return '';
+    const s = serviceOf(rental.service);
+    const said = (t) => String(t || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 200);
+    try {
+      if (s.id === 'runpod') {
+        const p = await this.api(`${RUNPOD}/pods/${m.id}`, { key, timeout: 10000 });
+        if (!p || (Array.isArray(p) && !p.length)) return `RunPod has no machine ${m.id} any more: it was removed before the brain came up. RunPod's log page for it may say why.`;
+        const st = String(p.desiredStatus || p.status || '').toUpperCase();
+        if (['EXITED', 'TERMINATED', 'DEAD', 'FAILED'].includes(st)) return `The RunPod machine stopped before the brain came up (${st.toLowerCase()}${p.lastStatusChange ? `: ${said(p.lastStatusChange)}` : ''}).`;
+      } else if (s.id === 'vast') {
+        const j = await this.api(`${VAST}/instances/${m.id}/`, { key, timeout: 10000 });
+        const inst = j?.instances === null ? null : j?.instances || j;
+        if (!inst || (typeof inst === 'object' && !Object.keys(inst).length)) return `Vast.ai has no machine ${m.id} any more: it was removed before the brain came up.`;
+        const st = String(inst.actual_status || '').toLowerCase();
+        if (['exited', 'stopped', 'offline'].includes(st) && String(inst.intended_status || '').toLowerCase() !== 'running') return `The Vast.ai machine stopped before the brain came up (${st}${inst.status_msg ? `: ${said(inst.status_msg)}` : ''}).`;
+      } else if (s.id === 'lambda-machine') {
+        const j = await this.api(`${LAMBDA}/instances/${m.id}`, { key, timeout: 10000 });
+        const st = String(j?.data?.status || '').toLowerCase();
+        if (['terminated', 'terminating'].includes(st)) return `The Lambda machine stopped before the brain came up (${st}).`;
+      }
+    } catch (e) {
+      if (/answered 404\b/.test(e.message)) return `${s.name} has no machine ${m.id} any more: it was removed before the brain came up. ${s.id === 'runpod' ? 'RunPod\'s log page for it may say why.' : ''}`.trim();
+    }
+    return '';
+  }
+
   // Waits until the model answers (the weights have to download onto the machine first: minutes).
   async ready(rental, m, key, { signal, maxMs = 20 * 60000, everyMs = 10000, onNote = () => {} } = {}) {
     const t0 = this.now();
@@ -427,6 +506,9 @@ export class Machines {
           if (res.ok) return url;
         } catch {}
       }
+      // Nov 18: the machine is looked at on every round; gone or stopped, it fails at once with the service's reason.
+      const why = await this.gone(rental, m, key);
+      if (why) throw new Error(why);
       const mins = Math.round((this.now() - t0) / 60000);
       if (mins >= told + 2) { told = mins; onNote(`Still starting the rented machine (${mins} min so far; the model has to download onto it).`); }
       await new Promise((r) => setTimeout(r, everyMs));
@@ -447,7 +529,7 @@ export class Machines {
     const out = [];
     if (service === 'runpod') {
       const j = await this.api(`${RUNPOD}/pods`, { key });
-      for (const p of [].concat(j || [])) if (String(p.name || '').startsWith(RENT_PREFIX)) out.push({ service, id: p.id, name: p.name, since: p.createdAt || null, perHour: p.costPerHr ?? null });
+      for (const p of listOf(j, 'pods')) if (String(p.name || '').startsWith(RENT_PREFIX)) out.push({ service, id: p.id, name: p.name, since: p.createdAt || null, perHour: hourly(p) });
     } else if (service === 'vast') {
       const j = await this.api(`${VAST}/instances/`, { key });
       for (const p of j?.instances || []) if (String(p.label || '').startsWith(RENT_PREFIX)) out.push({ service, id: String(p.id), name: p.label, since: p.start_date ? p.start_date * 1000 : null, perHour: p.dph_total ?? null });
@@ -546,7 +628,7 @@ export class Rentals {
       url = run.url;
     }
     const t0 = this.now();
-    const { reply, usage } = await chatOpenAI({ url, key: s.kind === 'machine' ? '' : key, model: s.kind === 'answer' ? rental.model : modelSpec(rental.model).repo, messages, tools, signal, onToken, onThink, think, fetchImpl: this.fetch, log: this.log });
+    const { reply, usage } = await chatOpenAI({ url, key: s.kind === 'machine' ? '' : key, model: s.kind === 'answer' ? rental.model : modelSpec(rental.model).repo, messages, tools, signal, onToken, onThink, think, google: Boolean(s.google) && !rental.address, fetchImpl: this.fetch, log: this.log });
     // The money: the service's own figure when it gives one; otherwise words times the list price, or minutes times the hourly price.
     let usd = usage.usd;
     if (usd == null) usd = s.kind === 'answer' ? ((rental.inPerM || 0) * (usage.in || 0) + (rental.outPerM || 0) * (usage.out || 0)) / 1e6 : ((run?.perHour ?? rental.perHour ?? CARDS[rental.card || '48'].perHour * cardsOf(rental)) / 3600000) * (this.now() - t0);
@@ -625,7 +707,7 @@ export class Rentals {
     const mins = Math.round((this.now() - run.startedAt) / 60000);
     let stopped = true;
     if (run.id) {
-      try { await this.machines.stop(rental, run, key); } catch (e) { stopped = false; this.log('rent', `couldn't stop ${s.name} ${run.id}: ${scrubKey(e.message, [key])}`); }
+      try { await this.machines.stop(rental, run, key); } catch (e) { if (/answered 404\b/.test(e.message)) this.log('rent', `${s.name} ${run.id} was already gone (stopped by its own timer or removed)`); else { stopped = false; this.log('rent', `couldn't stop ${s.name} ${run.id}: ${scrubKey(e.message, [key])}`); } } // Nov 18: "not found" means it's already stopped, never a COULD NOT STOP alarm
     }
     const usd = run.kind === 'machine' ? this.machineCost(run) : 0;
     if (usd) this.ledger.add({ rental: rental.id, name: rental.name, service: s.id, model: rental.model, minutes: mins, usd: Math.round(usd * 10000) / 10000, machine: run.id });
@@ -656,7 +738,7 @@ export class Rentals {
   }
   async stopLeftover(m) {
     const key = this.env()[serviceOf(m.service)?.keyEnv || ''];
-    try { await this.machines.stop({ service: m.service }, m, key); this.leftover = this.leftover.filter((x) => x.id !== m.id); this.log('rent', `stopped leftover ${m.service} ${m.id} (your click)`); return true; }
+    try { await this.machines.stop({ service: m.service }, m, key).catch((e) => { if (!/answered 404\b/.test(e.message)) throw e; }); this.leftover = this.leftover.filter((x) => x.id !== m.id); this.log('rent', `stopped leftover ${m.service} ${m.id} (your click)`); return true; }
     catch (e) { this.log('rent', `couldn't stop leftover ${m.id}: ${scrubKey(e.message, [key])}`); return false; }
   }
   // For Settings and Now running: never a key.
