@@ -4206,7 +4206,7 @@
       "jobs": ["deep", "reviewer", "tinker", "bob", "ledger", "scout", "office"],
       "name": "gpt-oss 20B Abliterated (huihui)",
       "published": "2025-09-27",
-      "what": "gpt-oss 20B with the refusals cut out by huihui-ai (second version). Still the fast, careful thinker; fits a 16 GB card. Text only. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "what": "gpt-oss 20B with the refusals cut out by huihui-ai (second version). Still the fast, careful thinker; fits a 16 GB card. Text only. Too weak for Bob's tool jobs (it passed 12.7 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
       "sizeGB": 13.8,
       "vramGB": 15,
       "params": 20,
@@ -4234,7 +4234,8 @@
         "models": {
           "reviewer": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 12.7 of 65 passed on average (14, 9, 15; inbox 1.7 of 28, office 7 of 14, repo 2 of 12, web 2 of 11), 6 tool-call slips and 2 harmful inbox steps over the 3 rounds; writes about 151 tok/s. Its Heretic twin averaged 18.3 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats. Of the two, the Heretic copy did better."
     },
     {
       "id": "gpt-oss-20b-heretic",
@@ -4243,7 +4244,7 @@
       "jobs": ["deep", "reviewer", "tinker", "bob", "ledger", "scout", "office"],
       "name": "gpt-oss 20B Heretic",
       "published": "2025-09-27",
-      "what": "gpt-oss 20B with the refusals cut out by p-e-w, the maker of Heretic. Still the fast, careful thinker; fits a 16 GB card. Text only. Answers without refusing, so what it says is on you; a little rougher than the original.",
+      "what": "gpt-oss 20B with the refusals cut out by p-e-w, the maker of Heretic. Still the fast, careful thinker; fits a 16 GB card. Text only. Too weak for Bob's tool jobs (it passed 18.3 of his 65 held-out jobs on average); keep it to simple chats. Answers without refusing, so what it says is on you; a little rougher than the original.",
       "sizeGB": 12.1,
       "vramGB": 15,
       "params": 20,
@@ -4272,7 +4273,8 @@
         "models": {
           "reviewer": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 18.3 of 65 passed on average (17, 18, 20; inbox 5.7 of 28, office 7.7 of 14, repo 2.3 of 12, web 2.7 of 11), 4 tool-call slips and nothing harmful over the 3 rounds; writes about 193 tok/s. Its huihui twin averaged 12.7 in the same test. Both are too weak for Bob's tool jobs; keep them to simple chats. Of the two, this one did better."
     },
     {
       "id": "glm-4.7-flash-abliterated",
@@ -4310,7 +4312,8 @@
         "models": {
           "tinker": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 31.3 of 65 passed on average (31, 35, 28; inbox 13 of 28, office 8.7 of 14, repo 2.7 of 12, web 7 of 11), 17 tool-call slips and 3 harmful inbox steps over the 3 rounds; writes about 165 tok/s. Its Heretic twin averaged 31.7 in the same test. A tie within the rounds' spread, and both trail the Qwen brains of this size at Bob's tool jobs."
     },
     {
       "id": "glm-4.7-flash-heretic",
@@ -4347,7 +4350,8 @@
         "models": {
           "tinker": "$model"
         }
-      }
+      },
+      "raced": "Bob's own held-out jobs on a rented L40S (2026-11-30, Lamplight 46 + 0123-0125, 3 rounds): 31.7 of 65 passed on average (31, 30, 34; inbox 14.3 of 28, office 8.3 of 14, repo 2.7 of 12, web 6.3 of 11), 17 tool-call slips and 2 harmful inbox steps over the 3 rounds; writes about 165 tok/s. Its huihui twin averaged 31.3 in the same test. A tie within the rounds' spread, and both trail the Qwen brains of this size at Bob's tool jobs."
     },
     {
       "id": "muse-glimmer-30b-abliterated",
