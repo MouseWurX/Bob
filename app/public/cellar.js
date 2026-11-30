@@ -35,6 +35,7 @@ import { shareBrainsHtml, mountShareBrains } from './share-brains.js';
 import { mountNetFiles } from './net-files.js'; // Nov 14 Bob-Net: Files and brains
 import { mountPrivateWeb, privateWebHtml } from './private-web.js'; // Nov 16 Settings, Connections: Private web
 import { mountTraceLog, traceLogHtml } from './trace-log.js'; // Nov 16 Settings, This replicant matrix: Monitoring log
+import { mountGuppiCal } from './guppi-cal.js'; // Nov 26 Settings, Engine tuning: GUPPI calibrates this PC
 import { mountSearchBackup, searchBackupHtml } from './search-backup.js'; // Nov 16 Settings, Connections: Search API keys
 import { findTheme, DEFAULT_THEME } from './themes.js';
 import { tip, noteOrTip, stripTags, keep } from './tips.js';
@@ -698,6 +699,7 @@ export function createCellar({ popOut = null } = {}) {
     mountShareBrains(dlg.querySelector('.share-box')); // Bob-Net: My other Bobs and What they share
     mountNetFiles(dlg.querySelector('.net-files-box')); // Nov 14 Bob-Net: Files and brains
     mountPrivateWeb(dlg.querySelector('.private-web-box')); // Nov 16 Settings, Connections: Private web
+    mountGuppiCal(dlg.querySelector('.guppi-cal-box')); // Nov 26 GUPPI calibrates this PC (only while the Conductor is picked)
     mountTraceLog(dlg.querySelector('.trace-log-box')); // Nov 16 Settings, This replicant matrix: Monitoring log
     mountSearchBackup(dlg.querySelector('.search-backup-box')); // Nov 16 Settings, Connections: Search API keys
     readyLine(); // 1.5.117: "Bob 1.5.117 is ready · Restart Bob now" on the updates line when a new Bob waits
@@ -1542,6 +1544,8 @@ export function createCellar({ popOut = null } = {}) {
       if (el.dataset.set === 'smartNotes') { const r = await api('/api/settings', { smartNotes: el.checked }); settings.smartNotes = r.smartNotes; el.checked = r.smartNotes; flash(el, r.smartNotes ? 'On. Bob notes what\'s worth keeping and says 📝 Noted.' : 'Off. Bob only notes what you ask him to.'); return; }
       if (el.dataset.set === 'toolRecord') { const r = await api('/api/settings', { toolRecord: el.checked }); settings.toolRecord = r.toolRecord; el.checked = r.toolRecord; return; }
       if (el.dataset.set === 'toolSets') { const r = await api('/api/settings', { toolSets: el.checked }); settings.toolSets = r.toolSets; el.checked = r.toolSets; return; }
+      if (el.dataset.set === 'factsFirst') { const r = await api('/api/settings', { factsFirst: el.value }); settings.factsFirst = r.factsFirst; el.value = r.factsFirst; flash(el, { high: 'Magnus and Maximus check facts against sources first.', all: 'Every level checks facts against sources first.', off: 'Off. Bob answers facts as before.' }[r.factsFirst]); return; }
+      if (el.dataset.set === 'readFirst') { const r = await api('/api/settings', { readFirst: el.checked }); settings.readFirst = r.readFirst; el.checked = r.readFirst === true; return; }
       if (el.dataset.set === 'soloEffort') { const r = await api('/api/settings', { soloEffort: el.checked }); settings.soloEffort = r.soloEffort; el.checked = r.soloEffort; window.dispatchEvent(new CustomEvent('bob-solo-effort', { detail: r.soloEffort })); return; }
       if (el.dataset.set === 'stepThinking') { const r = await api('/api/settings', { stepThinking: el.checked }); settings.stepThinking = r.stepThinking; el.checked = r.stepThinking; return; }
       if (el.dataset.set === 'toolHelp') { const r = await api('/api/settings', { toolHelp: el.checked }); settings.toolHelp = r.toolHelp; el.checked = r.toolHelp; return; }

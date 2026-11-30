@@ -9,6 +9,7 @@
 // automatic for that kind. Everything removed goes to the Recycle Bin (recycle.js). Pinned chats, pictures
 // and topics are never touched. Every action goes in the logbook. By default only Bob's own folders are touched;
 // folders the user adds (extraFolders) are offered too, always "ask first", never tidied by himself.
+import { gapOn } from './tool-gaps.js'; // Nov 30 gap fixes, each off by default
 import { readText, writeText, appendText, vaultOn, hasKey } from './vault.js'; // 🔒 Lock my chats and memory
 import fs from 'node:fs';
 import path from 'node:path';
@@ -703,7 +704,8 @@ export function forgetTopicTool(brain) {
     },
     async run({ topic, mode }) {
       const t = hk().topics.find(topic);
-      if (!t) return `There's no topic like "${topic}". Topics so far: ${list() || 'none yet (Bob files chats under topics when housekeeping is on, or from the Topics page)'}.`;
+      // Nov 30 gap fix (tool-gaps.js, "Let Bob forget one memory"): "forget the topic about X" often means a memory line.
+      if (!t) return `There's no topic like "${topic}", so nothing was forgotten. Topics so far: ${list() || 'none yet (Bob files chats under topics when housekeeping is on, or from the Topics page)'}.${gapOn(brain.cfg, 'forgetMemory') ? ` If ${brain.cfg.userName || 'the user'} meant something you remembered about it, call remember with action forget and those words.` : ''}`;
       if (t.pinned) return `"${t.name}" is pinned, so it stays. The user can unpin it on the Topics page first.`;
       const r = hk().forget(t.id, { mode: mode === 'all' ? 'all' : 'note' });
       return `Forgot "${t.name}": ${r.messages} message${r.messages === 1 ? '' : 's'}${r.keptNote ? '; the topic note stays' : ', its note and memory lines'}. The old chats are in the Recycle Bin.`;

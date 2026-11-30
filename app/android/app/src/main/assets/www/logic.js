@@ -80,6 +80,12 @@
   // The phone brain's instructions: Bob's shared persona, what the phone can't do and his memory file. They stay the
   // same from reply to reply, so the phone brain reads them once; the time goes with each message instead (phone.js).
   // (`now` and `recap` are still accepted, for a brain that can't keep the chat.)
+  // 🖥 Desktop layout: panels that need the whole window (games, maps, hands-free) still take it all.
+  const DESK_FULL = new Set(['journey', 'adventure', 'games', 'handsfree', 'lock-screen']);
+  const deskFull = (id) => DESK_FULL.has(String(id || ''));
+  // Enter sends in the desktop layout, unless Shift (a new line), a menu key, or a word still being made (an IME).
+  const deskEnterSends = (e, desk) => Boolean(desk && e && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing);
+
   function phoneSystem({ persona, user, cat, now, memory = '', recap = [], bigBob = '', tools = false, online = false, hands = '' }) {
     const who = (user || '').trim() || 'the user';
     const bigger = bigBob ? ` and that ${bigBob} on their network can do it: the app shows a button to send it there` : ' and that a bigger Bob on their network could do it';
@@ -347,5 +353,5 @@
     return `${m} min`;
   }
 
-  globalThis.BobLogic = { fadeTurns, fadeWords, netAddress, bigJob, BIG_JOBS, pickAnswerer, canDo, phoneSystem, markdown, esc, chatTitle, size, fits, phoneBackup, phoneRestore, wakeWord, talkOver, shortSay, selfEcho, voiceFor, readPieces, lowData, glanceWords, carryMsgs, shareWords };
+  globalThis.BobLogic = { fadeTurns, fadeWords, netAddress, bigJob, BIG_JOBS, pickAnswerer, canDo, phoneSystem, markdown, esc, chatTitle, size, fits, phoneBackup, phoneRestore, wakeWord, talkOver, shortSay, selfEcho, voiceFor, readPieces, lowData, glanceWords, carryMsgs, shareWords, deskFull, deskEnterSends };
 })();
