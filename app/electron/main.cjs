@@ -83,6 +83,14 @@ function homeFile() {
   try { fs.accessSync(exeDir, fs.constants.W_OK); if (!MAC) return here; } catch {}
   return path.join(app.getPath('appData'), 'Bob', 'home.json');
 }
+// Nov 30 2026 "Light window" (off unless switched on; electron/light-window.cjs): sound inside Bob's main program
+// instead of Chromium's audio helper. Chromium decides at start-up, so the setting is read here, before the window.
+const lightWin = require('./light-window.cjs');
+try {
+  const early = lightWin.earlyConfigPath({ home: readHomeFrom(homeFiles()).home || {}, nearby: findNearbyHome(), oldDefault: lightWin.oldDefaultHome() });
+  if (lightWin.lightWindowOn(early)) app.commandLine.appendSwitch('disable-features', 'AudioServiceOutOfProcess');
+} catch {}
+
 function writeHome(home) {
   const f = homeFile();
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -315,6 +323,7 @@ async function up(port) {
 }
 
 let win = null;
+let pageRest = null; // "Light window" (electron/light-window.cjs)
 
 // ---------- 1.5.94 the tray and Bob's icon ----------
 // "Minimise to tray" (on unless turned off since 1.5.134; off by default before): a tray icon (Windows: by the clock; Mac: the menu bar; Linux: the
@@ -423,7 +432,7 @@ function refreshWindowBits() {
   } catch (e) { console.error('Bob: tray or icon', e.message); }
 }
 globalThis.bobWindow = {
-  apply: (s) => { winState = { ...winState, ...s }; refreshWindowBits(); },
+  apply: (s) => { winState = { ...winState, ...s }; refreshWindowBits(); if (s?.lightWindow === true && win && !win.isDestroyed() && !win.isVisible()) pageRest?.hidden(); },
   // 1.5.228: the page's top-bar colours for the window buttons (Windows and Linux; a Mac's traffic lights keep theirs).
   bar: (b) => {
     const c = windowBar.cleanColours(b);
@@ -456,6 +465,7 @@ function tuckAway(e) {
   if (e) e.preventDefault();
   win.hide();
   trayHint();
+  pageRest?.hidden(); // "Light window": the page rests after 2 minutes in the tray
   return true;
 }
 let watchWin = null; // the Lab's fNRI viewer window (public/watch.html), one at a time
@@ -630,6 +640,9 @@ async function start() {
   win.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'notifications'].includes(perm) && wc.getURL().startsWith(base)));
   contextMenu(win, base);
   win.loadURL(base + '/');
+  pageRest = lightWin.makePageRest({ win, base, after: Number(process.env.BOB_REST_AFTER_MS) || undefined, on: () => winState.lightWindow === true, log: (t) => console.log(`Bob: ${t}`) });
+  win.on('show', () => pageRest?.shown());
+  if (STARTED_HIDDEN) pageRest.hidden();
   // 1.5.94: with "Minimise to tray" on, the X and the minimise button tuck him into the tray instead.
   win.on('close', (e) => { tuckAway(e); });
   if (!MAC) win.on('minimize', () => { tuckAway(); });
