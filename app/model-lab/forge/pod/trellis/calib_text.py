@@ -127,6 +127,22 @@ def main():
             hc_ids = set(ids[a.test_every - 3::a.test_every]) - out_ids if a.test_every > 3 else set()
             heal_docs = [d for d in docs if d[0] in hc_ids]; docs = [d for d in docs if d[0] not in hc_ids]
             open(a.heal_check_out, "w", encoding="utf-8").write("\n\n".join(t for _, t, _ in heal_docs))
+    # Nov 30: the calibration reads the chats in order and stops at --tokens, so they're dealt out round-robin: one chat
+    # from each job in turn, the jobs themselves alternating kinds (Blender, Unreal, web, mail, office, repo). A short
+    # read then still sees every kind of work, not the first job's chats (canary 4 read 4 of 103 chats, all from 2 jobs)
+    kind = lambda j: (str(j).split("-")[1] if str(j).startswith("calib-") else str(j).split("-")[0])
+    by_job = {}
+    for d in docs: by_job.setdefault(d[0], []).append(d)
+    by_kind = {}
+    for j in sorted(by_job): by_kind.setdefault(kind(j), []).append(j)
+    job_order, lanes = [], [list(v) for _, v in sorted(by_kind.items())]
+    while any(lanes):
+        for ln in lanes:
+            if ln: job_order.append(ln.pop(0))
+    queues = [list(by_job[j]) for j in job_order]; docs = []
+    while any(queues):
+        for q in queues:
+            if q: docs.append(q.pop(0))
     plain = open(a.plain, encoding="utf-8").read()
     pids = tok(plain, add_special_tokens=False)["input_ids"]
 

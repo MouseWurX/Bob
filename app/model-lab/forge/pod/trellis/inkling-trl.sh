@@ -24,11 +24,14 @@ set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/ink-results}; W=${W:-/workspace/ink}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-thinkingmachines/Inkling-2-Mini}
-if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}; N_WEB=${N_WEB:-2}; DEV_SETS=${DEV_SETS-"repo"}
-else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-120}; N_UNREAL=${N_UNREAL:-60}; N_WEB=${N_WEB:-40}; DEV_SETS=${DEV_SETS-"mail office repo"}; fi
+if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-32}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|6"}; STOCK=${STOCK:-0}; N_BLENDER=${N_BLENDER:-6}; N_UNREAL=${N_UNREAL:-3}; N_WEB=${N_WEB:-2}; DEV_SETS=${DEV_SETS-"repo"}; DEV_N=${DEV_N:-2}; PICK=${PICK:-0}; PICK_SETS=${PICK_SETS:-"repo blender"}
+else CHUNKS=${CHUNKS:-512}; export KLD_CHUNKS=${KLD_CHUNKS:-64}; LAYERS=${LAYERS:-"[0-9]+"}; STOCK=${STOCK:-1}; N_BLENDER=${N_BLENDER:-24}; N_UNREAL=${N_UNREAL:-12}; N_WEB=${N_WEB:-12}; DEV_SETS=${DEV_SETS-"mail office repo"}; DEV_N=${DEV_N:-8}; PICK=${PICK:-1}; PICK_SETS=${PICK_SETS:-"mail office repo web blender unreal"}; fi
 # the owner, 30 Nov ("Go all"): far more and wider tool work in the calibration (fresh Blender, Unreal and web requests,
-# and the mail, office and repo tuning sets; the held-out sets stay for scoring and picking the files after)
-CALIB=${CALIB:-1}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
+# and the mail, office and repo tuning sets; the held-out sets stay for scoring and picking the files after). Counts:
+# canary 4 measured 191 s a job (9 jobs, 1 at a time at 128K on one L40S), so 72 jobs is about 3.8 h (a projection);
+# each job gives about 11 chats of about 3.7K tokens and the chats are dealt out round-robin, so 72 jobs fill the
+# tool half of the Hessian text with every kind of work
+CALIB=${CALIB:-1}; UNREAL=${UNREAL:-stub}; PICK_FRAME=${PICK_FRAME:-0}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL=${HEAL:-1}; HEAL_CHUNKS=${HEAL_CHUNKS:-$CHUNKS}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 # Hessian chunks of 512 tokens (try 2: 2048 ran out of card memory in the backward pass); the KLD reads 2048
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # less memory lost to fragments
 CTX=${CTX:-512}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}; EXPERT_GB=${EXPERT_GB:-0}
@@ -173,7 +176,7 @@ if [ "$CALIB" = 1 ]; then
   fi
   if [ ! -s "$OUT/calib.txt" ]; then
     CUDA_VISIBLE_DEVICES=0 GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
-      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" PARALLEL=3 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+      N_BLENDER="$N_BLENDER" N_UNREAL="$N_UNREAL" N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL="$UNREAL" PARALLEL=3 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
     grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
     grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
   else say "calibration text kept from the last run: $(cat "$OUT/calib.json" | tr -d '\n ' | head -c 300)"; fi
@@ -269,4 +272,13 @@ for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   say "$N: The capital of France is$A"
 done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
+if [ "$PICK" = 1 ]; then  # the owner, 30 Nov ("Go all"): pick the file on Bob's held-out jobs, not on drift alone
+  step "pick the file: Bob's held-out jobs on every candidate (mail, office, repo, web, Blender, Unreal on the $UNREAL editor)"
+  [ -f "$W/lab-bob/app/model-lab/calib-ideas.mjs" ] || fail "pick: the Lab harness is made by the calibration step (CALIB=1)"
+  PR=""; for nf in "${ROWS[@]}"; do case ${nf%%=*} in FRAME) [ "$PICK_FRAME" = 1 ] && PR="$PR $nf";; STOCK-*) ;; *) PR="$PR $nf";; esac; done
+  ROWS="${PR# }" LAB="$W/lab-bob/app/model-lab" SERVER="$B/llama-server" BPY="$W/bpy/bin/python" OUT="$OUT/pick" PACK="$OUT/pick.tgz" \
+    SETS="$PICK_SETS" UNREAL="$UNREAL" bash "$TP/pick/pick-jobs.sh" > "$OUT/pick.log" 2>&1
+  grep "^pick" "$OUT/pick.log" | while read -r l; do say "$l"; done
+  grep -q "^PICK DONE" "$OUT/pick.log" && grep -E "^\*\*Pick|^\| " "$OUT/pick/pick.md" | tee -a "$S" || fail pick
+fi
 step done; say "INK DONE (files in $KEEP)"

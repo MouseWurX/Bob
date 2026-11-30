@@ -17,12 +17,12 @@
 # Env: GGUF (the brain), TOKENIZER (its Hugging Face folder), PLAIN (plain text), TOKENS, TOOL_SHARE (0.5), OUT, W,
 #      SERVER (llama-server), NODE (a Node 22 bin folder, optional), BPY (a Python with bpy, else installed),
 #      BLENDER_ROUTE (mcp | pyplus | tools), UNREAL (stub | real), UNREAL_ROUTE (python | steps), N_BLENDER (40), N_UNREAL (20), N_WEB (0: fresh look-it-up requests with made-up pages),
-#      DEV_SETS (e.g. "mail office repo": the tuning sets, never the held-out ones), OFFICE (1: LibreOffice for the office set), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
+#      DEV_N (jobs per tuning set, 0 = all), DEV_SETS (e.g. "mail office repo": the tuning sets, never the held-out ones), OFFICE (1: LibreOffice for the office set), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run).
 # Writes $OUT/calib.txt, $OUT/calib-test.txt (every 5th job's chats, kept out: the tool-work KLD text), $OUT/calib.json, $OUT/calib-ideas.log, $OUT/calib-jobs-blender.log and calib-jobs-unreal.log; picks up where it stopped.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); TP=$(dirname "$HERE")
 : "${GGUF:?}" "${TOKENIZER:?}" "${PLAIN:?}" "${TOKENS:?}" "${OUT:?}" "${W:?}"
-TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; N_WEB=${N_WEB:-0}; DEV_SETS=${DEV_SETS:-}; OFFICE=${OFFICE:-1}; PARALLEL=${PARALLEL:-4}; SLOT_CTX=${SLOT_CTX:-131072}
+TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; N_WEB=${N_WEB:-0}; DEV_SETS=${DEV_SETS:-}; DEV_N=${DEV_N:-0}; OFFICE=${OFFICE:-1}; PARALLEL=${PARALLEL:-4}; SLOT_CTX=${SLOT_CTX:-131072}
 MOCK=${MOCK:-0}; PORT=${PORT:-8093}
 # mcp (default): Blender as Bob ships it, his own Python through the Connected apps hand (the owner, 28 Nov: "Python may be
 # the way to go"; Bob's own Blender tools stay off); tools: Bob's Blender tools
@@ -92,7 +92,9 @@ for d in $DEV_SETS; do
   case $d in
     mail) mk="mail-jobs.mjs --catalog";; office) mk="office-jobs.mjs";; repo) mk="repo-jobs.mjs";; *) die "DEV_SETS: $d is not mail, office or repo";;
   esac
-  [ -s "$I/calib-$d.jsonl" ] || ( cd "$LAB" && node $mk --out "$I/calib-$d.jsonl" ) > "$OUT/calib-$d-make.log" 2>&1 || die "$d jobs (calib-$d-make.log)"
+  # DEV_N: that many jobs, spread evenly over the set (0 = all)
+  [ -s "$I/calib-$d.jsonl" ] || { ( cd "$LAB" && node $mk --out "$I/calib-$d.jsonl" ) > "$OUT/calib-$d-make.log" 2>&1 &&
+    python3 -c 'import sys; p, n = sys.argv[1], int(sys.argv[2]); r = [l for l in open(p) if l.strip()]; r = [r[int(i * len(r) / n)] for i in range(n)] if 0 < n < len(r) else r; open(p, "w").writelines(r)' "$I/calib-$d.jsonl" "$DEV_N"; } || die "$d jobs (calib-$d-make.log)"
   grep -q '"held":true' "$I/calib-$d.jsonl" && die "$d: a held-out job is in the calibration set"
   say "$d (tuning set): $(wc -l < "$I/calib-$d.jsonl") jobs"
 done
