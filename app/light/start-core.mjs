@@ -6,9 +6,9 @@
 // The talk is one JSON object per line. Lines Bob's brain prints itself pass through untouched; ours start with
 // "\u0001bob " so they can never be confused with a log line. The window program answers on stdin: {"id":n,"value":...}.
 //
-// What isn't lent stays missing, and the brain already copes, exactly as it does for `npm run server`:
-// the Browser hand (bobBrowser), Private web's route (bobRoute), picture thumbnails (bobImage, FFmpeg/plain
-// files instead), the global Ask shortcut (bobGlobalAsk) and Launch at start-up (bobLoginItem).
+// Lent here: bobShell, bobPick, bobQuit, bobShow, bobWindow, bobHome (the first-run question and Move Bob's things,
+// electron/home-setup.cjs), bobRoute (src/route-fetch.js), bobGlobalAsk and bobLoginItem. Still missing, and the
+// brain copes as it does for `npm run server`: picture thumbnails (bobImage: FFmpeg or plain files instead).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,19 +46,32 @@ export function findNearbyHome(exeDir, { exists = fs.existsSync, isDir = (d) => 
   return {};
 }
 
-// Where Bob's things are. Bob Light never asks the first-run question: a home has to exist already (opened once
-// with Bob.exe, or BOB_AGENT_DIR set). Returns { agentDir, config, source } or { problem }.
+// Where Bob's things are, the same way Bob.exe finds them (electron/main.cjs setUpHome). Returns one of:
+//   { agentDir, config, source, home }   found
+//   { ask: true, home }                  a fresh computer: ask where (electron/home-setup.cjs askForHome)
+//   { move: true, home, file }           a move of Bob's things is waiting (electron/home-setup.cjs finishMove)
+//   { problem }                          home.json can't be read: stop, never guess
 export function findHome({ exeDir, env = process.env, platform = process.platform, exists = fs.existsSync, read, defaultHome } = {}) {
   const files = [path.join(exeDir, 'home.json'), path.join(appDataDir(env, platform), 'Bob', 'home.json')];
   const r = readHomeFrom(files, { exists, ...(read ? { read } : {}) });
   if (r.bad) return { problem: badHomeLine(r) };
   let home = r.home;
   if (!home.agentDir) home = { ...findNearbyHome(exeDir, { exists, isDir: () => true }), ...home };
-  if (home.moveTo) return { problem: 'A move of my things is waiting. Open me once with Bob.exe to finish it, then Bob Light works again.' };
+  if (home.agentDir && home.moveTo) return { move: true, home, file: r.file || '' };
   let agentDir = home.agentDir || env.BOB_AGENT_DIR || '';
   if (!agentDir && defaultHome && exists(path.join(defaultHome, 'inn'))) agentDir = defaultHome;
-  if (!agentDir) return { problem: 'I don\'t know where my things are yet. Open me once with Bob.exe, pick my home folder there, and Bob Light can use it after that.' };
-  return { agentDir, config: home.config || path.join(agentDir, 'config.json'), source: home.source || '' };
+  if (!agentDir) return { ask: true, home };
+  return { agentDir, config: home.config || path.join(agentDir, 'config.json'), source: home.source || '', home };
+}
+
+// The questions electron/home-setup.cjs asks, shown by the window program.
+export function bridgeUi(bridge) {
+  return {
+    message: async ({ type = 'info', title = 'Bob', message = '', detail = '', buttons = ['OK'] } = {}) => Number(await bridge.ask({ do: 'message', kind: String(type), title: String(title), message: String(message), detail: String(detail), buttons: buttons.slice(0, 2).map(String) })) || 0,
+    pickFolder: async ({ title = '' } = {}) => String(await bridge.ask({ do: 'pick', folder: true, title: String(title), filters: [] }) || ''),
+    busy: (html) => { bridge.tell({ do: 'busy', html: String(html) }); return () => bridge.tell({ do: 'busy-done' }); },
+    error: (text) => bridge.ask({ do: 'message', kind: 'error', title: 'Bob', message: String(text), detail: '', buttons: ['OK'] })
+  };
 }
 
 // The helpers the brain borrows from Bob's window, sent to the window program. `write` is where the lines go.
@@ -87,6 +100,14 @@ export function makeBridge({ write = (s) => process.stdout.write(s), exit = (c) 
     },
     bobPick: async ({ title = '', filters, folder = false } = {}) => String(await ask({ do: 'pick', title: String(title), folder: Boolean(folder), filters: !folder && Array.isArray(filters) ? filters : [] }) || ''),
     bobQuit: quit,
+    // Settings, Quiet hours and shortcut: the window program takes the key and opens the ask box (public/ask.html).
+    bobGlobalAsk: (g, port) => {
+      const key = g && g.on === true && typeof g.key === 'string' ? g.key.slice(0, 60) : '';
+      tell({ do: 'ask-key', key, port: Number(port) || 7777 });
+      return { ok: true, key };
+    },
+    // Launch at start-up (src/autostart.js reads it at once, so the window program's answer is kept here).
+    bobLoginItem: { on: false, get() { return this.on; }, set(on) { this.on = Boolean(on); tell({ do: 'login', on: this.on }); } },
     bobShow: () => tell({ do: 'show' }),
     bobWindow: {
       apply: (s) => tell({ do: 'window', tray: Boolean(s?.tray) }),
@@ -100,12 +121,35 @@ export function makeBridge({ write = (s) => process.stdout.write(s), exit = (c) 
 async function main() {
   const exeDir = process.env.BOB_APP_DIR || root;
   const { defaultHome } = await import(pathToFileURL(path.join(root, 'src', 'platform.js')).href);
-  const found = findHome({ exeDir, defaultHome: defaultHome() });
+  const homeSetup = require('./electron/home-setup.cjs');
   const bridge = makeBridge();
-  if (found.problem) { bridge.tell({ do: 'problem', text: found.problem }); setTimeout(() => process.exit(2), 300); return; }
-  fs.mkdirSync(found.agentDir, { recursive: true });
+  const ui = bridgeUi(bridge);
+  // Answers from the window program come in on stdin from the very start (the first-run question needs them).
+  let line = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (d) => { line += d; let i; while ((i = line.indexOf('\n')) >= 0) { bridge.answer(line.slice(0, i)); line = line.slice(i + 1); } });
+  process.stdin.on('end', () => { try { globalThis.bobCleanExit?.(); } catch {} process.exit(0); }); // the window program is gone: so is Bob
+
+  const appData = appDataDir();
+  const homeFile = () => homeSetup.homeFileFor({ exeDir, appData });
+  const writeHome = (h) => { const f = homeFile(); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(h, null, 1)); return f; };
+  let found = findHome({ exeDir, defaultHome: defaultHome() });
+  if (found.problem) { await ui.error(found.problem); bridge.quit(); return; }
+  if (found.move) {
+    await homeSetup.finishMove(found.home, found.file || homeFile(), ui);
+    found = findHome({ exeDir, defaultHome: defaultHome() });
+  }
+  if (found.ask) {
+    const { suggestedHome, homeProblem, synced, cloudWarning } = await import(pathToFileURL(path.join(root, 'src', 'home.js')).href);
+    const agentDir = await homeSetup.askForHome(suggestedHome(), (d) => homeProblem(d), { synced, cloudWarning }, ui);
+    try { writeHome({ ...found.home, agentDir }); } catch (e) { await ui.error(`I couldn't note where my things are (${e.message}). I'll use ${agentDir} this time.`); }
+    found = { agentDir, config: found.home.config || path.join(agentDir, 'config.json'), source: found.home.source || '', home: found.home };
+  }
+  if (found.problem || !found.agentDir) { await ui.error(found.problem || 'I couldn\'t work out where my things are.'); bridge.quit(); return; }
+  const agentDir = found.agentDir;
+  fs.mkdirSync(agentDir, { recursive: true });
   if (!fs.existsSync(found.config)) fs.copyFileSync(path.join(root, 'config.example.json'), found.config);
-  process.env.BOB_AGENT_DIR = found.agentDir;
+  process.env.BOB_AGENT_DIR = agentDir;
   process.env.BOB_CONFIG = found.config;
   process.env.BOB_APP_DIR = exeDir;
   if (found.source) process.env.BOB_SOURCE = found.source;
@@ -113,12 +157,15 @@ async function main() {
   try { port = Number(JSON.parse(stripBom(fs.readFileSync(found.config, 'utf8'))).port) || 7777; } catch {}
 
   Object.assign(globalThis, bridge.globals);
-  // Moving Bob's things is finished by Bob.exe at its next start, so Bob Light only notes it and says so.
-  globalThis.bobHome = { file: '', restart: bridge.restart };
-  let line = '';
-  process.stdin.setEncoding('utf8');
-  process.stdin.on('data', (d) => { line += d; let i; while ((i = line.indexOf('\n')) >= 0) { bridge.answer(line.slice(0, i)); line = line.slice(i + 1); } });
-  process.stdin.on('end', () => { try { globalThis.bobCleanExit?.(); } catch {} process.exit(0); }); // the window program is gone: so is Bob
+  globalThis.bobLoginItem.on = (await bridge.ask({ do: 'login-get' }, 5000)) === true;
+  // "Bob's home folder" in Settings: the move is noted in home.json and done at the next start (above), as in Bob.exe.
+  globalThis.bobHome = {
+    file: homeFile(),
+    move: (to) => { writeHome({ ...(readHomeFrom([homeFile()]).home || {}), agentDir, moveTo: to }); bridge.restart(); },
+    restart: bridge.restart
+  };
+  // Private web's route without Chromium: Bob's own SOCKS5 / http proxy code (src/route-fetch.js).
+  globalThis.bobRoute = (await import(pathToFileURL(path.join(root, 'src', 'route-fetch.js')).href)).makeNodeRoute();
 
   bridge.tell({ do: 'starting', port });
   await import(pathToFileURL(path.join(root, 'src', 'server.js')).href);

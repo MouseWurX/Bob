@@ -21,8 +21,10 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
 const TAG: &str = "\u{1}bob ";
@@ -32,7 +34,9 @@ struct Core {
     stdin: Mutex<Option<ChildStdin>>,
     tray: AtomicBool,
     quitting: AtomicBool,
+    started: AtomicBool, // the brain has found its home (the first-run question may take as long as you like)
     port: Mutex<u16>,
+    ask_key: Mutex<String>,
 }
 
 // Bob's files: BOB_APP_ROOT, else the folder holding src/server.js at or above this program (resources\app when
@@ -146,6 +150,27 @@ fn build_window(app: &AppHandle, core: &Arc<Core>, label: &str, url: Url, title:
         .build()
 }
 
+fn urlencode(t: &str) -> String {
+    t.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{:02X}", b) }).collect()
+}
+
+// The ask box (public/ask.html): the key again, or Esc in the box, puts it away.
+fn toggle_ask(app: &AppHandle, core: &Arc<Core>) {
+    if let Some(w) = app.get_webview_window("ask") {
+        if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) { let _ = w.hide(); } else { let _ = w.show(); let _ = w.set_focus(); }
+        return;
+    }
+    let url: Url = match (base(core) + "/ask.html").parse() { Ok(u) => u, Err(_) => return };
+    let (a, c) = (app.clone(), core.clone());
+    let _ = app.run_on_main_thread(move || {
+        if let Ok(w) = build_window(&a, &c, "ask", url, "Ask Bob", 640.0, 420.0) {
+            let _ = w.set_always_on_top(true);
+            let _ = w.set_skip_taskbar(true);
+            let _ = w.set_focus();
+        }
+    });
+}
+
 // One line from the brain asking for something.
 fn handle(app: &AppHandle, core: &Arc<Core>, m: Value) {
     let s = |k: &str| m.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -153,6 +178,57 @@ fn handle(app: &AppHandle, core: &Arc<Core>, m: Value) {
         "starting" | "ready" => {
             if let Some(p) = m.get("port").and_then(|v| v.as_u64()) {
                 *core.port.lock().unwrap() = p as u16;
+            }
+            core.started.store(true, Ordering::SeqCst);
+        }
+        // A question with one or two buttons (the first-run home question, a warning): answers the button's index.
+        "message" => {
+            let (app, core) = (app.clone(), core.clone());
+            std::thread::spawn(move || {
+                let txt = |k: &str| m.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let buttons: Vec<String> = m.get("buttons").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|b| b.as_str().map(String::from)).collect()).unwrap_or_default();
+                let body = if txt("detail").is_empty() { txt("message") } else { format!("{}\n\n{}", txt("message"), txt("detail")) };
+                let kind = match txt("kind").as_str() { "warning" => MessageDialogKind::Warning, "error" => MessageDialogKind::Error, _ => MessageDialogKind::Info };
+                let mut d = app.dialog().message(body).title(if txt("title").is_empty() { "Bob".into() } else { txt("title") }).kind(kind);
+                d = match buttons.len() {
+                    0 => d,
+                    1 => d.buttons(MessageDialogButtons::OkCustom(buttons[0].clone())),
+                    _ => d.buttons(MessageDialogButtons::OkCancelCustom(buttons[0].clone(), buttons[1].clone())),
+                };
+                let first = d.blocking_show();
+                send(&core, json!({ "id": m.get("id").cloned().unwrap_or(Value::Null), "value": if first { 0 } else { 1 } }));
+            });
+        }
+        // A small "please wait" window (moving Bob's things).
+        "busy" => {
+            let html = format!("<!doctype html><meta charset=utf-8><body style=\"font:15px system-ui;background:#121212;color:#e4e4e4;padding:20px\">{}</body>", s("html"));
+            let url = format!("data:text/html;charset=utf-8,{}", urlencode(&html));
+            if let Ok(u) = url.parse::<Url>() {
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || { let _ = WebviewWindowBuilder::new(&a, "busy", WebviewUrl::External(u)).title("Bob").inner_size(460.0, 180.0).resizable(false).build(); });
+            }
+        }
+        "busy-done" => { if let Some(w) = app.get_webview_window("busy") { let _ = w.close(); } }
+        // Launch at start-up: the system's own list (Windows Run key, a Mac Login Agent, Linux autostart file).
+        "login-get" => {
+            let on = app.autolaunch().is_enabled().unwrap_or(false);
+            send(core, json!({ "id": m.get("id").cloned().unwrap_or(Value::Null), "value": on }));
+        }
+        "login" => {
+            let on = m.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
+            let _ = if on { app.autolaunch().enable() } else { app.autolaunch().disable() };
+        }
+        // The global Ask shortcut (Settings, Quiet hours and shortcut): the key opens the ask box on top of any app.
+        "ask-key" => {
+            let want = s("key");
+            let mut have = core.ask_key.lock().unwrap();
+            if !have.is_empty() && *have != want { let _ = app.global_shortcut().unregister(have.as_str()); have.clear(); }
+            if !want.is_empty() && *have != want {
+                let c = core.clone();
+                match app.global_shortcut().on_shortcut(want.as_str(), move |a, _s, e| { if e.state == ShortcutState::Pressed { toggle_ask(a, &c); } }) {
+                    Ok(()) => *have = want,
+                    Err(e) => eprintln!("Bob: couldn't take the key {} for the ask box ({}).", want, e),
+                }
             }
         }
         "open" => { let _ = app.opener().open_path(s("path"), None::<&str>); }
@@ -244,11 +320,12 @@ fn start_core(app: &AppHandle, core: &Arc<Core>) -> Result<(), String> {
 // Wait until the brain answers, then show his page.
 fn open_when_up(app: AppHandle, core: Arc<Core>) {
     std::thread::spawn(move || {
-        let start = Instant::now();
+        let mut start = Instant::now();
         loop {
             let port = *core.port.lock().unwrap();
             if TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)).is_ok() { break; }
             if core.quitting.load(Ordering::SeqCst) { return; }
+            if !core.started.load(Ordering::SeqCst) { start = Instant::now(); }
             if start.elapsed() > Duration::from_secs(180) {
                 app.dialog().message("My brain didn't start within 3 minutes. Open me with Bob.exe instead, and tell us what it says.").title("Bob").blocking_show();
                 app.exit(1);
@@ -274,7 +351,7 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
-    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), port: Mutex::new(7777) });
+    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), started: AtomicBool::new(false), port: Mutex::new(7777), ask_key: Mutex::new(String::new()) });
     let c_setup = core.clone();
     let c_win = core.clone();
     let c_run = core.clone();
@@ -284,6 +361,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .setup(move |app| {
             let handle = app.handle().clone();
             let show = MenuItem::with_id(app, "show", "Show Bob", true, None::<&str>)?;

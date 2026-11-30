@@ -78,10 +78,7 @@ function findNearbyHome() {
 // 1.5.125: which home.json Bob writes when his home is chosen or moved: the one next to Bob.exe if that folder
 // can be written (a zip or portable Bob), else %APPDATA%\Bob\home.json (a pointer only; Bob's things aren't there).
 function homeFile() {
-  const here = path.join(exeDir, 'home.json');
-  if (fs.existsSync(here)) return here;
-  try { fs.accessSync(exeDir, fs.constants.W_OK); if (!MAC) return here; } catch {}
-  return path.join(app.getPath('appData'), 'Bob', 'home.json');
+  return require('./home-setup.cjs').homeFileFor({ exeDir, appData: app.getPath('appData'), mac: MAC });
 }
 // Nov 30 2026 "Light window" (off unless switched on; electron/light-window.cjs): sound inside Bob's main program
 // instead of Chromium's audio helper. Chromium decides at start-up, so the setting is read here, before the window.
@@ -98,72 +95,20 @@ function writeHome(home) {
   return f;
 }
 
-// 1.5.125: a fresh Bob (no home.json, not inside a Bob folder, nothing at the old default) asks where to keep his
-// things before anything is downloaded. Suggested: a Bob folder in the user's own folder, visible and never emptied
-// by clean-up tools; AppData and the like are refused (src/home.js). Cancel keeps the suggestion.
-async function askForHome(suggested, homeProblem, { synced, cloudWarning }) {
-  for (;;) {
-    const r = await dialog.showMessageBox({
-      type: 'question', title: 'Where should Bob keep his things?', buttons: [`Use ${suggested}`, 'Pick another folder…'], defaultId: 0, cancelId: 0, noLink: true,
-      message: 'Where should I keep my things?',
-      detail: `My models, programs, notes and settings live in one folder, apart from the program, so updating me never touches them. Models are big (10 to 60 GB) and slow to download again, so the folder should be a real one of your own, not a temporary place like AppData, and not a cloud-synced folder (OneDrive, Dropbox, Google Drive, iCloud): I always recommend against those, because every model would be uploaded and a sync can break one while I'm using it.\n\nSuggested: ${suggested}\n\nYou can move it later in Settings, "Bob's home folder".`
-    });
-    if (r.response !== 1) return suggested;
-    const pick = await dialog.showOpenDialog({ title: 'Pick a folder for Bob\'s things', buttonLabel: 'Keep my things here', properties: ['openDirectory', 'createDirectory', 'promptToCreate'], defaultPath: path.dirname(suggested) });
-    if (pick.canceled || !pick.filePaths[0]) continue;
-    let dir = pick.filePaths[0];
-    // A folder with other things in it gets a Bob folder inside, so Bob's things stay separate.
-    let why = homeProblem(dir);
-    if (why && /other things in it/.test(why)) { dir = path.join(dir, 'Bob'); why = homeProblem(dir); }
-    if (!why) {
-      // A cloud-synced folder is allowed, but Bob says clearly that he recommends against it and offers to pick again.
-      const cloud = synced(dir);
-      if (!cloud) return dir;
-      const w = await dialog.showMessageBox({ type: 'warning', title: 'Bob', message: `That's a ${cloud} folder`, detail: cloudWarning(cloud, 'me'), buttons: ['Pick another folder…', 'Use it anyway'], defaultId: 0, cancelId: 0, noLink: true });
-      if (w.response === 1) return dir;
-      continue;
-    }
-    await dialog.showMessageBox({ type: 'warning', title: 'Bob', message: 'Not that folder', detail: why, buttons: ['OK'], noLink: true });
-  }
-}
-
-// 1.5.125: "Move Bob's things" (Settings) left a note in home.json: copy everything to the new folder, then point at it.
-// The old folder is only removed once every file is across, so a power cut mid-way loses nothing.
-async function finishMove(home, file) {
-  const from = home.agentDir, to = home.moveTo;
-  const note = (text) => { try { fs.writeFileSync(path.join(path.dirname(file), 'move-status.txt'), text); } catch {} };
-  let box = null;
-  try {
-    box = new BrowserWindow({ width: 460, height: 180, resizable: false, minimizable: false, frame: true, title: 'Bob', autoHideMenuBar: true, webPreferences: { sandbox: true } });
-    box.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<body style="font:15px system-ui;background:#121212;color:#e4e4e4;padding:20px"><b>Moving my things…</b><p>From ${from}<br>to ${to}.</p><p>This takes a while with big models. Please leave me to it.</p></body>`));
-  } catch {}
-  try {
-    fs.mkdirSync(to, { recursive: true });
-    const same = path.parse(path.resolve(from)).root.toLowerCase() === path.parse(path.resolve(to)).root.toLowerCase();
-    let moved = false;
-    if (same) { try { fs.rmdirSync(to); fs.renameSync(from, to); moved = true; } catch {} } // same drive: one rename, instant
-    if (!moved) {
-      fs.cpSync(from, to, { recursive: true, preserveTimestamps: true, errorOnExist: false, force: true });
-      // Every file across? Count and compare before anything is removed.
-      const count = (d) => { let n = 0; const walk = (x) => { for (const e of fs.readdirSync(x, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(x, e.name)); else n++; } }; walk(d); return n; };
-      if (count(to) < count(from)) throw new Error('not every file came across');
-    }
-    const next = { ...home, agentDir: to };
-    delete next.moveTo;
-    if (next.config && path.resolve(next.config).toLowerCase().startsWith(path.resolve(from).toLowerCase() + path.sep)) next.config = path.join(to, path.relative(from, next.config));
-    fs.writeFileSync(file, JSON.stringify(next, null, 1));
-    if (!moved) fs.rmSync(from, { recursive: true, force: true });
-    note(`moved ${from} -> ${to} at ${new Date().toISOString()}`);
-    return next;
-  } catch (e) {
-    const next = { ...home };
-    delete next.moveTo;
-    fs.writeFileSync(file, JSON.stringify(next, null, 1));
-    note(`move failed: ${e.message}`);
-    dialog.showErrorBox('Bob', `I couldn't move my things to ${to}: ${e.message}\n\nEverything is still in ${from}, and I'll carry on from there. The half-copied folder can be deleted.`);
-    return next;
-  } finally { try { box?.close(); } catch {} }
-}
+// 1.5.125 the first-run question and Move Bob's things: electron/home-setup.cjs (shared with Bob Light since Nov 30 2026).
+const homeSetup = require('./home-setup.cjs');
+const electronUi = {
+  message: async (o) => (await dialog.showMessageBox(o)).response,
+  pickFolder: async ({ title, buttonLabel, defaultPath }) => { const p = await dialog.showOpenDialog({ title, buttonLabel, properties: ['openDirectory', 'createDirectory', 'promptToCreate'], defaultPath }); return p.canceled ? '' : p.filePaths[0] || ''; },
+  busy: (html) => {
+    const box = new BrowserWindow({ width: 460, height: 180, resizable: false, minimizable: false, frame: true, title: 'Bob', autoHideMenuBar: true, webPreferences: { sandbox: true } });
+    box.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<body style="font:15px system-ui;background:#121212;color:#e4e4e4;padding:20px">${html}</body>`));
+    return () => box.close();
+  },
+  error: (text) => dialog.showErrorBox('Bob', text)
+};
+const askForHome = (suggested, homeProblem, helpers) => homeSetup.askForHome(suggested, homeProblem, helpers, electronUi);
+const finishMove = (home, file) => homeSetup.finishMove(home, file, electronUi);
 
 async function setUpHome() {
   const read = readHomeFrom(homeFiles());

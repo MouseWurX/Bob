@@ -37,12 +37,12 @@ bob-light(.exe)  Tauri window, tray, file picker, single instance          light
 | bobPick: file and folder picker                  | tauri-plugin-dialog, asked over the line protocol                 |
 | bobShell: open, show in folder, copy, editor URL | opener + clipboard plugins                                        |
 | bobQuit, bobShow, bobHome.restart                | Same names, sent to the window program                            |
-| First run: "Where should Bob keep his things?"   | Not yet: open Bob.exe once first (Bob Light says so)              |
-| Move Bob's things (bobHome.move)                  | Not yet: Settings says to use Bob.exe                             |
+| First run: "Where should Bob keep his things?"   | Same question and checks (electron/home-setup.cjs, shared)         |
+| Move Bob's things (bobHome.move)                  | Same: noted in home.json, done at the next start (shared code)     |
 | Browser hand (bobBrowser, its own Chromium)      | Not yet: needs a second web view or Playwright                    |
-| Private web's route (bobRoute, Chromium proxy)   | The brain's own fallback: an http(s) proxy through undici; SOCKS (Tor) fails closed |
+| Private web's route (bobRoute, Chromium proxy)   | src/route-fetch.js: SOCKS5 (Tor, names resolved by the route) and http proxies, fails closed |
 | Thumbnails (bobImage, nativeImage)               | The brain's own fallback (FFmpeg)                                 |
-| Global Ask shortcut, Launch at start-up          | Not yet (tauri-plugin-global-shortcut / autostart would do it)    |
+| Global Ask shortcut, Launch at start-up          | tauri-plugin-global-shortcut (ask box window) / tauri-plugin-autostart (--hidden) |
 | Window buttons on Bob's bar (overlay)            | The system title bar                                              |
 | Updates (Bob.exe swaps itself)                    | Update from Bob.exe                                               |
 | Context menu (copy image, save as)               | The web view's own menu                                           |
@@ -85,11 +85,12 @@ likely 10-25 MB), plus whatever WebView2 shares with Edge if Edge is also open. 
 
 ## Effort to make it a real choice
 
-- Done here: window, tray, picker, open/reveal/copy, single instance, Windows kit build, tests (about 1 day).
-- First-run home question and Move Bob's things in Bob Light: 1 day.
-- Browser hand in a second web view (WebView2 / WKWebView / WebKitGTK each script differently): 3-5 days.
-- Private web's route over SOCKS (Tor) in Node: 1-2 days.
-- Global Ask shortcut, Launch at start-up, context menu: 1 day.
+- Done: window, tray, picker, open/reveal/copy, single instance, Windows kit build, first-run home question and
+  Move Bob's things (shared with Bob.exe), Tor/http route in Node, global Ask shortcut, Launch at start-up.
+- Browser hand in a second web view: Windows through WebView2's DevTools protocol (real clicks and typing, its own
+  data folder and proxy), Mac and Linux through their web views' own script, picture and proxy calls: about 1 week
+  for Windows, 2-3 days each for Mac and Linux.
+- Context menu (copy image, save as): 1 day.
 - Installer and update path that can ship bob-light.exe and node.exe (signing, the release zip, the
   install-window file list and its test): 2-3 days.
 - Mac and Linux packaging and testing: 2-3 days each.
