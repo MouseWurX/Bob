@@ -89,6 +89,12 @@ class MainActivity : AppCompatActivity() {
         bridge.onBackground()
     }
 
+    // configChanges keeps Bob running through DeX and window resizes; the page hears about them here.
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::bridge.isInitialized) bridge.onDisplay()
+    }
+
     override fun onStart() {
         super.onStart()
         (application as BobApp).bobVisible = true
