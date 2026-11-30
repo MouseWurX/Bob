@@ -6,7 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { htmlTables, markdownTables, otslTables, tablesIn, checkTable, toCsv, asNumber, readArgs, readBody, Reader, READERS, pictureTextTool, forgetReads, NO_READER, RAM_FLOOR } from '../src/picture-text.js';
-import { cleanMoreTools, moreToolsOff, SWITCHES, GROUP_WORDS } from '../src/more-tools.js';
+import { cleanMoreTools, moreToolsOff, toolOn, SWITCHES, GROUP_WORDS } from '../src/more-tools.js';
 import { csvRows } from '../src/tool-gaps.js';
 import { AFTER_MAIL } from '../src/mail-guard.js';
 import { HELP } from '../public/help-content.js';
@@ -19,7 +19,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-ocr-'));
 
 // ---- off by default, and where it lives ----
 {
-  check('the switch is there and off by default', SWITCHES.some((s) => s.key === 'pictureText' && s.tools.includes('read_picture_text')) && cleanMoreTools(undefined).pictureText === false);
+  check('the switch is there and unset by default (the brain decides)', SWITCHES.some((s) => s.key === 'pictureText' && s.tools.includes('read_picture_text')) && cleanMoreTools(undefined).pictureText === null && cleanMoreTools({ pictureText: false }).pictureText === false && cleanMoreTools({ pictureText: 'yes' }).pictureText === null);
+  // Nov 30 A/B: on by default only with Qwen 3.8 27B (13 -> 18 of 20); the default 35B and Qwen 3.6 27B did worse with it.
+  check('on by default with Qwen 3.8 27B (catalogue or Ollama name), off with the default 35B', toolOn({ models: { bob: 'qwen3.8-27b' } }, 'pictureText') && toolOn({ models: { bob: 'qwen3.8:27b' } }, 'pictureText') && !toolOn({ models: { bob: 'qwen3.6-35b-a3b' } }, 'pictureText') && !toolOn({}, 'pictureText'));
+  check('your own off wins over the brain, and your own on works with any brain', !toolOn({ models: { bob: 'qwen3.8-27b' }, moreTools: { pictureText: false } }, 'pictureText') && toolOn({ models: { bob: 'qwen3.6-35b-a3b' }, moreTools: { pictureText: true } }, 'pictureText'));
   check('while off, the tool is kept out of Bob\'s list', moreToolsOff({}).includes('read_picture_text') && !moreToolsOff({ moreTools: { pictureText: true } }).includes('read_picture_text'));
   check('picture-to-Excel words bring the tool in', ['put this receipt in excel', 'the table in this screenshot', 'photo of a table into a spreadsheet', 'read scan.png'].every((t) => GROUP_WORDS.scan.test(t)) && !GROUP_WORDS.scan.test('what is the weather'));
   check('it only reads, so it may run after e-mail was read', AFTER_MAIL.has('read_picture_text'));

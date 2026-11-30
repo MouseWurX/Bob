@@ -46,7 +46,7 @@ export function moreToolsHtml() {
 export async function mountMoreTools(box) {
   if (!box) return;
   let v, msg = '';
-  const sw = (s) => `<label class="switch srow-switch"><input type="checkbox" data-mt-on="${esc(s.key)}" ${s.on ? 'checked' : ''}><span><strong>${esc(s.label)}</strong><br><span class="muted">${esc(NOTES[s.key] || '')}</span></span></label>`;
+  const sw = (s) => `<label class="switch srow-switch"><input type="checkbox" data-mt-on="${esc(s.key)}" ${s.on ? 'checked' : ''}><span><strong>${esc(s.label)}</strong><br><span class="muted">${esc(NOTES[s.key] || '')}${s.byBrain ? ' On by default with the brain you use now: it got more tables right with it in our test.' : ''}</span></span></label>`;
   const byKey = (k) => sw(v.switches.find((s) => s.key === k));
   const draw = () => {
     const cal = v.calendars.map((c) => `<li>${esc(c.name)} <span class="muted">(${c.kind === 'file' ? esc(c.file) : c.linkSaved ? 'link locked' : 'link missing'})</span> <button type="button" class="mini" data-mt-caltest="${esc(c.id)}">Test</button> <button type="button" class="mini" data-mt-calrm="${esc(c.id)}" aria-label="Remove ${esc(c.name)}">Remove</button></li>`).join('');

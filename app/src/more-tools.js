@@ -64,6 +64,12 @@ export const SWITCH_KEYS = SWITCHES.map((s) => s.key);
 // turned on once (an old saved "false" was only ever the old default), and a switch turned off after that stays off.
 export const DEFAULT_ON = ['calculator'];
 export const DEFAULTS_V = 1;
+// On by default only while one of these brains is Bob's brain (cfg.models.bob: a catalogue id or an Ollama name), where an A/B showed
+// a gain; anyone's own on or off wins. Squeak OK'd it on Nov 30 ("if it helps it sure").
+//   pictureText: Nov 30 OCR A/B, Qwen 3.8 27B went from 13 to 18 of 20 picture-to-Excel runs fully right. Bob's default 35B and
+//   Qwen 3.6 27B did worse with it, and Gemma 4 12B and Qwen 3.5 4B no better on whole runs, so they stay off.
+export const BRAIN_DEFAULT_ON = { pictureText: ['qwen3.8-27b', 'qwen3.8:27b'] };
+export const brainWants = (cfg, key) => (BRAIN_DEFAULT_ON[key] || []).includes(String(cfg?.models?.bob || ''));
 export const MORE_TOOLS = SWITCHES.flatMap((s) => s.tools);
 
 // Names in the locked store (secret-box.js KEY_NAME: capitals, digits and _).
@@ -93,7 +99,7 @@ export function cleanMoreTools(v) {
   const x = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const out = {};
   const fresh = !(Number(x.defaultsV) >= DEFAULTS_V); // saved before DEFAULTS_V (or never saved)
-  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (fresh || x[k] !== false) : x[k] === true;
+  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (fresh || x[k] !== false) : BRAIN_DEFAULT_ON[k] ? (typeof x[k] === 'boolean' ? x[k] : null) : x[k] === true;
   out.defaultsV = DEFAULTS_V;
   // Email: where to read from. The app password itself is in the locked store (EMAIL_KEY).
   out.emailHost = clip(x.emailHost, 120).replace(/[^\w.-]/g, '');
@@ -120,7 +126,12 @@ export function cleanMoreTools(v) {
 }
 
 export const moreTools = (cfg) => cleanMoreTools(cfg?.moreTools);
-export const toolOn = (cfg, key) => (DEFAULT_ON.includes(key) ? moreTools(cfg)[key] === true : cfg?.moreTools?.[key] === true);
+export const toolOn = (cfg, key) => {
+  if (DEFAULT_ON.includes(key)) return moreTools(cfg)[key] === true;
+  const v = cfg?.moreTools?.[key];
+  if (BRAIN_DEFAULT_ON[key] && typeof v !== 'boolean') return brainWants(cfg, key); // never set: the brain decides
+  return v === true;
+};
 
 // The tools to keep out of Bob's list while their switch is off (brain.js offTools).
 export function moreToolsOff(cfg) {

@@ -5,7 +5,7 @@
 // Changes only from this replicant matrix itself: passwords, links and keys are typed here and go straight into
 // the locked store (secret-box.js), as in Settings, Locked secrets.
 import { saveSettings } from './config.js';
-import { cleanMoreTools, moreTools, SWITCHES, EMAIL_KEY, calendarKey, apiKeyName, newId, MAX_CALENDARS, MAX_APIS, cleanBase } from './more-tools.js';
+import { cleanMoreTools, moreTools, toolOn, SWITCHES, EMAIL_KEY, calendarKey, apiKeyName, newId, MAX_CALENDARS, MAX_APIS, cleanBase } from './more-tools.js';
 import { keyValue, saveKey } from './secret-box.js';
 import { hasPython, getPython, pythonReady, PYODIDE } from './py-sandbox.js';
 import { hasPackages, getPackages, WHEELS, PYODIDE_PACKAGES } from './py-packages.js';
@@ -23,7 +23,7 @@ export function moreToolsView(cfg, extra = {}) {
   const has = (k) => { try { return Boolean(keyValue(k)); } catch { return false; } };
   return {
     ...m,
-    switches: SWITCHES.map((s) => ({ key: s.key, label: s.label, on: m[s.key] })),
+    switches: SWITCHES.map((s) => ({ key: s.key, label: s.label, on: toolOn(cfg, s.key), byBrain: m[s.key] === null && toolOn(cfg, s.key) })),
     emailPasswordSaved: has(EMAIL_KEY),
     calendars: m.calendars.map((c) => ({ ...c, linkSaved: c.kind === 'link' ? has(calendarKey(c.id)) : undefined })),
     apis: m.apis.map((a) => ({ ...a, keySaved: has(apiKeyName(a.id)) })),
