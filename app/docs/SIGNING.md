@@ -22,7 +22,7 @@ Once Bob's Windows files are signed, none of this is needed.
 | Bob.exe in the release zip | Electron's own `electron.exe`, unchanged and renamed | No, but it's the same file in every Electron app of that version | Low |
 | Bob.exe from source (`signed-build` job) | Us, with electron-builder | Only once signing is set up | High until signed |
 | Built-in llama.cpp | ggml-org's official zip, unchanged | No, but widely used | Low |
-| **Brain Engine** (`llama.dll`, `llama-server.exe`, `ggml-rpc*.dll`, the Lab tools) | **Us** (`brain-engine.yml`) | **No** | **High: each rebuild is new to Windows** |
+| **Brain Engine** (`llama.dll`, `llama-server.exe`, `ggml-rpc*.dll`, the Lab tools) | **Us** (Lamplight's `lamplight.yml`) | **No** | **High: each rebuild is new to Windows** |
 | CUDA runtime DLLs | NVIDIA | Yes | None |
 | stable-diffusion.cpp, whisper.cpp, Piper, FFmpeg | Their projects | Mostly no | Low to medium |
 | LibreOffice, Python, Ollama | Their projects | Yes | None |
@@ -36,7 +36,7 @@ Once Bob's Windows files are signed, none of this is needed.
 2. **Tries before trusting** (1.5.204). A new thinking engine runs once in its side folder (`llama-server --list-devices`) before it takes the old one's place. If Windows stops it, or it can no longer see the graphics card the old one could (a stopped card library), the old one stays and Bob explains why. Nothing breaks.
 3. **Doesn't fetch a blocked build again**. The stopped build is remembered by its file. A rebuilt or signed one is still fetched.
 4. **Check this PC shows Smart App Control** (on, trial mode or off) in plain words, with the reminder that Bob never changes it. When Bob starts on a PC where it's on, he says so once in chat, with the choice and its trade-offs.
-5. **The release check lists unsigned files**. `brain-engine.yml` puts the list in each build's summary. Once signing is set up, the repository variable `REQUIRE_SIGNED=true` makes an unsigned file fail the build before anything is released.
+5. **The release check lists unsigned files**. Lamplight's `lamplight.yml` puts the list in each build's summary (`lamplight/ci/check-signed.mjs`). Once signing is set up, the repository variable `REQUIRE_SIGNED=true` makes an unsigned file fail the build before anything is released.
 6. **Change as few files as possible**. Brain Engine only replaces the llama files and the card-sharing file. The card libraries (`ggml-cuda.dll` and the rest) stay the official ones, which Windows already knows. Keep it that way.
 
 ## Signing: the only sure fix
@@ -47,7 +47,7 @@ A signature from a certificate in Microsoft's Trusted Root Program lets Smart Ap
 - **Microsoft Artifact Signing** (formerly Trusted Signing): about US$10 a month for the Basic tier. Individual developers in Canada and the US can use it after an identity check. It signs from GitHub Actions with Microsoft's own action, and Microsoft's certificate is trusted by Smart App Control.
 - **Certum open-source certificate**: low yearly cost. It needs a hardware key or Certum's cloud app, which is harder to use from GitHub Actions.
 
-Whichever is picked, one signing step goes into `brain-engine.yml` (the Brain Engine files) and `build.yml` (Bob.exe and our add-ons). Then `REQUIRE_SIGNED` is set to `true`.
+Whichever is picked, one signing step goes into Lamplight's `lamplight.yml` (the engine files) and `build.yml` (Bob.exe and our add-ons). Then `REQUIRE_SIGNED` is set to `true`.
 
 ## Free things that may help (no promise)
 

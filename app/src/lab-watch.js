@@ -3,7 +3,7 @@
 // it as a 3D block of voxels, one floor per layer, coloured by the skill each expert leans to, glowing as it is used.
 //   The questions are plain data below, so anyone can read them. A few per skill is enough to see the pattern; it is
 //   a picture of these questions, not a measurement of the brain.
-//   The recording needs Brain Engine with the expert trace (engine/patches/0002-expert-trace.patch): one question at
+//   The recording needs Brain Engine with the expert trace (Lamplight patch 0002 expert-trace): one question at
 //   a time, `"expert_trace": true` on /completion. The file it writes (public/lab-watch-math.js has the format) can
 //   be played on any Bob, and anything else that writes the same shape (a rented card) can be opened in the viewer.
 // It's a Lab job like the others: free, on this replicant matrix, one at a time, never while Gaming is on.

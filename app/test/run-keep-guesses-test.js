@@ -34,8 +34,7 @@ check('no key on an older engine or with the switch off', !Object.keys(keepGuess
   check('added to both guesser paths (a brain\'s own Lab pick, and everyday MTP or a draft brain)', (src.match(/keepGuessesArgs\(this\.cfg, \{ args, be: this\.beNo\(\) \}\)/g) || []).length === 2);
   check('never for the helper beside', /this\.role !== BESIDE\) args\.push\(\.\.\.keepGuessesArgs/.test(src));
   check('Engine tuning keys typed by hand come after, so they win', src.indexOf('keepGuessesEnv(this.cfg') < src.indexOf('env = { ...env, ...this.tuneEnv }')); }
-check('the engine has the patch and its test', fs.existsSync(path.join(here, '..', 'engine', 'patches', '0120-spec-mode-biased-accept.patch')) && fs.existsSync(path.join(here, '..', 'engine', 'tests', 'spec-mb.py')));
-check('the patch credits llamAmpere and its licence', /llamAmpere \(github\.com\/JakeATX\/llamAmpere, MIT/.test(read('engine/patches/0120-spec-mode-biased-accept.patch')));
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026.
 check('Settings has the switch under Turbo', /sswitch\('turboKeepGuesses'/.test(read('public/cellar-engines.js')) && /dataset\.set === 'turboKeepGuesses'/.test(read('public/cellar.js')) && /turboKeepGuesses: cfg\.turboKeepGuesses === true/.test(read('src/server.js')));
 check('Settings Help names it, off', /Turbo: keep more guesses', 'Off'/.test(read('public/help-content.js')) && /Turbo: keep more guesses/.test(HELP.find((h) => h.id === 'engine-extras')?.html || ''));
 check('the FAQ answers it and says where it works', /Android app/.test(HELP.find((h) => h.id === 'faq-keep-guesses' && h.group === 'FAQ')?.html || ''));

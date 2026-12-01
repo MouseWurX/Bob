@@ -2,9 +2,9 @@
 # Gets llama.cpp's converter (python) and llama-quantize (binary) ready in $1 (the work dir), tag $2.
 # Never fatal: writes $1/llama-ready or $1/llama-failed. The forge waits for one of them before the export step.
 W=$1; TAG=${2:-b11669}; L=$W/llama.cpp; B=$L/build/bin
-# Nov 26: our saved copy of llama.cpp (pre-release llama.cpp-<tag> on MouseWurX/Bob) first, ggml-org second, so a
-# rental still works if ggml-org's copy is gone. Same files, same names (app/docs/llama-cpp-map.md).
-OURS=https://github.com/MouseWurX/Bob/releases/download/llama.cpp-$TAG; UP=https://github.com/ggml-org/llama.cpp
+# Nov 26: our saved copy of llama.cpp (pre-release llama.cpp-<tag> on MouseWurX/Lamplight since Dec 1 2026) first, ggml-org second, so a
+# rental still works if ggml-org's copy is gone. Same files, same names (Lamplight's lamplight/llama-cpp-map.md).
+OURS=https://github.com/MouseWurX/Lamplight/releases/download/llama.cpp-$TAG; UP=https://github.com/ggml-org/llama.cpp
 fetch() { python3 -c "import sys,urllib.request,shutil; r=urllib.request.Request(sys.argv[1], headers={'User-Agent':'bob-forge/1.0'}); shutil.copyfileobj(urllib.request.urlopen(r, timeout=120), open(sys.argv[2],'wb'))" "$1" "$2"; }
 works() { ( cd "$(dirname "$1")" && LD_LIBRARY_PATH="$(dirname "$1"):${LD_LIBRARY_PATH:-}" "$1" 2>&1 | head -5 | grep -qi "usage" ); }
 rm -f $W/llama-ready $W/llama-failed

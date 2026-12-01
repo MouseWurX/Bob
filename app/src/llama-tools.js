@@ -1,7 +1,7 @@
 // llama.cpp's helper programs that Bob runs beside the server: the standard speed test (llama-bench), the split and
 // join tool (llama-gguf-split), the card-sharing server for Bob-Net (ggml-rpc-server) and the runner for diffusion
 // brains (llama-diffusion-cli). The official llama.cpp downloads carry the first three (not the diffusion runner);
-// Brain Engine's download carries all four, built from the same tag (engine/README.md).
+// Brain Engine's download carries all four, built from the same tag (Lamplight's lamplight/PATCHES.md).
 //
 // Where they're looked for: the built-in engine's folder first, then Brain Engine's folder, like the direction finder
 // (src/lab.js tools()). `dirs` can be passed in (tests, or the Engines page's "Engine for the Lab" pick).

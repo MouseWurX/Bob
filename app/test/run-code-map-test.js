@@ -67,20 +67,9 @@ check('the code_map tool is in the documents group and on the workbench', /'code
   const map = codeMap(d);
   check('the map lists .patch and .diff files with what they change', /patches\/0001-mask\.patch \(\d+\): Turn experts off live \{changes include\/llama\.h, tools\/server\/server\.cpp; \+4\/-1\}/.test(map) && /notes\.diff/.test(map));
   fs.rmSync(d, { recursive: true, force: true });
-  const engine = codeMap(fileURLToPath(new URL('../engine', import.meta.url)));
-  check('Bob\'s own engine patches show up when he maps his repo', /0001-expert-mask\.patch/.test(engine) && /\{changes include\/llama\.h/.test(engine));
 }
-// engine/ENGINE-MAP.md maps every patch, so a new patch can't land unmapped before a llama.cpp move.
-{
-  const dir = fileURLToPath(new URL('../engine/', import.meta.url));
-  const map = fs.readFileSync(path.join(dir, 'ENGINE-MAP.md'), 'utf8').replace(/\r\n/g, '\n');
-  const patches = fs.readdirSync(path.join(dir, 'patches')).filter((f) => f.endsWith('.patch')).map((f) => f.replace(/\.patch$/, ''));
-  check('ENGINE-MAP.md has a section for every engine patch', patches.length >= 5 && patches.every((p) => map.includes(`### ${p}`)));
-  { const empty = patches.filter((p) => !(fs.statSync(path.join(dir, 'patches', p + '.patch')).size > 0) || !/^diff --git /m.test(fs.readFileSync(path.join(dir, 'patches', p + '.patch'), 'utf8'))); check('every engine patch file holds a diff (Nov 22: a hand-over once came with an empty 0065)', empty.length === 0, empty.join(', ')); }
-  check('it has the rebase checklist and says what is not covered yet', /## Rebase checklist/.test(map) && /## What's not covered yet/.test(map) && /README\.md/.test(map));
-  const ymlFile = fileURLToPath(new URL('../../.github/workflows/brain-engine.yml', import.meta.url));
-  if (fs.existsSync(ymlFile)) check('a docs-only change in engine/ builds no engine', (fs.readFileSync(ymlFile, 'utf8').match(/'!app\/engine\/\*\*\/\*\.md'/g) || []).length === 2); // only in the repo, not in an installed Bob
-}
+// Every engine patch is mapped (ENGINE-MAP.md) and holds a diff: moved to Lamplight with the engine, Dec 1 2026
+// (lamplight/tests/bob-checks.mjs).
 const help = fs.readFileSync(new URL('../public/help-content.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 check('Help, FAQ and glossary cover it', /Finding my way in big code/.test(help) && /A patch file \(like the ones my Brain Engine is made of/.test(help) && /for a patch file, which files it changes/.test(help) && /id: 'faq-code-map'/.test(help) && /<dt>Code map<\/dt>/.test(help));
 

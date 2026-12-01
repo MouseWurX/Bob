@@ -89,12 +89,8 @@ check('a cache set by hand is left alone', hotArgs(cfg, 'qwen3.6-35b', { ...base
   check('the processor\'s share of the picks (the tail)', c.small.cpuShare === 10); }
 
 // ---------- The engine patch says it loudly ----------
-{ const p = read('engine/patches/0016-moe-cache-ranking.patch');
-  check('the patch reads LLAMA_MOE_CACHE_RANKING, not a "seed"', /getenv\("LLAMA_MOE_CACHE_RANKING"\)/.test(p) && !/LLAMA_MOE_CACHE_SEED/.test(p));
-  check('the patch refuses before touching a slot, out loud', /!!! MoE cache ranking NOT USED/.test(p) && p.indexOf('refuse("not a bob-moe-ranking 2 file")') < p.indexOf('g.lru.slot_map[kl][ke] = s'));
-  check('the patch checks the brain fingerprint', /fp != fingerprint/.test(p) && /MoE cache brain fingerprint = /.test(p));
-  check('the patch says prompt reading never gains', /never speeds up prompt reading/.test(p));
-  check('the engine map names the key as a file path', /LLAMA_MOE_CACHE_RANKING=<path of a ranking file>/.test(read('engine/ENGINE-MAP.md'))); }
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026.
+
 
 // ---------- Settings, Help, glossary, FAQ ----------
 { const ui = read('public/cellar-engines.js');

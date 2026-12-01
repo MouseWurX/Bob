@@ -39,7 +39,7 @@ check('only true is kept when saved', mergeSettings({}, { turboSink: 'yes' }).tu
     src.indexOf('LLAMA_KV_TIERS) { env = { ...env, ...t }') > 0);
   check('the room counter and a resize in place see it (tiersFor)', /tiersFor\(model, ctx\) \{[\s\S]{0,300}sinkEnv\(/.test(src));
   check('the engine\'s --help is read for it', /sink = helpHasSink\(text\)/.test(src)); }
-check('the engine has the patch', fs.existsSync(path.join(here, '..', 'engine', 'patches', '0122-kv-sink.patch')) && /LLAMA_KV_SINK/.test(read('engine/patches/0122-kv-sink.patch')));
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026.
 check('Settings has the switch under Turbo', /sswitch\('turboSink'/.test(read('public/cellar-engines.js')) && /dataset\.set === 'turboSink'/.test(read('public/cellar.js')));
 check('the settings page is told its state', /turboSink: cfg\.turboSink === true/.test(read('src/server.js')));
 { const all = HELP.map((h) => h.html).join('\n'), faq = HELP.find((h) => h.id === 'faq-sharp-start'), gl = HELP.find((h) => h.id === 'glossary')?.html || '';

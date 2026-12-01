@@ -159,12 +159,7 @@ const box = (name) => { const d = path.join(tmp, name); fs.mkdirSync(d, { recurs
 
 // --- The engine patch, Settings, Help ---
 {
-  const patch = read('engine', 'patches', '0006-scut-seal.patch'), readme = read('engine', 'README.md');
-  ok(/OF_SEAL/.test(patch) && /VERSION_SEALED = 2/.test(patch) && /scut_seal::open/.test(patch) && /replay_window/.test(patch), 'engine: sealed offers, a check on every datagram, replays refused');
-  ok(/if \(!unseal\(buf\.data\(\), n\)\) continue;[^\n]*\n\s*n_recv\+\+/.test(patch), 'engine: a datagram is checked before anything in it is used');
-  ok(/theirs_sealed != b->have_key/.test(patch) && /hex == "off"/.test(patch), 'engine: both sealed or neither, and "off" means no SCUT with that card');
-  ok(/RFC 8439/.test(patch) && !/#include <openssl/.test(patch), 'engine: ChaCha20-Poly1305 written from RFC 8439, no outside library to ship');
-  ok(/0006-scut-seal\.patch/.test(readme), 'engine README lists 0006');
+  // Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026.
   const ui = read('public', 'share-brains.js');
   ok(/data-share-scutseal/.test(ui) && /Seal SCUT packets/.test(ui) && /v\.scutSeal !== false \? 'checked'/.test(ui), 'Settings: Seal SCUT packets, ticked unless switched off, always shown');
   const help = read('public', 'help-content.js');

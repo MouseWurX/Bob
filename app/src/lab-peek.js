@@ -20,7 +20,7 @@ export const PEEK_THING = 'Peek inside';
 export const IDLE_MS = 3 * 60e3; // how long Brain Engine stays loaded after a question
 export const MAX_WORDS = 240;
 export const NO_TRACE = 'This Brain Engine build doesn\'t report which experts it picked yet. The map still shows what the usage map counted; the live view comes with the next Brain Engine build.';
-// Does this Brain Engine build report its experts? The trace (engine/patches/0002-expert-trace.patch) adds the request
+// Does this Brain Engine build report its experts? The trace (Lamplight patch 0002 expert-trace) adds the request
 // fields "expert_trace" and "expert_trace_heads", and their names are in the server program as plain text, so a read of
 // the file answers it before any brain is loaded (the 1.5.184 PC test: an older build showed Start the scan as ready).
 // { experts, heads } or null when the file can't be read. Kept per file, size and time.
@@ -130,7 +130,7 @@ export function keepFromLit(counts, facts) {
   return rows.map((r) => (r ? r.sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, K).map(([, e]) => e).sort((a, b) => a - b) : null));
 }
 
-// The trace as Brain Engine gives it (engine/patches/0002-expert-trace.patch): rows = every word the brain read, in
+// The trace as Brain Engine gives it (Lamplight patch 0002 expert-trace): rows = every word the brain read, in
 // order, { t: its text, e: [[expert ids] per layer] }; the first n_prompt are the question, the rest its own answer
 // read back; last = the final word written. The experts lit while reading a word are the ones that wrote the next,
 // so the answer's rows start at the last word of the question. Older shapes (rows only) pass through as they were.

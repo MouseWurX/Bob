@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Nov 26: the llama.cpp source that this Bob's Lamplight is built on, shipped with each Bob release together with
-# its code maps and Lamplight's patches, so one release is enough to read or rebuild its engine.
+# Nov 26: the source of the engine in this Bob, shipped with each Bob release, so one release is enough to read or
+# rebuild it. Dec 1 2026: the engine is Lamplight, in its own repo (MouseWurX/Lamplight: llama.cpp with each patch
+# as its own commit), so everything comes from Lamplight at the release this Bob pins (bob.brainEngine.tag).
 # Usage: bash installer/make-llama-source.sh [OUT_DIR]   (run in app/; default OUT_DIR: dist)
 # Makes OUT_DIR/Bob-<version>-llama.cpp-<tag>-source.tar.gz and its .sha256:
 #   llama.cpp-<tag>/                 llama.cpp at bob.bundledLlamaTag (commit bob.bundledLlamaSha), unchanged, MIT
-#   llama.cpp-<tag>/BOB-CODE-MAP.md  docs/llama-cpp-map.md: what's where in llama.cpp, and where Lamplight touches it
-#   lamplight/ENGINE-MAP.md          engine/ENGINE-MAP.md: each patch, its hooks, the rebase checklist
-#   lamplight/patches/               engine/patches: the patches themselves (git apply them in order)
-#   lamplight/source/                llama.cpp-<tag> with every patch already applied: Lamplight's whole code as built
-# The source comes from our saved copy (pre-release llama.cpp-<tag>) when it's there, else from ggml-org through
-# engine/fetch-llama.sh; both end at the pinned commit.
+#   llama.cpp-<tag>/BOB-CODE-MAP.md  Lamplight's lamplight/llama-cpp-map.md: what's where in llama.cpp
+#   lamplight/ENGINE-MAP.md          each patch, its hooks, the rebase checklist
+#   lamplight/PATCHES.md             each patch in a few lines, with its switch
+#   lamplight/patches/               the patches themselves (git apply them in order), from export-patches.sh
+#   lamplight/source/                Lamplight at the pinned release: llama.cpp-<tag> with every patch applied
+# LAMPLIGHT_URL (a clone URL or a local Lamplight checkout) changes where it is fetched from, for tests.
 set -euo pipefail
 app=$(cd "$(dirname "$0")/.." && pwd)
 cd "$app"
@@ -17,37 +18,39 @@ out=${1:-dist}
 tag=$(node -p "require('./package.json').bob.bundledLlamaTag")
 sha=$(node -p "require('./package.json').bob.bundledLlamaSha")
 ver=$(node -p "require('./package.json').version")
-copy=${LLAMA_COPY_URL:-https://github.com/MouseWurX/Bob/releases/download/llama.cpp-$tag}
+ref=$(node -p "require('./package.json').bob.brainEngine.tag")
+repo=$(node -p "require('./package.json').bob.brainEngine.repo || ''")
+[ "$repo" = "MouseWurX/Lamplight" ] || { echo "this Bob doesn't pin a Lamplight release (bob.brainEngine.repo is '$repo')"; exit 1; }
+url=${LAMPLIGHT_URL:-https://github.com/MouseWurX/Lamplight.git}
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/stage/lamplight" "$out"
+# the history from llama.cpp's commit to the release, without every old file's contents (blobless)
+git -c advice.detachedHead=false clone -q --filter=blob:none --branch "$ref" "$url" "$work/ll"
+base=$(cut -d' ' -f2 "$work/ll/lamplight/BASE")
+[ "$base" = "$sha" ] || { echo "Lamplight $ref is built on llama.cpp $base, but this Bob pins $sha. Stopped."; exit 1; }
+git -C "$work/ll" archive --format=tar --prefix="llama.cpp-$tag/" "$sha" | tar x -C "$work/stage"
 src="$work/stage/llama.cpp-$tag"
-mkdir -p "$work/stage" "$out"
-if curl -fsSL --retry 3 -o "$work/src.tgz" "$copy/llama.cpp-$tag-src.tar.gz" && curl -fsSL --retry 3 -o "$work/SUMS" "$copy/SHA256SUMS" \
-   && grep -q "^$(sha256sum "$work/src.tgz" | cut -d' ' -f1)  llama.cpp-$tag-src.tar.gz\$" "$work/SUMS"; then
-  mkdir -p "$src" && tar xzf "$work/src.tgz" -C "$src" --strip-components=1
-  echo "llama.cpp $tag source from our saved copy"
-else
-  bash engine/fetch-llama.sh "$tag" "$work/git"
-  git -C "$work/git" archive --format=tar --prefix="llama.cpp-$tag/" "$sha" | tar x -C "$work/stage"
-fi
 [ -f "$src/CMakeLists.txt" ] && [ -f "$src/LICENSE" ] || { echo "the llama.cpp source is incomplete"; exit 1; }
-cp docs/llama-cpp-map.md "$src/BOB-CODE-MAP.md"
-mkdir -p "$work/stage/lamplight"
-cp engine/ENGINE-MAP.md "$work/stage/lamplight/"
-cp -r engine/patches "$work/stage/lamplight/patches"
-# Lamplight's whole code: the same source with every patch applied, so it can be read or compared without applying
-cp -r "$src" "$work/stage/lamplight/source"
-rm -f "$work/stage/lamplight/source/BOB-CODE-MAP.md"
-( cd "$work/stage/lamplight/source" && git init -q && for p in "$app"/engine/patches/*.patch; do git apply "$p" || { echo "$(basename "$p") doesn't apply"; exit 1; }; done && rm -rf .git )
+cp "$work/ll/lamplight/llama-cpp-map.md" "$src/BOB-CODE-MAP.md"
+cp "$work/ll/lamplight/ENGINE-MAP.md" "$work/ll/lamplight/PATCHES.md" "$work/stage/lamplight/"
+( cd "$work/ll" && bash lamplight/export-patches.sh "$work/stage/lamplight/patches" >/dev/null )
+git -C "$work/ll" archive --format=tar --prefix=source/ HEAD | tar x -C "$work/stage/lamplight"
+# the patches go on the untouched source and give the same tree as the release (outside Lamplight's own folders)
+cp -r "$src" "$work/check" && rm -f "$work/check/BOB-CODE-MAP.md"
+( cd "$work/check" && git init -q && for p in "$work/stage/lamplight/patches"/*.patch; do git apply "$p" || { echo "$(basename "$p") doesn't apply"; exit 1; }; done && rm -rf .git )
+diff -rq -x lamplight -x .github -x README.md -x README-llama.cpp.md "$work/check" "$work/stage/lamplight/source" >/dev/null \
+  || { echo "the exported patches don't give Lamplight $ref's source"; exit 1; }
 cat > "$work/stage/README.txt" <<EOF
-The source of the engine in Bob $ver.
+The source of the engine in Bob $ver: Lamplight $ref (https://github.com/MouseWurX/Lamplight).
 
 llama.cpp-$tag/   llama.cpp $tag (commit $sha) by the ggml authors, unchanged. MIT licence: llama.cpp-$tag/LICENSE.
                   https://github.com/ggml-org/llama.cpp
                   BOB-CODE-MAP.md inside it is our map of where things are in llama.cpp.
 lamplight/        Lamplight, Bob's engine:
   patches/        the patches we put on llama.cpp, in order
+  PATCHES.md      each patch in a few lines, with the switch that turns it on
   ENGINE-MAP.md   what each patch changes, where it hooks in, and why
-  source/         llama.cpp-$tag with every patch already applied: Lamplight's whole code, as we build it.
+  source/         Lamplight $ref: llama.cpp-$tag with every patch already applied, as we build it.
                   Compare it with llama.cpp-$tag/ (diff -ru llama.cpp-$tag lamplight/source) to see every change.
 
 To build Lamplight: build lamplight/source/ like llama.cpp (cmake -B build && cmake --build build --config Release).

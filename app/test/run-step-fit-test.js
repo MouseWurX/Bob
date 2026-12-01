@@ -210,7 +210,7 @@ try {
   check(Object.keys(copyPerPassEnv({ smallStepFit: true }, 46)).length === 0 && Object.keys(copyPerPassEnv({}, 47)).length === 0 && Object.keys(copyPerPassEnv({ smallStepFit: false }, 99)).length === 0, 'not before Brain Engine 47, and off unless the switch is on');
   const src = read('src/llamacpp.js');
   check(/card !== 'none' && this\.role !== BESIDE\) \{ const cp = copyPerPassEnv\(this\.cfg, this\.beNo\(\)\)/.test(src), 'Bob passes it to the engine for a brain on the card (not the helper beside it)');
-  check(fs.existsSync(path.join(here, '..', 'engine', 'patches', '0151-loop-copy-per-pass.patch')) && /GGML_SCHED_WEIGHT_COPY_PER_SPLIT/.test(read('engine/patches/0151-loop-copy-per-pass.patch')) && /### 0151-loop-copy-per-pass/.test(read('engine/ENGINE-MAP.md')), 'the engine patch is there and in the engine map');
+  // Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026.
   check(/Brain Engine 47/.test(HELP.find((h) => h.id === 'faq-step-fit')?.html || ''), 'the FAQ says what the copy per pass does and from which engine');
 }
 
