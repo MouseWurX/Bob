@@ -144,6 +144,10 @@ say "$(tail -1 "$OUT/download.txt")"
 REF=$W/ref-bf16.gguf
 [ -s "$REF" ] || PYTHONPATH=$U/gguf-py python3 "$U/convert_hf_to_gguf.py" "$W/hf" --outtype bf16 --outfile "$REF" > "$OUT/convert.log" 2>&1 || { tail -5 "$OUT/convert.log"; fail convert; }
 say "BF16 GGUF: $(du -BM "$REF" | cut -f1)"
+# 1 Dec (canary 3): blocks past the brain's own layers are its next-word (MTP) layer, which neither llama-imatrix nor the
+# Hugging Face Hessian pass ever runs: "every layer" means the brain's own layers only
+NL=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c=c.get('text_config', c); print(int(c['num_hidden_layers']))" "$W/hf/config.json") || fail "config.json: no num_hidden_layers"
+[ "$LAYERS" = "[0-9]+" ] && LAYERS=$(seq -s '|' 0 $((NL - 1))) && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
 # the coded tensors this brain has (a name the regex doesn't find would make every row equal)
 python3 - "$REF" "$MATCH" <<'PY' | tee -a "$S" || fail "no tensor matches the coded set"
 import collections, re, sys, gguf
@@ -226,8 +230,20 @@ print(sum(int(t.n_bytes) for t in r.tensors if m.match(t.name)))
 PY
 }
 declare -A BUDGET
+# 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
+# tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
+# would be wrong); any other one (the MTP layer) stays at q8_0, as in the frame, the same in every row
+GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
+python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
+import re, sys
+m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
+bad = [n for n in names if m.match(n)]
+if bad: sys.exit(f"coded tensors the imatrix doesn't cover: {bad[:5]}")
+print(f"{len(names)} uncovered tensor(s) outside the coded set stay at q8_0")
+PY
+say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
-  [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
+  [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   BUDGET[$s]=$(coded_bytes "$F"); say "size $s: STOCK-$T coded linears ${BUDGET[$s]} bytes (the budget every file of this size spends)"
 done
 

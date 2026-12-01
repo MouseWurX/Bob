@@ -141,5 +141,14 @@ print("ok")`], { encoding: 'utf8' });
     kit.includes('HCTX=$((HCTX / 2))') && kit.includes('--ctx "$HCTX"') && heal.includes('held back from --text instead'));
 }
 
+// 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the next-word layer): every layer means
+// the brain's own layers, and before the stock files every tensor the imatrix misses is listed: a coded one stops the run
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('the MTP layer is never coded, and the imatrix is checked before the stock files (uncovered tensors outside the coded set stay q8_0)',
+    kit.includes("LAYERS=$(seq -s '|' 0 $((NL - 1)))") && kit.includes('imatrix_gaps.py" --model "$REF" --imatrix "$IM"') && kit.includes('fail "a coded tensor has no importance data"') &&
+    kit.indexOf('imatrix_gaps.py') < kit.indexOf('--imatrix "$IM" "${GAPS[@]}"'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
