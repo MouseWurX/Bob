@@ -1,5 +1,5 @@
 // Bob's quick view (Dec 1 2026, off by default; app/light/README.md): his chat and his ask box drawn by this small
-// Rust program (egui), with no web engine, so talking to Bob costs tens of MB instead of a browser's hundreds. It
+// Rust program (egui, drawn by the processor), with no web engine and no graphics driver, so talking to Bob costs tens of MB instead of a browser's hundreds. It
 // talks to his brain over the same local API as his page, so chats, cards and settings are the very same ones.
 // Anything bigger (Settings, the Lab, games, cards with lists) opens in full Bob ("Full Bob" button).
 //
@@ -9,7 +9,7 @@ mod chat;
 mod net;
 
 use chat::{Chat, Kind};
-use eframe::egui;
+use egui_software_backend::{SoftwareBackend, SoftwareBackendAppConfiguration};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver};
@@ -29,6 +29,25 @@ fn opts() -> Opts {
     }
     if o.session.is_empty() { o.session = if o.ask { "ask-box".into() } else { "main".into() }; }
     o
+}
+
+// Symbols and emoji the built-in font lacks (Bob writes 🌨️, ✓, ⏳): the computer's own fonts as a fallback, read
+// once at start. Black-and-white only (egui draws no colour emoji). Missing files are skipped.
+fn add_system_fonts(ctx: &egui::Context) {
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let candidates = [
+        format!("{}\\Fonts\\seguisym.ttf", windir), format!("{}\\Fonts\\seguiemj.ttf", windir),
+        "/System/Library/Fonts/Apple Symbols.ttf".into(),
+        "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf".into(),
+    ];
+    let mut fonts = egui::FontDefinitions::default();
+    for (i, f) in candidates.iter().enumerate() {
+        let Ok(bytes) = std::fs::read(f) else { continue };
+        let name = format!("system-{}", i);
+        fonts.font_data.insert(name.clone(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+        for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] { fonts.families.entry(fam).or_default().push(name.clone()); }
+    }
+    ctx.set_fonts(fonts);
 }
 
 // Bob's colours (public/looks.css, the dark style).
@@ -51,23 +70,23 @@ struct App {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, o: Opts) -> Self {
+    fn new(ctx: egui::Context, o: Opts) -> Self {
         let mut v = egui::Visuals::dark();
         v.panel_fill = BG;
         v.window_fill = PANEL;
         v.extreme_bg_color = PANEL;
         v.selection.bg_fill = ACCENT.gamma_multiply(0.5);
         v.hyperlink_color = ACCENT;
-        cc.egui_ctx.set_visuals(v);
-        cc.egui_ctx.all_styles_mut(|s| { s.spacing.item_spacing = egui::vec2(8.0, 6.0); });
+        ctx.set_visuals(v);
+        add_system_fonts(&ctx);
+        ctx.all_styles_mut(|s| { s.spacing.item_spacing = egui::vec2(8.0, 6.0); });
         let bob = net::Bob::new(o.port);
         let mut chat = Chat::new(&o.session);
         if !o.ask {
             if let Ok(h) = bob.get(&format!("/api/history?session={}", o.session)) { chat.load_history(&h); }
         }
         let (tx, rx) = channel();
-        let ctx = cc.egui_ctx.clone();
-        bob.clone().listen(tx, move || ctx.request_repaint());
+                bob.clone().listen(tx, move || ctx.request_repaint());
         App { bob, chat, rx, input: String::new(), note: String::new(), md: CommonMarkCache::default(), ask: o.ask, stick: true }
     }
 
@@ -95,13 +114,13 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+impl egui_software_backend::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _backend: &mut SoftwareBackend) {
         let ctx = &ui.ctx().clone();
         while let Ok(ev) = self.rx.try_recv() { if self.chat.on_event(&ev) { self.stick = true; } }
-        if self.ask && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+        if self.ask && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { std::process::exit(0); }
 
-        egui::Panel::top("bar").resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(12, 8))).show(ui, |ui| {
+        egui::Panel::top("bar").resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(12, 8))).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Bob").strong().size(16.0));
                 let line = if !self.chat.connected { "Connecting…".to_string() } else if self.chat.busy { "Answering…".to_string() } else { self.chat.status.clone() };
@@ -112,7 +131,7 @@ impl eframe::App for App {
             });
         });
 
-        egui::Panel::bottom("type").resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(10))).show(ui, |ui| {
+        egui::Panel::bottom("type").resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(10))).show_inside(ui, |ui| {
             if !self.note.is_empty() { ui.label(egui::RichText::new(&self.note).color(DIM).small()); }
             ui.horizontal(|ui| {
                 let busy = self.chat.busy;
@@ -128,7 +147,7 @@ impl eframe::App for App {
             });
         });
 
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(12, 8))).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(12, 8))).show_inside(ui, |ui| {
             let stick = std::mem::replace(&mut self.stick, false);
             let mut answers: Vec<(String, bool, Option<String>)> = vec![];
             let mut open_full = false;
@@ -153,7 +172,7 @@ impl eframe::App for App {
                         Kind::Problem => { ui.label(egui::RichText::new(&m.text).color(PROBLEM)); }
                         Kind::Card => {
                             let Some(c) = &m.card else { continue };
-                            egui::Frame::new().stroke(egui::Stroke::new(1.0, ACCENT)).corner_radius(8.0).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                            egui::Frame::new().stroke(egui::Stroke::new(1.0_f32, ACCENT)).corner_radius(8.0).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                                 ui.add(egui::Label::new(egui::RichText::new(&m.text).strong()).wrap());
                                 if let Some(a) = &c.answer { ui.label(egui::RichText::new(a).color(DIM)); return; }
                                 ui.horizontal_wrapped(|ui| {
@@ -182,11 +201,16 @@ impl eframe::App for App {
     }
 }
 
-fn main() -> eframe::Result {
+fn main() {
     let o = opts();
-    let (size, top) = if o.ask { ([640.0, 420.0], true) } else { ([520.0, 760.0], false) };
-    let mut vp = egui::ViewportBuilder::default().with_title(if o.ask { "Ask Bob" } else { "Bob" }).with_inner_size(size).with_min_inner_size([360.0, 300.0]);
-    if top { vp = vp.with_always_on_top(); }
-    let native = eframe::NativeOptions { viewport: vp, multisampling: 0, depth_buffer: 0, stencil_buffer: 0, ..Default::default() };
-    eframe::run_native(if o.ask { "Ask Bob" } else { "Bob" }, native, Box::new(move |cc| Ok(Box::new(App::new(cc, o)))))
+    let size = if o.ask { egui::vec2(640.0, 420.0) } else { egui::vec2(520.0, 760.0) };
+    let mut cfg = SoftwareBackendAppConfiguration::new()
+        .inner_size(Some(size))
+        .min_inner_size(Some(egui::vec2(360.0, 300.0)))
+        .title(Some(if o.ask { "Ask Bob" } else { "Bob" }.to_string()));
+    if o.ask { cfg = cfg.window_level(Some(egui::WindowLevel::AlwaysOnTop)); }
+    if let Err(e) = egui_software_backend::run_app_with_software_backend(cfg, move |ctx| App::new(ctx, Opts { port: o.port, ask: o.ask, session: o.session.clone() })) {
+        eprintln!("Bob's quick view couldn't open a window: {:?}", e);
+        std::process::exit(1);
+    }
 }

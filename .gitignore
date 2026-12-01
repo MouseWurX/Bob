@@ -25,3 +25,4 @@ app/model-lab/forge/fnri-bundle/
 app/light/shell/target/
 app/light/shell/gen/
 app/light/servo/target/
+app/light/quick/target/

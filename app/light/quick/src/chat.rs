@@ -32,11 +32,13 @@ pub struct Chat {
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
+// Emoji style marks (U+FE0F, U+FE0E) only choose colour or plain; drawn on their own they're empty boxes.
+fn clean(t: &str) -> String { t.chars().filter(|c| *c != '\u{FE0F}' && *c != '\u{FE0E}').collect() }
 
 impl Chat {
     pub fn new(session: &str) -> Self { Chat { session: session.into(), ..Default::default() } }
 
-    fn push(&mut self, kind: Kind, text: &str) { self.msgs.push(Msg { kind, text: text.into(), turn: self.turn.clone(), card: None }); }
+    fn push(&mut self, kind: Kind, text: &str) { self.msgs.push(Msg { kind, text: clean(text), turn: self.turn.clone(), card: None }); }
 
     // /api/history: [{ role, content, steps? }]
     pub fn load_history(&mut self, list: &Value) {
@@ -80,7 +82,7 @@ impl Chat {
             "start" => { self.turn = turn.into(); self.busy = true; self.push(Kind::Bob, ""); }
             "token" => {
                 let text = s(ev, "text");
-                match self.msgs.last_mut() { Some(m) if m.kind == Kind::Bob && m.turn == self.turn => m.text.push_str(text), _ => self.push(Kind::Bob, text) }
+                match self.msgs.last_mut() { Some(m) if m.kind == Kind::Bob && m.turn == self.turn => m.text.push_str(&clean(text)), _ => self.push(Kind::Bob, text) }
             }
             "token-undo" => {
                 // Bob takes back what he just wrote this step (a tool call he wrote as words, a retry).
@@ -166,5 +168,13 @@ mod tests {
         assert!(!c.connected && c.status.contains("isn't answering"));
         c.on_event(&json!({ "type": "status", "state": "idle", "label": "Qwen 3.6 35B" }));
         assert_eq!(c.status, "Ready · Qwen 3.6 35B");
+    }
+
+    #[test]
+    fn emoji_style_marks_are_dropped() {
+        let mut c = Chat::new("main");
+        c.on_event(&json!({ "type": "start", "sessionId": "main", "turnId": "t" }));
+        c.on_event(&json!({ "type": "token", "sessionId": "main", "turnId": "t", "text": "snow \u{1F328}\u{FE0F}!" }));
+        assert_eq!(c.msgs[0].text, "snow \u{1F328}!");
     }
 }
