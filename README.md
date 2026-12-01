@@ -61,14 +61,14 @@ This is **fNRI**, the Lab's brain imager, recorded from Bob's own window. [Watch
 
 | | Download | Install guide |
 |---|---|---|
-| **Windows 10 / 11** | [`Bob-1.5.255-win-x64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-win-x64.zip) | [Windows](app/docs/install/windows.md) · [laptops](app/docs/install/laptop.md) · [handhelds](app/docs/install/handheld.md) |
-| **Mac (Apple Silicon)** | [`Bob-1.5.255-mac-arm64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-mac-arm64.zip) | [Mac](app/docs/install/mac.md) |
-| **Linux (64-bit)** | [`Bob-1.5.255-linux-x86_64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-x86_64.AppImage) | [Linux](app/docs/install/linux.md) |
-| **Linux .deb** (Ubuntu, Debian, Mint, Pop!_OS) | [`Bob-1.5.255-linux-amd64.deb`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-amd64.deb) | [Linux](app/docs/install/linux.md) |
-| **Linux Flatpak** (any distro with Flatpak) | [`Bob-1.5.255-linux-x86_64.flatpak`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-x86_64.flatpak) | [Linux](app/docs/install/linux.md) |
-| **Raspberry Pi and ARM** | [`Bob-1.5.255-linux-arm64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-arm64.AppImage) (also as `-linux-arm64.deb` and `-linux-aarch64.flatpak`) | [Raspberry Pi](app/docs/install/raspberry-pi.md) |
-| **Android phone** | [`Bob-1.5.255-android.apk`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-android.apk) | [Android](app/docs/install/android.md) |
-| **iPhone app** (new, unproven on a real iPhone) | [`Bob-1.5.255-iphone.ipa`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-iphone.ipa), signed with your own free Apple ID | [iPhone and iPad](app/docs/install/iphone.md) |
+| **Windows 10 / 11** | [`Bob-1.5.256-win-x64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-win-x64.zip) | [Windows](app/docs/install/windows.md) · [laptops](app/docs/install/laptop.md) · [handhelds](app/docs/install/handheld.md) |
+| **Mac (Apple Silicon)** | [`Bob-1.5.256-mac-arm64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-mac-arm64.zip) | [Mac](app/docs/install/mac.md) |
+| **Linux (64-bit)** | [`Bob-1.5.256-linux-x86_64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-x86_64.AppImage) | [Linux](app/docs/install/linux.md) |
+| **Linux .deb** (Ubuntu, Debian, Mint, Pop!_OS) | [`Bob-1.5.256-linux-amd64.deb`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-amd64.deb) | [Linux](app/docs/install/linux.md) |
+| **Linux Flatpak** (any distro with Flatpak) | [`Bob-1.5.256-linux-x86_64.flatpak`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-x86_64.flatpak) | [Linux](app/docs/install/linux.md) |
+| **Raspberry Pi and ARM** | [`Bob-1.5.256-linux-arm64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-arm64.AppImage) (also as `-linux-arm64.deb` and `-linux-aarch64.flatpak`) | [Raspberry Pi](app/docs/install/raspberry-pi.md) |
+| **Android phone** | [`Bob-1.5.256-android.apk`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-android.apk) | [Android](app/docs/install/android.md) |
+| **iPhone app** (new, unproven on a real iPhone) | [`Bob-1.5.256-iphone.ipa`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-iphone.ipa), signed with your own free Apple ID | [iPhone and iPad](app/docs/install/iphone.md) |
 | **iPhone and iPad, no app** | Nothing to download: the phone screen from your computer's Bob | [iPhone and iPad](app/docs/install/iphone.md) |
 
 Every build has a `.sha256` checksum on the [Releases page](https://github.com/MouseWurX/Bob/releases/latest). Install steps are under [Getting Bob](#getting-bob), and there's [a guide for every device](app/docs/install/README.md), with [which brain for which size](app/docs/install/sizes.md).
@@ -76,6 +76,16 @@ Every build has a `.sha256` checksum on the [Releases page](https://github.com/M
 **On Windows 11?** Bob isn't code signed yet, so Smart App Control may stop him from running. [Read this first](#windows-11-smart-app-control).
 
 ## What's new
+
+**In 1.5.256, with Lamplight 46** (30 Nov 2026):
+
+| | |
+|---|---|
+| 📚 **Brain list from GitHub** | New brains reach you without a new Bob, from a published list that passes Bob's own checks. On to start with. |
+| 🧾 **Picture text reader** | A photo of a table or invoice becomes an Excel file that adds up. On only with Qwen 3.8 27B, where it got 18 of 20 pictures fully right instead of 13. |
+| ⬇️ **Downloads in pieces** | Big brain files come down in 4 pieces at once, same checksum, on PC and Android. |
+| 🧮 **Calculator on** | Sums are worked out, not guessed. |
+| 🧪 **New switches, off** | Gap fixes, quick follow-ups, Routines, phone hands, a DeX layout and a rented brain on Android, and live dials for Lamplight 0151. |
 
 **In 1.5.255, with Lamplight 46** (26 Nov 2026):
 
@@ -658,7 +668,7 @@ Brains are tested on **real jobs** in Bob's real loop, with his real tools, in a
 - **Checks from real mistakes.** Slips that kept coming back are now code checks at the end of Bob's turn (shipped in 1.5.248).
 - **Effort levels, Minimus to Maximus,** tested on the same 100 jobs. More effort isn't better yet.
 - **One untested category at a time,** starting with Office files.
-- **Every release on a rented card first.** Since 1.5.255, a release is installed with Bob's own installer on a rented 16 GB Linux card and runs every held-out job set with Bob's defaults before it ships. 1.5.255 took seven tries (about $1.29) and four real Linux bugs were fixed on the way.
+- **Every release on a rented card first.** Since 1.5.255, a release is installed with Bob's own installer on a rented 16 GB Linux card and runs every held-out job set with Bob's defaults before it ships. 1.5.255 took seven tries (about $1.29) and four real Linux bugs were fixed on the way. 1.5.256 kept 1.5.255's engine and shipped on the owner's go without its own rental run.
 - **Code does the clerk work.** On mail, the brain writes the rule and code does the paging, counting and moving (built, off by default, untested on a rental).
 
 ## Coming next
@@ -740,6 +750,13 @@ Bob installs no services or drivers and needs no admin rights.
 Bob is inspired by the wonderful books of Dennis E. Taylor. Bob is an independent, fan-made project. It is not affiliated with, sponsored by or endorsed by Dennis E. Taylor or by his publishers, distributors or licensees. All characters, names, titles, stories and other rights in those books remain the property of their respective owners. Bob contains no text from the books; any similar names or ideas are used only as a tribute. The licences below cover only MouseWurX's own original work in this repository, not anything that belongs to the author or his publishers. If you hold rights in those books and have a concern, please [open an issue](https://github.com/MouseWurX/Bob/issues) and we'll respond promptly.
 
 Bob's own brains are made from [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) by Alibaba's Qwen team (Apache 2.0). Bob's engine, [Lamplight](https://github.com/MouseWurX/Lamplight), is built on [llama.cpp](https://github.com/ggml-org/llama.cpp) by the ggml authors (MIT).
+
+**Thank you to everyone who has pitched in.** Bob gets better every time someone uses him, finds something wrong and sends a fix:
+
+- [bfs2021](https://github.com/bfs2021): Adventure's Met tab keeps the scene a character was met in (1.5.130).
+- [miargue](https://github.com/miargue): the window title goes back to "Bob" when an Adventure ends or pauses ([#13](https://github.com/MouseWurX/Bob/pull/13), 1.5.130).
+- [mohdmunis161](https://github.com/mohdmunis161): Bob's and Patches' lines float in word bubbles, so the menu stays put ([#62](https://github.com/MouseWurX/Bob/pull/62), 1.5.170).
+- [underwoodcharley-cmyk](https://github.com/underwoodcharley-cmyk): honest Gaming memory guidance ([#313](https://github.com/MouseWurX/Bob/pull/313)).
 
 Testing and releases: **Porter**, a Claude assistant made by Anthropic, carried Bob's builds through testing on real hardware and out the door as releases. Thanks, Porter.
 

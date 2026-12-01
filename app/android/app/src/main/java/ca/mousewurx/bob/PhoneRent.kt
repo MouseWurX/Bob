@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -123,7 +122,7 @@ class PhoneRent(context: Context) {
                 val tools = ChatShape.tools(o.optJSONArray("tools"))
                 if (tools.length() > 0) body.put("tools", tools)
                 emit(mapOf("type" to "brain", "state" to "thinking"))
-                val c = URL(s!!.baseUrl + "/chat/completions").openConnection() as HttpURLConnection
+                val c = PhoneNet.open(s!!.baseUrl + "/chat/completions", "Rented brain") { it.instanceFollowRedirects = false } // a POST never follows a redirect
                 conn = c
                 c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 20_000; c.readTimeout = 180_000
                 c.setRequestProperty("content-type", "application/json"); c.setRequestProperty("authorization", "Bearer $k")

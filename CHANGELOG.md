@@ -4,6 +4,55 @@ What changed in the newest 10 versions of Bob, newest first. Each version also h
 
 This file is made from app/docs/releases by `node installer/make-changelog.js` (run in the app folder).
 
+## 1.5.257
+
+### Fixed
+
+- **Gaming's memory note tells the truth.** The Brains page used to say a Gaming brain on the processor takes no RAM from your game. It still uses system RAM, so the note now says that, and calls 32K Gaming's starting size, not a fixed one. Nothing about how Gaming runs changed. Thank you to underwoodcharley-cmyk, who found it and sent the fix (#313).
+
+### Docs
+
+- README: a thank-you list for everyone outside the project who has sent Bob a fix.
+
+**Where it works:** the Brains page on Windows, Mac and Linux.
+
+## 1.5.256
+
+The brain list updates from GitHub, a picture text reader for pictures to Excel, downloads in pieces, the calculator on, and a lot of new switches that start off.
+
+### New
+
+- **The brain list updates without a new Bob.** **Auto-update the brain list** (Settings, Going online) is on to start with. Bob now reads the list from its own published branch, which only takes a list that passes the same checks Bob makes (every file pinned with its size and sha256). A brain can say which Bob it needs (`minBob`), and an older Bob leaves it out until you update. Turn it off for the list that came with this version. Windows, Mac and Linux; the Android app keeps its own list.
+- **Picture text reader** (🧰 More tools). Bob reads the words and numbers in a picture before the brain looks, so a photo of a table or an invoice turns into an Excel file that adds up. On to start with only while Qwen 3.8 27B is your brain (it got 18 of 20 pictures fully right with it, 13 without); off for every other brain, and your own on or off always wins.
+- **Downloads in pieces.** A brain file over 256 MB downloads in 4 pieces at once, with the same checksum, and Pause and Resume carry on piece by piece. Downloads, Settings, **Pieces at once** offers Off, 4 or 8. PC and Android.
+- **The calculator is on** (More tools), so sums are worked out, not guessed.
+- **Magnus and Maximus say "being tuned".** Both still work as before; their tip says Medius is recommended for now, while their workflows are tested.
+- **Catalogue:** Inkling 2 Mini (trial), Qwen3.8 Flash Next abliterated (57 of 65), abliterated brains for the families Lamplight runs, and Heretic and huihui twins side by side (15 new uncensored entries). Raon's held-out job results are on its card.
+
+### New, off until you switch them on
+
+- **Gap fixes** (More tools, Gap fixes): forget one memory, make folders, make files read-only, print, and a real .xlsx file, from what went wrong in real jobs.
+- **Quick follow-ups in long chats** (Chat extras): the start of what the engine reads stays the same, so the next question in a long chat only reads what's new.
+- **Facts first** and **Read what you were given**, and **Effort on one brain**.
+- **Routines:** build jobs by wiring boxes together, and bring in n8n workflows.
+- **Phone hands:** Bob uses your apps on Android and runs your Shortcuts on iPhone. **Apps hand** on a Mac and Linux (a trial).
+- **Android:** a desktop layout for Samsung DeX, and a rented brain on the phone itself (Gemini 4 Neon, OpenRouter or Together AI) with its own key and a month limit that starts at $0.
+- **Gemini 4 Neon** as a rented brain on the PC (you pay Google per answer).
+- **Live dials:** picture reader, layers, guesser, flash attention and memory on the card changed with the brain loaded, and GUPPI fitting his working memory to the card. These need Lamplight 0151 or newer; the Lamplight 46 that Bob installs leaves them alone.
+- **Lab:** scale healing, mixed bits, bits by part and bits by word, with stock GGUF types.
+
+### Fixed
+
+- **The stop-mid-step test** checks what the stop did, not the clock, so a busy Mac no longer fails it.
+
+### Docs
+
+- README: shorter and in a clearer order, which brain for which computer, and Lamplight's own repo for the engine.
+- Bug Buster: our worst bugs and how we fixed them. A Legion Go agent setup guide. `npm test` runs suites side by side, and `--changed` runs only what a change touches.
+- We keep our own copy of llama.cpp b12359 and ship its source with a code map.
+
+**Where it works:** Windows, Mac and Linux, and the Android app where it says Android. The engine is the same Lamplight 46 as 1.5.255.
+
 ## 1.5.255
 
 Brain Engine 46, GUPPI driving by default, the Per-chat engine cache on, and no caps on how long a job runs.
@@ -169,42 +218,6 @@ I hear you on my own now, there's a log of what I did if you want one, and Gamin
 - **The Lab's Forge says what RunPod reports** while it waits for a rented card's door (its status, uptime and ports).
 
 **Where it works:** Windows, Mac, Linux and Bob for Android. The Monitoring log and hearing are for computers.
-
-## 1.5.247
-
-Rentals work again, Patches tells the steps, and the cable always wins on Bob-Net.
-
-### Fixed
-
-- **Renting a card works again.** RunPod retired its old address on 15 November, so every rental call failed. My rentals and the Lab's Forge now use RunPod's new address (v2) with the same key. Nothing to change on your side. (This hasn't been tried on a real rental yet.)
-
-### New
-
-- **Patches tells the steps.** While I work, Patches the cat reads out the steps in my thinking bubble, and I add the odd surprised remark. It's only what you see: nothing of it reaches a brain. On to start; turn it off in Settings if you'd rather not.
-- **Cable always wins.** When Bobs on a cable and Bobs on Wi-Fi both offer their graphics cards, the cable Bobs share the brain. Wi-Fi and Tailscale are for when a cable isn't possible, and those Bobs still take chats and web searches.
-
-**Where it works:** Windows, Mac, Linux and Bob for Android. Rentals and Bob-Net sharing are for computers.
-
-## 1.5.246
-
-Private web, one answer instead of two, and more Lab lessons.
-
-### New
-
-- **Private web.** In Settings, Connections, 🕶 Private web. It's off until you turn it on. Then I send only the search words, keep no cookies, take tracking bits off links, and my browser window uses a throwaway profile that blocks trackers. You can also send my web search and pages through your own proxy or Tor; if it's down, I stop instead of going direct. Gaming mode, the Lab, Bob-Net and downloads aren't touched.
-- **Try other sources when one blocks me.** When a site turns me away with a block or a robot check, I never try to get past it. I skip that site for the rest of the job and read the same facts from up to 3 others, like another search result or a copy the Internet Archive already has, and I say what I skipped.
-- **Lab Lessons.** Two new Engineering lessons (a held-out leak, and auditing your reviewer), a How strong line on every Real result, and a page showing where every Real result comes from.
-
-### Fixed
-
-- **One answer, not two.** After I said "I can't" and had one more go, or after the check that only some tool steps ran, my second answer was stacked under the first. Now only one stays: the new one if it used a tool, otherwise the first.
-
-### Also
-
-- The README has a privacy note under the title, a Quick start, and a table of where everything is.
-- The dissertation now follows the locked tool shapes (Qwen shape 4, GPT-OSS shape 3), with new findings in chapter 8 and the rule in chapter 4.
-
-**Where it works:** Windows, Mac, Linux and Bob for Android. Routing and the private browser window are for the desktop app.
 
 ## Older versions
 
