@@ -751,6 +751,13 @@ Bob is inspired by the wonderful books of Dennis E. Taylor. Bob is an independen
 
 Bob's own brains are made from [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) by Alibaba's Qwen team (Apache 2.0). Bob's engine, [Lamplight](https://github.com/MouseWurX/Lamplight), is built on [llama.cpp](https://github.com/ggml-org/llama.cpp) by the ggml authors (MIT).
 
+**Thank you to everyone who has pitched in.** Bob gets better every time someone uses him, finds something wrong and sends a fix:
+
+- [bfs2021](https://github.com/bfs2021): Adventure's Met tab keeps the scene a character was met in (1.5.130).
+- [miargue](https://github.com/miargue): the window title goes back to "Bob" when an Adventure ends or pauses ([#13](https://github.com/MouseWurX/Bob/pull/13), 1.5.130).
+- [mohdmunis161](https://github.com/mohdmunis161): Bob's and Patches' lines float in word bubbles, so the menu stays put ([#62](https://github.com/MouseWurX/Bob/pull/62), 1.5.170).
+- [underwoodcharley-cmyk](https://github.com/underwoodcharley-cmyk): honest Gaming memory guidance ([#313](https://github.com/MouseWurX/Bob/pull/313)).
+
 Testing and releases: **Porter**, a Claude assistant made by Anthropic, carried Bob's builds through testing on real hardware and out the door as releases. Thanks, Porter.
 
 ## Licence

@@ -4,6 +4,18 @@ What changed in the newest 10 versions of Bob, newest first. Each version also h
 
 This file is made from app/docs/releases by `node installer/make-changelog.js` (run in the app folder).
 
+## 1.5.257
+
+### Fixed
+
+- **Gaming's memory note tells the truth.** The Brains page used to say a Gaming brain on the processor takes no RAM from your game. It still uses system RAM, so the note now says that, and calls 32K Gaming's starting size, not a fixed one. Nothing about how Gaming runs changed. Thank you to underwoodcharley-cmyk, who found it and sent the fix (#313).
+
+### Docs
+
+- README: a thank-you list for everyone outside the project who has sent Bob a fix.
+
+**Where it works:** the Brains page on Windows, Mac and Linux.
+
 ## 1.5.256
 
 The brain list updates from GitHub, a picture text reader for pictures to Excel, downloads in pieces, the calculator on, and a lot of new switches that start off.
@@ -206,21 +218,6 @@ I hear you on my own now, there's a log of what I did if you want one, and Gamin
 - **The Lab's Forge says what RunPod reports** while it waits for a rented card's door (its status, uptime and ports).
 
 **Where it works:** Windows, Mac, Linux and Bob for Android. The Monitoring log and hearing are for computers.
-
-## 1.5.247
-
-Rentals work again, Patches tells the steps, and the cable always wins on Bob-Net.
-
-### Fixed
-
-- **Renting a card works again.** RunPod retired its old address on 15 November, so every rental call failed. My rentals and the Lab's Forge now use RunPod's new address (v2) with the same key. Nothing to change on your side. (This hasn't been tried on a real rental yet.)
-
-### New
-
-- **Patches tells the steps.** While I work, Patches the cat reads out the steps in my thinking bubble, and I add the odd surprised remark. It's only what you see: nothing of it reaches a brain. On to start; turn it off in Settings if you'd rather not.
-- **Cable always wins.** When Bobs on a cable and Bobs on Wi-Fi both offer their graphics cards, the cable Bobs share the brain. Wi-Fi and Tailscale are for when a cable isn't possible, and those Bobs still take chats and web searches.
-
-**Where it works:** Windows, Mac, Linux and Bob for Android. Rentals and Bob-Net sharing are for computers.
 
 ## Older versions
 
