@@ -23,7 +23,7 @@ check(st && st.name === 'Brain Engine' && /own engine for brains/.test(st.what) 
 { const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const be = ENGINES.find((e) => e.id === 'brainengine');
   check(be.tag === pkg.bob.brainEngine.tag && be.linux.tag === pkg.bob.brainEngine.tag, 'Bob downloads the Brain Engine release his pin names (its own version, not one made from the llama.cpp tag)'); }
-check(/^brain-engine-(?:v\d+|\d+b\d+)$/.test(ENGINES.find((e) => e.id === 'brainengine').tag) && ENGINES.find((e) => e.id === 'brainengine').base === 'llamacpp' && ENGINES.find((e) => e.id === 'llamacpp').tested === TESTED_LLAMA, 'it is pinned to its own numbered pre-release, on top of the tested llama.cpp build');
+check(/^(?:brain-engine-(?:v\d+|\d+b\d+)|lamplight-\d+b\d+)$/.test(ENGINES.find((e) => e.id === 'brainengine').tag) && ENGINES.find((e) => e.id === 'brainengine').base === 'llamacpp' && ENGINES.find((e) => e.id === 'llamacpp').tested === TESTED_LLAMA, 'it is pinned to its own numbered pre-release, on top of the tested llama.cpp build');
 
 // Nov 28: Lamplight's own repo. Bob's own GitHub until the pin names Lamplight's; nothing else is ever accepted.
 check(engineRepo(undefined) === 'MouseWurX/Bob' && engineRepo({ tag: 'brain-engine-46b12359' }) === 'MouseWurX/Bob', 'no repo in the pin: Bob\'s own GitHub, as before');
@@ -70,7 +70,10 @@ if (e.unavailable) {
     return { name, size: buf.length, browser_download_url: `https://github.com/x/${name}`, digest: 'sha256:' + crypto.createHash('sha256').update(buf).digest('hex'), buf };
   };
   const baseName = OS === 'win' ? `llama-${TESTED_LLAMA}-bin-win-cpu-x64.zip` : `llama-${TESTED_LLAMA}-bin-ubuntu-x64.tar.gz`;
-  const ownName = OS === 'win' ? `brain-engine-${TESTED_LLAMA}-win-x64.zip` : `brain-engine-${TESTED_LLAMA}-linux-x64.tar.gz`;
+  // the pinned release, from the repo the pin names (Lamplight's own GitHub from Lamplight 47)
+  const pinned = ENGINES.find((e) => e.id === 'brainengine');
+  const ownTag = pinned.tag;
+  const ownName = OS === 'win' ? `${ownTag}-win-x64.zip` : `${ownTag}-linux-x64.tar.gz`;
   const base = mk(baseName, { [exe]: 'official server', [lib]: 'official llama', [OS === 'win' ? 'ggml-cuda.dll' : 'libggml-cuda.so']: 'card backend', [OS === 'win' ? 'ggml-base.dll' : 'libggml-base.so']: 'ggml', [OS === 'win' ? 'cudart64_12.dll' : 'libcudart.so.12']: 'cuda runtime' }); // 1.5.185: a whole build (its ggml files and, with a card backend, the CUDA runtime)
   const own = mk(ownName, { [exe]: 'brain engine server', [lib]: 'brain engine llama', 'LICENSE-llama.cpp': 'MIT' });
   let corrupt = false;
@@ -78,7 +81,7 @@ if (e.unavailable) {
   globalThis.fetch = async (u) => {
     u = String(u);
     if (u.includes('/repos/ggml-org/llama.cpp/releases/tags/')) return { ok: true, json: async () => ({ tag_name: TESTED_LLAMA, assets: [base] }) };
-    if (u.includes('/repos/MouseWurX/Bob/releases/tags/')) return { ok: true, json: async () => ({ tag_name: `brain-engine-${TESTED_LLAMA}`, prerelease: true, assets: [own] }) };
+    if (u.includes(`/repos/${pinned.repo}/releases/tags/${ownTag}`)) return { ok: true, json: async () => ({ tag_name: ownTag, prerelease: true, assets: [own] }) };
     const a = [base, own].find((x) => x.browser_download_url === u);
     if (!a) return { ok: false, status: 404 };
     const body = corrupt && a === own ? Buffer.from('nope') : a.buf;
@@ -88,7 +91,7 @@ if (e.unavailable) {
   const r = await installEngine(cfg, 'brainengine', { nvidia: false, pub: {}, tick: () => {} }).catch((err) => ({ error: err.message }));
   const dir = path.join(cfg.agentDir, 'brain-engine');
   const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
-  check(!r.error && r.version === `brain-engine-${TESTED_LLAMA}`, `it installs (${r.error || r.version})`);
+  check(!r.error && r.version === ownTag, `it installs (${r.error || r.version})`);
   check(read(exe) === 'brain engine server' && read(lib) === 'brain engine llama', 'Brain Engine\'s own server and llama files sit on top');
   check(Boolean(read(OS === 'win' ? 'ggml-cuda.dll' : 'libggml-cuda.so')), 'the official build\'s card files are kept');
   check(Boolean(read('LICENSE-llama.cpp')), 'the llama.cpp licence comes with it');
