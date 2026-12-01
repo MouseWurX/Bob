@@ -2,7 +2,7 @@
 # WickTrim's small test (30 Nov 2026; the owner: "go wicktrim test, follow best practices fable helped us with, but check
 # if it logically makes sense"). The question: does WickTrim beat a stock low-bit file and today's best trellis
 # (NariQ YAQA by part) at the SAME bytes, on Bob's held-out jobs? A small brain of the same family as Ternary Bonsai and
-# Hexlisk (Qwen3.5 4B, qwen35: linear + full attention, dense), at two sizes:
+# Hexalisk (Qwen3.5 4B, qwen35: linear + full attention, dense), at two sizes:
 #   size 2   (the bytes of stock IQ2_XXS's coded linears: near where the 27B fell off its cliff)
 #   size 1.6 (the bytes of stock IQ1_M's: Bonsai's range; if every file breaks here, that is the answer: squeezing alone
 #             can't reach it, and WickTrim needs Bonsai-style training through the rounding; see the plan doc)
