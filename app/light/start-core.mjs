@@ -111,7 +111,8 @@ export function makeBridge({ write = (s) => process.stdout.write(s), exit = (c) 
     bobLoginItem: { on: false, get() { return this.on; }, set(on) { this.on = Boolean(on); tell({ do: 'login', on: this.on }); } },
     bobShow: () => tell({ do: 'show' }),
     bobWindow: {
-      apply: (s) => tell({ do: 'window', tray: Boolean(s?.tray), lightWindow: s?.lightWindow === true }),
+      apply: (s) => tell({ do: 'window', tray: Boolean(s?.tray), lightWindow: s?.lightWindow === true, quickView: s?.quickView === true }),
+      quick: true, // Bob Light can show quick view (light/quick); Settings shows its switch only here
       front: (which) => { tell({ do: 'show', which: String(which || '') }); return true; },
       bar: () => {} // Bob Light keeps the system title bar: the page's bar colours have nothing to paint
     }

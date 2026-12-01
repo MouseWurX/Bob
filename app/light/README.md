@@ -16,6 +16,26 @@ processor and the graphics) every MB the window gives back is room for the brain
   counts the whole family (Bob.exe and its Chromium helpers, or bob-light.exe, node.exe and its WebView2 helpers).
   Run it once with Bob.exe and once with bob-light.exe, on the same page, with no brain loaded.
 
+## Quick view (Dec 1 2026, off by default)
+
+`light/quick` (`bob-quick`) is Bob's chat and ask box drawn by a small Rust program (egui, drawn by the processor
+with `egui_software_backend`, so no web engine and no graphics driver). It talks to the brain over the page's own
+local API (`/api/chat`, `/api/events`, `/api/approve`, `/api/stop`, `/api/history`), so chats and cards are shared.
+Settings > Bob himself > **Quick view** (Bob Light only) makes Bob Light open it instead of the web window, read
+once at start:
+
+- Bob Light starts `bob-quick --port P --owned`; the tray's Show Bob, a second Bob Light and the Ask key reuse it
+  (a `show` line on its stdin brings it forward). `--owned`: it closes when Bob Light's pipe closes.
+- **Full Bob** (quick view's button, or a card it can't show) asks the brain for `/api/harness/show`, and Bob Light
+  opens the web window. Closing it destroys it (no hiding), so its web view ends.
+- Closing quick view closes Bob, unless Minimise to tray is on or full Bob is open.
+- Found as `BOB_QUICK`, else `bob-quick(.exe)` beside `bob-light`, else `light/quick/target/release`. Missing: the
+  web window opens as before.
+
+Measured (Dec 1 2026, cloud Linux desktop, Xvfb, no brain loaded, PSS, one run): quick view open 152 MB in all
+(bob-light 44, bob-quick 11, node 96); with full Bob open as well 404 MB; after closing full Bob 260 MB (WebKit's
+network helper, 34 MB, stays, and bob-light keeps 86). On Windows it's unproven in our lab, as we have yet to test.
+
 ## How it fits together
 
 ```

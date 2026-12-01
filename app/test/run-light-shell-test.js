@@ -77,6 +77,9 @@ check('findNearbyHome stops at the top', JSON.stringify(findNearbyHome(P('a'), {
   check('Minimise to tray is passed on', last().do === 'window' && last().tray === true && last().lightWindow === false);
   b.globals.bobWindow.apply({ tray: true, lightWindow: true });
   check('Light window is passed on (the page rests in the tray)', last().lightWindow === true);
+  check('Quick view is off unless switched on', last().quickView === false && b.globals.bobWindow.quick === true);
+  b.globals.bobWindow.apply({ tray: true, quickView: true });
+  check('Quick view is passed on', last().quickView === true);
   b.globals.bobQuit();
   check('Quit tells the window program', last().do === 'quit');
   await new Promise((r) => setTimeout(r, 350));
@@ -187,6 +190,13 @@ check('findNearbyHome stops at the top', JSON.stringify(findNearbyHome(P('a'), {
   check('the window program reads the same tag', main.includes('const TAG: &str = "\\u{1}bob ";'));
   check('the window program handles every ask the brain sends', ['"open"', '"reveal"', '"url"', '"copy"', '"show"', '"window"', '"quit"', '"restart"', '"problem"', '"pick"', '"message"', '"busy"', '"busy-done"', '"login-get"', '"login"', '"ask-key"', '"browser"'].every((k) => main.includes(k)));
   check('only Bob\'s own pages show in his windows', /on_navigation/.test(main) && /is_bob\(u, &c1\)/.test(main));
+  check('quick view is read once, when Bob opens', /!core\.window_said\.swap\(true/.test(main) && /core\.quick\.load\(Ordering::SeqCst\) && \(hidden \|\| quick_open/.test(main));
+  check('the brain\'s show opens full Bob; the tray shows quick view', main.includes('"show" => { let a = app.clone(); let _ = app.run_on_main_thread(move || show_full(&a)); }') && /fn show_main[\s\S]{0,300}quick_open\(app, &core, false\)/.test(main));
+  check('quick view closes with Bob Light (--owned)', main.includes('cmd.arg("--owned");'));
+  check('the ask key opens quick view\'s ask box when it\'s on', /fn toggle_ask[^\n]*\n    if core\.quick\.load\(Ordering::SeqCst\) && quick_open\(app, core, true\)/.test(main));
+  const quick = fs.readFileSync(path.join(root, 'light', 'quick', 'src', 'main.rs'), 'utf8').replace(/\r\n/g, '\n');
+  check('quick view exits when Bob Light has gone', /if owned \{ std::process::exit\(0\); \}/.test(quick));
+  check('quick view has no console window on Windows', /^#!\[cfg_attr\(not\(debug_assertions\), windows_subsystem = "windows"\)\]$/m.test(quick));
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   check('Bob.exe still starts with Electron (Bob Light is off by default)', pkg.main === 'electron/main.cjs' && pkg.scripts.start === 'electron .');
 }

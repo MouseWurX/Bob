@@ -3,8 +3,10 @@
 // talks to his brain over the same local API as his page, so chats, cards and settings are the very same ones.
 // Anything bigger (Settings, the Lab, games, cards with lists) opens in full Bob ("Full Bob" button).
 //
-//   bob-quick [--port 7777] [--ask] [--session main]
+//   bob-quick [--port 7777] [--ask] [--session main] [--owned]
+//   --owned: opened by Bob Light, which talks on our stdin; we close when it's gone.
 //   --ask: the small ask box (its own chat "ask-box", on top of other windows; Esc closes it), like public/ask.html.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod chat;
 mod net;
 
@@ -14,15 +16,16 @@ use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver};
 
-struct Opts { port: u16, ask: bool, session: String }
+struct Opts { port: u16, ask: bool, session: String, owned: bool }
 
 fn opts() -> Opts {
-    let mut o = Opts { port: std::env::var("BOB_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7777), ask: false, session: String::new() };
+    let mut o = Opts { port: std::env::var("BOB_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7777), ask: false, session: String::new(), owned: false };
     let mut a = std::env::args().skip(1);
     while let Some(x) = a.next() {
         match x.as_str() {
             "--port" => { if let Some(p) = a.next().and_then(|p| p.parse().ok()) { o.port = p; } }
             "--ask" => o.ask = true,
+            "--owned" => o.owned = true, // opened by Bob Light: close when it does (our stdin ends)
             "--session" => { if let Some(s) = a.next() { o.session = s; } }
             _ => {}
         }
@@ -62,6 +65,7 @@ struct App {
     bob: net::Bob,
     chat: Chat,
     rx: Receiver<Value>,
+    said: Receiver<String>, // lines from Bob Light
     input: String,
     note: String,
     md: CommonMarkCache,
@@ -86,8 +90,20 @@ impl App {
             if let Ok(h) = bob.get(&format!("/api/history?session={}", o.session)) { chat.load_history(&h); }
         }
         let (tx, rx) = channel();
-                bob.clone().listen(tx, move || ctx.request_repaint());
-        App { bob, chat, rx, input: String::new(), note: String::new(), md: CommonMarkCache::default(), ask: o.ask, stick: true }
+        let c2 = ctx.clone();
+        bob.clone().listen(tx, move || c2.request_repaint());
+        // Bob Light asks on our stdin: "show" brings this window forward (the tray's Show Bob, the Ask key again).
+        let (stx, srx) = channel();
+        let owned = o.owned;
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+                if stx.send(line.trim().to_string()).is_err() { return; }
+                ctx.request_repaint();
+            }
+            if owned { std::process::exit(0); } // Bob Light has gone (even if it was stopped without a goodbye)
+        });
+        App { bob, chat, rx, said: srx, input: String::new(), note: String::new(), md: CommonMarkCache::default(), ask: o.ask, stick: true }
     }
 
     fn send(&mut self) {
@@ -119,6 +135,13 @@ impl egui_software_backend::App for App {
         let ctx = &ui.ctx().clone();
         while let Ok(ev) = self.rx.try_recv() { if self.chat.on_event(&ev) { self.stick = true; } }
         if self.ask && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { std::process::exit(0); }
+        while let Ok(line) = self.said.try_recv() {
+            match line.as_str() {
+                "show" => { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false)); ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true)); ctx.send_viewport_cmd(egui::ViewportCommand::Focus); }
+                "close" => std::process::exit(0),
+                _ => {}
+            }
+        }
 
         egui::Panel::top("bar").resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(12, 8))).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
@@ -209,7 +232,7 @@ fn main() {
         .min_inner_size(Some(egui::vec2(360.0, 300.0)))
         .title(Some(if o.ask { "Ask Bob" } else { "Bob" }.to_string()));
     if o.ask { cfg = cfg.window_level(Some(egui::WindowLevel::AlwaysOnTop)); }
-    if let Err(e) = egui_software_backend::run_app_with_software_backend(cfg, move |ctx| App::new(ctx, Opts { port: o.port, ask: o.ask, session: o.session.clone() })) {
+    if let Err(e) = egui_software_backend::run_app_with_software_backend(cfg, move |ctx| App::new(ctx, Opts { port: o.port, ask: o.ask, session: o.session.clone(), owned: o.owned })) {
         eprintln!("Bob's quick view couldn't open a window: {:?}", e);
         std::process::exit(1);
     }

@@ -44,7 +44,68 @@ struct Core {
     rest_turn: AtomicU64,     // each hide or show starts a new turn; a rest only happens if its turn is still current
     rested: Mutex<Option<Url>>, // the page that was showing before it rested
     opened: AtomicBool,         // Bob's window has opened once (so a missing one is resting, not still starting)
+    window_said: AtomicBool,    // the brain has sent the window settings once
+    quick: AtomicBool,          // Settings > Quick view, as it was when Bob Light opened (light/quick)
+    quick_view: Mutex<Option<Child>>, // quick view's chat window, while it's open
+    quick_ask: Mutex<Option<Child>>,  // quick view's ask box, while it's open
 }
+
+// Quick view (Settings > Quick view, off by default): Bob's chat and ask box drawn by light/quick, a small Rust
+// program with no web engine. Bob's full page (a web view) opens only for "Full Bob", and closes when you close it.
+// The program: BOB_QUICK, else bob-quick beside this one (the kit), else Bob's files' light/quick/target/release.
+fn quick_exe() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "bob-quick.exe" } else { "bob-quick" };
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.to_path_buf();
+    std::env::var_os("BOB_QUICK").map(PathBuf::from).into_iter()
+        .chain([dir.join(name)])
+        .chain(app_root(&dir).map(|r| r.join("light").join("quick").join("target").join("release").join(name)))
+        .find(|f| f.is_file())
+}
+
+// Opens quick view's chat (or its ask box), or brings the open one forward; the ask box closes if it's already
+// open (the Ask key again). False when quick view can't start, so the caller shows Bob's page instead.
+fn quick_open(app: &AppHandle, core: &Arc<Core>, ask: bool) -> bool {
+    let slot = if ask { &core.quick_ask } else { &core.quick_view };
+    let mut have = slot.lock().unwrap();
+    if let Some(ch) = have.as_mut() {
+        if let Ok(None) = ch.try_wait() {
+            if ask { let _ = ch.kill(); let _ = ch.wait(); *have = None; return true; }
+            if let Some(i) = ch.stdin.as_mut() { let _ = writeln!(i, "show"); let _ = i.flush(); }
+            return true;
+        }
+        *have = None;
+    }
+    let Some(exe) = quick_exe() else { eprintln!("Bob: quick view isn't here (bob-quick), so his page opens instead."); return false };
+    let mut cmd = Command::new(exe);
+    cmd.arg("--port").arg(core.port.lock().unwrap().to_string()).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::inherit());
+    cmd.arg("--owned");
+    if ask { cmd.arg("--ask"); }
+    match cmd.spawn() {
+        Ok(ch) => *have = Some(ch),
+        Err(e) => { eprintln!("Bob: quick view didn't start ({}), so his page opens instead.", e); return false; }
+    }
+    drop(have);
+    if !ask {
+        // Closing quick view closes Bob, like his last window, unless Minimise to tray is on or full Bob is open.
+        let (a, c) = (app.clone(), core.clone());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let mut have = c.quick_view.lock().unwrap();
+            let gone = match have.as_mut() { Some(ch) => !matches!(ch.try_wait(), Ok(None)), None => true };
+            if !gone { continue; }
+            *have = None;
+            drop(have);
+            if !c.tray.load(Ordering::SeqCst) && !c.quitting.load(Ordering::SeqCst) && a.get_webview_window("main").is_none() {
+                c.quitting.store(true, Ordering::SeqCst);
+                a.exit(0);
+            }
+            return;
+        });
+    }
+    true
+}
+
 
 // Lab key BOB_LIGHT_WEBVIEW_ARGS (Windows): more WebView2 switches for Bob's own windows, for measuring the graphics
 // helper (e.g. --disable-gpu). Every window of Bob's page shares one WebView2 set-up, so all of them get the same.
@@ -139,7 +200,16 @@ fn is_bob(url: &Url, core: &Core) -> bool {
     url.as_str().starts_with(&(base(core) + "/")) || url.as_str() == base(core)
 }
 
+// The tray's Show Bob, a second Bob Light, a click on the tray icon: quick view when it's on, else Bob's page.
 fn show_main(app: &AppHandle) {
+    if let Some(core) = app.try_state::<Arc<Core>>() {
+        if core.quick.load(Ordering::SeqCst) && core.opened.load(Ordering::SeqCst) && quick_open(app, &core, false) { return; }
+    }
+    show_full(app);
+}
+
+// Bob's full page (the brain's "show": quick view's Full Bob button, a card that needs his page).
+fn show_full(app: &AppHandle) {
     if let Some(core) = app.try_state::<Arc<Core>>() { wake(app, &core); }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -210,6 +280,7 @@ fn urlencode(t: &str) -> String {
 
 // The ask box (public/ask.html): the key again, or Esc in the box, puts it away.
 fn toggle_ask(app: &AppHandle, core: &Arc<Core>) {
+    if core.quick.load(Ordering::SeqCst) && quick_open(app, core, true) { return; }
     if let Some(w) = app.get_webview_window("ask") {
         if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) { let _ = w.hide(); } else { let _ = w.show(); let _ = w.set_focus(); }
         return;
@@ -311,10 +382,12 @@ fn handle(app: &AppHandle, core: &Arc<Core>, m: Value) {
         "reveal" => { let _ = app.opener().reveal_item_in_dir(s("path")); }
         "url" => { let _ = app.opener().open_url(s("url"), None::<&str>); }
         "copy" => { let _ = app.clipboard().write_text(s("text")); }
-        "show" => show_main(app),
+        "show" => { let a = app.clone(); let _ = app.run_on_main_thread(move || show_full(&a)); }
         "window" => {
             core.tray.store(m.get("tray").and_then(|v| v.as_bool()).unwrap_or(false), Ordering::SeqCst);
             core.light_window.store(m.get("lightWindow").and_then(|v| v.as_bool()).unwrap_or(false), Ordering::SeqCst);
+            // Quick view is read once, when Bob opens (switching it changes the next start).
+            if !core.window_said.swap(true, Ordering::SeqCst) { core.quick.store(m.get("quickView").and_then(|v| v.as_bool()).unwrap_or(false), Ordering::SeqCst); }
             if let Some(w) = app.get_webview_window("main") { if !w.is_visible().unwrap_or(true) { rest_later(app, core); } }
         }
         "quit" => { core.quitting.store(true, Ordering::SeqCst); app.exit(0); }
@@ -415,8 +488,15 @@ fn open_when_up(app: AppHandle, core: Arc<Core>) {
             }
             std::thread::sleep(Duration::from_millis(250));
         }
-        let url: Url = (base(&core) + "/").parse().unwrap();
         let hidden = std::env::args().any(|a| a == "--hidden");
+        // The window settings come with the brain's start; wait a moment for them so Quick view is known.
+        let t = Instant::now();
+        while !core.window_said.load(Ordering::SeqCst) && t.elapsed() < Duration::from_secs(3) { std::thread::sleep(Duration::from_millis(50)); }
+        if core.quick.load(Ordering::SeqCst) && (hidden || quick_open(&app, &core, false)) {
+            core.opened.store(true, Ordering::SeqCst);
+            return;
+        }
+        let url: Url = (base(&core) + "/").parse().unwrap();
         let (a, c) = (app.clone(), core.clone());
         let _ = app.run_on_main_thread(move || {
             if let Ok(w) = build_window(&a, &c, "main", url, "Bob", 1280.0, 860.0) {
@@ -434,7 +514,7 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
-    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), started: AtomicBool::new(false), port: Mutex::new(7777), ask_key: Mutex::new(String::new()), browser: Arc::new(browser::Browser::default()), light_window: AtomicBool::new(false), rest_turn: AtomicU64::new(0), rested: Mutex::new(None), opened: AtomicBool::new(false) });
+    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), started: AtomicBool::new(false), port: Mutex::new(7777), ask_key: Mutex::new(String::new()), browser: Arc::new(browser::Browser::default()), light_window: AtomicBool::new(false), rest_turn: AtomicU64::new(0), rested: Mutex::new(None), opened: AtomicBool::new(false), window_said: AtomicBool::new(false), quick: AtomicBool::new(false), quick_view: Mutex::new(None), quick_ask: Mutex::new(None) });
     let c_setup = core.clone();
     let c_win = core.clone();
     let c_run = core.clone();
@@ -474,7 +554,10 @@ fn main() {
         .on_window_event(move |w, e| {
             // "Minimise to tray": closing Bob's main window hides it. Other windows close as usual.
             if let WindowEvent::CloseRequested { api, .. } = e {
-                if w.label() == "main" && c_win.tray.load(Ordering::SeqCst) && !c_win.quitting.load(Ordering::SeqCst) {
+                // With quick view on, full Bob closes for real (its web view's memory comes back); quick view stays.
+                if w.label() == "main" && c_win.quick.load(Ordering::SeqCst) && !c_win.quitting.load(Ordering::SeqCst) {
+                    if let Some(Ok(was)) = w.app_handle().get_webview_window("main").map(|v| v.url()) { *c_win.rested.lock().unwrap() = Some(was); }
+                } else if w.label() == "main" && c_win.tray.load(Ordering::SeqCst) && !c_win.quitting.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = w.hide();
                     rest_later(w.app_handle(), &c_win);
@@ -486,7 +569,9 @@ fn main() {
     app.run(move |app, e| match e {
         RunEvent::ExitRequested { api, code, .. } => {
             // The last window closed (code None): with the tray on, Bob stays; otherwise he closes.
-            if code.is_none() && (c_run.tray.load(Ordering::SeqCst) || c_run.browser.closing.load(Ordering::SeqCst)) && !c_run.quitting.load(Ordering::SeqCst) {
+            // With quick view on, its window counts as Bob's last window too.
+            let quick_open = c_run.quick_view.lock().map(|mut q| q.as_mut().map(|ch| matches!(ch.try_wait(), Ok(None))).unwrap_or(false)).unwrap_or(false);
+            if code.is_none() && (c_run.tray.load(Ordering::SeqCst) || c_run.browser.closing.load(Ordering::SeqCst) || quick_open) && !c_run.quitting.load(Ordering::SeqCst) {
                 api.prevent_exit();
             } else {
                 c_run.quitting.store(true, Ordering::SeqCst);
@@ -494,6 +579,9 @@ fn main() {
             let _ = app;
         }
         RunEvent::Exit => {
+            for slot in [&c_run.quick_view, &c_run.quick_ask] {
+                if let Some(mut ch) = slot.lock().unwrap().take() { let _ = ch.kill(); let _ = ch.wait(); }
+            }
             // Closing stdin lets the brain finish cleanly (start-core.mjs exits on it); then make sure it's gone.
             c_run.stdin.lock().unwrap().take();
             if let Some(mut ch) = c_run.child.lock().unwrap().take() {
