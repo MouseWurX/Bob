@@ -131,6 +131,14 @@ check('the glossary says coding always thinks and chat doesn\'t', /Thinking firs
   const loop = await lc.chatOnce({ model: 'gemma4:26b', messages: [{ role: 'user', content: 'x' }], think: false });
   check('an answer stuck writing the same words is stopped early and marked for a loud note (the Go notice_board runaway)', loop.cut === 'repeat' && loop.content.length < 5200 && bodies.length === 1, JSON.stringify({ cut: loop.cut, n: loop.content.length }));
   check('a reply stuck repeating itself is spotted; a ruled line, a short repeat or a varied answer is not', repeating('I will check the file. '.repeat(80)) && !repeating('I will check the file. '.repeat(20)) && !repeating(`ok ${'-'.repeat(100)}\ntext`) && !repeating(Array.from({ length: 300 }, (_, i) => `word${i}`).join(' ')));
+  // 1 Dec (harness comparison): a long circle (about 650 characters) and nearly-the-same lines in a changing order are
+  // loops too; a long varied list, a numbered table or code with repeated short lines is not.
+  const circle = ['I will output the review.', 'I will not add any other text.', 'Just the review.', 'The review is the answer.', 'The user sees the review.', 'The user asked to review my own work.', 'So I am reviewing.', 'The output is the review.', 'I am good.', '"Improve it: I added a Notes column with gardening advice that was not requested."', 'I am done.'].join('\n') + '\n\n';
+  const drift = Array.from({ length: 120 }, (_, i) => ['I\'ll call `use_tools` with `mail`.', 'Then I\'ll try `read_mail`.', 'If `read_mail` is not the name, I\'ll try `list_emails`.', 'Wait, I should check `bob_help` first.', 'Actually, I\'ll just call `use_tools` directly.'][(i * 7 + (i >> 3)) % 5]).join('\n\n');
+  check('a long circle and nearly-the-same lines in a changing order are loops', repeating(`Thinking.\n${circle.repeat(6)}`) && repeating(drift));
+  const listing = Array.from({ length: 80 }, (_, i) => `| ${i + 1} | Message from sender number ${i * 13} about order ${1000 + i} |`).join('\n');
+  const code = Array.from({ length: 30 }, (_, i) => `function step${i}(x) {\n  return x + ${i};\n}`).join('\n');
+  check('a long numbered table or code with repeated short lines is not a loop', !repeating(listing) && !repeating(code));
   globalThis.fetch = realFetch;
   fs.rmSync(tmp, { recursive: true, force: true });
 }

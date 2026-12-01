@@ -90,12 +90,24 @@ export const MAX_REPLY_TOKENS = 32768; // the Conductor's room plan and rentals;
 // REPEAT_EVERY characters the last REPEAT_TAIL are checked for one piece written 8+ times running at its end (1,500+
 // characters), and the reply is stopped there. Ported from the Nov 21 no-limits draft.
 export const REPEAT_EVERY = 2000, REPEAT_TAIL = 6000;
+// 1 Dec (harness comparison, 16 thinking runs that went to the 128K end, 20 to 50 minutes each): 13 of them weren't
+// caught. Some went round in a circle longer than 400 characters ("I will output the review. ... I am done." about
+// 650 characters, again and again); others said nearly the same lines in a slightly different order each time. So a
+// longer piece counts when it comes back 4+ times running (3,000+ characters), and so does a tail where most of the
+// lines (40+ lines of 12+ characters) are ones already written in it: at most a third of them new (no finished reply
+// in that run, thinking or answer, 244 of them over 1,500 characters, comes near that).
+export const LOOP_LINES = 40;
 export function repeating(text) {
   const t = String(text || '');
   if (t.length < 400) return false;
+  const end = t.trimEnd();
   // At least 1,500 characters of the same piece over and over, so a ruled line or a short repeated row isn't a loop.
-  const m = t.trimEnd().match(/([\s\S]{8,400}?)\1{7,}$/);
-  return Boolean(m && m[0].length >= 1500);
+  const m = end.match(/([\s\S]{8,400}?)\1{7,}$/);
+  if (m && m[0].length >= 1500) return true;
+  const big = end.length >= 3000 && end.match(/([\s\S]{401,1500}?)\1{3,}$/);
+  if (big && big[0].length >= 3000) return true;
+  const lines = end.split('\n').map((x) => x.trim()).filter((x) => x.length >= 12);
+  return lines.length >= LOOP_LINES && new Set(lines).size <= lines.length / 3;
 }
 export function thinkBudget(model, think) {
   if (think === false) return 0;
