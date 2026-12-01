@@ -95,6 +95,17 @@
 <section class="panel hidden" id="brain"><div class="top"><button class="plain back" aria-label="Back">←</button><h2>Phone brain</h2></div><div class="body">
   <label class="switch"><div class="words"><strong>On-device brain</strong><p class="help-line">A small brain on this phone answers when no Bob on your network can. It needs a one-time download of about 3 GB.</p></div><span class="pill"><input type="checkbox" id="phone-on"><span></span></span></label>
   <div id="brain-models"></div>
+  <div id="rent-box" class="hidden">
+  <h3>🏗 Rented brain</h3>
+  <label class="switch"><div class="words"><strong>Rented brain on this phone</strong><p class="help-line">A big online brain (like Gemini 4 Neon) answers in the phone brain's place when no Bob on your network can, straight from this phone with your own key. Paid per answer, by the words in and out, and nothing keeps running. Your chat, Bob's instructions and what he remembers go to that service; the tools below still run here. Off until you turn it on.</p></div><span class="pill"><input type="checkbox" id="rent-on"><span></span></span></label>
+  <div class="rent-row"><label>Service <select id="rent-service" aria-label="Rented brain service"></select></label><label>Model <input id="rent-model" aria-label="Rented brain model" placeholder="gemini-4-neon" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
+  <div class="rent-row hidden" id="rent-prices"><label>$ per million words read <input id="rent-in" inputmode="decimal" aria-label="Price per million words read"></label><label>$ per million written <input id="rent-out" inputmode="decimal" aria-label="Price per million words written"></label></div>
+  <p class="help-line" id="rent-key-state"></p>
+  <div class="rent-row"><input id="rent-key" type="password" aria-label="Paste the service's API key" placeholder="Paste the key" autocomplete="off"><button id="rent-key-save">Save key</button><button id="rent-forget" class="hidden">Remove key</button></div>
+  <div class="rent-row"><label>Month limit ($) <input id="rent-cap" inputmode="decimal" aria-label="Rented brain month limit in dollars"></label></div>
+  <p class="help-line" id="rent-spent"></p>
+  <p class="help-line" id="rent-why" role="status"></p>
+  </div>
   <h3>Tools</h3>
   <label class="switch"><div class="words"><strong>Let the phone brain use tools</strong><p class="help-line">The phone brain can make and fill in Excel spreadsheets and Word documents in Bob's documents (below), work sums out with the calculator, tell the date and keep notes. Every change keeps the version before it. Works best with LFM3 1.7B or Qwen3.5 4B.</p></div><span class="pill"><input type="checkbox" id="phone-tools"><span></span></span></label>
   <label class="switch"><div class="words"><strong>Look things up online</strong><p class="help-line">With tools on, the phone brain can search the web (DuckDuckGo) and read a page when it isn't sure. Only the search words and the page address leave the phone. After it reads the web, changes to your files wait for your OK.</p></div><span class="pill"><input type="checkbox" id="phone-online"><span></span></span></label>

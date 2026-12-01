@@ -20,6 +20,10 @@ Thanks for helping. A few house rules:
   or folder goes in `testSolo` in `app/package.json` so it runs on its own.
 - **Changed `catalog.json`?** Run `node installer/make-model-list.js` too: it rewrites the README's Supported
   brains list from the catalogue, and `npm test` fails while the two differ.
+  Put today's date in its `updated`: once merged, the **Publish the brain list** workflow sends it to installed Bobs
+  (they read the `catalog` branch once a day), and they only take a list newer than theirs. A brain that needs code
+  newer than the last release (a new flag, template or engine feature) gets `"minBob": "<the version that has it>"`,
+  so older Bobs leave just that brain out.
 - **Tests never read the real computer.** A test that depends on the tester's graphics card, operating
   system, folders or environment keys passes on one PC and fails on another (and in GitHub's builds). Pass the
   hardware or the setting in as a fake instead.

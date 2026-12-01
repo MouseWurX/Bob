@@ -42,6 +42,8 @@ class Bridge(private val activity: MainActivity, private val web: WebView) {
     private val net = NetBob(activity)
     private val app = activity.application as BobApp
     private val brain = app.brain.also { b -> b.listener = { send(JSONObject(it).put("event", "brain")) } }
+    // 🏗 The phone's rented brain answers with the same events as the phone brain, so the page's tool rounds work alike.
+    private val rent = app.rent.also { r -> r.listener = { send(JSONObject(it).put("event", "brain")) } }
     init {
         app.pair.listener = { send(JSONObject().put("event", "pair").put("data", it)) }
         // 🖐 You stopped Bob's hands (the bar's Stop, or volume down): the page stops the reply too.
@@ -174,6 +176,14 @@ class Bridge(private val activity: MainActivity, private val web: WebView) {
                     "brain.stop" -> { brain.stop(); answer(id, true) }
                     "brain.unload" -> { brain.unload("asked"); answer(id, true) }
                     "brain.bench" -> { brain.bench(o.getString("file")); answer(id, true) }
+
+                    // ---- 🏗 Rented brain on the phone (off until set up). The key goes in and is never handed back. ----
+                    "rent.status" -> answer(id, rent.status())
+                    "rent.key" -> answer(id, rent.saveKey(o.getString("service"), o.getString("key")))
+                    "rent.forget" -> { rent.forgetKey(o.getString("service")); answer(id, true) }
+                    "rent.cap" -> { rent.setCap(o.optDouble("usd", 0.0).takeIf { !it.isNaN() } ?: 0.0); answer(id, rent.status()) }
+                    "rent.chat" -> { rent.chat(o); answer(id, true) }
+                    "rent.stop" -> { rent.stop(); answer(id, true) }
 
                     // ---- Lend my brain (off unless you turn it on) ----
                     "lend.status" -> answer(id, app.lend.status())
@@ -502,6 +512,7 @@ class Bridge(private val activity: MainActivity, private val web: WebView) {
 
     fun close() {
         brain.listener = null // the phone brain stays (it may be lending); only this screen goes
+        rent.listener = null
         app.pair.listener = null
         HandsService.listener = null
         listening.keys.forEach { listening[it] = false }

@@ -232,7 +232,7 @@ try {
   const noHeader = await fetch(base + '/api/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"autostart":true}' });
   check(noHeader.status === 403, 'settings need the x-bob header');
   const shopList = await (await fetch(base + '/api/models')).json();
-  check(shopList.categories.length === 8 && shopList.models.length >= 10 && shopList.packs.length === 7, 'model shop lists categories, models and starter sets');
+  check(shopList.categories.length === 9 && shopList.models.length >= 10 && shopList.packs.length === 7, 'model shop lists categories, models and starter sets');
   check((await post('/api/models/download', { id: 'does-not-exist' })).status === 409, 'unknown model download refused');
   { // Nov 23 2026: the privacy card. Turning web search on is refused (428, with the card) until it is confirmed; off never asks.
     const r1 = await post('/api/settings', { webSearch: true }); const j1 = await r1.json();

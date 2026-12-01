@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { repoDir, sourceRoot } from '../src/config.js';
 import { sourceDir } from '../src/update.js';
-import { LIST_URL } from '../src/catalog-update.js';
+import { LIST_URL, MAIN_URL } from '../src/catalog-update.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
@@ -27,7 +27,7 @@ check('an old layout with package.json at the top still works', sourceDir({ BOB_
 check('a folder with no Bob in it is no source', sourceDir({ BOB_SOURCE: '/nowhere' }, repo) === '');
 
 // ---------- the brain list moved with the rest ----------
-check('the newest brain list is read from app/catalog.json on GitHub', LIST_URL === 'https://raw.githubusercontent.com/MouseWurX/Bob/main/app/catalog.json');
+check('the newest brain list is read from the published catalog branch, or app/catalog.json on main before that exists', LIST_URL === 'https://raw.githubusercontent.com/MouseWurX/Bob/catalog/catalog.json' && MAIN_URL === 'https://raw.githubusercontent.com/MouseWurX/Bob/main/app/catalog.json');
 
 // ---------- this repository's own scripts agree with the layout ----------
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

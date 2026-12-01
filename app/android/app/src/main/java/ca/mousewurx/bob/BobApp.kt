@@ -7,6 +7,7 @@ import android.os.Build
 // One phone brain and one "Lend my brain" door per app, so lending carries on while Bob's screen is closed.
 class BobApp : Application() {
     lateinit var brain: PhoneBrain
+    lateinit var rent: PhoneRent // 🏗 a rented brain on the phone itself (off until set up)
         private set
     lateinit var lend: LendServer
         private set
@@ -19,6 +20,7 @@ class BobApp : Application() {
         super.onCreate()
         PhoneNet.init(this) // Nov 27 2026: Where Bob connected and No internet, before anything connects
         brain = PhoneBrain(this)
+        rent = PhoneRent(this)
         lend = LendServer(this)
         pair = Pairing(this)
         // "Lend my brain" was on when Bob last closed: open the door again (Bob is starting in front, so Android allows it).

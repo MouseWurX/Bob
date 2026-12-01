@@ -1,0 +1,44 @@
+# Publishes Bob's brain list (app/catalog.json) to the `catalog` branch, which installed Bobs read once a day with
+# "Auto-update the brain list" on (app/src/catalog-update.js). So a new brain reaches people without a new version of Bob.
+# Runs when the list or its checks change on main, or when the owner presses Run. It publishes nothing if the list fails
+# the checks Bob himself makes (app/installer/publish-catalog.mjs), and nothing if nothing changed.
+name: Publish the brain list
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/catalog.json', 'app/src/catalog-update.js', 'app/installer/publish-catalog.mjs', '.github/workflows/catalog-publish.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalog-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Check and publish
+        run: |
+          set -eu
+          if git ls-remote --exit-code --heads origin catalog >/dev/null; then
+            git fetch --depth 1 origin catalog
+            git worktree add --detach pub FETCH_HEAD
+          else
+            git worktree add --detach pub HEAD
+            (cd pub && git checkout --orphan catalog-new && git rm -rfq . && git clean -fdxq)
+          fi
+          node app/installer/publish-catalog.mjs --source app/catalog.json --out pub | tee -a "$GITHUB_STEP_SUMMARY"
+          cd pub
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing new to publish." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -qm "Brain list from main ${GITHUB_SHA::12}"
+          git push origin HEAD:refs/heads/catalog
