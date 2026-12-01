@@ -1,10 +1,13 @@
 # Bob Servo probe (lab test, app/light/servo): Bob's page in Servo, the Rust web engine, built for Windows so its
 # memory can be measured on real hardware against WebView2 (Bob Light) and Electron (Bob.exe). Only by hand
-# (Actions > Bob Servo probe > Run workflow). Never publishes a release; nothing here touches Bob's own builds.
+# (Actions > Bob Servo probe > Run workflow) and on pull requests that change app/light/servo and are ready. Never publishes a release; nothing here touches Bob's own builds.
 # Every action is pinned to a full commit SHA (the tag is in the comment).
 name: Bob Servo probe
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['app/light/servo/**', '.github/workflows/servo-probe.yml']
   workflow_dispatch:
     inputs:
       ref:
@@ -17,6 +20,7 @@ permissions:
 
 jobs:
   probe:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: windows-latest
     defaults:
       run:
@@ -24,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
       - name: Build bob-servo.exe
         run: cargo build --release --locked
       - name: Kit
