@@ -35,7 +35,7 @@ else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
 EMB_TYPE=${EMB_TYPE:-q4_K}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 1.5 || echo 6)}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 3 || echo 6)}
 # every big linear of a qwen35 layer: full attention (q, k, v, output), linear attention (qkv, gate, out), feed-forward
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate)|ssm_out|ffn_(gate|up|down)"}
 MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"

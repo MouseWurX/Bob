@@ -3,4 +3,5 @@ model=Qwen/Qwen3.5-4B
 sets=mail office repo web
 min_rounds=3
 cap_usd=6
-canary_cap_usd=1.5
+# 1 Dec: canary 5 needed 7044 s (~$2.1 on an L40S) to reach the job round, so the canary cap is $3
+canary_cap_usd=3
