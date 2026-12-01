@@ -24,7 +24,7 @@ check('Low: thinking off for everything', [{}, { doing: true }, { lastRound: tru
 check('Medium: thinks to plan, not for the doing or the answer', t('medium', { think: 'medium' }) === 'medium' && t('medium', { think: 'medium', doing: true }) === false && t('medium', { think: 'medium', lastRound: true }) === false);
 check('Medium: a turn with no thinking set still plans with thinking on', t('medium', { think: undefined }) === true && t('medium', { think: false }) === true);
 check('High: the same as Medium for plan and doing', t('high', { think: 'high' }) === 'high' && t('high', { think: 'high', doing: true }) === false);
-check('Max: thinking on for everything', [{}, { doing: true }, { lastRound: true }].every((o) => t('extreme', { think: false, ...o }) === 'high'));
+check('Max: thinks like Medius: on to plan, off for the doing and the answer (more workflow, never more thinking)', t('extreme', { think: 'high' }) === 'high' && t('extreme', { think: false }) === true && t('extreme', { think: 'high', doing: true }) === false && t('extreme', { think: 'high', lastRound: true }) === false);
 check('Bob\'s loop sets the phase: a plan phase thinks even after tools, a doing phase never does', t('high', { think: 'high', doing: true }, { soloPhase: 'plan' }) === 'high' && t('high', { think: 'high' }, { soloPhase: 'do' }) === false);
 check('switched off: step thinking decides as before', soloThink({}, job('low'), { think: 'high' }) === undefined && stepThink({}, { think: 'high', job: job('low') }) === 'high');
 check('step thinking asks it first', stepThink(on, { think: 'high', job: job('low') }) === false && stepThink(on, { think: 'medium', doing: true, job: job('medium') }) === false);

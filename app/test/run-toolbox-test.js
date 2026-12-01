@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Brain } from '../src/brain.js';
 import { CORE, groupsFor, guessGroups } from '../src/toolbox.js';
+import { GROUP_WORDS } from '../src/more-tools.js';
 import { saveSettings } from '../src/config.js';
 
 let pass = 0, fail = 0;
@@ -151,6 +152,14 @@ fs.rmSync(tmp, { recursive: true, force: true });
   b.tools = { git_status: { schema: { type: 'function', function: { name: 'git_status', parameters: { type: 'object', properties: { project: { type: 'string', enum: [] } } } } } } };
   const out = b.toolSchemas(['git_status']);
   check('Bob\'s tool list never sends an empty enum', !JSON.stringify(out).includes('"enum":[]'));
+}
+// 1 Dec (harness comparison): asks that are about mail without saying "mail" bring the mail tools from the first step
+{
+  const mail = GROUP_WORDS.mail;
+  const yes = ['Juniper at Tallgrass Books asked about my special order. Write a reply saying please post it to me.', 'Get me off the lists for the stuff I never open.', 'Anything in the last fortnight that looks like phishing or a con?', 'Unsubscribe me from the shop newsletters', 'Write back to Priya and say Friday works'];
+  const no = ['Write a poem about autumn', 'What does this error mean?', 'Make me a list of planets', 'Reply in French from now on'];
+  check('mail asks that never say "mail" point at the mail tools', yes.every((t) => mail.test(t)), yes.filter((t) => !mail.test(t)).join(' | '));
+  check('other asks do not', no.every((t) => !mail.test(t)), no.filter((t) => mail.test(t)).join(' | '));
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
