@@ -1,0 +1,18 @@
+[package]
+name = "bob-servo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+servo = { version = "=0.8.0", default-features = false, features = ["bundled", "js_jit"] }
+winit = "0.30.13"
+euclid = "0.22"
+url = "2.5"
+tracing = "0.1"
+servo-base = "=0.8.0"
+serde_json = "1"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+
+[profile.release]
+opt-level = 3
+debug = false

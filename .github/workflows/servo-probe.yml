@@ -1,0 +1,41 @@
+# Bob Servo probe (lab test, app/light/servo): Bob's page in Servo, the Rust web engine, built for Windows so its
+# memory can be measured on real hardware against WebView2 (Bob Light) and Electron (Bob.exe). Only by hand
+# (Actions > Bob Servo probe > Run workflow). Never publishes a release; nothing here touches Bob's own builds.
+# Every action is pinned to a full commit SHA (the tag is in the comment).
+name: Bob Servo probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit or branch to build'
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app/light/servo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Build bob-servo.exe
+        run: cargo build --release --locked
+      - name: Kit
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path kit | Out-Null
+          Copy-Item target\release\bob-servo.exe kit
+          Get-ChildItem target\release\*.dll -ErrorAction SilentlyContinue | Copy-Item -Destination kit
+          Get-ChildItem kit | Select-Object Name, Length
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bob-servo-probe-windows
+          path: app/light/servo/kit
+          retention-days: 14
