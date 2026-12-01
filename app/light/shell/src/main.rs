@@ -43,6 +43,7 @@ struct Core {
     light_window: AtomicBool, // Settings > Light window: Bob's page rests while he's hidden in the tray
     rest_turn: AtomicU64,     // each hide or show starts a new turn; a rest only happens if its turn is still current
     rested: Mutex<Option<Url>>, // the page that was showing before it rested
+    opened: AtomicBool,         // Bob's window has opened once (so a missing one is resting, not still starting)
 }
 
 // Lab key BOB_LIGHT_WEBVIEW_ARGS (Windows): more WebView2 switches for Bob's own windows, for measuring the graphics
@@ -57,8 +58,9 @@ fn webview_args<'a, R: tauri::Runtime, M: Manager<R>>(wb: WebviewWindowBuilder<'
     wb
 }
 
-// Light window: two minutes (BOB_REST_AFTER_MS) after Bob's window is hidden in the tray, his page is swapped for a
-// blank one, so its page helper gives back its memory; it comes back when he's shown. Like electron/light-window.cjs.
+// Light window: two minutes (BOB_REST_AFTER_MS) after Bob's window is hidden in the tray, the window and its web
+// view are closed altogether, so the web view's helpers (WebView2's graphics, page and network programs) can end and
+// give back all their memory; only the brain and this small program stay. Showing Bob opens it again on the same page.
 fn rest_later(app: &AppHandle, core: &Arc<Core>) {
     let turn = core.rest_turn.fetch_add(1, Ordering::SeqCst) + 1;
     if !core.light_window.load(Ordering::SeqCst) { return; }
@@ -70,35 +72,25 @@ fn rest_later(app: &AppHandle, core: &Arc<Core>) {
         let (a2, c2) = (a.clone(), c.clone());
         let _ = a.run_on_main_thread(move || {
             let Some(w) = a2.get_webview_window("main") else { return };
-            if w.is_visible().unwrap_or(true) || c2.rested.lock().unwrap().is_some() { return; }
-            let Ok(was) = w.url() else { return };
-            *c2.rested.lock().unwrap() = Some(was);
-            let _ = w.navigate("about:blank".parse().unwrap());
-            low_memory(&w, true);
-            eprintln!("Bob's page is resting while he's in the tray.");
+            if w.is_visible().unwrap_or(true) || c2.quitting.load(Ordering::SeqCst) { return; }
+            if let Ok(was) = w.url() { *c2.rested.lock().unwrap() = Some(was); }
+            c2.browser.closing.store(true, Ordering::SeqCst); // closing the last window here must not quit Bob
+            let _ = w.destroy();
+            eprintln!("Bob's window is closed while he's in the tray; his brain keeps going.");
         });
+        std::thread::sleep(Duration::from_millis(500));
+        c.browser.closing.store(false, Ordering::SeqCst);
     });
 }
 
+// Showing Bob: a new turn (no rest pending), and his window again if it was closed for a rest.
 fn wake(app: &AppHandle, core: &Arc<Core>) {
     core.rest_turn.fetch_add(1, Ordering::SeqCst);
-    let back = core.rested.lock().unwrap().take();
-    if let (Some(u), Some(w)) = (back, app.get_webview_window("main")) { low_memory(&w, false); let _ = w.navigate(u); }
+    if app.get_webview_window("main").is_some() || !core.opened.load(Ordering::SeqCst) { return; }
+    let url = core.rested.lock().unwrap().take().unwrap_or_else(|| (base(core) + "/").parse().unwrap());
+    let _ = build_window(app, core, "main", url, "Bob", 1280.0, 860.0);
 }
 
-// WebView2 can also be told to keep its memory low while hidden (ICoreWebView2_19).
-#[cfg(windows)]
-fn low_memory(w: &WebviewWindow, low: bool) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
-    use windows_core::Interface;
-    let _ = w.with_webview(move |pv| unsafe {
-        if let Ok(v) = pv.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
-            let _ = v.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
-        }
-    });
-}
-#[cfg(not(windows))]
-fn low_memory(_w: &WebviewWindow, _low: bool) {}
 
 // Bob's files: BOB_APP_ROOT, else the folder holding src/server.js at or above this program (resources\app when
 // Bob Light sits beside Bob.exe, or the repository's app folder when run from light/shell/target).
@@ -398,7 +390,7 @@ fn start_core(app: &AppHandle, core: &Arc<Core>) -> Result<(), String> {
         // The brain stopped on its own (a crash, or Quit from his page): so does the window.
         if !core.quitting.load(Ordering::SeqCst) {
             core.quitting.store(true, Ordering::SeqCst);
-            if app.get_webview_window("main").is_none() {
+            if !core.opened.load(Ordering::SeqCst) {
                 app.dialog().message("My brain stopped before my window opened. If Bob.exe is already open, close it first (we both want the same port). Otherwise open me with Bob.exe, which says more.").title("Bob").blocking_show();
             }
             app.exit(1);
@@ -428,7 +420,8 @@ fn open_when_up(app: AppHandle, core: Arc<Core>) {
         let (a, c) = (app.clone(), core.clone());
         let _ = app.run_on_main_thread(move || {
             if let Ok(w) = build_window(&a, &c, "main", url, "Bob", 1280.0, 860.0) {
-                if hidden { let _ = w.hide(); }
+                c.opened.store(true, Ordering::SeqCst);
+                if hidden { let _ = w.hide(); rest_later(&a, &c); }
             }
         });
     });
@@ -441,7 +434,7 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
-    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), started: AtomicBool::new(false), port: Mutex::new(7777), ask_key: Mutex::new(String::new()), browser: Arc::new(browser::Browser::default()), light_window: AtomicBool::new(false), rest_turn: AtomicU64::new(0), rested: Mutex::new(None) });
+    let core = Arc::new(Core { child: Mutex::new(None), stdin: Mutex::new(None), tray: AtomicBool::new(false), quitting: AtomicBool::new(false), started: AtomicBool::new(false), port: Mutex::new(7777), ask_key: Mutex::new(String::new()), browser: Arc::new(browser::Browser::default()), light_window: AtomicBool::new(false), rest_turn: AtomicU64::new(0), rested: Mutex::new(None), opened: AtomicBool::new(false) });
     let c_setup = core.clone();
     let c_win = core.clone();
     let c_run = core.clone();

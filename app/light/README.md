@@ -91,8 +91,10 @@ Lab keys for the next measurement (unset, nothing changes):
 - Bob.exe: `BOB_GPU=off` (draw without the graphics card; Bob's 3D model view may not show), `BOB_GPU_MEM_MB=64`
   (cap the graphics helper's tile memory).
 - Bob Light: `BOB_LIGHT_WEBVIEW_ARGS=--disable-gpu` (or any WebView2 switch), `NODE_OPTIONS=--max-semi-space-size=1`.
-  With Light window on, Bob Light's page now rests in the tray too (`BOB_REST_AFTER_MS`), and WebView2 is told to
-  keep its memory low while hidden.
+  With Light window on, Bob Light closes its window and web view altogether after 2 minutes in the tray
+  (`BOB_REST_AFTER_MS`), so the web view's helpers can end; showing Bob opens it again on the same page. Linux:
+  388 MB hidden, 226 MB rested (brain 107, window program 83, WebKit network 35); Windows unproven in our lab, as we
+  have yet to test.
 - Check the Browser hand's window by hand: `set BOB_LIGHT_CORE=light\check-browser.mjs` then `bob-light.exe`
   (prints PASS/FAIL, then quits).
 
