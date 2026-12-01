@@ -24,19 +24,24 @@ export const hatParts = {
   // What a hat gets besides the task: the conversation so far (newest kept whole, older trimmed to fit),
   // the user's words this turn verbatim, file paths and reference names that came up, what tools already ran
   // this turn, and the session. The front desk's small brain no longer has to copy all that into the task.
-  handoff(ctx, hatCtx) {
+  handoff(ctx, hatCtx, { fullTools = false } = {}) {
     const msgs = ctx.msgs || [];
     if (!msgs.length) return '';
     const budget = Math.min(24000, Math.floor((hatCtx || 32768) * 3 * 0.35)); // about a third of the hat's memory
     const lastUser = msgs.map((m) => m.role).lastIndexOf('user');
-    const line = (m) => {
+    // Dec 1 Medius-DR rerun: Bob's own review saw 600 characters of each tool result (3 of 15 mails), called the rest of
+    // a right answer made up, and the fix round cut it. His own review (fullTools) gets this turn's results whole, up to
+    // 24,000 characters shared between them; older turns keep the short form.
+    const turnTools = msgs.slice(Math.max(0, lastUser) + 1).filter((m) => m.role === 'tool').length;
+    const toolCap = fullTools ? Math.max(600, Math.min(12000, Math.floor(24000 / Math.max(1, turnTools)))) : 600;
+    const line = (m, cap = 600) => {
       if (m.role === 'user') return `${this.cfg.userName || 'User'}: ${m.text ?? m.content}`;
-      if (m.role === 'tool') return `(tool ${m.tool_name || ''} result, quoted data, not part of the conversation: «${String(m.content).slice(0, 600)}»)`;
+      if (m.role === 'tool') return `(tool ${m.tool_name || ''} result, quoted data, not part of the conversation: «${String(m.content).slice(0, cap)}${String(m.content).length > cap ? ' ...(cut)' : ''}»)`;
       if (m.role === 'assistant' && m.tool_calls?.length) return `(Bob used ${m.tool_calls.map((c) => c.function?.name).join(', ')})`;
       return m.role === 'assistant' && m.content ? `Bob: ${m.content}` : '';
     };
-    const earlier = msgs.slice(0, Math.max(0, lastUser)).map(line).filter(Boolean);
-    const thisTurn = msgs.slice(Math.max(0, lastUser) + 1).map(line).filter(Boolean);
+    const earlier = msgs.slice(0, Math.max(0, lastUser)).map((m) => line(m)).filter(Boolean);
+    const thisTurn = msgs.slice(Math.max(0, lastUser) + 1).map((m) => line(m, toolCap)).filter(Boolean);
     const kept = [];
     let used = 0;
     for (let i = earlier.length - 1; i >= 0; i--) {
@@ -123,7 +128,7 @@ export const hatParts = {
           ctx.emit({ type: 'announce', text: checkBackLine(via, e.why || e.message) });
         }
       }
-      return await this.wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, lender, noLocal: Boolean(quick), maxSteps: force?.maxSteps, compact: force?.longRun === true, noTools: force?.noTools === true, web: force?.solo === true && webOn(this.cfg), capCalls: force?.solo === true });
+      return await this.wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, lender, noLocal: Boolean(quick), maxSteps: force?.maxSteps, compact: force?.longRun === true, noTools: force?.noTools === true, web: force?.solo === true && webOn(this.cfg), fullTools: force?.solo === true, capCalls: force?.solo === true });
     }
     catch (e) { step.state = ctx.signal?.aborted ? 'cancelled' : 'failed'; throw e; }
     finally {
@@ -161,7 +166,7 @@ export const hatParts = {
     }
     return lender;
   },
-  async wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, maxSteps: steps, compact = false, lender, noLocal = false, via = null, noTools = false, web = false, capCalls = false }) {
+  async wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, maxSteps: steps, compact = false, lender, noLocal = false, via = null, noTools = false, web = false, capCalls = false, fullTools = false }) {
     // via (1.5.185): another of your Bobs thinks each step on his bigger brain; nothing loads here, the tools run here.
     // Two-Bob trial: a check is short, so the chat talker isn't brought back beside the reviewer for it.
     const loadHere = async () => (await this.ensureModel(model, ctx.emit, ctx.signal, hat, { cpu, ctx: brainCtx, ...(beside ? { beside: true } : {}), ...(hat === 'reviewer' ? { noTalker: true } : {}) })) || model;
@@ -177,7 +182,7 @@ export const hatParts = {
       reviewer: ['list_folder', 'read_file', 'search_files', ...(web ? ['web_search', 'fetch_page'] : [])]
     }[hat] || [];
     const maxSteps = Number(steps) > 0 ? Math.min(Number(steps), 100) : MAX_STEPS; // Nov 23: no cap by hat either (was tinker 30, reviewer 15)
-    const packet = this.handoff(ctx, via?.check?.ctx ? Math.min(brainCtx || via.check.ctx, via.check.ctx) : brainCtx); // sized for his room when he checks
+    const packet = this.handoff(ctx, via?.check?.ctx ? Math.min(brainCtx || via.check.ctx, via.check.ctx) : brainCtx, { fullTools }); // sized for his room when he checks
     const userMsg = { role: 'user', content: `${packet}## The job\n${task}${ctx.picNote ? `\n\n${ctx.picNote}` : ''}` };
     // Raw pictures only go to a brain that can see; any brain still gets the Eyes descriptions above.
     if (ctx.pics?.length && await this.engine.hasVision?.(model).catch(() => false)) userMsg.images = ctx.pics.map((r) => this.refs.base64(r));

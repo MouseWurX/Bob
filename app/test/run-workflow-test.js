@@ -154,5 +154,17 @@ check('the brief shows the board only with the team on', /notes board/.test(suba
   check('Help, glossary entries and an FAQ', HELP.some((h) => h.id === 'faq-maximus-parts') && /<dt>Maximus parts<\/dt>/.test(all) && /<dt>Quick subagent switching<\/dt>/.test(all) && /Pick Maximus's parts/.test(HELP.find((h) => h.id === 'effort')?.html || ''));
   check('the FAQ says plainly it is unproven', /unproven in our lab, as we have yet to test/.test(HELP.find((h) => h.id === 'faq-maximus-parts')?.html || ''));
 }
+{
+  // Dec 1 Medius-DR rerun: the review saw 600 characters of each tool result and called the rest of a right answer made up
+  await import('../src/brain.js'); // brain-hats.js is loaded through brain.js (circular imports)
+  const { hatParts } = await import('../src/brain-hats.js');
+  const mails = Array.from({ length: 15 }, (_, i) => `${i + 1}. From Person${i + 1}: subject line number ${i + 1}, waiting on you since Monday`).join('\n');
+  const msgs = [{ role: 'user', content: 'who is waiting on me?' }, { role: 'assistant', content: '', tool_calls: [{ function: { name: 'read_email', arguments: '{}' } }] }, { role: 'tool', tool_name: 'read_email', content: mails }, { role: 'assistant', content: 'Fifteen people are waiting.' }];
+  const me = { cfg: { userName: 'the user' }, refs: { find: () => null } };
+  const short = hatParts.handoff.call(me, { msgs, turnText: 'who is waiting on me?' }, 131072);
+  const full = hatParts.handoff.call(me, { msgs, turnText: 'who is waiting on me?' }, 131072, { fullTools: true });
+  check('Bob\'s own review sees this turn\'s tool results whole; other helpers keep the short form', full.includes('Person15') && !short.includes('Person15') && /\.\.\.\(cut\)/.test(short));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
