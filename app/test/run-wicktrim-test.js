@@ -112,5 +112,15 @@ check('the predictor finds the 27B cliff and says drift can\'t pick files yet', 
   check('a small lead or a family that falls is not a win', v2.status === 0 && /\*\*Size 2: no clear difference\.\*\*/.test(v2.stdout) && /lower in repo/.test(v2.stdout), v2.stdout);
 }
 
+// 1 Dec (canary: "No user query found in messages."): calibration chats render through the real Qwen3.5 template
+{
+  const has = spawnSync('python3', ['-c', 'import jinja2'], { encoding: 'utf8' });
+  if (has.status !== 0) console.log('skip: the real-template check needs jinja2');
+  else {
+    const t = spawnSync('python3', [fileURLToPath(new URL('./wick-template-check.py', import.meta.url)), dir, path.join(app, 'src/templates/qwen3.5.jinja')], { encoding: 'utf8' });
+    check('calibration chats render through the real Qwen3.5 template, which refuses a chat with only a system turn', t.status === 0 && /system-only refused/.test(t.stdout) && /OK/.test(t.stdout), t.stderr + t.stdout);
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

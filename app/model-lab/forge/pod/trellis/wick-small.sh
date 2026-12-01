@@ -182,7 +182,7 @@ if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
 fi
 if [ ! -s "$OUT/calib.txt" ] || [ ! -s "$OUT/calib.spans.json" ]; then
   GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
-    N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL=4 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+    N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL=4 EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
   grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
   grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
 fi

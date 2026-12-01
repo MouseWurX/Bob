@@ -13,10 +13,10 @@ index cba5e5a6..77094788 100644
    if (!b.after) return { ...base, verdict: 'fail', why: ['never used Blender'] };
 diff --git a/app/model-lab/calib-ideas.mjs b/app/model-lab/calib-ideas.mjs
 new file mode 100644
-index 00000000..c1eb9eaa
+index 00000000..98dae20a
 --- /dev/null
 +++ b/app/model-lab/calib-ideas.mjs
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,173 @@
 +// Calibration jobs written by the brain itself (Nov 29 2026; the owner: the Blender and Unreal work should be in what
 +// NariQ YAQA and bits by part "take into consideration" before the brain is made, and the brain healed with real work).
 +// The served brain (the full-size one being shrunk) writes fresh Blender and Unreal requests, each with the starting
@@ -122,7 +122,7 @@ index 00000000..c1eb9eaa
 +async function make(kind, want, topics) {
 +  const file = path.join(out, `calib-${kind}.jsonl`);
 +  const have = fs.existsSync(file) ? readJsonl(file) : []; // picked up again after a stop
-+  const texts = have.map((r) => r.text); let tries = 0, dropped = { held: 0, same: 0, setup: 0, empty: 0 }, fixed = 0;
++  const texts = have.map((r) => r.text); let tries = 0, dropped = { held: 0, same: 0, setup: 0, empty: 0 }, fixed = 0, emptied = 0;
 +  const why = new Map(); // the last line of each starting-scene error, counted: the log says what failed, not only how many
 +  const note = (e) => { const l = String(e || 'no error text').trim().split('\n').pop().slice(0, 140); why.set(l, (why.get(l) || 0) + 1); };
 +  const bridge = kind === 'blender' && have.length < want ? new Bridge(String(o.python)) : null; // none when picked up with every request kept
@@ -160,8 +160,13 @@ index 00000000..c1eb9eaa
 +            let again = '';
 +            try { again = String(await ask(`This starting scene for the request "${text}" failed in Blender 5.3.\n${HELPERS}\n\nThe Python:\n${body}\n\nThe error:\n${String(err).slice(-600)}\n\nWrite the Python again so it runs. Answer with JSON only: {"setup": "the Python"}`, Number(o.seed) * 1000 + k + tries * 7 + 3, 'setup') || ''); } catch { again = ''; }
 +            const err2 = again.trim() ? await tryRun(again) : err;
-+            if (err2) { note(err2); dropped.setup++; continue; }
-+            body = again; fixed++;
++            if (err2) {
++              note(err2);
++              // Dec 1 (WickTrim canary: a 4B brain's setups failed 23 of 23, even after the fix round): with --empty-scene,
++              // the request still runs, on an empty scene (it is calibration text, never scored or healed on)
++              if (!o['empty-scene'] || (await tryRun(''))) { dropped.setup++; continue; }
++              body = ''; emptied++;
++            } else { body = again; fixed++; }
 +          }
 +          const setup = CLEAR + body;
 +          row = { id: `calib-blender-${String(have.length + 1).padStart(3, '0')}`, job: 'blender', type: 'calib', key: `calib-b${have.length + 1}`, calib: true, topic, text, blender: { setup } };
@@ -176,7 +181,7 @@ index 00000000..c1eb9eaa
 +      }
 +    }
 +  } finally { bridge?.stop(); }
-+  log(`${kind}: ${have.length} of ${want} requests kept (${tries} asks); dropped: ${dropped.held} too close to a held-out job, ${dropped.same} too close to another, ${dropped.setup} starting scene failed, ${dropped.empty} empty${fixed ? `; ${fixed} starting scene(s) fixed by the brain from Blender's error` : ''}`);
++  log(`${kind}: ${have.length} of ${want} requests kept (${tries} asks); dropped: ${dropped.held} too close to a held-out job, ${dropped.same} too close to another, ${dropped.setup} starting scene failed, ${dropped.empty} empty${fixed ? `; ${fixed} starting scene(s) fixed by the brain from Blender's error` : ''}${emptied ? `; ${emptied} run on an empty scene (--empty-scene: the brain's setup failed twice)` : ''}`);
 +  for (const [l, n] of [...why].sort((a, b) => b[1] - a[1]).slice(0, 6)) log(`${kind}: starting scene failed ${n}x: ${l}`);
 +  return have.length;
 +}
