@@ -1,0 +1,19 @@
+[package]
+name = "bob-quick"
+version = "0.1.0"
+edition = "2021"
+description = "Bob's quick view: his chat and ask box drawn in Rust, with no web engine (off by default; app/light/README.md)"
+license = "GPL-3.0-only"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+egui_commonmark = "0.26"
+ureq = { version = "3", default-features = false, features = ["json"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
