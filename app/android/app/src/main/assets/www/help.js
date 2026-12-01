@@ -35,6 +35,11 @@ globalThis.BobHelp = {
 <p>My hands (Let Bob use apps) follow the app in front onto the big screen: the red bar, the OK card and my taps go to the screen that app is on. Not yet proven on a real DeX screen in our lab, as we have yet to test it.</p>`
     },
     {
+      id: 'phone-naughty', title: 'The naughty list on the phone',
+      html: `<p>Phone brain page, <strong>Naughty list</strong> (off to start with). It adds a few small brains with the refusals cut out (Qwen3.5 4B, 2B and 0.8B Heretic, and LFM3 1.7B Uncensored) to the list of brains you can download, marked 😈 Naughty list. They're the same files as the naughty list in my computer's Brain catalogue, pinned and checked the same way. They are other people's remixes, not the makers' own releases, they answer without refusing, so what they say is on you, and they can be a little rougher than the originals. I never recommend one; you pick it yourself. Turn the switch off and they're hidden again, except one you're already using.</p>
+<p>The best of them, Qwen3.5 4B Heretic, passed 38 of my 65 held-out jobs on a computer; the 2B and 0.8B are for simple chats. None has been tried on a phone in our lab yet, as we have yet to test.</p>`
+    },
+    {
       id: 'maths', title: 'Maths as formulas',
       html: `<p>Settings, Look, <strong>Render maths</strong> (off to start with). Brains write maths as code, like <code>\\frac{1}{2}</code> for a half. With this on I draw it as real formulas: fractions stacked, powers raised. Prices like $5 stay prices. It's all done on the phone, nothing goes online. A formula I can't read shows as I wrote it, in red. Keyboard shortcuts are only on my computer window, not here.</p>`
     },
@@ -398,6 +403,7 @@ globalThis.BobHelp = {
 <dt>Saved prompt</dt><dd>Words you ask me often, saved with a short name. Type / at the start of the message box to pull one up. Blanks in {curly brackets} are what you fill in.</dd>
 <dt>OK card</dt><dd>A Bob on your network asking before he does something outside his own folder.</dd>
 <dt>Tool</dt><dd>Something I can use instead of guessing, like the calculator or a spreadsheet. On the phone: Let the phone brain use tools.</dd>
+<dt>Naughty list</dt><dd>Brains with the refusals cut out ("heretic" or "abliterated"): other people's remixes of open brains. Hidden until you turn on Naughty list on the Phone brain page. What they say is on you.</dd>
 <dt>Desktop mode</dt><dd>When the phone drives a big screen with windows, a mouse and a keyboard. Samsung calls theirs DeX. Settings, Desktop layout in desktop mode.</dd>
 <dt>Bob's hands</dt><dd>On Android: me using your other apps for you (open, read the screen, tap, type, scroll), one OK at a time. Phone brain page, Let Bob use apps. On a PC it's the Apps hand.</dd>
 <dt>Accessibility service</dt><dd>Android's way for an app to read the screen and tap for you, made for screen readers. My hands use it, only while you have them on.</dd>
@@ -450,6 +456,8 @@ globalThis.BobHelp = {
 <tr><td>Can I move a chat from the phone to my computer?</td><td>Yes: Menu, Carry on. That Bob needs Accept chats on (his Settings, Bob-Net).</td></tr>
 <tr><td>Pictures don't load on mobile data</td><td>That's Low-data mode: tap the button to load one, or set it to Off in Settings, Data.</td></tr>
 <tr><td>Can I use the phone away from home?</td><td>Yes, as long as your other replicant matrix is on and Tailscale is on at both ends. Without that, the phone brain can still chat.</td></tr>
+<tr><td>Why can't I pick a Heretic brain on the phone?</td><td>Turn on Naughty list on the Phone brain page. The small ones that fit a phone (Qwen3.5 4B, 2B, 0.8B Heretic and LFM3 1.7B Uncensored) show up marked 😈. The big ones from my computer's catalogue are too big for a phone.</td></tr>
+<tr><td>Why is the phone's brain list shorter than my computer's?</td><td>The phone lists only brains small enough to think on a phone (about 5 GB at most) and that make sense there. The big ones need a graphics card.</td></tr>
 <tr><td>In DeX Bob looks like a stretched phone app</td><td>Settings, turn on Desktop layout in desktop mode. If it says Right now: phone screen, Android hasn't told me it's on a big screen: tell us which phone and mode.</td></tr>
 <tr><td>Enter makes a new line instead of sending</td><td>On a phone screen that's on purpose. In desktop mode, with Desktop layout on, Enter sends and Shift+Enter makes a new line.</td></tr>
 <tr><td>Bob's hands aren't in Android's Accessibility list</td><td>Turn on Let Bob use apps on the Phone brain page first: until then they're not listed at all. Then look under Installed apps or Downloaded apps.</td></tr>

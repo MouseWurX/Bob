@@ -119,7 +119,7 @@ export function adviceFor(input, catalog, phone) {
   const vramGB = Number(input.vramGB) || 0;
   if (cls === 'android' || cls === 'iphone') { // the iPhone app uses Bob for Android's list (android/phone-models.json)
     const big = ramGB >= 7 || !ramGB;
-    const list = (phone?.models || []).map((m) => {
+    const list = (phone?.models || []).filter((m) => m.naughty !== true).map((m) => { // the naughty list is never offered here: you pick one yourself, on the phone
       const c = m.fromCatalog ? catalog.models.find((x) => x.id === m.fromCatalog) : null;
       const bytes = m.file?.bytes || c?.files?.find((f) => /\.gguf$/i.test(f.name || f.url || ''))?.bytes;
       return { name: m.name, jobs: m.pick === 'recommended' ? 'Phone brain (recommended)' : 'Phone brain (second choice)', size: bytes ? gb(bytes / 1e9) : '', where: 'On the phone', why: m.what, ticked: m.pick === 'recommended' };
