@@ -76,7 +76,15 @@ def match_names(model, base, log=print):
         if isinstance(mod, torch.nn.Linear) and mod.weight.dim() == 2:
             w = mod.weight.detach()[:64].float().cpu().numpy()
             c, g = find(blk, tuple(mod.weight.shape), w)
+            if not (g and c > 0.999) and name.endswith("linear_attn.out_proj"):
+                # 1 Dec (WickTrim canary 2: Qwen3.5 4B's ssm_out got no Hessian): the converter reorders this weight's
+                # columns, V heads from grouped by K head to tiled, so its rows match only once the same reorder is applied
+                idx = v_head_order(model.config, mod.weight.shape[1])
+                if idx is not None:
+                    c, g = find(blk, tuple(mod.weight.shape), w[:, idx.numpy()])
+                    if g and c > 0.999: COL_PERM[name] = idx
             if g and c > 0.999: lin[name] = g; used.add(g)
+            elif name.endswith("linear_attn.out_proj"): log(f"hess_hf: {name}: no GGUF tensor matches (best cosine {c:.4f})")
         elif name in expert_modules_cache:
             d = {}
             for part in ("gate_up_proj", "down_proj"):
@@ -89,6 +97,15 @@ def match_names(model, base, log=print):
 
 
 expert_modules_cache = {}
+COL_PERM = {}  # {hf module: column order of its GGUF tensor}: GGUF column j is HF column idx[j], so H_in -> H_in[idx][:, idx]
+
+
+def v_head_order(config, n):
+    """the column order Lamplight's converter gives a linear-attention out_proj (_reorder_v_heads, dim -1), or None"""
+    cfg = getattr(config, "text_config", None) or config
+    nk, nv = getattr(cfg, "linear_num_key_heads", None), getattr(cfg, "linear_num_value_heads", None)
+    if not nk or not nv or nv == nk or nv % nk or n % nv: return None
+    return torch.arange(n).reshape(nk, nv // nk, n // nv).permute(1, 0, 2).reshape(n)
 
 
 def recording_forward(self, hidden_states, top_k_index, top_k_weights):
@@ -431,6 +448,7 @@ def main():
         print(f"hess_hf: pass of {len(exps)} expert blocks done, {len(bad)} chunks left out, {time.time() - t0:.0f} s", flush=True); return
     for name, d in acc.items():
         out = {"H_in": (d["H_in"] / d["n"]).cpu(), "n": d["n"]}
+        if name in COL_PERM: idx = COL_PERM[name]; out["H_in"] = out["H_in"][idx][:, idx].contiguous()
         if d["H_out"] is not None: out["H_out"] = (d["H_out"] / max(d["n_out"], 1)).cpu()
         torch.save(out, os.path.join(a.out, names[name] + ".pt"))
     if later:  # Inkling try 7: pass 2 in the same process went non-finite at once, pass 1 read all 64 chunks finitely

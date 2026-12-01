@@ -188,14 +188,20 @@ if [ ! -s "$OUT/calib.txt" ] || [ ! -s "$OUT/calib.spans.json" ]; then
 fi
 TRH=$OUT/calib.txt; HT=$OUT/calib-heal.txt
 ht=$(python3 -c "import json,sys; print(int(json.load(open(sys.argv[1])).get('heal_tokens') or 0))" "$OUT/calib.json" 2>/dev/null || echo 0)
-HEAL=1; if [ "$ht" -lt $((2 * CTX)) ]; then say "no heal rows: the passed tuning jobs give $ht tokens, under 2 chunks of $CTX"; HEAL=0; else say "heal text: $ht tokens, $((ht / CTX)) chunks of $CTX"; fi
+# 1 Dec (canary 2: 3180 tokens of passed jobs, under 2 chunks of 2048, so no heal ran): with little text (the canary's
+# few tuning jobs) the heal's chunks halve down to 512, so the step still runs; the full run's text fills whole 2048 chunks
+HCTX=$CTX; while [ "$ht" -lt $((3 * HCTX)) ] && [ "$HCTX" -gt 512 ]; do HCTX=$((HCTX / 2)); done
+HEAL=1; if [ "$ht" -lt $((2 * HCTX)) ]; then say "no heal rows: the passed tuning jobs give $ht tokens, under 2 chunks of $HCTX"; HEAL=0; else say "heal text: $ht tokens, $((ht / HCTX)) chunks of $HCTX"; fi
 
 step "Hessians: plain, and WickTrim's (H_out on the brain's own words only), $CHUNKS x $CTX tokens"
 H=$W/hess; HM=$W/hess-masked
+# 1 Dec (canary 2): Hessians made before hess_hf matched Qwen3.5's reordered ssm_out columns lack those tensors: made again
+for d in "$H" "$HM"; do [ -s "$d/info.json" ] && [ "$(cat "$d/.hv" 2>/dev/null)" != 2 ] && rm -rf "$d"; done; true
 [ -s "$H/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --out "$H" --chunks "$CHUNKS" --ctx "$CTX" \
   --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($LAYERS)\." > "$OUT/hess.log" 2>&1 || { tail -5 "$OUT/hess.log"; fail hessians; }
 [ -s "$HM/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --spans "$OUT/calib.spans.json" --out "$HM" --chunks "$CHUNKS" --ctx "$CTX" \
   --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($LAYERS)\." > "$OUT/hess-masked.log" 2>&1 || { tail -5 "$OUT/hess-masked.log"; fail "masked hessians"; }
+for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done
 say "WickTrim mask: $(grep -h 'spans:' "$OUT/hess-masked.log" | tail -1); $(python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('calls masked', r.get('mask_calls_masked'), ', kept whole', r.get('mask_calls_kept_whole'))" "$OUT/calib.json")"
 
 run() {  # run <codes dir> <bits> <mode> [args]: one trl_run over every card
@@ -242,7 +248,7 @@ for s in $SIZES; do
       tail -c 3000000 "$TR" > "$W/heal-ceiling.txt"
       CHK=(); [ -s "$OUT/calib-heal-check.txt" ] && CHK=(--check-text "$OUT/calib-heal-check.txt")
       rm -rf "$HC"; python3 "$TP/heal_trl.py" --model "$HFB" --codes "$W/codes-wick-$s" --gguf "$REF" --text "$HT" --out "$HC" --devices "$NGPU" \
-        --ctx "$CTX" --chunks "$CHUNKS" "${CHK[@]}" --ceiling-text "$W/heal-ceiling.txt" --ceiling "$HEAL_CEILING" > "$OUT/heal-$s.log" 2>&1 || { tail -5 "$OUT/heal-$s.log"; fail "heal $s"; }
+        --ctx "$HCTX" --chunks "$CHUNKS" "${CHK[@]}" --ceiling-text "$W/heal-ceiling.txt" --ceiling "$HEAL_CEILING" > "$OUT/heal-$s.log" 2>&1 || { tail -5 "$OUT/heal-$s.log"; fail "heal $s"; }
     fi
     cp "$HC/heal-report.json" "$OUT/heal-report-$s.json"; say "$(grep '^heal_trl: \(healed\|NOT\)' "$OUT/heal-$s.log" 2>/dev/null | tail -1)"
     NC+=("HEAL-WICK-$s=codes-heal-wick-$s")

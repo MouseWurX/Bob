@@ -122,5 +122,24 @@ check('the predictor finds the 27B cliff and says drift can\'t pick files yet', 
   }
 }
 
+// 1 Dec (canary 2: "no Hessian for blk.0.ssm_out.weight"; "no heal rows"): Qwen3.5's ssm_out columns are reordered by the
+// converter, so the Hessian, the match and the heal all follow that order; a short heal text still heals in smaller chunks
+{
+  const h = read('model-lab/forge/pod/trellis/hess_hf.py'), heal = read('model-lab/forge/pod/trellis/heal_trl.py'), kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('ssm_out: matched with the converter\'s V-head order, its H_in reordered the same way, the heal feeds it reordered inputs, old Hessians made again',
+    h.includes('def v_head_order') && h.includes('w[:, idx.numpy()]') && h.includes('out["H_in"][idx][:, idx]') && heal.includes('x.index_select(-1, col)') && heal.includes('H.COL_PERM[by_g[g]]') && kit.includes('.hv'));
+  const order = spawnSync('python3', ['-c', `
+import numpy as np
+K, V, D, o = 4, 2, 3, 5; n = K * V * D; W = np.random.randn(o, n)
+Wg = W.reshape(o, K, V, D).transpose(0, 2, 1, 3).reshape(o, n)  # the converter's _reorder_v_heads on dim -1
+idx = np.arange(n).reshape(K, V, D).transpose(1, 0, 2).reshape(n)  # v_head_order
+x = np.random.randn(7, n); H = x.T @ x
+assert np.allclose(Wg, W[:, idx]) and np.allclose(x[:, idx].T @ x[:, idx], H[idx][:, idx]) and np.allclose(x @ W.T, x[:, idx] @ Wg.T)
+print("ok")`], { encoding: 'utf8' });
+  check('the reorder is the converter\'s: same weights, same outputs, Hessian reordered alike', order.status === 0 && /ok/.test(order.stdout), order.stderr);
+  check('a short heal text halves the heal\'s chunks (down to 512) and a too-short check text falls back to the heal text',
+    kit.includes('HCTX=$((HCTX / 2))') && kit.includes('--ctx "$HCTX"') && heal.includes('held back from --text instead'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

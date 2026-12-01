@@ -67,7 +67,9 @@ def coded_linear(x, A, s, e=None):
     return (rht(z.float(), -1, s.b0) * s.post(e)).to(x.dtype)
 
 
-def linear_forward(self, x): return coded_linear(x, self.weight, self._sides)
+def linear_forward(self, x):
+    col = getattr(self, "_col", None)  # 1 Dec: a GGUF tensor whose columns the converter reordered (hess_hf.COL_PERM)
+    return coded_linear(x if col is None else x.index_select(-1, col), self.weight, self._sides)
 
 
 def experts_forward(self, hidden_states, top_k_index, top_k_weights):
@@ -125,8 +127,12 @@ def main():
     tok = AutoTokenizer.from_pretrained(a.model)
     cut = lambda path, k: (lambda t: [t[c * a.ctx:(c + 1) * a.ctx][None] for c in range(min(k, len(t) // a.ctx))])(torch.tensor(tok(open(path, encoding="utf-8").read())["input_ids"]))
     dev0 = next(m.parameters()).device
-    if a.check_text and os.path.exists(a.check_text) and os.path.getsize(a.check_text) > 0:
-        chunks = cut(a.text, a.chunks); n_tr = len(chunks); chunks += cut(a.check_text, a.eval_chunks)
+    chk = cut(a.check_text, a.eval_chunks) if a.check_text and os.path.exists(a.check_text) and os.path.getsize(a.check_text) > 0 else []
+    # 1 Dec (WickTrim canary 2: the one held-back chat was ~250 words, under one chunk): too short a check text means the
+    # check comes from --text instead, as when there is none
+    if a.check_text and not chk: print(f"heal_trl: --check-text is under one chunk of {a.ctx}: held back from --text instead", flush=True)
+    if chk:
+        chunks = cut(a.text, a.chunks); n_tr = len(chunks); chunks += chk
         if n_tr < 1 or len(chunks) == n_tr: raise SystemExit(f"heal_trl: --text ({n_tr} chunks) or --check-text ({len(chunks) - n_tr}) is too short for chunks of {a.ctx}")
         train = list(range(n_tr)); ev = set(range(n_tr, len(chunks)))
     else:
@@ -158,6 +164,7 @@ def main():
         if g in by_g:
             mod = m.get_submodule(by_g[g]); dv = mod.weight.device
             mod.weight.data.copy_(A.to(mod.weight.dtype)); mod._sides = Sides(pre0, post0, b0, dv)
+            if by_g[g] in H.COL_PERM: mod._col = H.COL_PERM[by_g[g]].to(dv)
             mod.forward = types.MethodType(linear_forward, mod); sides.append((g, mod._sides))
         else:
             name, part = by_ge[g]; mod = H.expert_modules_cache[name]; p = getattr(mod, part); dv = p.device
