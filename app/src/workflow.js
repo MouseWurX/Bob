@@ -4,7 +4,7 @@
 // parts it names. Unproven in our lab, as we have yet to test.
 //
 // The eight parts:
-//   plan       A. a plan first, and its check (off: the whole ask is one job)
+//   plan       A. a plan first, and its check (off: the whole ask is one job, and its own reply is the answer)
 //   review     B. his own review of the answer in a fresh context, and one round to improve it (two at most)
 //   checks     C. plain checks of the end state (code changed but never run, a changed file the answer leaves out,
 //                 a failed call the answer never mentions, an answer with no result); a fault gets one fix round

@@ -498,7 +498,12 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
       say('\n\n---\n');
       const answerFrom = msgs.length;
       const did = () => doneNote(ledger());
+      // Dec 1 Medius-DR run (35B, wf=review): with no plan the job's own reply already is the answer. Asking for it
+      // again with no tools lost it in 8 of 9 failed inbox jobs (tool calls written as text, small talk, a single mail
+      // instead of the list), and inbox fell from 21 to 12. So a one-job workflow keeps that reply, and the review reads it.
+      const ownAnswer = Boolean(wf) && !wf.plan && !sub && jobReports.length === 1 && !weakAnswer(jobReports[0]);
       if (wf?.bestOf) await bestOf(did);
+      else if (ownAnswer) rounds.push({ kind: 'ownAnswer' });
       else {
         await run(ANSWER_NOTE + did(), { phase: 'answer', noTools: true });
         if (!stopped() && weakAnswer(lastSaid(answerFrom))) await run(ANSWER_AGAIN + did(), { phase: 'answer', noTools: true });

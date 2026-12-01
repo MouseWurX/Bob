@@ -70,6 +70,19 @@ async function fake(wf, { plan = '1. Read the file\n2. Change the port', reports
   check('plan off: the ask is one job, no plan and no plan check', !calls.some((c) => c.phase === 'plan') && calls.filter((c) => c.phase === 'do').length === 1 && /done as one job, no plan/.test(res.minutes));
 }
 {
+  // Dec 1 Medius-DR run: with no plan, the job's own reply is the answer (asking again with no tools lost it in 8 inbox jobs)
+  const { calls, msgs } = await fake({ review: true });
+  check('plan off: the job\'s own reply is the answer, reviewed, with no second answer turn', !calls.some((c) => c.phase === 'answer') && calls.some((c) => c.review && /Review your own work|review/i.test(c.review)) && /Did the step: the port is 8080/.test(msgs.filter((m) => m.role === 'assistant' && !m.moot).at(-1)?.content || ''));
+}
+{
+  const { calls } = await fake({ review: true, subagents: true });
+  check('plan off with a subagent: the main chat still writes the answer', calls.some((c) => c.phase === 'answer'));
+}
+{
+  const hats = fs.readFileSync(new URL('../src/brain-hats.js', import.meta.url), 'utf8');
+  check('Bob\'s own review runs each call once, at most MAX_CALLS_PER_REPLY a reply', /capCalls: force\?\.solo === true/.test(hats) && /keys\.size >= MAX_CALLS_PER_REPLY/.test(hats) && /if \(capCalls\)/.test(hats));
+}
+{
   const { calls } = await fake({ plan: true });
   check('review off: no review of the answer', !calls.some((c) => c.review && /Review your own work/.test(c.review)) && calls.some((c) => c.phase === 'answer'));
 }

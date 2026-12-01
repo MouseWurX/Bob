@@ -11,13 +11,13 @@ import { sameModel } from './brain-mode.js';
 import { isGuestId } from './guest-chat.js';
 import { personalityPrompt } from '../public/personality.js';
 import { LAST_ROUND_NOTE, onTrackNote, errorHint } from './loop-help.js';
-import { waitedFor, pastCeiling, ceilingMs, ALWAYS_ON_CEILING } from './loop-guard.js';
+import { waitedFor, pastCeiling, ceilingMs, ALWAYS_ON_CEILING, droppedNote } from './loop-guard.js';
 import { giveIds, toolMessage } from './tool-kinds.js';
 import { askTogether } from './together.js';
 import { compactMessages, charsFor } from './self-work-plan.js';
 import { sidePick, mootBesideOk, ggufGB } from './brain-lanes.js';
 import { PLAIN_HATS, CODING_HATS } from './brain-words.js';
-import { MAX_STEPS } from './brain.js';
+import { MAX_STEPS, MAX_CALLS_PER_REPLY } from './brain.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const hatParts = {
@@ -123,7 +123,7 @@ export const hatParts = {
           ctx.emit({ type: 'announce', text: checkBackLine(via, e.why || e.message) });
         }
       }
-      return await this.wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, lender, noLocal: Boolean(quick), maxSteps: force?.maxSteps, compact: force?.longRun === true, noTools: force?.noTools === true, web: force?.solo === true && webOn(this.cfg) });
+      return await this.wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, lender, noLocal: Boolean(quick), maxSteps: force?.maxSteps, compact: force?.longRun === true, noTools: force?.noTools === true, web: force?.solo === true && webOn(this.cfg), capCalls: force?.solo === true });
     }
     catch (e) { step.state = ctx.signal?.aborted ? 'cancelled' : 'failed'; throw e; }
     finally {
@@ -161,7 +161,7 @@ export const hatParts = {
     }
     return lender;
   },
-  async wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, maxSteps: steps, compact = false, lender, noLocal = false, via = null, noTools = false, web = false }) {
+  async wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, maxSteps: steps, compact = false, lender, noLocal = false, via = null, noTools = false, web = false, capCalls = false }) {
     // via (1.5.185): another of your Bobs thinks each step on his bigger brain; nothing loads here, the tools run here.
     // Two-Bob trial: a check is short, so the chat talker isn't brought back beside the reviewer for it.
     const loadHere = async () => (await this.ensureModel(model, ctx.emit, ctx.signal, hat, { cpu, ctx: brainCtx, ...(beside ? { beside: true } : {}), ...(hat === 'reviewer' ? { noTalker: true } : {}) })) || model;
@@ -235,6 +235,16 @@ export const hatParts = {
       this.cutNote(reply, ctx.emit); // item 210
       final += reply.content;
       if (!reply.tool_calls || late) break;
+      // 16 Nov distill test (Max): one review reply asked for 132 search_files calls, 3 of them different, and every one
+      // ran; Dec 1 (Medius-DR run) one asked for 600+ read_file calls. Bob's own review (Effort on one brain) runs each
+      // identical call once and at most MAX_CALLS_PER_REPLY a reply, like Bob's main loop (item 158).
+      const dropped = [];
+      if (capCalls) {
+        const keys = new Set();
+        reply.tool_calls = reply.tool_calls.filter((c) => { const k = `${c.function?.name}|${typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments || {})}`; if (keys.has(k) || keys.size >= MAX_CALLS_PER_REPLY) { dropped.push(c); return false; } keys.add(k); return true; });
+        if (dropped.length) this.log('tool', `${hat}: one reply asked for ${dropped.length + reply.tool_calls.length} tool calls; ran ${reply.tool_calls.length} (repeats and calls past ${MAX_CALLS_PER_REPLY} dropped)`);
+        if (!reply.tool_calls.length) break;
+      }
       giveIds(reply.tool_calls); // item 165
       this.mendCalls(reply.tool_calls, ctx); // Nov 11 (loop-help.js)
       this.notOffered(reply.tool_calls, stepTools, ctx, { hat: true }); // item 173
@@ -249,6 +259,7 @@ export const hatParts = {
         const where = a?.path || a?.url || a?.query || a?.name || '';
         did.push(`${call.function?.name}${where ? ` ${String(where).slice(0, 160)}` : ''}: ${String(res.text).replace(/\s+/g, ' ').slice(0, 240)}`);
       }
+      if (dropped.length && messages.at(-1)?.role === 'tool') messages.at(-1).content += `\n\n${droppedNote(dropped, MAX_CALLS_PER_REPLY)}`;
 
       // A repository job (self-work.js) on a long memory: older tool results are cut down before it overflows.
       if (compact) compactMessages(messages, charsFor(brainCtx));
