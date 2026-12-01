@@ -19,7 +19,7 @@ their licences sit beside the GPL. Bob's own code has no runtime npm dependencie
 Each Bob release carries `Bob-<version>-llama.cpp-<tag>-source.tar.gz`: llama.cpp (MIT, by the ggml authors) at the
 tag Lamplight is built on, unchanged, with its LICENSE, plus our patches and the source with them applied. The
 pre-release `llama.cpp-<tag>` on Bob's GitHub keeps a saved copy of the same source and of llama.cpp's official files
-for that tag, byte for byte, with `LICENSE-llama.cpp` (see [docs/llama-cpp-map.md](../llama-cpp-map.md)).
+for that tag, byte for byte, with `LICENSE-llama.cpp` (see [Lamplight's llama-cpp-map.md](https://github.com/MouseWurX/Lamplight/blob/lamplight/lamplight/llama-cpp-map.md)).
 
 ## Downloaded only when you click
 

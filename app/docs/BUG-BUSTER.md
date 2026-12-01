@@ -56,7 +56,7 @@ card. Each try found a bug the last one had hidden. Try 7 passed with no crashes
   weight row into plain numbers and ran a slow loop. One expert product was 6 to 35 times slower than stock.
 - **The code:** Inside Lamplight's processor code (`ggml-cpu`), the expert product multiplies the brain's packed weights by each word's numbers. Patch 0055 reads the packed weights directly in blocks of 32, using the processor's fast vector instructions (AVX2, VNNI).
 - **The fix:** patch 0055 does the same rounding with whole-number maths, the way the card does. Back to about
-  85 words a second with the same words out. ([engine notes](../engine/ENGINE-MAP.md))
+  85 words a second with the same words out. ([engine notes](https://github.com/MouseWurX/Lamplight/blob/lamplight/lamplight/ENGINE-MAP.md))
 
 ### A brain of experts never got its copy cache (1.5.255)
 

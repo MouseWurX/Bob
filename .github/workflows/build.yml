@@ -231,7 +231,7 @@ jobs:
   llama-source:
     # Nov 26: the engine's source on every Bob release, so anyone can check what we changed: llama.cpp at
     # bob.bundledLlamaTag unchanged with our code map of it, and lamplight/ with our patches, ENGINE-MAP.md and the
-    # source with every patch applied (installer/make-llama-source.sh, docs/llama-cpp-map.md). Like the Mac zip, it is
+    # source with every patch applied (installer/make-llama-source.sh, from Lamplight's release that Bob pins). Like the Mac zip, it is
     # added to the release the Windows job made, and a failure here never holds that release back.
     needs: build
     if: github.event_name != 'pull_request'

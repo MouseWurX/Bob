@@ -20,10 +20,7 @@ check('Bob sends no time gate, page warm-up or power key by himself', !/LLAMA_SP
   const users = fs.readdirSync(srcDir).filter((f) => f.endsWith('.js') && f !== 'engine-tuning.js' && /LLAMA_SPEC_GATE_TIME|LLAMA_PAGE_WARM|LLAMA_POWER_THROTTLING/.test(read(`src/${f}`).replace(/\/\/.*$/gm, '')));
   check('nor Turbo, nor any other part of Bob: only the Engine tuning boxes set them', users.length === 0, users.join(', ')); }
 check('the share-kept gate is as before', specGateEnv({}).LLAMA_SPEC_GATE === '0.3');
-const p140 = fs.readFileSync(path.join(app, 'engine', 'patches', '0140-power-throttling-off.patch'), 'utf8');
-const p141 = fs.readFileSync(path.join(app, 'engine', 'patches', '0141-page-warm.patch'), 'utf8');
-check('the engine itself leaves throttling to Windows unless LLAMA_POWER_THROTTLING_OFF=1', /getenv\("LLAMA_POWER_THROTTLING_OFF"\)/.test(p140) && /strcmp\(on, "1"\) == 0/.test(p140));
-check('and warms pages only with LLAMA_PAGE_WARM=1', /warm_env && strcmp\(warm_env, "1"\) == 0/.test(p141));
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026. (0140, 0141)
 
 // ---------- A container's processor limit ----------
 const fake = (files) => (f) => { if (f in files) return files[f]; throw new Error('missing'); };
@@ -48,14 +45,7 @@ const hand = (levers) => ({ engineTuning: { mode: 'hand', list: [{ model: 'big',
 check('the card-only keys still stay off the processor', !('LLAMA_MOE_DOORBELL' in tuningArgs(hand({ doorbell: 1 }), 'big', { cpu: true }).env));
 
 // ---------- The engine patches ----------
-const pd = path.join(app, 'engine', 'patches');
-const names = fs.readdirSync(pd);
-for (const [n, key] of [['0140-power-throttling-off.patch', 'LLAMA_POWER_THROTTLING'], ['0141-page-warm.patch', 'LLAMA_PAGE_WARM'], ['0142-spec-gate-time.patch', 'LLAMA_SPEC_GATE_TIME']]) {
-  check(`patch ${n} is there and reads ${key}`, names.includes(n) && fs.readFileSync(path.join(pd, n), 'utf8').includes(key));
-}
-const readme = read('engine/README.md');
-check('the engine README lists 0140, 0141 and 0142', ['0140-power-throttling-off.patch', '0141-page-warm.patch', '0142-spec-gate-time.patch'].every((n) => readme.includes(n)));
-check('their tests are there', ['page-warm.py', 'spec-gate-time.py'].every((n) => fs.existsSync(path.join(app, 'engine', 'tests', n))));
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026. (0140 to 0142, the patch list, their tests)
 
 // ---------- Help, glossary, FAQ ----------
 const page = HELP.find((h) => h.id === 'engine-always-on');

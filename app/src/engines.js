@@ -42,8 +42,9 @@ export const ENGINE_REPOS = ['MouseWurX/Bob', 'MouseWurX/Lamplight'];
 export const engineRepo = (pin) => (ENGINE_REPOS.includes(pin?.repo) ? pin.repo : 'MouseWurX/Bob');
 const PIN_REPO = (() => { try { return engineRepo(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.brainEngine); } catch { return 'MouseWurX/Bob'; } })();
 export const TESTED_LLAMA = (() => { try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.bundledLlamaTag || ''; } catch { return ''; } })();
-// Where our saved copy of llama.cpp's tested release lives (app/docs/llama-cpp-map.md).
-export const LLAMA_COPY_REPO = 'MouseWurX/Bob';
+// Where our saved copy of llama.cpp's tested release lives (Lamplight's lamplight/llama-cpp-map.md). Dec 1 2026: on
+// Lamplight's GitHub, with the engine (it was never saved on Bob's).
+export const LLAMA_COPY_REPO = 'MouseWurX/Lamplight';
 // LibreOffice comes from The Document Foundation's own archive, not GitHub.
 const TDF_HOSTS = [/^downloadarchive\.documentfoundation\.org$/, /^download\.documentfoundation\.org$/];
 const tdfAllowed = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && TDF_HOSTS.some((r) => r.test(x.hostname)); } catch { return false; } };
@@ -66,7 +67,7 @@ export const ENGINES = [
     linuxArm64: { other: [/bin-ubuntu-arm64\.(?:zip|tar\.gz)$/] }
   },
   {
-    // 1.5.157 Brain Engine: Bob's own fork of llama.cpp (engine/README.md) with the expert switch. Its pre-release on
+    // 1.5.157 Brain Engine: Bob's own fork of llama.cpp (now Lamplight, github.com/MouseWurX/Lamplight) with the expert switch. Its pre-release on
     // Bob's own GitHub holds only the llama and server files, so it goes on top of the official llama.cpp build of the
     // same tag (base), in its own folder: Bob's built-in llama.cpp is never touched. 1.5.169: the default engine for
     // brains, listed for everyone (not only while the Lab is on). When it's here Bob runs his brains on it
@@ -538,8 +539,8 @@ export async function findRelease(e, nvidia, signal, fetchImpl = fetch) {
     return r.json();
   };
   if (e.tag) {
-    // Nov 26: llama.cpp's tested release is also saved on Bob's own GitHub (pre-release llama.cpp-<tag>, the same
-    // files with the same checksums, .github/workflows/llama-copy.yml). If ggml-org doesn't answer for it (gone,
+    // Nov 26: llama.cpp's tested release is also saved on our own GitHub (pre-release llama.cpp-<tag>, the same
+    // files with the same checksums, Lamplight's .github/workflows/llama-copy.yml since Dec 1 2026). If ggml-org doesn't answer for it (gone,
     // moved, or down), Bob asks there instead. Only for the tested tag, and only after ggml-org failed.
     const copy = e.id === 'llamacpp' && e.tag === e.tested && LLAMA_COPY_REPO;
     let rel;

@@ -3,7 +3,7 @@
 
   preflight  every dependency checked before anything is downloaded or built (exit 1 if any check fails)
   fetch      the brain file: "hf:<repo>:<path>" is downloaded, anything else is a file already here; prints its path
-  wait       until Brain Engine has the brain loaded
+  wait       until the engine has the brain loaded
   selftest   one word with the trace on: proves this engine build reports it
   scan       asks the plan's questions and writes the recording (format "bob-expert-recording", version 1)
 """
@@ -11,7 +11,6 @@ import argparse, json, os, shutil, subprocess, sys, time, urllib.request, urllib
 
 FORMAT, VERSION = 'bob-expert-recording', 1
 VIEWER_FILES = ['watch.html', 'watch.js', 'watch.css', 'watch-view.js', 'lab-watch-math.js', 'themes.js', 'style.css']
-PATCH_FILES = ['0001-expert-mask.patch', '0002-expert-trace.patch']
 UA = {'User-Agent': 'bob-forge/1.0'}
 
 
@@ -61,39 +60,27 @@ def preflight(a):
     n_q = sum(len(s['questions']) for s in skills)
     check('the plan has questions to ask', n_q > 0, f'{len(skills)} skills, {n_q} questions')
     check('the plan pins the llama.cpp tag', bool(plan.get('llama_tag')) or bool(os.environ.get('AIFEUI_SERVER')), plan.get('llama_tag') or 'an engine is already here')
-    for f in PATCH_FILES:
-        p = os.path.join(a.patches, f)
-        check(f"Bob's engine patch {f}", os.path.isfile(p) and os.path.getsize(p) > 200)
-    tr = os.path.join(a.patches, '0002-expert-trace.patch')
-    check('the trace patch really carries the trace', os.path.isfile(tr) and '"expert_trace"' in open(tr, errors='replace').read())
+    check('the plan pins the Lamplight release', bool(plan.get('lamplight_ref')) or bool(os.environ.get('AIFEUI_SERVER')), plan.get('lamplight_ref') or 'an engine is already here')
     for f in VIEWER_FILES:
         check(f"Bob's viewer: {f}", os.path.isfile(os.path.join(a.viewer, f)))
     prebuilt = os.environ.get('AIFEUI_SERVER', '')
     if prebuilt:
-        check('the Brain Engine already here can be run', os.access(prebuilt, os.X_OK), prebuilt)
+        check('the engine already here can be run', os.access(prebuilt, os.X_OK), prebuilt)
     else:
         for tool in ['git', 'tar']:
             check(f'tool: {tool}', shutil.which(tool))
         check('tool: cmake (or pip to get it)', shutil.which('cmake') or shutil.which('pip') or shutil.which('pip3'))
         check('tool: a C++ compiler', shutil.which('g++') or shutil.which('c++') or shutil.which('clang++'))
-        tag = str(plan.get('llama_tag') or '')
-        # Nov 26: our saved copy (MouseWurX/Bob pre-release llama.cpp-<tag>) or ggml-org's, whichever answers (aifeui.sh tries ours first)
+        ref = str(plan.get('lamplight_ref') or '')
+        # Dec 1 2026: the engine is Lamplight's own repo at the release Bob pins (aifeui.sh clones it)
         where = ''
         try:
-            ours = f'https://github.com/MouseWurX/Bob/releases/download/llama.cpp-{tag}/SHA256SUMS'
-            urllib.request.urlopen(urllib.request.Request(ours, headers={'User-Agent': 'bob-forge/1.0'}), timeout=90).read(1)
-            if tag:
-                where = 'our saved copy'
+            out = subprocess.run(['git', 'ls-remote', '--tags', 'https://github.com/MouseWurX/Lamplight.git', ref], capture_output=True, text=True, timeout=90).stdout
+            if ref and ('refs/tags/' + ref) in out:
+                where = 'Lamplight'
         except Exception:  # noqa: BLE001
             pass
-        if not where:
-            try:
-                out = subprocess.run(['git', 'ls-remote', '--tags', 'https://github.com/ggml-org/llama.cpp', tag], capture_output=True, text=True, timeout=90).stdout
-                if tag and ('refs/tags/' + tag) in out:
-                    where = 'ggml-org'
-            except Exception:  # noqa: BLE001
-                pass
-        check('the engine source can be reached, at the pinned tag', bool(where), f'{tag} ({where or "neither our copy nor ggml-org answered"})')
+        check('the engine source can be reached, at the pinned tag', bool(where), f'{ref} ({where or "Lamplight did not answer"})')
     cpu_ok = os.environ.get('AIFEUI_ALLOW_CPU') == '1'
     vram = 0
     try:
@@ -256,7 +243,7 @@ def scan(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['preflight', 'fetch', 'wait', 'selftest', 'scan'])
-    for k in ['plan', 'patches', 'viewer', 'work', 'out', 'url', 'gguf', 'gguf-py', 'status']:
+    for k in ['plan', 'viewer', 'work', 'out', 'url', 'gguf', 'gguf-py', 'status']:
         ap.add_argument('--' + k, default='')
     ap.add_argument('--pid', type=int, default=0)
     a = ap.parse_args()

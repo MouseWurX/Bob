@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { calibrateDir, calTries, calBest, calLock, calResult, calibrated, startCalibrate, useCalibrated, CAL_CTX, calSpeedTries, calSpeedBest, CAL_LONG } from '../src/brain-calibrate.js';
+import { calibrateDir, calTries, calBest, calLock, calResult, calibrated, startCalibrate, useCalibrated, CAL_CTX, calSpeedTries, calSpeedBest, CAL_LONG, enginePatches } from '../src/brain-calibrate.js';
 import { brainsHtml, calLock as pageLock, canCalibrate, brainsInUse } from '../public/brains.js';
 
 let pass = 0, fail = 0;
@@ -128,6 +128,15 @@ const wait = async (lab) => { for (let i = 0; i < 300 && lab.job; i++) await new
   check('not calibrated yet says so; Use recommended is there but locked', /Not calibrated yet/.test(brainsHtml({ ...ctx, setUp: 'riker-28b-q3' })) && /data-caluse="riker-28b-q3" disabled/.test(brainsHtml({ ...ctx, setUp: 'riker-28b-q3' })));
   const server = read('src/server.js');
   check('only this replicant matrix can start, use or stop a calibration', /Calibrating can only be started on this replicant matrix itself/.test(server) && /lab\.job\?\.run\?\.kind === 'calibrate' \? lab\.stop\(\)/.test(server));
+}
+// Dec 1 2026: the profile stamp's patch list comes from the running build's own PATCHES-Lamplight.md, not Bob's repo.
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-patches-'));
+  fs.writeFileSync(path.join(d, 'PATCHES-Lamplight.md'), '# Patches\r\n\r\n- `0002-expert-trace.patch`: the trace\r\n- `0001-expert-mask.patch`: the mask\r\n- `0001-expert-mask.patch`: again\r\nSee `0003-dials.patch` in the text.\r\n');
+  const got = enginePatches(d);
+  check('the stamp lists the running build\'s patches, in order, once each, from its own list', JSON.stringify(got) === JSON.stringify(['0001-expert-mask', '0002-expert-trace']), JSON.stringify(got));
+  check('a build with no list (plain llama.cpp), or no folder, gives none', enginePatches(path.join(d, 'none')).length === 0 && enginePatches('').length === 0);
+  fs.rmSync(d, { recursive: true, force: true });
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -233,6 +233,8 @@ fi
 if [ -n "$(plan ".get('benchmark')")" ] || [ -n "$TG" ]; then
   # 12 Nov: benchmark.brain_engine {"ref": "<Bob commit>", "patches": ["0001-expert-mask", ...]} serves the brains with Brain Engine
   # (llama.cpp plus Bob's patches, fetched from Bob's public repo at that commit), for the live expert switch and REAP scores
+  # Dec 1 2026: app/engine left Bob's repo for Lamplight (MouseWurX/Lamplight); a plan's patches still come from Bob at the
+  # ref it pins (b['ref']), so plans pinned to a ref from before then keep working.
   # 14 Nov: a patch named "pod:<name>" is a lab-only patch sent with the pod scripts ($POD/<name>.patch), not one of Bob's engine
   # patches (0014-live-control-vector: activation steering without reloads, for the Riker steering sweeps)
   BEP=$(plan ".get('benchmark',{}).get('brain_engine') or {}" | python3 -c "import json,sys; b=json.load(sys.stdin); pod=sys.argv[1]; print(' '.join(('file://%s/%s.patch' % (pod, n[4:])) if n.startswith('pod:') else 'https://raw.githubusercontent.com/MouseWurX/Bob/%s/app/engine/patches/%s.patch' % (b['ref'], n) for n in b.get('patches',[])) if b else '')" "$POD")

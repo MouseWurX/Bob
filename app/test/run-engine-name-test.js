@@ -34,17 +34,12 @@ check('the fall-back message names a new build plainly', buildWords('brain-engin
 
 // ---- the build workflow names releases and files the same way ----
 {
-  const wf = read(path.join(here, '..', '..', '.github', 'workflows', 'brain-engine.yml'));
-  const lines = wf.match(/echo "BEV=\$\(node -p "require\('\.\/app\/package\.json'\)\.bob\.brainEngineVersion"\)b\$\{tag#b\}" >> "\$GITHUB_ENV"/g) || [];
-  check('Windows and Linux both name the build <version>b<llama.cpp build>', lines.length === 2);
-  check('no build is named vN any more', !/BEV=v\$/.test(wf));
+  // The build workflow's file and release names: Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026.
   // What the shell makes, for the version and tag in package.json, matches brainEngineTag.
   const pkg = JSON.parse(read(path.join(here, '..', 'package.json')));
   const bev = `${pkg.bob.brainEngineVersion}b${pkg.bob.bundledLlamaTag.replace(/^b/, '')}`;
-  check('the workflow\'s name and the app\'s agree', `brain-engine-${bev}` === brainEngineTag(pkg.bob.brainEngineVersion, pkg.bob.bundledLlamaTag));
+  check('the old build name is still made the same way', brainEngineTag(46, pkg.bob.bundledLlamaTag) === `brain-engine-46b${pkg.bob.bundledLlamaTag.replace(/^b/, '')}`);
   check('the pinned build uses the new name (N then b and the llama.cpp build, from Brain Engine 5 on)', /^(?:brain-engine|lamplight)-\d+b\d+$/.test(pkg.bob.brainEngine.tag) && pkg.bob.brainEngine.tag.endsWith(`b${pkg.bob.bundledLlamaTag.replace(/^b/, '')}`));
-  const pub = read(path.join(here, '..', 'engine', 'publish.sh'));
-  check('the release title says the name and both parts', /--title "Brain Engine \$\{ver#v\} \(Brain Engine \$\{ver%%b\*\} on llama\.cpp \$tag/.test(pub));
   const cel = publicText('cellar.js');
   check('Settings, Engines names a new build from the installed one\'s release name', /import \{ brainEngineName \} from '\.\/engine-name\.js'/.test(cel) && /const verName = \(e, v\) => \(e\.id !== 'brainengine' \? v : newName\(v\)/.test(cel) && /const prevName = \(e, v\) => newName\(v\)/.test(cel));
 }
@@ -89,8 +84,7 @@ check('nothing to compare with an old name or no answer', buildMatches('brain-en
   const help = read(path.join(here, '..', 'public', 'help-content.js'));
   check('an FAQ explains the name', /id: 'faq-brain-engine-name'/.test(help) && /5b12282/.test(help));
   check('the glossary has it', /<dt>Brain Engine build name \(N1bN2\)<\/dt>/.test(help));
-  const readme = read(path.join(here, '..', 'engine', 'README.md'));
-  check('the engine README says how builds are named', /\*\*N1bN2\*\*/.test(readme) && /brain-engine-5b12282-win-x64\.zip/.test(readme));
+  // How builds are named, in the patch list: Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026.
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

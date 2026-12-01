@@ -1,6 +1,7 @@
-// Nov 26 "our own copy of llama.cpp": llama.cpp's tested release (bundledLlamaTag) is saved on Bob's own GitHub as
-// the pre-release llama.cpp-<tag> (.github/workflows/llama-copy.yml). Bob asks ggml-org first and our copy only when
-// ggml-org fails; builds and rental pods use our copy first (app/engine/fetch-llama.sh). No real network here.
+// Nov 26 "our own copy of llama.cpp": llama.cpp's tested release (bundledLlamaTag) is saved on our own GitHub as
+// the pre-release llama.cpp-<tag>. Since Dec 1 2026 that is Lamplight's repo (its .github/workflows/llama-copy.yml and
+// the workflow's own checks in lamplight/tests/bob-checks.mjs). Bob asks ggml-org first and our copy only when
+// ggml-org fails; rental pods and the Android build use our copy first. No real network here.
 // Run: node test/run-llama-copy-test.js
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); i
 
 const pkg = JSON.parse(read('package.json'));
 check(/^[0-9a-f]{40}$/.test(pkg.bob.bundledLlamaSha || ''), `the tested llama.cpp commit is pinned in full (${pkg.bob.bundledLlamaSha})`);
-check(LLAMA_COPY_REPO === 'MouseWurX/Bob', 'our saved copy lives on Bob\'s own GitHub');
+check(LLAMA_COPY_REPO === 'MouseWurX/Lamplight', 'our saved copy lives on Lamplight\'s GitHub, with the engine');
 
 // A Windows llama.cpp entry, whatever computer runs the test.
 const e = { ...engineFor(ENGINES.find((x) => x.id === 'llamacpp'), 'win', 'x64'), tag: TESTED_LLAMA };
@@ -55,23 +56,13 @@ const run = async (upOk, oursOk, entry = e) => { const { asked, f } = fake(upOk,
   check(asked.length === 1, 'other engines never ask our copy');
 }
 
-// Builds: every llama.cpp source fetch goes through fetch-llama.sh (ours first, ggml-org second, the commit checked).
-const sh = read('engine/fetch-llama.sh');
-check(/MouseWurX\/Bob\/releases\/download\/llama\.cpp-\$tag/.test(sh) && sh.indexOf('l.bundle') < sh.indexOf('--depth 1 --branch "$tag" "$upstream"'), 'fetch-llama.sh tries our copy before ggml-org');
-check(/SHA256SUMS/.test(sh) && /Bob pins \$want\. Stopped\./.test(sh), 'and checks the bundle\'s checksum and the pinned commit');
-const be = read('../.github/workflows/brain-engine.yml');
-check(!/git clone[^\n]*ggml-org\/llama\.cpp/.test(be) && (be.match(/bash app\/engine\/fetch-llama\.sh "\$tag" llama\.cpp/g) || []).length >= 3, 'Lamplight builds fetch llama.cpp only through fetch-llama.sh');
-check(/gh release view "llama\.cpp-\$tag" -R "\$GITHUB_REPOSITORY"/.test(be), 'and read the CUDA version from our copy when ggml-org is gone');
-const wf = read('../.github/workflows/llama-copy.yml');
-check(/workflow_dispatch/.test(wf) && !/^\s+(push|pull_request|schedule):/m.test(wf), 'saving the copy runs only by hand');
-check(/--prerelease --latest=false/.test(wf), 'the copy is a pre-release, never Bob\'s latest (so Bob\'s own updates never see it)');
-check(/"sha256:\$got" != "\$digest"/.test(wf) && /LICENSE-llama\.cpp/.test(wf), 'each official file is checked against GitHub\'s sha256, and the MIT licence goes with it');
-check(/LLAMA_COPY_ONLY=1/.test(wf), 'and the copy is proven to work without ggml-org');
-for (const f of ['model-lab/forge/pod/llama-tools.sh', 'model-lab/forge/pod/aifeui.sh']) {
+// The workflow that saves the copy, and the engine build's own fetch, moved to Lamplight (lamplight/tests/bob-checks.mjs).
+for (const f of ['model-lab/forge/pod/llama-tools.sh']) {
   const t = read(f);
-  check(t.indexOf('MouseWurX/Bob/releases/download/llama.cpp-') > 0 && t.indexOf('MouseWurX/Bob/releases/download/llama.cpp-') < t.indexOf('github.com/ggml-org/llama.cpp', t.indexOf('MouseWurX/Bob/releases/download/llama.cpp-')), `${path.basename(f)} tries our copy first`);
+  check(t.indexOf('MouseWurX/Lamplight/releases/download/llama.cpp-') > 0 && t.indexOf('MouseWurX/Lamplight/releases/download/llama.cpp-') < t.indexOf('github.com/ggml-org/llama.cpp', t.indexOf('MouseWurX/Lamplight/releases/download/llama.cpp-')), `${path.basename(f)} tries our copy first`);
 }
-check(/llama-cpp-map\.md/.test(read('engine/ENGINE-MAP.md')) && fs.existsSync(path.join(app, 'docs', 'llama-cpp-map.md')), 'the llama.cpp code map exists and the engine map points to it');
+for (const f of ['android/tools/fetch-llama.sh', 'android/tools/fetch-llama.ps1']) check(/MouseWurX\/Lamplight\/releases\/download\/llama\.cpp-b\d+\/llama\.cpp-b\d+\.bundle/.test(read(f)) && !/MouseWurX\/Bob\/releases\/download\/llama\.cpp-/.test(read(f)), `${path.basename(f)} falls back to our copy on Lamplight`);
+check(!fs.existsSync(path.join(app, 'engine')) && !fs.existsSync(path.join(app, 'docs', 'llama-cpp-map.md')), 'the engine and its llama.cpp code map live in Lamplight now, not in Bob');
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll llama.cpp copy checks passed.');
 process.exit(failures ? 1 : 0);

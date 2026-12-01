@@ -66,11 +66,7 @@ const OLD = '[scut] SCUT on: udp ' + H + ':50052, cap 100 Mbit/s, round trip 3.0
   ok(/if \(over\) return;\s+if \(signal\?\.aborted\)/.test(lc) && /if \(over\) return;\s+saveFail\('took too long to load'\)/.test(lc), 'the "still loading over Bob-Net" watch ends when the load is over');
   const brain = brainText();
   ok(!/bob-net-link/.test(brain), 'the link log never goes into what the brain reads');
-  const patch = read('engine', 'patches', '0008-scut-live.patch');
-  ok(/\[link\] %s over %s/.test(patch) && /GGML_RPC_STATS/.test(patch) && /not SCUT: /.test(patch), 'the engine patch writes the link lines, with the reason SCUT isn\'t used');
-  ok(/T_RXR = 7/.test(patch) && /OF_TUNE = 4/.test(patch) && /GGML_RPC_SCUT_TUNE/.test(patch) && /\[scut\] tuned: /.test(patch), 'the engine patch has SCUT report what arrives and retune itself, and say each change');
-  const readme = read('engine', 'README.md'), map = read('engine', 'ENGINE-MAP.md');
-  ok(/0008-scut-live\.patch/.test(readme) && /0008-scut-live/.test(map), 'engine README and map list 0008');
+  // Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026. (0008)
   const help = read('public', 'help-content.js'), ui = read('public', 'share-brains.js');
   ok(/Watch the link live/.test(help) && /faq-scut-slow/.test(help) && /<dt>Link log<\/dt>/.test(help), 'Help, an FAQ and the glossary cover the link log');
   ok(/data-share-linkdebug/.test(ui) && /data-link-log-show/.test(ui), 'Settings has the switch and the Link log box, always shown under Bigger Bobs');
@@ -79,9 +75,7 @@ const OLD = '[scut] SCUT on: udp ' + H + ':50052, cap 100 Mbit/s, round trip 3.0
 fs.rmSync(tmp, { recursive: true, force: true });
 ok(/if \(linkLive\(this\.cfg\) && !args\.includes\('-lv'\)\) args\.push\('-lv', '4'\)/.test(read('src', 'llamacpp.js')), 'with Watch the link live on, the borrowing engine is told to show its link lines');
 {
-  const ahead = read('engine', 'patches', '0011-rpc-read-ahead.patch');
-  ok(/GGML_RPC_AHEAD/.test(ahead) && /ahead_forget\(\)/.test(ahead) && !/^\+\+\+ b\/(?!ggml\/src\/ggml-rpc\/ggml-rpc\.cpp)/m.test(ahead), 'engine patch 0011 (read ahead) touches only the card-sharing client, forgets on a write, and can be switched off');
-  ok(/0011-rpc-read-ahead\.patch/.test(read('engine', 'README.md')) && /0011-rpc-read-ahead/.test(read('engine', 'ENGINE-MAP.md')) && /three results each/.test(read('engine', 'tests', 'rpc-ahead.cpp')), 'engine README and map list 0011, and its test is kept');
+  // Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026. (0011)
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

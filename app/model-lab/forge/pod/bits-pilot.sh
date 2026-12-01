@@ -59,13 +59,14 @@ fi
 POD=$BOB_DIR/app/model-lab/forge/pod
 [ -n "${LL_DIR:-}" ] && ln -sfn "$LL_DIR" "$W/ll"
 if [ ! -x "$W/ll/build/bin/llama-perplexity" ]; then
-  rm -rf "$W/ll"; git clone -q --depth 1 --branch "$TAG" https://github.com/ggml-org/llama.cpp.git "$W/ll" || fail llama-clone
-  for p in "$BOB_DIR"/app/engine/patches/*.patch; do git -C "$W/ll" apply "$p" >>"$OUT/patches.log" 2>&1 || fail "patch $(basename "$p")"; done
+  # Dec 1 2026: the engine lives in Lamplight's own repo (llama.cpp with each patch as a commit), at the release Bob pins.
+  LAMPLIGHT_REF=${LAMPLIGHT_REF:-$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['bob']['brainEngine']['tag'])" "$BOB_DIR/app/package.json")}
+  rm -rf "$W/ll"; git clone -q --depth 1 --branch "$LAMPLIGHT_REF" https://github.com/MouseWurX/Lamplight.git "$W/ll" >"$OUT/patches.log" 2>&1 || fail lamplight-clone
   cmake -S "$W/ll" -B "$W/ll/build" "${CMK[@]}" >"$OUT/cmake.log" 2>&1 &&
     cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-tokenize >"$OUT/build.log" 2>&1 || fail build
 fi
 B=$W/ll/build/bin; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}
-say "engine: $(ls "$BOB_DIR"/app/engine/patches/*.patch | wc -l) patches on $TAG, build logged in build.log"
+say "engine: Lamplight $LAMPLIGHT_REF ($(git -C "$W/ll" rev-parse --short HEAD 2>/dev/null)), build logged in build.log"
 
 step "brain $HF_MODEL"
 if [ -n "${HF_DIR:-}" ]; then ln -sfn "$HF_DIR" "$W/hf"; say "brain from $HF_DIR (no download)"; else

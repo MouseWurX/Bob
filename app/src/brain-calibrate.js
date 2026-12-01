@@ -101,8 +101,16 @@ export function calSpeedBest(rows) {
   return { reading: top.reading, cache, turbo, why: readWhy + turboWhy };
 }
 
-// The Brain Engine patches this Bob carries (engine/patches), for the profile stamp.
-export const enginePatches = (dir = new URL('../engine/patches/', import.meta.url)) => { try { return fs.readdirSync(dir).filter((f) => /^\d{4}-.*\.patch$/.test(f)).map((f) => f.replace(/\.patch$/, '')).sort(); } catch { return []; } };
+// The engine patches in the build that runs, for the profile stamp. Dec 1 2026: the engine left Bob's repo for
+// Lamplight's own, so the list is read from the build's own patch list (PATCHES-Lamplight.md, packed in every
+// Lamplight download beside llama-server), not from a folder in Bob. A build without one gives [].
+export const enginePatches = (dir) => {
+  if (!dir) return [];
+  try {
+    const text = fs.readFileSync(path.join(dir, 'PATCHES-Lamplight.md'), 'utf8');
+    return [...new Set([...text.matchAll(/^- `(\d{4}-[a-z0-9_.-]+)\.patch`/gim)].map((m) => m[1]))].sort();
+  } catch { return []; }
+};
 export const HOT_STEPS = [{ id: 'hot-count', label: 'Hot experts: count the picks on each kind of work' }, { id: 'hot-time', label: 'Hot experts: time the card cache filled from them' }];
 // One answer with the expert trace and its mass (patches 0002 and 0009): how many times each expert was picked.
 export async function traceOnce(url, messages, { maxTokens = 96, signal, timeoutMs = 600e3 } = {}) {
@@ -208,7 +216,7 @@ export async function startCalibrate(lab, brains = [], { unload = false } = {}) 
         const copy = pick?.cache === true; // the pair grid found the copy kind faster: time the ranked fill the same way
         const cacheArgs = ['--moe-cache-mib', String(mb), '--moe-cache-cpu-share', copy ? '0' : '1', '-lv', '4']; // -lv 4: the fingerprint is an info line
         let fingerprint = '';
-        const stamp = (kind) => profileStamp({ kind, gguf: p.gguf, fingerprint, engine: `b${lab.brain.engine.buildNo?.() || 0}${BRAIN_ENGINE_PIN?.tag ? ` (Bob pins ${BRAIN_ENGINE_PIN.tag})` : ''}`, patches: enginePatches() });
+        const stamp = (kind) => profileStamp({ kind, gguf: p.gguf, fingerprint, engine: `b${lab.brain.engine.buildNo?.() || 0}${BRAIN_ENGINE_PIN?.tag ? ` (Bob pins ${BRAIN_ENGINE_PIN.tag})` : ''}`, patches: enginePatches(lab.brain.engine.exePath ? path.dirname(lab.brain.engine.exePath()) : '') });
         set(`${i}:hot-count`, 'running');
         let srv = null;
         try {

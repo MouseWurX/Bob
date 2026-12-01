@@ -20,7 +20,7 @@ export function brainEngineBuild(tag) {
 }
 // The name for a release tag, or the tag itself when it isn't a Brain Engine one.
 export const brainEngineName = (tag) => brainEngineBuild(tag)?.name || String(tag || '');
-// The release name a build gets: brainEngineTag(5, 'b12282') = 'brain-engine-5b12282' (brain-engine.yml does the same).
+// The release name a build gets: brainEngineTag(5, 'b12282') = 'brain-engine-5b12282' (the old brain-engine.yml did the same; from 47, Lamplight's own build names lamplight-<N>b<tag>).
 export const brainEngineTag = (n, llamaTag) => `brain-engine-${Number(n)}b${String(llamaTag || '').replace(/^b/, '')}`;
 // Is the running engine the build its name says? llama-server reports the llama.cpp build it was made from (/props
 // build_info, "b12282-1a2b3c4"; the Brain Engine workflow sets that number to the tag's). true or false when both

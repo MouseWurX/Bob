@@ -13,7 +13,6 @@ const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
 const pickPy = read('model-lab/forge/pod/bits_pick.py');
 const part = read('model-lab/forge/pod/part_bits.py');
 const word = read('model-lab/forge/pod/word_bands.py');
-const patch = read('engine/patches/0150-output-bands.patch');
 
 // ---- the pick, the same steps as bits_pick.py, on small made-up parts with a brute-force check ----
 const clean = (opts) => { const s = [...opts].sort((a, b) => a.bytes - b.bytes || a.err - b.err); const o = [s[0]];
@@ -53,10 +52,10 @@ check('the Node copy follows bits_pick.py (hull test, hull walk, fill, swaps)', 
 check('bands: log-spaced, 32 at most, the top band 64 words', /n_bands = max\(1, min\(n_bands, 32\)\)/.test(pickPy) && /def band_edges\(n_rows, n_bands, first=64\)/.test(pickPy));
 
 // ---- word_bands.py writes what 0150 reads ----
-check('band names match the engine', /f'output\.band\{i\}\.weight'/.test(word) && /"output\.band0\.weight"|output\.band0\.weight/.test(patch) && /"band31\.weight"/.test(patch) && /output\.band32\.weight/.test(patch));
-check('positions are F32 and the engine casts them', /w\.add_tensor\('output\.band_pos', pos\.astype\(np\.float32\)\)/.test(word) && /ggml_cast\(ctx0, model\.output_band_pos, GGML_TYPE_I32\)/.test(patch));
-check('the engine refuses bands that do not add up or are the wrong width', /the output head's bands hold %lld rows, the vocabulary has %lld/.test(patch) && /wrong shape for a band of the output head/.test(patch));
-check('every plain head multiply in the brains goes through the band-aware step', !/\+.*ggml_mul_mat\(ctx0, model\.output, cur\)/.test(patch) && (patch.match(/\+\s+cur = build_output_mm\(/g) || []).length >= 15);
+check('band names match the engine (the engine side is in Lamplight\'s bob-checks.mjs)', /f'output\.band\{i\}\.weight'/.test(word));
+check('positions are F32 (the engine casts them: Lamplight\'s bob-checks.mjs)', /w\.add_tensor\('output\.band_pos', pos\.astype\(np\.float32\)\)/.test(word));
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026. (0150 refuses bad bands)
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs), Dec 1 2026: every head multiply goes through the band-aware step.
 check('the written file is read back, row by row', /written file check FAILED/.test(word) && /every row checked/.test(word));
 check('every word exactly once, else nothing is written', /the bands do not hold every word exactly once/.test(word) && /repeats a word/.test(word));
 check('heads with a per-tensor scale are refused', /NO_ROW_CUT = \(Q\.NVFP4,\)/.test(word) && /this head has its own scales: not supported/.test(word));
@@ -76,7 +75,7 @@ check('ideas credited, numbers marked unproven', /NariQ/.test(part) && /NariQ/.t
 // ---- the pilot rental kit ----
 const kit = read('model-lab/forge/pod/bits-pilot.sh');
 check('the kit pins Bob by full commit and refuses without one', /git -C "\$W\/bob" rev-parse HEAD\)" = "\$BOB_SHA"/.test(kit) && /BOB_SHA not set/.test(kit));
-check('the kit applies every Lamplight patch, so banded heads load', /for p in "\$BOB_DIR"\/app\/engine\/patches\/\*\.patch/.test(kit));
+check('the kit builds Lamplight at the release Bob pins, so banded heads load', /git clone -q --depth 1 --branch "\$LAMPLIGHT_REF" https:\/\/github\.com\/MouseWurX\/Lamplight\.git/.test(kit) && /\['brainEngine'\]\['tag'\]/.test(kit));
 check('the kit reads the card\'s CUDA number and logs GPU temperature and clocks', /compute_cap/.test(kit) && /temperature\.gpu,clocks\.sm/.test(kit));
 check('the kit compares the 4-bit files people ship at the 4-bit budget', ['IQ4_XS', 'IQ4_NL', 'MXFP4_MOE', 'STOCK-no-imatrix', 'UD_REPO', 'STOCK-imatrix-healed', 'PART-healed'].every((w) => kit.includes(w)));
 check('the kit uploads nothing and never reads held-out jobs', !/upload|hf_api\.create|push_to_hub/i.test(kit.replace(/Uploads nothing/g, '')) && /never Bob's held-out jobs/.test(kit));
@@ -87,7 +86,7 @@ check('Help has the FAQ in my voice, with where it loads and the limits', !!faq 
 const gl = HELP.find((h) => h.id === 'glossary')?.html || '';
 check('the glossary explains both', /<dt>Bits by part<\/dt>/.test(gl) && /<dt>Bits by word<\/dt>/.test(gl));
 check('Lab words for both', !!LAB_WORDS['bits by word'] && !!LAB_WORDS['bits by part']);
-check('the engine README lists 0150', /`0150-output-bands\.patch`/.test(read('engine/README.md')));
+// Moved to Lamplight (lamplight/tests/bob-checks.mjs) when the engine left Bob's repo, Dec 1 2026. (the patch list has 0150)
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
