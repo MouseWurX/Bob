@@ -13,7 +13,7 @@ import { MAIL_MARK, MAIL_START, MAIL_END, cleanText } from './email-safe.js';
 
 // What may run in a chat that holds e-mail: looks at this replicant matrix, the mail tools, and saving things here.
 export const AFTER_MAIL = new Set([
-  'read_email', 'manage_email', 'read_calendar', 'calculate', 'check_spelling', 'compare_files', 'query_data',
+  'read_email', 'manage_email', 'read_calendar', 'calculate', 'check_spelling', 'compare_files', 'read_picture_text', 'query_data',
   'read_file', 'list_folder', 'search_files', 'find_in_documents', 'office_read', 'inspect_file', 'security_check', 'security_tips',
   'bob_help', 'tool_record', 'my_howtos', 'use_tools', 'look_at_job', 'show_made', 'list_schedules', 'code_map', 'git_look',
   'ask_user', 'show_plan', 'ask_together',

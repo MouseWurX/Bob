@@ -179,7 +179,7 @@ final class Bridge: NSObject, AVSpeechSynthesizerDelegate, PHPickerViewControlle
             answer(id, ["model": model, "maker": "Apple", "ios": UIDevice.current.systemVersion, "version": v,
                         "about": "Bob \(v) for iPhone · \(model), iOS \(UIDevice.current.systemVersion)"])
         default:
-            if op.hasPrefix("lend.") || op.hasPrefix("pair.") { throw NetError(Bridge.notHere) }
+            if op.hasPrefix("lend.") || op.hasPrefix("pair.") || op.hasPrefix("rent.") { throw NetError(Bridge.notHere) } // rent.: the phone's own rented brain is Bob for Android's
             throw NetError("unknown op")
         }
     }

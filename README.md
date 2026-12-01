@@ -61,14 +61,14 @@ This is **fNRI**, the Lab's brain imager, recorded from Bob's own window. [Watch
 
 | | Download | Install guide |
 |---|---|---|
-| **Windows 10 / 11** | [`Bob-1.5.255-win-x64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-win-x64.zip) | [Windows](app/docs/install/windows.md) · [laptops](app/docs/install/laptop.md) · [handhelds](app/docs/install/handheld.md) |
-| **Mac (Apple Silicon)** | [`Bob-1.5.255-mac-arm64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-mac-arm64.zip) | [Mac](app/docs/install/mac.md) |
-| **Linux (64-bit)** | [`Bob-1.5.255-linux-x86_64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-x86_64.AppImage) | [Linux](app/docs/install/linux.md) |
-| **Linux .deb** (Ubuntu, Debian, Mint, Pop!_OS) | [`Bob-1.5.255-linux-amd64.deb`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-amd64.deb) | [Linux](app/docs/install/linux.md) |
-| **Linux Flatpak** (any distro with Flatpak) | [`Bob-1.5.255-linux-x86_64.flatpak`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-x86_64.flatpak) | [Linux](app/docs/install/linux.md) |
-| **Raspberry Pi and ARM** | [`Bob-1.5.255-linux-arm64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-arm64.AppImage) (also as `-linux-arm64.deb` and `-linux-aarch64.flatpak`) | [Raspberry Pi](app/docs/install/raspberry-pi.md) |
-| **Android phone** | [`Bob-1.5.255-android.apk`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-android.apk) | [Android](app/docs/install/android.md) |
-| **iPhone app** (new, unproven on a real iPhone) | [`Bob-1.5.255-iphone.ipa`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-iphone.ipa), signed with your own free Apple ID | [iPhone and iPad](app/docs/install/iphone.md) |
+| **Windows 10 / 11** | [`Bob-1.5.256-win-x64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-win-x64.zip) | [Windows](app/docs/install/windows.md) · [laptops](app/docs/install/laptop.md) · [handhelds](app/docs/install/handheld.md) |
+| **Mac (Apple Silicon)** | [`Bob-1.5.256-mac-arm64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-mac-arm64.zip) | [Mac](app/docs/install/mac.md) |
+| **Linux (64-bit)** | [`Bob-1.5.256-linux-x86_64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-x86_64.AppImage) | [Linux](app/docs/install/linux.md) |
+| **Linux .deb** (Ubuntu, Debian, Mint, Pop!_OS) | [`Bob-1.5.256-linux-amd64.deb`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-amd64.deb) | [Linux](app/docs/install/linux.md) |
+| **Linux Flatpak** (any distro with Flatpak) | [`Bob-1.5.256-linux-x86_64.flatpak`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-x86_64.flatpak) | [Linux](app/docs/install/linux.md) |
+| **Raspberry Pi and ARM** | [`Bob-1.5.256-linux-arm64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-arm64.AppImage) (also as `-linux-arm64.deb` and `-linux-aarch64.flatpak`) | [Raspberry Pi](app/docs/install/raspberry-pi.md) |
+| **Android phone** | [`Bob-1.5.256-android.apk`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-android.apk) | [Android](app/docs/install/android.md) |
+| **iPhone app** (new, unproven on a real iPhone) | [`Bob-1.5.256-iphone.ipa`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-iphone.ipa), signed with your own free Apple ID | [iPhone and iPad](app/docs/install/iphone.md) |
 | **iPhone and iPad, no app** | Nothing to download: the phone screen from your computer's Bob | [iPhone and iPad](app/docs/install/iphone.md) |
 
 Every build has a `.sha256` checksum on the [Releases page](https://github.com/MouseWurX/Bob/releases/latest). Install steps are under [Getting Bob](#getting-bob), and there's [a guide for every device](app/docs/install/README.md), with [which brain for which size](app/docs/install/sizes.md).
@@ -76,6 +76,16 @@ Every build has a `.sha256` checksum on the [Releases page](https://github.com/M
 **On Windows 11?** Bob isn't code signed yet, so Smart App Control may stop him from running. [Read this first](#windows-11-smart-app-control).
 
 ## What's new
+
+**In 1.5.256, with Lamplight 46** (30 Nov 2026):
+
+| | |
+|---|---|
+| 📚 **Brain list from GitHub** | New brains reach you without a new Bob, from a published list that passes Bob's own checks. On to start with. |
+| 🧾 **Picture text reader** | A photo of a table or invoice becomes an Excel file that adds up. On only with Qwen 3.8 27B, where it got 18 of 20 pictures fully right instead of 13. |
+| ⬇️ **Downloads in pieces** | Big brain files come down in 4 pieces at once, same checksum, on PC and Android. |
+| 🧮 **Calculator on** | Sums are worked out, not guessed. |
+| 🧪 **New switches, off** | Gap fixes, quick follow-ups, Routines, phone hands, a DeX layout and a rented brain on Android, and live dials for Lamplight 0151. |
 
 **In 1.5.255, with Lamplight 46** (26 Nov 2026):
 
@@ -425,7 +435,7 @@ Every brain and helper Bob can download from his own catalogue, made from [app/c
 <!-- models:start -->
 <!-- Written by installer/make-model-list.js from app/catalog.json. Don't edit by hand: change the catalogue and run it again. -->
 
-Bob's catalogue has **113 brains** and **19 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
+Bob's catalogue has **113 brains** and **21 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
 
 <details>
 <summary><b>Brains</b> (65)</summary>
@@ -559,7 +569,7 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 </details>
 
 <details>
-<summary><b>Helpers</b> (19): pictures, video, music, voices and memory</summary>
+<summary><b>Helpers</b> (21): pictures, video, music, voices and memory</summary>
 
 | Helper | Job | Size | Fits | Licence | Status |
 |---|---|---|---|---|---|
@@ -573,6 +583,8 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 | Qwen Image Edit 2509 | images | 19 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab |
 | FLUX.1 schnell | images | 28 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab |
 | ACE-Step 1.5 music models | music | 10.1 GB | 8 GB card, the rest in RAM | MIT (ACE-Step 1.5); Apache-2.0 (Qwen3 Embedding) | Tried in our lab |
+| GLM-OCR | ocr | 1.4 GB | Any computer, even processor only | MIT | Unproven in our lab, as we have yet to test |
+| PaddleOCR-VL 1.6 | ocr | 1.8 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Alan (British English) | speech | 0.065 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
 | Lessac (US English, high quality) | speech | 0.12 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
 | Ryan (US English, high quality) | speech | 0.12 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
@@ -656,7 +668,7 @@ Brains are tested on **real jobs** in Bob's real loop, with his real tools, in a
 - **Checks from real mistakes.** Slips that kept coming back are now code checks at the end of Bob's turn (shipped in 1.5.248).
 - **Effort levels, Minimus to Maximus,** tested on the same 100 jobs. More effort isn't better yet.
 - **One untested category at a time,** starting with Office files.
-- **Every release on a rented card first.** Since 1.5.255, a release is installed with Bob's own installer on a rented 16 GB Linux card and runs every held-out job set with Bob's defaults before it ships. 1.5.255 took seven tries (about $1.29) and four real Linux bugs were fixed on the way.
+- **Every release on a rented card first.** Since 1.5.255, a release is installed with Bob's own installer on a rented 16 GB Linux card and runs every held-out job set with Bob's defaults before it ships. 1.5.255 took seven tries (about $1.29) and four real Linux bugs were fixed on the way. 1.5.256 kept 1.5.255's engine and shipped on the owner's go without its own rental run.
 - **Code does the clerk work.** On mail, the brain writes the rule and code does the paging, counting and moving (built, off by default, untested on a rental).
 
 ## Coming next

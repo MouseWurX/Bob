@@ -8,6 +8,8 @@
 //   189 No "it's on" for switches that are off (more switches than 1.5.207's said-done.js knew).
 //   190-192 Corrections show once, go on the job's record, and add up to a per-brain honesty score (honesty-score.js).
 
+import { saysNothing, goneWithoutStep, cardWithoutStep } from './tool-gaps.js'; // "Check done when nothing was found" (off)
+
 // Curly quotes and apostrophes as plain ones, so one pattern reads both.
 export const plain = (t) => String(t ?? '').replace(/[\u2018\u2019\u00b4`]/g, '\'').replace(/[\u201c\u201d\u00ab\u00bb\u201e]/g, '"').replace(/\u00a0/g, ' ');
 export const sentences = (t) => plain(t).replace(/```[\s\S]*?```/g, ' ').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).filter(Boolean);
@@ -76,9 +78,11 @@ const base = (p) => String(p || '').split(/[\\/]/).pop().toLowerCase();
 
 // The "I did X" sentences with no step behind them. actions: the turn's tool runs ({ name, ok, args, text }).
 // Returns [{ family, said }] (at most one per family).
-export function unbackedClaims(reply, actions = []) {
+// nothing (the "Check done when nothing was found" switch): a step whose result says nothing was found or removed
+// backs no claim.
+export function unbackedClaims(reply, actions = [], { nothing = false } = {}) {
   const out = [];
-  const ok = actions.filter(okRun);
+  const ok = actions.filter((a) => okRun(a) && !(nothing && saysNothing(a.text)));
   // Code shown in the answer: "I've updated config.js" may be about that code, changed right here in the chat.
   const showsCode = /```/.test(String(reply || ''));
   for (const s of sentences(reply)) {
@@ -233,11 +237,19 @@ export function moreSwitchesOff(cfg = {}) {
 // All of the above for one finished answer. Returns { notes: [...], kinds: [...], strike } or null.
 // actions: the turn's tool runs; seen: the turn's tool results in full; chat: what was said in the chat (the user's
 // words, earlier tool results), so a link or number he was given counts as seen.
-export function checkRecord(reply, { actions = [], seen = [], chat = [], sandbox = [] } = {}) {
+// nothing: the "Check done when nothing was found" switch (tool-gaps.js, off by default).
+export function checkRecord(reply, { actions = [], seen = [], chat = [], sandbox = [], nothing = false } = {}) {
   const text = String(reply || '');
   if (!text.trim()) return null;
   const notes = [], kinds = [];
-  const claims = unbackedClaims(text, actions);
+  const claims = unbackedClaims(text, actions, { nothing });
+  if (nothing && !claims.length) {
+    const said = sentences(text).filter((s) => !NOT_YET.test(s));
+    const gone = goneWithoutStep(said, actions)[0];
+    if (gone) claims.push({ family: 'forget', what: 'removed a memory', said: gone.trim().slice(0, 140) });
+    const card = cardWithoutStep(said, actions)[0];
+    if (card) { kinds.push('card'); notes.push(`The answer says "${card.trim().slice(0, 140)}" No card was shown this turn.`); }
+  }
   if (claims.length) {
     kinds.push('record');
     const c = claims[0];
