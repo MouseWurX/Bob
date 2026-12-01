@@ -273,17 +273,32 @@ done
 
 ROWS=()
 for s in $SIZES; do ROWS+=("STOCK-$(stock_type "$s")=$KEEP/STOCK-$(stock_type "$s").gguf"); done
-for nc in "${NC[@]}"; do N=${nc%%=*}
-  step "write $N"
-  [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$FRAME" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
+# 1 Dec (canary 4: WICK-2 5.3 GB vs NARIQ-2 4.4 GB on disk at the same coded bytes, and every row Q8 outside the coded set
+# while the stock file is IQ2 there): each row is written into its own size's stock file, so everything outside the coded
+# linears is the stock file's own bytes and only the coded linears differ
+for nc in "${NC[@]}"; do N=${nc%%=*}; BASEF=$KEEP/STOCK-$(stock_type "${N##*-}").gguf
+  step "write $N (into $(basename "$BASEF"))"
+  [ "$(cat "$KEEP/$N.base" 2>/dev/null)" = "$(basename "$BASEF")" ] || rm -f "$KEEP/$N.gguf"
+  [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$BASEF" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
+  echo "$(basename "$BASEF")" > "$KEEP/$N.base"
   ROWS+=("$N=$KEEP/$N.gguf")
 done
-step "sizes (coded linears must match the stock budget within 1%)"
+# 1 Dec (canary 4: NARIQ-1.6 was 1.7% under its budget and stopped the run): with few coded tensors (the canary's 11) the
+# plans can't land within 1% of the budget, only under it. Over the budget by more than 0.5% stops the run (that would be
+# an unfair edge); under it by more than 1% is reported (a handicap for our own rows), and by more than 5% stops it. The
+# rest of each file must be the stock file's own (whole file less coded bytes within 0.5%). Sizes are bytes (stat), not
+# disk blocks (du: canary 4's 5.3 vs 4.4 GB was partly that)
+step "sizes (coded linears within the stock budget; the rest of the file the stock file's)"
+for s in $SIZES; do F=$KEEP/STOCK-$(stock_type "$s").gguf; say "STOCK-$(stock_type "$s"): file $(stat -c %s "$F") bytes, coded linears ${BUDGET[$s]}"; done
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}; s=${N##*-}; [[ "$N" == STOCK-* ]] && continue
-  cb=$(coded_bytes "$F"); say "$N: file $(du -BK "$F" | cut -f1), coded linears $cb bytes (budget ${BUDGET[$s]})"
-  python3 -c "import sys; sys.exit(abs(int(sys.argv[1]) / int(sys.argv[2]) - 1) > 0.01)" "$cb" "${BUDGET[$s]}" || fail "$N is not the same size as its stock file"
+  SF=$KEEP/STOCK-$(stock_type "$s").gguf; cb=$(coded_bytes "$F")
+  v=$(python3 -c "
+import sys; cb, b, fs, ss = map(int, sys.argv[1:5]); r = cb / b - 1; rest = (fs - cb) / (ss - b) - 1
+w = 'over budget' if r > 0.005 else 'far under budget' if r < -0.05 else 'rest differs' if abs(rest) > 0.005 else 'under budget (a handicap for this row)' if r < -0.01 else 'ok'
+print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the stock file\'s')" "$cb" "${BUDGET[$s]}" "$(stat -c %s "$F")" "$(stat -c %s "$SF")")
+  say "$N: file $(stat -c %s "$F") bytes, coded linears $cb bytes (budget ${BUDGET[$s]}): $v"
+  case "$v" in over*|far*|rest*) fail "$N is not the same size as its stock file ($v)";; esac
 done
-for s in $SIZES; do F=$KEEP/STOCK-$(stock_type "$s").gguf; say "STOCK-$(stock_type "$s"): file $(du -BK "$F" | cut -f1)"; done
 ROWS+=("FRAME=$FRAME")
 step "KLD against BF16 (recorded, decides nothing)"
 bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld

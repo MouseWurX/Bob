@@ -150,5 +150,12 @@ print("ok")`], { encoding: 'utf8' });
     kit.indexOf('imatrix_gaps.py') < kit.indexOf('--imatrix "$IM" "${GAPS[@]}"'));
 }
 
+// 1 Dec (canary 4: NARIQ-1.6 1.7% under budget stopped the run; rows were Q8 outside the coded set while stock was IQ2)
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('each row is written into its own size\'s stock file; over budget or a different rest stops the run, a little under is reported',
+    kit.includes('trl_write.py" --base "$BASEF"') && kit.includes("over*|far*|rest*) fail") && kit.includes('stat -c %s "$F"') && !/sys\.exit\(abs\(int\(sys\.argv\[1\]\) \/ int\(sys\.argv\[2\]\) - 1\) > 0\.01\)/.test(kit));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
