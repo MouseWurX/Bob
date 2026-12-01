@@ -192,6 +192,10 @@
     'rent.chat': () => { throw new Error(NOT_HERE); },
     'rent.stop': () => true,
     'pair.waiting': () => [],
+    // Nov 27 2026: No internet and Where Bob connected live in the phone apps (PhoneNet.kt, PhoneNet.swift); the browser
+    // screen hides them. Your PC's Bob has his own, in Settings, Online services.
+    'privacy.view': () => { throw new Error(NOT_HERE); },
+    'privacy.set': () => { throw new Error(NOT_HERE); },
     // 🧰 Bob's documents and Look things up online belong to the phone brain, which is Bob for Android's.
     'docs.list': () => [],
     'docs.read': () => null,
