@@ -157,5 +157,8 @@ print("ok")`], { encoding: 'utf8' });
     kit.includes('trl_write.py" --base "$BASEF"') && kit.includes("over*|far*|rest*) fail") && kit.includes('stat -c %s "$F"') && !/sys\.exit\(abs\(int\(sys\.argv\[1\]\) \/ int\(sys\.argv\[2\]\) - 1\) > 0\.01\)/.test(kit));
 }
 
+// 1 Dec (canary 4b: a kept pod with 37 GB free, the rest its own files): the disk check counts this test's own files
+check('the disk check counts what this test already has on disk as well as what is free', read('model-lab/forge/pod/trellis/wick-small.sh').includes('[ $((FREE + HAVE)) -ge 60 ]'));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

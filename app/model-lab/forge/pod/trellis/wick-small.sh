@@ -96,7 +96,10 @@ python3 -c 'import torch, transformers; print("torch", torch.__version__, "cuda"
 nvidia-smi --query-gpu=index,name,memory.total,driver_version,compute_cap --format=csv > "$OUT/gpu.txt" 2>&1 || true
 NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}; say "cards: $NGPU x $(sed -n 2p "$OUT/gpu.txt"), RAM $(free -g | awk '/Mem/{print $2}') GB, disk free $(df -BG --output=avail "$W" | tail -1)"
 ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1 | tr -d '. '); [[ "$ARCH" =~ ^[0-9]+$ ]] || fail "card arch"
-[ "$(df -BG --output=avail "$W" | tail -1 | tr -dc 0-9)" -ge 60 ] || fail "under 60 GB free disk"
+# 1 Dec (canary 4b stopped here on a kept pod: 37 GB free, but most of the rest was this test's own files from canary 4):
+# the 60 GB the whole test needs counts what this test already has on disk (W, KEEP, OUT) as well as what is free
+HAVE=$(du -sBG "$W" "$KEEP" "$OUT" 2>/dev/null | awk '{s += $1} END {print s + 0}'); FREE=$(df -BG --output=avail "$W" | tail -1 | tr -dc 0-9)
+[ $((FREE + HAVE)) -ge 60 ] || fail "under 60 GB free disk ($FREE GB free + $HAVE GB this test already has)"
 
 step "Bob tools ($BOB_SHA) + engine patches ($ENGINE_SHA) + llama.cpp converter ($UPSTREAM_SHA)"
 for x in bob:$BOB_SHA eng:$ENGINE_SHA; do d=$W/${x%%:*}; sha=${x#*:}
