@@ -47,6 +47,46 @@ colours. If nothing answers on the port, it starts `bob-light --headless` (only 
 closes it when you leave; on Linux that still needs a display. Picture emoji are left out of replies here and in
 quick view (the owner: no emoji); plain symbols such as a tick stay.
 
+## bob-core (Dec 2 2026, off by default)
+
+`light/core` (`bob-core`) is step 3 of moving Bob to Rust: a front door in Rust that serves Bob's local address and
+passes every request it doesn't answer itself straight to the Node brain behind it. Pieces then move over one at a
+time, each behind its own switch (off by default) with a twin test, and Node leaves last. Nothing starts it yet.
+
+- `bob-core --listen 7777 --brain 7778 [--home DIR] [--plugins]` (or `BOB_CORE_LISTEN`, `BOB_CORE_BRAIN`,
+  `BOB_AGENT_DIR`, `BOB_CORE_PLUGINS=1`). It listens on 127.0.0.1 only: the brain trusts callers from this computer,
+  and everything through bob-core reaches it from 127.0.0.1. Phones and other Bobs keep using the brain's own doors.
+- **Passing through** (`src/proxy.rs`, hyper 1 on tokio's one-thread runtime): bodies stream both ways frame by frame
+  (uploads, downloads, `/api/events` event by event), headers go on as sent (Host, `x-bob`, Origin, cookies, so the
+  brain's own checks see what the page sent), only hop-by-hop headers stay behind. Each page connection gets one kept
+  brain connection. Upgrades (101) become a raw pipe; the brain has none today. Brain not there: a JSON 502.
+- **Route table** (`src/routes.rs`): rows under `/api/core/` only, a prefix the brain never uses (a test reads
+  `src/server.js` to keep it so). The one real row is `GET /api/core/health` → `{"ok":true,"core":"0.1.0"}`. Its own
+  rows check the Host the way the brain does (another site's name pointed at this computer gets a 403).
+- **Plugins** (`src/plugins.rs`): with `BOB_CORE_PLUGINS=1`, `GET /api/core/plugins` lists `<home>/plugins/*/plugin.json`
+  and what's wrong with the others. Installs and runs nothing yet; read only when asked, so it costs chat nothing.
+  Manifest: `id` (a-z, 0-9, '-', the folder's name, not `lab`, `forge`, `personality` or another core name), `name`,
+  `version` (1.2.3), `entry` and `pages[]` (paths inside the plugin's folder: no `..`, `/`-separated, no drive letters
+  or Windows device names), `permissions[]` from `files`, `network`, `brain`, optional `description`. Any other key
+  is refused, so a typo can't hand out less, or more, than it says.
+- **Tests:** `cd app/light/core && cargo test` (needs `node`: the twin tests put bob-core in front of a fake brain,
+  `tests/fake-brain.mjs`, plain Node http like the real one, and require the same status, headers and body both
+  ways for a JSON GET, POSTs with and without `x-bob`, a 404, a HEAD, a 12 MB upload, a 16 MB download that must
+  arrive while it is still being sent, five events 150 ms apart that must arrive one by one, an upgrade, a missing
+  brain, and kept connections the brain closes).
+- **Measured** (Dec 2 2026, cloud Linux, release build, 9,000 GETs on one kept connection,
+  `cargo test --release -- --ignored --nocapture overhead`): straight to the brain median 50 µs, through bob-core
+  94 µs, so it adds about 45 µs per request (99th percentile about 100 µs more). 0.7 MB program, 2.4 MB of memory
+  idle. Windows and Mac are unproven in our lab, as we have yet to test. Android and iPhone: not used (the phone
+  apps talk to the brain's own doors).
+
+How it will be wired (a follow-up, behind its own switch, off by default): Bob Light (`light/shell`) starts the brain
+on the next free port and `bob-core --listen <Bob's port> --brain <that port> --home <home>` in front, then opens the
+web view on Bob's port as now; quick view, Terminal Bob and the ask box need no change. Before that, the brain needs
+to accept Bob's port in Host (`localHosts` in `src/server.js` is built from its own port, so today it would answer
+"bad host") and to keep its other doors (Tailscale, home network, `::1`) on Bob's port; and bob-core needs a way to
+end with Bob Light (closing its stdin, like `bob-quick --owned`). Bob.exe (Electron) would follow the same way.
+
 ## How it fits together
 
 ```
