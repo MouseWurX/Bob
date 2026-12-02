@@ -14,13 +14,15 @@ pub struct Bob {
 impl Bob {
     pub fn new(port: u16) -> Self { Bob { base: format!("http://127.0.0.1:{}", port) } }
 
-    fn agent(timeout: Option<Duration>) -> ureq::Agent {
-        ureq::Agent::config_builder().timeout_global(timeout).http_status_as_error(false).build().into()
+    // A time limit on connecting only, never on the whole request: a slow answer from a healthy brain is not a lost
+    // one (a whole-request limit made healthy servers look lost). The event stream has none at all.
+    fn agent(connect: Option<Duration>) -> ureq::Agent {
+        ureq::Agent::config_builder().timeout_connect(connect).http_status_as_error(false).build().into()
     }
 
     // Every POST carries Bob's own header and JSON, as his page's do (the brain refuses others).
     pub fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
-        let mut r = Self::agent(Some(Duration::from_secs(30)))
+        let mut r = Self::agent(Some(Duration::from_secs(5)))
             .post(&format!("{}{}", self.base, path))
             .header("x-bob", "1")
             .send_json(body)
@@ -31,7 +33,7 @@ impl Bob {
     }
 
     pub fn get(&self, path: &str) -> Result<Value, String> {
-        let mut r = Self::agent(Some(Duration::from_secs(30)))
+        let mut r = Self::agent(Some(Duration::from_secs(5)))
             .get(&format!("{}{}", self.base, path))
             .call()
             .map_err(|_| "Can't reach Bob's brain. Is he still running?".to_string())?;
