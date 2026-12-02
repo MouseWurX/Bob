@@ -206,10 +206,29 @@ step "Hessians: plain, and WickTrim's (H_out on the brain's own words only), $CH
 H=$W/hess; HM=$W/hess-masked
 # 1 Dec (canary 2): Hessians made before hess_hf matched Qwen3.5's reordered ssm_out columns lack those tensors: made again
 for d in "$H" "$HM"; do [ -s "$d/info.json" ] && [ "$(cat "$d/.hv" 2>/dev/null)" != 2 ] && rm -rf "$d"; done; true
-[ -s "$H/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --out "$H" --chunks "$CHUNKS" --ctx "$CTX" \
-  --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($LAYERS)\." > "$OUT/hess.log" 2>&1 || { tail -5 "$OUT/hess.log"; fail hessians; }
-[ -s "$HM/info.json" ] || timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --spans "$OUT/calib.spans.json" --out "$HM" --chunks "$CHUNKS" --ctx "$CTX" \
-  --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($LAYERS)\." > "$OUT/hess-masked.log" 2>&1 || { tail -5 "$OUT/hess-masked.log"; fail "masked hessians"; }
+mkdir -p "$H" "$HM"; for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done  # written first, so groups already done survive a rerun
+# 2 Dec (full run on the 4B Heretic: out of card memory at the first H_in sum; the canary had 2 layers): the sums of every
+# coded tensor (~1.2 GB a layer with H_out) don't fit beside the brain and the backward pass, so the layers are read in
+# groups of HESS_GROUP (4) per pass, each group its own process and its own done mark; the same text and chunks every pass
+HESS_GROUP=${HESS_GROUP:-4}
+LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i in range(int(sys.argv[2])) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL")
+HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
+say "Hessians in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers, two passes each (plain and masked)"
+for d in "$H" "$HM"; do
+  for grp in "${HGROUPS[@]}"; do mk="$d/.done-$(echo "$grp" | tr '|' '-')"; [ -f "$mk" ] && continue
+    SP=(); [ "$d" = "$HM" ] && SP=(--spans "$OUT/calib.spans.json")
+    log="$OUT/$(basename "$d").log"
+    hp() { timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" "${SP[@]}" --out "$d" --chunks "$CHUNKS" --ctx "$CTX" \
+      --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($1)\." >> "$log" 2>&1; }
+    if ! hp "$grp"; then
+      # out of card memory with this group: each of its layers alone, once
+      grep -q "OutOfMemoryError" "$log" || { tail -5 "$log"; fail "$(basename "$d") (layers $grp)"; }
+      say "Hessians: layers $grp out of card memory together; one layer at a time"
+      for one in $(echo "$grp" | tr '|' ' '); do hp "$one" || { tail -5 "$log"; fail "$(basename "$d") (layer $one)"; }; done
+    fi
+    touch "$mk"
+  done
+done
 for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done
 say "WickTrim mask: $(grep -h 'spans:' "$OUT/hess-masked.log" | tail -1); $(python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('calls masked', r.get('mask_calls_masked'), ', kept whole', r.get('mask_calls_kept_whole'))" "$OUT/calib.json")"
 
