@@ -158,7 +158,7 @@ print("ok")`], { encoding: 'utf8' });
 }
 
 // 1 Dec (canary 4b: a kept pod with 37 GB free, the rest its own files): the disk check counts this test's own files
-check('the disk check counts what this test already has on disk as well as what is free', read('model-lab/forge/pod/trellis/wick-small.sh').includes('[ $((FREE + HAVE)) -ge 60 ]'));
+check('the disk check counts what this test already has on disk as well as what is free', read('model-lab/forge/pod/trellis/wick-small.sh').includes('[ $((FREE + HAVE)) -ge "$NEED" ]'));
 
 // 2 Dec (the owner: no more canaries): the full test checks its cost after each job round and stops before the cap
 {

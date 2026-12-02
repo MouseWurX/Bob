@@ -99,9 +99,13 @@ nvidia-smi --query-gpu=index,name,memory.total,driver_version,compute_cap --form
 NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}; say "cards: $NGPU x $(sed -n 2p "$OUT/gpu.txt"), RAM $(free -g | awk '/Mem/{print $2}') GB, disk free $(df -BG --output=avail "$W" | tail -1)"
 ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1 | tr -d '. '); [[ "$ARCH" =~ ^[0-9]+$ ]] || fail "card arch"
 # 1 Dec (canary 4b stopped here on a kept pod: 37 GB free, but most of the rest was this test's own files from canary 4):
-# the 60 GB the whole test needs counts what this test already has on disk (W, KEEP, OUT) as well as what is free
+# the space the whole test needs counts what this test already has on disk (W, KEEP, OUT) as well as what is free
 HAVE=$(du -sBG "$W" "$KEEP" "$OUT" 2>/dev/null | awk '{s += $1} END {print s + 0}'); FREE=$(df -BG --output=avail "$W" | tail -1 | tr -dc 0-9)
-[ $((FREE + HAVE)) -ge 60 ] || fail "under 60 GB free disk ($FREE GB free + $HAVE GB this test already has)"
+# 2 Dec (full run 2 filled its 100 GB volume while saving Hessians): the two Hessian sets of every layer are ~38 GB each
+# (float32 H_in and H_out, ~1.2 GB a layer for the 4B), on top of ~30 GB of brain, frame, files and build, so the full run
+# needs 160 GB; the canary (2 layers) still needs 60
+NEED=$([ "$CANARY" = 1 ] && echo 60 || echo 160)
+[ $((FREE + HAVE)) -ge "$NEED" ] || fail "under $NEED GB free disk ($FREE GB free + $HAVE GB this test already has; use a bigger volume)"
 
 step "Bob tools ($BOB_SHA) + engine patches ($ENGINE_SHA) + llama.cpp converter ($UPSTREAM_SHA)"
 for x in bob:$BOB_SHA eng:$ENGINE_SHA; do d=$W/${x%%:*}; sha=${x#*:}
