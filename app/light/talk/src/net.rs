@@ -40,9 +40,14 @@ impl Bob {
 
     // The event stream, read on its own thread. Each event goes to `tx`; `wake` asks the window to draw again.
     // If the brain goes away (a restart), it tries again every 2 s and says so.
-    pub fn listen(self, tx: Sender<Value>, wake: impl Fn() + Send + 'static) {
+    pub fn listen(self, tx: Sender<Value>, wake: impl Fn() + Send + 'static) { self.listen_at("/api/events", tx, wake) }
+
+    // The same stream at another address: quick view's brain cube (off by default) asks for
+    // /api/events?cube=1&live=1, which carries every event above plus the brain's shape and the experts he picks.
+    pub fn listen_at(self, path: &str, tx: Sender<Value>, wake: impl Fn() + Send + 'static) {
+        let path = path.to_string();
         std::thread::spawn(move || loop {
-            let res = Self::agent(None).get(&format!("{}/api/events", self.base)).call();
+            let res = Self::agent(None).get(&format!("{}{}", self.base, path)).call();
             match res {
                 Ok(mut r) if r.status().is_success() => {
                     let _ = tx.send(serde_json::json!({ "type": "quick-connected" }));
