@@ -7,7 +7,10 @@
 //   --owned: opened by Bob Light, which talks on our stdin; we close when it's gone.
 //   --ask: the small ask box (its own chat "ask-box", on top of other windows; Esc closes it), like public/ask.html.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod look;
+
 use bob_talk::chat::{Chat, Kind};
+use look::Pal;
 use bob_talk::net;
 use egui_software_backend::{SoftwareBackend, SoftwareBackendAppConfiguration};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -34,7 +37,7 @@ fn opts() -> Opts {
 
 // Symbols and emoji the built-in font lacks (Bob writes 🌨️, ✓, ⏳): the computer's own fonts as a fallback, read
 // once at start. Black-and-white only (egui draws no colour emoji). Missing files are skipped.
-fn add_system_fonts(ctx: &egui::Context) {
+fn add_system_fonts(ctx: &egui::Context, font: &str) {
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
     let candidates = [
         format!("{}\\Fonts\\seguisym.ttf", windir), format!("{}\\Fonts\\seguiemj.ttf", windir),
@@ -42,6 +45,12 @@ fn add_system_fonts(ctx: &egui::Context) {
         "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf".into(),
     ];
     let mut fonts = egui::FontDefinitions::default();
+    // The theme's font first (look.rs), so text is drawn in it; egui's own font stays behind it.
+    if let Some(bytes) = look::font_files(font).iter().find_map(|f| std::fs::read(f).ok()) {
+        fonts.font_data.insert("theme".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+        let fam = if look::is_mono(font) { vec![egui::FontFamily::Proportional, egui::FontFamily::Monospace] } else { vec![egui::FontFamily::Proportional] };
+        for f in fam { fonts.families.entry(f).or_default().insert(0, "theme".into()); }
+    }
     for (i, f) in candidates.iter().enumerate() {
         let Ok(bytes) = std::fs::read(f) else { continue };
         let name = format!("system-{}", i);
@@ -51,19 +60,14 @@ fn add_system_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-// Bob's colours (public/looks.css, the dark style).
-const BG: egui::Color32 = egui::Color32::from_rgb(10, 13, 15);
-const PANEL: egui::Color32 = egui::Color32::from_rgb(20, 24, 27);
-const YOU: egui::Color32 = egui::Color32::from_rgb(28, 40, 44);
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(79, 163, 173);
-const DIM: egui::Color32 = egui::Color32::from_rgb(140, 150, 155);
-const PROBLEM: egui::Color32 = egui::Color32::from_rgb(214, 104, 88);
 
 struct App {
     bob: net::Bob,
     chat: Chat,
     rx: Receiver<Value>,
     said: Receiver<String>, // lines from Bob Light
+    pal: Pal,       // the theme's colours (look.rs, from /api/look)
+    font: String,   // the theme's font, loaded once it changes
     input: String,
     note: String,
     md: CommonMarkCache,
@@ -73,14 +77,9 @@ struct App {
 
 impl App {
     fn new(ctx: egui::Context, o: Opts) -> Self {
-        let mut v = egui::Visuals::dark();
-        v.panel_fill = BG;
-        v.window_fill = PANEL;
-        v.extreme_bg_color = PANEL;
-        v.selection.bg_fill = ACCENT.gamma_multiply(0.5);
-        v.hyperlink_color = ACCENT;
-        ctx.set_visuals(v);
-        add_system_fonts(&ctx);
+        let pal = Pal::default();
+        pal.apply(&ctx);
+        add_system_fonts(&ctx, "system");
         ctx.all_styles_mut(|s| { s.spacing.item_spacing = egui::vec2(8.0, 6.0); });
         let bob = net::Bob::new(o.port);
         let mut chat = Chat::new(&o.session);
@@ -89,6 +88,7 @@ impl App {
         }
         let (tx, rx) = channel();
         let c2 = ctx.clone();
+        let ctx_for_look = ctx.clone();
         bob.clone().listen(tx, move || c2.request_repaint());
         // Bob Light asks on our stdin: "show" brings this window forward (the tray's Show Bob, the Ask key again).
         let (stx, srx) = channel();
@@ -101,7 +101,18 @@ impl App {
             }
             if owned { std::process::exit(0); } // Bob Light has gone (even if it was stopped without a goodbye)
         });
-        App { bob, chat, rx, said: srx, input: String::new(), note: String::new(), md: CommonMarkCache::default(), ask: o.ask, stick: true }
+        let mut app = App { bob, chat, rx, said: srx, pal, font: "system".into(), input: String::new(), note: String::new(), md: CommonMarkCache::default(), ask: o.ask, stick: true };
+        app.load_look(&ctx_for_look);
+        app
+    }
+
+    // The theme from the brain (/api/look): at start, and again whenever Style changes ('look' event).
+    fn load_look(&mut self, ctx: &egui::Context) {
+        let Ok(v) = self.bob.get("/api/look") else { return };
+        self.pal = Pal::from_look(&v);
+        self.pal.apply(ctx);
+        let font = v.get("font").and_then(|f| f.as_str()).unwrap_or("system").to_string();
+        if font != self.font { add_system_fonts(ctx, &font); self.font = font; }
     }
 
     fn send(&mut self) {
@@ -131,7 +142,13 @@ impl App {
 impl egui_software_backend::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _backend: &mut SoftwareBackend) {
         let ctx = &ui.ctx().clone();
-        while let Ok(ev) = self.rx.try_recv() { if self.chat.on_event(&ev) { self.stick = true; } }
+        let mut restyle = false;
+        while let Ok(ev) = self.rx.try_recv() {
+            if ev.get("type").and_then(|t| t.as_str()) == Some("look") { restyle = true; continue; }
+            if self.chat.on_event(&ev) { self.stick = true; }
+        }
+        if restyle { self.load_look(ctx); }
+        let pal = self.pal;
         if self.ask && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { std::process::exit(0); }
         while let Ok(line) = self.said.try_recv() {
             match line.as_str() {
@@ -141,19 +158,19 @@ impl egui_software_backend::App for App {
             }
         }
 
-        egui::Panel::top("bar").resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(12, 8))).show_inside(ui, |ui| {
+        egui::Panel::top("bar").resizable(false).frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(12, 8))).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Bob").strong().size(16.0));
                 let line = if !self.chat.connected { "Connecting…".to_string() } else if self.chat.busy { "Answering…".to_string() } else { self.chat.status.clone() };
-                ui.label(egui::RichText::new(line).color(DIM).small());
+                ui.label(egui::RichText::new(line).color(pal.muted).small());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Full Bob").on_hover_text("Open Bob's full window: Settings, the Lab, games and everything else").clicked() { self.full_bob(); }
                 });
             });
         });
 
-        egui::Panel::bottom("type").resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(10))).show_inside(ui, |ui| {
-            if !self.note.is_empty() { ui.label(egui::RichText::new(&self.note).color(DIM).small()); }
+        egui::Panel::bottom("type").resizable(false).frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::same(10))).show_inside(ui, |ui| {
+            if !self.note.is_empty() { ui.label(egui::RichText::new(&self.note).color(pal.muted).small()); }
             ui.horizontal(|ui| {
                 let busy = self.chat.busy;
                 let w = ui.available_width() - if busy { 70.0 } else { 64.0 };
@@ -168,7 +185,7 @@ impl egui_software_backend::App for App {
             });
         });
 
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(12, 8))).show_inside(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal.bg).inner_margin(egui::Margin::symmetric(12, 8))).show_inside(ui, |ui| {
             let stick = std::mem::replace(&mut self.stick, false);
             let mut answers: Vec<(String, bool, Option<String>)> = vec![];
             let mut open_full = false;
@@ -178,29 +195,31 @@ impl egui_software_backend::App for App {
                     match m.kind {
                         Kind::You => {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                                egui::Frame::new().fill(YOU).corner_radius(10.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                                egui::Frame::new().fill(pal.you).corner_radius(pal.radius + 2.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                                     ui.set_max_width(ui.available_width() * 0.8);
                                     ui.add(egui::Label::new(&m.text).wrap().selectable(true));
                                 });
                             });
                         }
                         Kind::Bob => {
-                            if m.text.trim().is_empty() { if self.chat.busy && i + 1 == self.chat.msgs.len() { ui.label(egui::RichText::new("…").color(DIM)); } continue; }
-                            ui.push_id(i, |ui| { CommonMarkViewer::new().show(ui, &mut self.md, &m.text); });
+                            if m.text.trim().is_empty() { if self.chat.busy && i + 1 == self.chat.msgs.len() { ui.label(egui::RichText::new("…").color(pal.muted)); } continue; }
+                            egui::Frame::new().fill(pal.card).corner_radius(pal.radius + 2.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                                ui.push_id(i, |ui| { CommonMarkViewer::new().show(ui, &mut self.md, &m.text); });
+                            });
                         }
-                        Kind::Step => { ui.label(egui::RichText::new(format!("· {}", m.text)).color(DIM).small()); }
-                        Kind::Note => { ui.label(egui::RichText::new(&m.text).color(DIM).italics()); }
-                        Kind::Problem => { ui.label(egui::RichText::new(&m.text).color(PROBLEM)); }
+                        Kind::Step => { ui.label(egui::RichText::new(format!("· {}", m.text)).color(pal.muted).small()); }
+                        Kind::Note => { ui.label(egui::RichText::new(&m.text).color(pal.muted).italics()); }
+                        Kind::Problem => { ui.label(egui::RichText::new(&m.text).color(pal.bad)); }
                         Kind::Card => {
                             let Some(c) = &m.card else { continue };
-                            egui::Frame::new().stroke(egui::Stroke::new(1.0_f32, ACCENT)).corner_radius(8.0).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                            egui::Frame::new().stroke(egui::Stroke::new(1.0_f32, pal.accent)).corner_radius(pal.radius).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                                 ui.add(egui::Label::new(egui::RichText::new(&m.text).strong()).wrap());
-                                if let Some(a) = &c.answer { ui.label(egui::RichText::new(a).color(DIM)); return; }
+                                if let Some(a) = &c.answer { ui.label(egui::RichText::new(a).color(pal.muted)); return; }
                                 ui.horizontal_wrapped(|ui| {
                                     if !c.simple {
                                         if ui.button("Answer in full Bob").clicked() { open_full = true; }
                                     } else if c.choices.is_empty() {
-                                        if ui.add(egui::Button::new("Allow").fill(ACCENT.gamma_multiply(0.6))).clicked() { answers.push((c.id.clone(), true, None)); }
+                                        if ui.add(egui::Button::new("Allow").fill(pal.accent.gamma_multiply(0.6))).clicked() { answers.push((c.id.clone(), true, None)); }
                                         if ui.button("Don't").clicked() { answers.push((c.id.clone(), false, None)); }
                                     } else {
                                         for ch in &c.choices { if ui.button(ch).clicked() { answers.push((c.id.clone(), true, Some(ch.clone()))); } }

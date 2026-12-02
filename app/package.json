@@ -23,6 +23,7 @@
   "testSuites": [
     "test/run-install-guides-test.js",
     "test/run-light-shell-test.js",
+    "test/run-look-colours-test.js",
     "test/run-light-window-test.js",
     "test/run-route-fetch-test.js",
     "test/run-changed-tests-test.js",
