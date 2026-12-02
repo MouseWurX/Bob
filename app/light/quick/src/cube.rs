@@ -9,13 +9,14 @@
 // after the engine uses one, dark on the next frame that shows a newer word without it; softening is only in how a lit
 // block looks (shading, a halo), never in timing. Real blocks: a lit top and two shaded sides.
 //
-// Cheap on the processor (quick view draws with no graphics card): the resting cube is drawn once into a picture that
-// is only redrawn when it changes (a new brain, a load in or out, a resize), with only the faces that can be seen (the
-// three near sides, plus the water's surface while it fills). Only the lit blocks are rebuilt, and only when the picks
-// change. Each layer has its own clip rectangle, so egui_software_backend keeps the others' pixels cached. The sway
-// moves the lantern in whole pixels (it stays upright on its chain), so pictures are copied, never resampled. Frames:
-// at most 60 a second while words stream, 28 while only the lantern sways or a load runs, none at rest, minimised or
-// hidden (nothing asks for a frame unless `ui` is called; see Ticker).
+// Cheap on the processor (quick view draws with no graphics card, and the brain has the graphics card's memory): the
+// cube is one picture, put together by hand (Comp). The resting cube and the cage's front are drawn once, only redrawn
+// when they change (a new brain, a load in or out, a resize), with only the faces that can be seen. Every lit block
+// has the same shape, so it is drawn once per colour, halo included, and copied into place for each lit expert. A new
+// word costs a copy of the resting cube, a few hundred small copies and one picture handed to the window, which draws
+// it as a single quad. The sway moves that quad in whole pixels (the lantern stays upright on its chain). Frames: at
+// most 30 a second while words stream (each shows every pick since the last, so none is missed and each goes dark on
+// the next frame without it), 28 while only the lantern sways or a load runs, none at rest, minimised or hidden.
 //
 // Hooking it up (main.rs is not changed here). The crate's lib target holds this module, so main.rs needs one line,
 //     use bob_quick::cube::Cube;
@@ -53,10 +54,9 @@ pub struct Cube {
     ticker: Option<Ticker>,
     lit_t: f64,
     pub next_in: Option<f64>, // seconds until the next frame it asked for; None at rest
-    back: Option<(Key, Rect)>, // the resting cube, drawn once into `bake`'s picture, and where it goes
-    bake: Bake,
-    lit: Option<(Key, u64, Arc<Mesh>, f32, Color32)>,
-    front: Option<(Key, Arc<Mesh>)>,
+    back: Option<Key>, // the resting cube and the cage's front, drawn once into `comp`'s pictures
+    comp: Comp,        // the cube as one picture: resting cube, lit blocks, cage front, put together by hand
+    lit: Option<(Key, u64, f32, Color32)>,
     pub stats: Stats,
 }
 
@@ -73,7 +73,7 @@ impl Cube {
     // Off: draws nothing and asks for no stream. `from_env` or `set_on` turns it on.
     pub fn new() -> Self {
         Cube { st: State::new(), on: false, t0: Instant::now(), one_colour: false, halo: true, lines: 0.5, sway_amp: 0.0, sway_t: 0.0, last: 0.0, lit_gen: 0, ticker: None, lit_t: f64::NEG_INFINITY, next_in: None,
-            back: None, bake: Bake::default(), lit: None, front: None, stats: Stats::default() }
+            back: None, comp: Comp::default(), lit: None, stats: Stats::default() }
     }
     // On when BOB_QUICK_CUBE=1 (off by default, like everything new).
     pub fn from_env() -> Self { let mut c = Self::new(); c.on = std::env::var("BOB_QUICK_CUBE").is_ok_and(|v| v.trim() == "1"); c }
@@ -112,7 +112,7 @@ impl Cube {
         let want = if self.st.thinking() && !still && self.st.shape.is_some() { 1.0 } else { 0.0 };
         if still { self.sway_amp = 0.0; } else if self.sway_amp < want { self.sway_amp = (self.sway_amp + dt as f32 / 1.2).min(1.0); } else if self.sway_amp > want { self.sway_amp = (self.sway_amp - dt as f32 / 1.6).max(0.0); }
         if self.sway_amp > 0.0 { self.sway_t += dt; } else { self.sway_t = 0.0; }
-        // the swing moves in steps of 1/28 s, so frames in between (a new word at 60 a second) leave the lantern where it is and
+        // the swing moves in steps of 1/28 s, so frames in between (new words at 30 frames a second) leave the lantern where it is and
         // only the lit blocks are drawn again
         let st_ = (self.sway_t * logic::IDLE_FPS).floor() / logic::IDLE_FPS;
         let amp = (self.sway_amp * 28.0).round() / 28.0;
@@ -130,33 +130,38 @@ impl Cube {
         };
         let aa = 1.0 / ppp;
         let bkey = Key { lines: 0, halo: false, ..key };
-        if self.back.as_ref().is_none_or(|b| b.0 != bkey) {
+        let mut rebuilt = false;
+        if self.back != Some(bkey) {
             let m = self.build_back(&g, accent, key.one, aa);
             self.stats.back_builds += 1;
             self.stats.back_verts = m.vertices.len();
-            let at = self.bake.draw(ui.ctx(), &m, ppp);
-            self.back = Some((bkey, at));
+            self.comp.set_base(&m, &build_front(&g, aa), ppp);
+            self.back = Some(bkey);
+            rebuilt = true;
         }
-        let fkey = Key { gen: 0, reveal: 0, one: false, lines: 0, halo: false, accent: Color32::TRANSPARENT, ..key };
-        if self.front.as_ref().is_none_or(|f| f.0 != fkey) { self.front = Some((fkey, Arc::new(build_front(&g, aa)))); }
-        if self.lit.as_ref().is_none_or(|l| l.0 != key || l.1 != self.lit_gen) {
-            let (mut m, share, lamp) = self.build_lit(&g, accent, key.one, aa);
-            if let Some(f) = &self.front { m.append_ref(&f.1); } // the cage's front bars over the lit blocks, in the same picture
+        if rebuilt || self.lit.as_ref().is_none_or(|l| l.0 != key || l.1 != self.lit_gen) {
+            let (blocks, links, share, lamp) = self.lit_blocks(&g, accent, key.one);
+            self.comp.compose(ui.ctx(), &blocks, &links, self.halo);
             self.stats.lit_builds += 1;
-            self.stats.lit_verts = m.vertices.len();
-            self.lit = Some((key, self.lit_gen, Arc::new(m), share, lamp));
+            self.stats.lit_verts = blocks.len();
+            self.lit = Some((key, self.lit_gen, share, lamp));
         }
 
         // the lamplight behind it all: brighter the more of the cube is lit, with no easing
-        let (share, lamp) = self.lit.as_ref().map(|l| (l.3, l.4)).unwrap_or((0.0, accent));
+        // (in steps of an eighth, so it changes only now and then while he writes: a changed glow redraws a large area)
+        let (share, lamp) = self.lit.as_ref().map(|l| ((l.2 * 8.0).round() / 8.0, l.3)).unwrap_or((0.0, accent));
         let rest = if self.st.shape.is_some() { 0.10 * self.st.reveal } else { 0.03 };
         let mut glow = Mesh::default();
         let a = ((rest + 0.35 * share).min(0.5) * 40.0).round() / 40.0; // in small steps, so a near-equal frame is the same picture
         fan(&mut glow, g.p(0.5, 0.5, 0.5), g.s * 1.45, with_alpha(lamp, a));
-        // the resting cube: one picture on one quad, cheap to move while the lantern sways
+        // the whole cube, lit blocks and cage front included: one picture on one quad, cheap to move while it sways
         let mut back = Mesh::default();
-        if let (Some(tex), Some((_, at))) = (&self.bake.tex, &self.back) {
-            if at.width() > 0.0 { back = Mesh::with_texture(tex.id()); back.add_rect_with_uv(*at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
+        if let Some(tex) = &self.comp.tex {
+            let at = self.comp.rect();
+            // The window renderer knows a cached piece by its shape, not by its picture, so each new picture moves the
+            // quad's texture corner by a millionth (nothing to see); otherwise it would keep showing the old one.
+            let hair = (self.comp.version % 2) as f32 * 1e-6;
+            if at.width() > 0.0 { back = Mesh::with_texture(tex.id()); back.add_rect_with_uv(at, Rect::from_min_max(pos2(hair, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
         }
 
         let base = rect.intersect(ui.clip_rect());
@@ -164,11 +169,11 @@ impl Cube {
         let mut chain = Mesh::default();
         let ring_top = g.p(0.5, 0.5, 1.0 + M + 0.45) - vec2(0.0, 0.18 * g.s);
         if ring_top.y > g.hang.y + 1.0 { seg(&mut chain, g.hang, ring_top + vec2(dx, 0.0), 3.0 * g.k(), rgb(CHAIN), aa); }
-        let layers: [Arc<Mesh>; 4] = [Arc::new(glow), Arc::new(back), self.lit.as_ref().unwrap().2.clone(), Arc::new(chain)];
+        let layers: [Arc<Mesh>; 3] = [Arc::new(glow), Arc::new(back), Arc::new(chain)];
         for (k, m) in layers.into_iter().enumerate() {
             if m.vertices.is_empty() { continue; }
             let painter = ui.painter().with_clip_rect(base.shrink(0.002 * (k + 1) as f32)); // its own clip: its own cached primitive
-            if (1..3).contains(&k) && dx != 0.0 { // the glow is the room's light and stays put; the chain is drawn where it hangs
+            if k == 1 && dx != 0.0 { // the glow is the room's light and stays put; the chain is drawn where it hangs
                 let mut r = (*m).clone();
                 r.translate(vec2(dx, 0.0));
                 painter.add(Shape::mesh(r));
@@ -272,13 +277,14 @@ impl Cube {
         m
     }
 
-    // The experts lit right now, as solid shaded blocks with a halo, and the lines between floors.
-    fn build_lit(&self, g: &Geo, accent: Color32, one: bool, aa: f32) -> (Mesh, f32, Color32) {
-        let mut m = Mesh::default();
-        let (Some(lay), Some(shape)) = (&self.st.layout, &self.st.shape) else { return (m, 0.0, accent) };
-        if !self.st.show_lights() || !self.st.live { return (m, 0.0, accent); }
+    // The experts lit right now (each block's top, +v and +u sides and its colour, far to near) and the lines between
+    // floors (each lit block to the nearest lit one on the floor below, brighter as the signal climbs).
+    #[allow(clippy::type_complexity)]
+    fn lit_blocks(&self, g: &Geo, accent: Color32, one: bool) -> (Vec<([[Pos2; 4]; 3], Color32)>, Vec<(Pos2, Pos2, Color32)>, f32, Color32) {
+        let (Some(lay), Some(shape)) = (&self.st.layout, &self.st.shape) else { return (vec![], vec![], 0.0, accent) };
+        if !self.st.show_lights() || !self.st.live { return (vec![], vec![], 0.0, accent); }
         let lit = self.st.lights.lit();
-        if lit.is_empty() { return (m, 0.0, accent); }
+        if lit.is_empty() { return (vec![], vec![], 0.0, accent); }
         let mut blocks: Vec<(f32, usize, usize, usize, Color32)> = Vec::with_capacity(lit.len());
         let mut tally: Vec<(Color32, u32)> = Vec::new();
         for &(f, e) in lit {
@@ -290,10 +296,8 @@ impl Cube {
             blocks.push((depth, x, z, f, c));
         }
         blocks.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        if self.halo {
-            for &(_, x, z, f, c) in &blocks { let [top, _, _] = g.block(lay, x, z, f, true); soft(&mut m, &top, 1.75, with_alpha(c, 0.32)); }
-        }
-        if self.lines > 0.0 { // floor to floor, each lit block to the nearest lit one below it, brighter as the signal climbs
+        let mut links = Vec::new();
+        if self.lines > 0.0 {
             let mut prev: Vec<Pos2> = Vec::new();
             let mut by_floor: Vec<Vec<Pos2>> = vec![Vec::new(); lay.floors()];
             for &(_, x, z, f, _) in &blocks { let [top, _, _] = g.block(lay, x, z, f, true); by_floor[f].push(centre(&top)); }
@@ -302,21 +306,15 @@ impl Cube {
                 let a = 0.6 * self.lines * (0.2 + 0.8 * f as f32 / lay.floors().max(2) as f32);
                 let col = Color32::from_rgba_unmultiplied(230, 236, 238, (a * 255.0) as u8);
                 for q in pts {
-                    if let Some(p) = prev.iter().min_by(|a, b| a.distance_sq(*q).partial_cmp(&b.distance_sq(*q)).unwrap_or(std::cmp::Ordering::Equal)) { seg(&mut m, *p, *q, 0.8, col, aa); }
+                    if let Some(p) = prev.iter().min_by(|a, b| a.distance_sq(*q).partial_cmp(&b.distance_sq(*q)).unwrap_or(std::cmp::Ordering::Equal)) { links.push((*p, *q, col)); }
                 }
                 prev = pts.clone();
             }
         }
-        for &(_, x, z, f, c) in &blocks {
-            let [top, vs, us] = g.block(lay, x, z, f, true);
-            quad(&mut m, &us, shade(c, 0.6)); // the sides are a few pixels tall: no soft edge needed
-            quad(&mut m, &vs, shade(c, 0.8));
-            poly(&mut m, &top, c.lerp_to_gamma(Color32::WHITE, 0.3), None, aa);
-        }
         let per = (shape.layers * shape.used.max(1)) as f32;
         let share = (blocks.len() as f32 / per).min(1.0);
         let lamp = tally.iter().max_by_key(|t| t.1).map(|t| t.0).unwrap_or(accent);
-        (m, share, lamp)
+        (blocks.into_iter().map(|(_, x, z, f, c)| (g.block(lay, x, z, f, true), c)).collect(), links, share, lamp)
     }
 }
 
@@ -450,37 +448,154 @@ fn soft(m: &mut Mesh, pts: &[Pos2; 4], grow: f32, col: Color32) {
     for i in 0..4u32 { let j = (i + 1) % 4; m.add_triangle(base + i, base + 4 + i, base + j); m.add_triangle(base + j, base + 4 + i, base + 4 + j); }
 }
 
-// The resting cube drawn once into a picture by the same software renderer (with a one-pixel white picture of its own
-// for the plain colours), so each frame shows it as a single quad. Redrawn only when the cube changes.
+// The cube put together by hand, as one picture, so the window's renderer draws a single quad instead of hundreds of
+// triangles. The resting cube and the cage's front bars are drawn once (by the same software renderer, into pictures
+// of their own) and kept. Each lit block is the same shape, so it is drawn once per colour as a small picture (a
+// sprite) and then copied into place for every lit expert: a copy, not a redraw. A new word costs one copy of the
+// resting cube, a few hundred small copies, the front bars and one picture handed to the window; nothing else.
 #[derive(Default)]
-struct Bake { r: Option<egui_software_backend::EguiSoftwareRender>, tex: Option<egui::TextureHandle> }
-impl Bake {
-    const WHITE: egui::TextureId = egui::TextureId::User(0x0b0b_c0be);
-    fn draw(&mut self, ctx: &egui::Context, mesh: &Mesh, ppp: f32) -> Rect {
-        if mesh.vertices.is_empty() { return Rect::NOTHING; }
-        let mut b = Rect::NOTHING;
-        for v in &mesh.vertices { b.extend_with(v.pos); }
-        let min = pos2((b.min.x * ppp).floor() / ppp, (b.min.y * ppp).floor() / ppp);
-        let (pw, ph) = (((b.max.x - min.x) * ppp).ceil() as usize + 1, ((b.max.y - min.y) * ppp).ceil() as usize + 1);
-        if pw > 8192 || ph > 8192 { return Rect::NOTHING; }
+struct Comp {
+    r: Option<egui_software_backend::EguiSoftwareRender>,
+    min: Pos2,
+    ppp: f32,
+    w: usize,
+    h: usize,
+    base: Vec<[u8; 4]>,          // the resting cube, premultiplied
+    front: Vec<(u32, [u8; 4])>,  // the cage's front bars: only the pixels they cover
+    out: Vec<[u8; 4]>,
+    sprites: Vec<(SpriteKey, Sprite)>,
+    tex: Option<egui::TextureHandle>,
+    version: u64, // counts new pictures (see `ui_at`: the window renderer must be told the picture changed)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct SpriteKey { col: Color32, halo: bool, size: [i32; 3], ppp: u32 }
+// (a block's sprite carries its own halo, so each lit expert is one copy)
+struct Sprite { w: usize, h: usize, off: egui::Vec2, px: Vec<[u8; 4]>, rows: Vec<(u16, u16)> } // rows: where each row has ink
+
+const WHITE_TEX: egui::TextureId = egui::TextureId::User(0x0b0b_c0be);
+
+fn bounds(m: &Mesh) -> Rect { let mut b = Rect::NOTHING; for v in &m.vertices { b.extend_with(v.pos); } b }
+
+impl Comp {
+    fn rect(&self) -> Rect {
+        if self.w == 0 { Rect::NOTHING } else { Rect::from_min_size(self.min, vec2(self.w as f32 / self.ppp, self.h as f32 / self.ppp)) }
+    }
+
+    // `mesh` drawn into a w x h picture whose top left corner is `min`.
+    fn raster(&mut self, mesh: &Mesh, min: Pos2, w: usize, h: usize, ppp: f32) -> Vec<[u8; 4]> {
+        let mut buf = vec![[0u8; 4]; w * h];
+        if mesh.vertices.is_empty() { return buf; }
         let mut delta = egui::TexturesDelta::default();
         if self.r.is_none() {
             self.r = Some(egui_software_backend::EguiSoftwareRender::new(egui_software_backend::ColorFieldOrder::Rgba).with_caching(false));
-            delta.set.push((Self::WHITE, egui::epaint::ImageDelta::full(egui::ColorImage::new([1, 1], vec![Color32::WHITE]), egui::TextureOptions::NEAREST)));
+            delta.set.push((WHITE_TEX, egui::epaint::ImageDelta::full(egui::ColorImage::new([1, 1], vec![Color32::WHITE]), egui::TextureOptions::NEAREST)));
         }
         let mut m = mesh.clone();
         m.translate(-min.to_vec2());
-        m.texture_id = Self::WHITE;
-        let size = vec2(pw as f32 / ppp, ph as f32 / ppp);
-        let prim = egui::ClippedPrimitive { clip_rect: Rect::from_min_size(Pos2::ZERO, size), primitive: egui::epaint::Primitive::Mesh(m) };
-        let mut buf = vec![[0u8; 4]; pw * ph];
-        if let Some(r) = self.r.as_mut() { r.render(&mut egui_software_backend::BufferMutRef::new(&mut buf, pw, ph), &[prim], &delta, ppp); }
-        let img = egui::ColorImage::new([pw, ph], buf.iter().map(|p| Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])).collect());
-        match self.tex.as_mut() {
-            Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-            None => self.tex = Some(ctx.load_texture("bob-brain-cube", img, egui::TextureOptions::LINEAR)),
+        m.texture_id = WHITE_TEX;
+        let prim = egui::ClippedPrimitive { clip_rect: Rect::from_min_size(Pos2::ZERO, vec2(w as f32 / ppp, h as f32 / ppp)), primitive: egui::epaint::Primitive::Mesh(m) };
+        if let Some(r) = self.r.as_mut() { r.render(&mut egui_software_backend::BufferMutRef::new(&mut buf, w, h), &[prim], &delta, ppp); }
+        buf
+    }
+
+    // A new resting cube (a new brain, a step of a load, a resize): drawn once, with the cage's front bars kept apart.
+    fn set_base(&mut self, back: &Mesh, front: &Mesh, ppp: f32) {
+        let b = bounds(back).union(bounds(front));
+        if !b.is_positive() { self.w = 0; return; }
+        let min = pos2((b.min.x * ppp).floor() / ppp, (b.min.y * ppp).floor() / ppp);
+        let (w, h) = (((b.max.x - min.x) * ppp).ceil() as usize + 2, ((b.max.y - min.y) * ppp).ceil() as usize + 2);
+        if w > 8192 || h > 8192 { self.w = 0; return; }
+        if self.ppp != ppp { self.sprites.clear(); }
+        (self.min, self.ppp, self.w, self.h) = (min, ppp, w, h);
+        self.base = self.raster(back, min, w, h, ppp);
+        let f = self.raster(front, min, w, h, ppp);
+        self.front = f.iter().enumerate().filter(|(_, p)| p[3] > 0).map(|(i, p)| (i as u32, *p)).collect();
+    }
+
+    // The picture of one lit block, with its halo when `halo`, in one colour, made the first time it's needed.
+    fn sprite(&mut self, block: &[[Pos2; 4]; 3], col: Color32, halo: bool) -> usize {
+        let ppp = self.ppp;
+        let top = block[0];
+        let q = |v: f32| (v * ppp * 16.0).round() as i32; // the block's size, to a sixteenth of a pixel
+        let key = SpriteKey { col, halo, size: [q(top[1].x - top[0].x), q(top[2].y - top[0].y), q(block[1][0].y - block[1][3].y)], ppp: ppp.to_bits() };
+        if let Some(i) = self.sprites.iter().position(|s| s.0 == key) { return i; }
+        let mut m = Mesh::default();
+        if halo { soft(&mut m, &top, 1.75, with_alpha(col, 0.32)); }
+        {
+            let [top, vs, us] = *block;
+            quad(&mut m, &us, shade(col, 0.6)); // the sides are a few pixels tall: no soft edge needed
+            quad(&mut m, &vs, shade(col, 0.8));
+            poly(&mut m, &top, col.lerp_to_gamma(Color32::WHITE, 0.3), None, 1.0 / ppp);
         }
-        Rect::from_min_size(min, size)
+        let b = bounds(&m);
+        let min = pos2((b.min.x * ppp).floor() / ppp, (b.min.y * ppp).floor() / ppp);
+        let (w, h) = (((b.max.x - min.x) * ppp).ceil() as usize + 1, ((b.max.y - min.y) * ppp).ceil() as usize + 1);
+        let px = self.raster(&m, min, w, h, ppp);
+        // where the block's first corner falls in the picture: every other block is placed by its own first corner
+        let rows = (0..h).map(|y| {
+            let r = &px[y * w..(y + 1) * w];
+            match (r.iter().position(|p| p[3] > 0), r.iter().rposition(|p| p[3] > 0)) { (Some(a), Some(b)) => (a as u16, b as u16 + 1), _ => (0, 0) }
+        }).collect();
+        self.sprites.push((key, Sprite { w, h, off: (top[0] - min) * ppp, px, rows }));
+        self.sprites.len() - 1
+    }
+
+    // The cube as it looks now: the resting cube, the halos, the lines between floors, the lit blocks, the front bars.
+    fn compose(&mut self, ctx: &egui::Context, blocks: &[([[Pos2; 4]; 3], Color32)], links: &[(Pos2, Pos2, Color32)], halo: bool) {
+        if self.w == 0 { return; }
+        let (w, h, min, ppp) = (self.w, self.h, self.min, self.ppp);
+        let mut out = std::mem::take(&mut self.out);
+        out.clear();
+        out.extend_from_slice(&self.base);
+        let place = |p: Pos2, off: egui::Vec2| (((p.x - min.x) * ppp - off.x).round() as i32, ((p.y - min.y) * ppp - off.y).round() as i32);
+        for (a, b, c) in links { line(&mut out, w, h, (*a - min) * ppp, (*b - min) * ppp, c.gamma_multiply(0.8)); }
+        for (b, c) in blocks { let i = self.sprite(b, *c, halo); let s = &self.sprites[i].1; let (x, y) = place(b[0][0], s.off); blit(&mut out, w, h, s, x, y); }
+        for &(i, p) in &self.front { over(&mut out[i as usize], p); }
+        let img = egui::ColorImage::new([w, h], out.iter().map(|p| Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])).collect());
+        match self.tex.as_mut() {
+            Some(t) => t.set(img, egui::TextureOptions::NEAREST),
+            None => self.tex = Some(ctx.load_texture("bob-brain-cube", img, egui::TextureOptions::NEAREST)),
+        }
+        self.out = out;
+        self.version += 1;
+    }
+}
+
+// `s` over `d`, both premultiplied.
+#[inline]
+fn over(d: &mut [u8; 4], s: [u8; 4]) {
+    if s[3] == 255 { *d = s; return; }
+    let ia = 255 - s[3] as u32;
+    for k in 0..4 { let t = d[k] as u32 * ia + 128; d[k] = (s[k] as u32 + ((t + (t >> 8)) >> 8)).min(255) as u8; }
+}
+
+fn blit(out: &mut [[u8; 4]], w: usize, h: usize, s: &Sprite, x: i32, y: i32) {
+    for sy in 0..s.h as i32 {
+        let dy = y + sy;
+        if dy < 0 || dy >= h as i32 { continue; }
+        let (r0, r1) = s.rows[sy as usize];
+        let (x0, x1) = ((r0 as i32).max(-x), (r1 as i32).min(w as i32 - x));
+        if x0 >= x1 { continue; }
+        let srow = &s.px[(sy as usize * s.w)..][x0 as usize..x1 as usize];
+        let drow = &mut out[(dy as usize * w + (x + x0) as usize)..][..srow.len()];
+        // no branches, so the compiler can do several pixels at once (premultiplied colours never pass 255)
+        for (d, p) in drow.iter_mut().zip(srow) {
+            let ia = 255 - p[3] as u16;
+            for k in 0..4 { let t = d[k] as u16 * ia + 128; d[k] = p[k].wrapping_add(((t + (t >> 8)) >> 8) as u8); }
+        }
+    }
+}
+
+// A one-pixel line from a to b (in pixels), each step blended over what is there.
+fn line(out: &mut [[u8; 4]], w: usize, h: usize, a: egui::Vec2, b: egui::Vec2, col: Color32) {
+    let d = b - a;
+    let n = d.x.abs().max(d.y.abs()).ceil().max(1.0) as i32;
+    let p = col.to_array();
+    for i in 0..=n {
+        let q = a + d * (i as f32 / n as f32);
+        let (x, y) = (q.x.round() as i32, q.y.round() as i32);
+        if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h { over(&mut out[y as usize * w + x as usize], p); }
     }
 }
 

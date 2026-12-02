@@ -36,7 +36,7 @@ Measured (Dec 1 2026, cloud Linux desktop, Xvfb, no brain loaded, PSS, one run):
 (bob-light 44, bob-quick 11, node 96); with full Bob open as well 404 MB; after closing full Bob 260 MB (WebKit's
 network helper, 34 MB, stays, and bob-light keeps 86). On Windows it's unproven in our lab, as we have yet to test.
 
-### The brain cube in quick view (Dec 2 2026, off by default, not hooked up yet)
+### The brain cube in quick view (Dec 2 2026, off by default)
 
 `light/quick/src/cube.rs` (with its sums in `cube/logic.rs`) is the fNRI cube from Bob's thinking, drawn for quick
 view: one block per expert, every layer a floor, hanging in a lantern cage squared to it (bars along the cube's own
@@ -48,23 +48,26 @@ sways while he thinks and hangs still with animation off. Its menu (the small bu
 skill colours or one colour (when the brain has an fNRI scan), Load in, Load out, a halo round lit experts and the
 lines between floors. Not saved yet.
 
-- `BOB_QUICK_CUBE=1` turns it on. main.rs needs `use bob_quick::cube::Cube;`, a `Cube::from_env()`, `on_event` for each
-  event, `ui(ui, ACCENT, still)` where it should go, and its stream opened at `cube.events_path()` with
-  `bob_talk::net::Bob::listen_at` (`/api/events?cube=1&live=1` carries every chat event too).
-- Cost: the resting cube is drawn once into a picture (only the blocks and faces that can be seen), so a frame shows
-  it as one quad; only the lit blocks are drawn again, and only when the picks change. At most 60 frames a second
-  while words stream, 28 while only the lantern or a load moves, none at rest.
+- `BOB_QUICK_CUBE=1` (set before Bob Light starts) turns it on: it hangs above quick view's chat, in a strip about
+  a third of the window high, and its stream (`/api/events?cube=1&live=1`, which carries every chat event too) is
+  opened in place of `/api/events`. It is off in the ask box.
+- Cost: the cube is one picture put together by hand. The resting cube and the cage's front are drawn once (only the
+  faces that can be seen) and kept; every lit block has the same shape, so it is drawn once per colour, halo
+  included, and copied into place for each lit expert. The window draws the result as one quad and never sees the
+  blocks. At most 30 frames a second while words stream (each frame shows every pick since the last one), 28 while
+  only the lantern or a load moves, none at rest. No graphics card is used at all: its memory stays with the brain.
+- egui_software_backend 0.0.3 keeps finished pieces of the window by their shape, not their picture, so each new cube
+  picture nudges its quad's texture corner by a millionth to be drawn again.
 - egui_software_backend 0.0.3 draws a frame as soon as any repaint is asked for, whatever the delay, so the cube
   keeps its own small sleeping thread that asks egui for the next frame only when it's due.
 - `cargo run --release --example cube_preview -- out.ppm` draws three lanterns with no window (made-up picks) and
   times a frame; `cargo run --release --example cube_window` shows it in a real window (a brain loads, Bob writes
   for 10 s, then rests; `BOB_CUBE_DEMO_WORDS`, `_STILL`, `_HALO=0`, `_LINES`, `_OFF` change it).
-- Measured (Dec 2 2026, cloud Linux with 4 cores, Xvfb, `cube_window`, 520 by 760, one run, made-up picks: 128
-  experts by 48 floors, 8 a word on every floor, spread at random, which lights far more of the cube at once than a
-  real reply's neighbouring words do): at rest 0% of a core and no frames; loading about 45%; writing 30 words a
-  second while it sways about 70% (still: about 40%; 15 words a second: about 48%; the same window drawing only a
-  line of text at 30 frames a second: about 10%); 20 MB PSS for the whole program. A real quick view adds its chat.
-  On Windows, Mac and Android it's unproven in our lab, as we have yet to test.
+- Measured (Dec 2 2026, cloud Linux, one slow cloud core, `cube_preview`, no window, made-up picks: 128 experts by
+  48 floors, 8 a word on every floor): as quick view shows it (520 by 760 window, the cube in its 280-high strip,
+  chat below), 60 words a second, about 9% of one core while it sways and while it hangs still; at rest none. The
+  first version drew every lit block as triangles each frame, at up to 60 frames a second: about 40 to 70% of a core
+  in a real window. On Windows, Mac, the Legion Go and Android it's unproven in our lab, as we have yet to test.
 
 ## Terminal Bob (Dec 2 2026, off by default)
 

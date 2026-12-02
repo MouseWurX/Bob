@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 // ---- the numbers, as on the page ----
 pub const CUBE_SPEED: f64 = 28.0; // words a second when a finished reply is played back (older engines)
-pub const LIVE_FPS: f64 = 60.0; // at most this many frames a second while words stream
+pub const LIVE_FPS: f64 = 30.0; // at most this many frames a second while words stream (each shows every pick since the last)
 pub const IDLE_FPS: f64 = 28.0; // at most this many while only the lantern or a load-in moves
 pub const FILL_START: f32 = 0.04;
 pub const FILL_LAST: f32 = 0.1;
@@ -729,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn state_frames_at_most_sixty_a_second() {
+    fn state_frames_at_most_thirty_a_second() {
         let mut st = State::new();
         st.on_event(&json!({ "type": "trace-part", "experts": 8, "layers": 2, "e": [[[1], [2]]], "words": ["Hi"] }), 0.0);
         assert!(st.frame_lights(0.0));
@@ -737,7 +737,8 @@ mod tests {
         assert!(!st.frame_lights(0.005), "too soon after the last frame");
         assert!(st.next_frame(0.005).unwrap() > 0.0);
         st.on_event(&json!({ "type": "trace-part", "experts": 8, "layers": 2, "e": [[[4], [2]]], "words": ["!"] }), 0.010);
-        assert!(st.frame_lights(1.0 / 60.0));
+        assert!(!st.frame_lights(1.0 / 60.0), "still too soon at 30 a second");
+        assert!(st.frame_lights(1.0 / 30.0));
         assert_eq!(st.lights.lit(), &[(0, 3), (0, 4), (1, 2)], "both words since the last frame, none missed");
     }
 

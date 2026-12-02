@@ -113,6 +113,31 @@ fn main() {
         let ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
         eprintln!("streaming at 60 words a second, {} ({}x{}): {:.2} ms a frame, about {:.0}% of one core at 60 frames a second", name, w, h, ms, ms * 6.0);
     }
+    // As quick view really shows it: a 520 x 760 window, the cube in its 280-high strip at the top, the chat below;
+    // words at 60 a second, frames at the cube's own cap (30 a second, each showing both words since the last).
+    for (name, still) in [("quick view, swaying", false), ("quick view, still", true)] {
+        sc.cubes[1].lines = 0.5;
+        sc.cubes[1].halo = true;
+        let secs = 5.0;
+        let t0 = Instant::now();
+        let mut k = 0;
+        let end = t + secs;
+        while t < end {
+            sc.step(t);
+            if k % 2 == 0 {
+                let tt = t;
+                let c = &mut sc.cubes[1];
+                run(&ctx, &mut r, &mut buf, w, h, t, &mut |ui| {
+                    egui::Panel::top("cube").exact_size(280.0).show_inside(ui, |ui| { c.ui_at(ui, ACCENT, still, tt); });
+                    egui::CentralPanel::default().show_inside(ui, |ui| { for i in 0..12 { ui.label(format!("A line of the chat, number {}, that stays where it is while the cube lights up.", i)); } });
+                });
+            }
+            k += 1;
+            t += 1.0 / 60.0;
+        }
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("{}: {:.1}% of one core (60 words a second, 30 frames a second)", name, ms / (secs * 1000.0) * 100.0);
+    }
     // and at rest: no frames are asked for at all; one redraw of the same picture costs
     let t0 = Instant::now();
     let c = &mut sc.cubes[0];
