@@ -95,8 +95,8 @@ check('the predictor finds the 27B cliff and says drift can\'t pick files yet', 
   check('the small test sizes every file to the stock file\'s coded bytes and checks it, at two sizes, on held-out jobs over rounds',
     kit.includes('--budget-bytes "$b"') && kit.includes('is not the same size as its stock file') && /SIZES=\$\{SIZES:-"2 1\.6"\}/.test(kit) && kit.includes('jobs-r$r') && kit.includes('PRELAUNCH=1 bash "$0" || exit 1'));
   const pre = (env) => spawnSync('bash', [path.join(dir, 'wick-small.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, PRELAUNCH: '1', BOB_SHA: 'a'.repeat(40), ...env } });
-  const ok = pre({}), refused = pre({ ROUNDS: '1', CAP_USD: '9' }), canary = pre({ CANARY: '1' });
-  check('PRELAUNCH passes the kit as written and refuses one round or a cap over the intent', ok.status === 0 && /PRELAUNCH OK/.test(ok.stdout) && refused.status === 1 && /1 rounds/.test(refused.stdout) && /cap \$9/.test(refused.stdout) && canary.status === 0, ok.stdout + refused.stdout + canary.stdout);
+  const ok = pre({}), refused = pre({ ROUNDS: '1', CAP_USD: '30' }), canary = pre({ CANARY: '1' });
+  check('PRELAUNCH passes the kit as written and refuses one round or a cap over the intent', ok.status === 0 && /PRELAUNCH OK/.test(ok.stdout) && refused.status === 1 && /1 rounds/.test(refused.stdout) && /cap \$30/.test(refused.stdout) && canary.status === 0, ok.stdout + refused.stdout + canary.stdout);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wickr-'));
   const put = (r, name, set, n) => { const d = path.join(tmp, `jobs-r${r}`, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${set}.done`), '');
     fs.writeFileSync(path.join(d, `${set}-score.log`), `| Run | Jobs | Pass |\n|---|---|---|\n| x | 12 | ${n} |\n`); };
@@ -159,6 +159,20 @@ print("ok")`], { encoding: 'utf8' });
 
 // 1 Dec (canary 4b: a kept pod with 37 GB free, the rest its own files): the disk check counts this test's own files
 check('the disk check counts what this test already has on disk as well as what is free', read('model-lab/forge/pod/trellis/wick-small.sh').includes('[ $((FREE + HAVE)) -ge 60 ]'));
+
+// 2 Dec (the owner: no more canaries): the full test checks its cost after each job round and stops before the cap
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('after each job round the cost is checked against the cap; rounds stop early and the verdict uses the rounds done',
+    kit.includes('cost check after round') && kit.includes('STOPPED EARLY') && kit.includes('--rounds "$DONE_R"') && /cap_usd=25/.test(read('model-lab/forge/pod/trellis/wick-intent.txt')));
+}
+
+// 2 Dec (the owner: "Wicktrim the heretic"): the brain is Qwen3.5 4B Heretic, its repo checked before the build
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('the small test squeezes the Heretic brain, and checks its repo before the long build',
+    kit.includes('HF_MODEL=${HF_MODEL:-tvall43/Qwen3.5-4B-heretic}') && /model=tvall43\/Qwen3\.5-4B-heretic/.test(read('model-lab/forge/pod/trellis/wick-intent.txt')) && kit.indexOf('model_info(sys.argv[1], files_metadata=False)') < kit.indexOf('Lamplight build'));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

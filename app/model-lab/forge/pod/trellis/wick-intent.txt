@@ -1,7 +1,9 @@
 # wick-small.sh's declared intent (PRELAUNCH=1 refuses a launch that differs). The owner, 30 Nov: "go wicktrim test".
-model=Qwen/Qwen3.5-4B
+# 2 Dec, the owner: "Wicktrim the heretic"
+model=tvall43/Qwen3.5-4B-heretic
 sets=mail office repo web
 min_rounds=3
-cap_usd=6
+# 2 Dec: canary 5 scaled to 152 coded tensors is ~$17 before the job rounds (owner asked by card)
+cap_usd=25
 # 1 Dec: canary 5 needed 7044 s (~$2.1 on an L40S) to reach the job round, so the canary cap is $3
 canary_cap_usd=3

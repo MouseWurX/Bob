@@ -21,21 +21,21 @@
 # (calib_text.py), the heal on the brain's own passes with a held-back check, the speed of every file, jobs over drift.
 #
 #   CANARY=1 bash wick-small.sh   -> two layers coded, few chunks, repo jobs only, one round: every step once (~$1)
-#   bash wick-small.sh            -> the whole brain, both sizes, ROUNDS (3) rounds of 65 jobs (~$4-5 on one L40S)
+#   bash wick-small.sh            -> the whole brain, both sizes, ROUNDS (3) rounds of 65 jobs (~$17 before the job rounds on one L40S, cap $25)
 #   PRELAUNCH=1 bash wick-small.sh -> prints what would run and checks it against wick-intent.txt; runs nothing
-# Env: OUT, W, KEEP, HF_MODEL (Qwen/Qwen3.5-4B), SIZES ("2 1.6"), ROUNDS (3), SETS, CHUNKS x CTX, NGPU, CAP_USD.
+# Env: OUT, W, KEEP, HF_MODEL (tvall43/Qwen3.5-4B-heretic), SIZES ("2 1.6"), ROUNDS (3), SETS, CHUNKS x CTX, NGPU, CAP_USD.
 # Ends with "WICK DONE" (or "WICK FAILED <step>") in summary.txt. Uploads nothing.
 set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/wick-results}; W=${W:-/workspace/wick}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
-HF_MODEL=${HF_MODEL:-Qwen/Qwen3.5-4B}
+HF_MODEL=${HF_MODEL:-tvall43/Qwen3.5-4B-heretic}  # 2 Dec, the owner: "Wicktrim the heretic" (the catalog's Qwen3.5 4B Heretic, our A/B pick)
 SIZES=${SIZES:-"2 1.6"}
 if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|3"}; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; ROUNDS=${ROUNDS:-1}; SETS=${SETS:-"repo"}
 else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; ROUNDS=${ROUNDS:-3}; SETS=${SETS:-"mail office repo web"}; fi
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
 EMB_TYPE=${EMB_TYPE:-q4_K}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 3 || echo 6)}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 3 || echo 25)}; RATE_USD_H=${RATE_USD_H:-1.10}  # the card's price an hour (L40S about $1.07)
 # every big linear of a qwen35 layer: full attention (q, k, v, output), linear attention (qkv, gate, out), feed-forward
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate)|ssm_out|ffn_(gate|up|down)"}
 MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
@@ -92,6 +92,8 @@ python3 -c 'import sys, torch; v = tuple(int(x) for x in torch.__version__.split
 pip install -q -c "$W/pip-keep.txt" numpy sentencepiece protobuf safetensors "transformers==5.24.1" "jinja2>=3.1.6" accelerate huggingface_hub hf_transfer ninja >"$OUT/pip.log" 2>&1 || { tail -5 "$OUT/pip.log"; fail "pip (with the image's torch $TV kept)"; }
 NV=$(nvcc --version | grep -o 'release [0-9]*\.[0-9]*' | cut -d' ' -f2); TC=$(python3 -c 'import torch; print(torch.version.cuda)')
 [ "${NV%%.*}" = "${TC%%.*}" ] || fail "nvcc is CUDA $NV but torch was built for CUDA $TC"
+# the brain's repo is checked before the 20-minute build, so a wrong or gated name costs a minute, not the build
+python3 -c "import sys; from huggingface_hub import HfApi; i = HfApi().model_info(sys.argv[1], files_metadata=False); fs = [f.rfilename for f in i.siblings]; assert any(f.endswith('.safetensors') for f in fs), 'no safetensors'; assert 'config.json' in fs, 'no config.json'; print('brain repo', sys.argv[1], i.sha)" "$HF_MODEL" >> "$S" 2>"$OUT/brain-repo.log" || { tail -3 "$OUT/brain-repo.log"; fail "brain repo $HF_MODEL (missing, gated or no full weights)"; }
 python3 -c 'import torch, transformers; print("torch", torch.__version__, "cuda", torch.version.cuda, "transformers", transformers.__version__)' | tee -a "$S"
 nvidia-smi --query-gpu=index,name,memory.total,driver_version,compute_cap --format=csv > "$OUT/gpu.txt" 2>&1 || true
 NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}; say "cards: $NGPU x $(sed -n 2p "$OUT/gpu.txt"), RAM $(free -g | awk '/Mem/{print $2}') GB, disk free $(df -BG --output=avail "$W" | tail -1)"
@@ -320,14 +322,26 @@ done
 step "Bob's held-out jobs: $ROUNDS round(s) of $SETS on every file (FRAME once)"
 [ -f "$W/lab-bob/app/model-lab/calib-ideas.mjs" ] || fail "jobs: the Lab harness is made by the calibration step"
 JR=""; for nf in "${ROWS[@]}"; do [ "${nf%%=*}" = FRAME ] || JR="$JR $nf"; done
+# 2 Dec (the owner: no more canaries, the full test under its cap): after each round the cost so far plus the rounds left at
+# that round's own time is checked against CAP_USD at RATE_USD_H; when it can't fit, the rounds stop there and the
+# verdict is made on the rounds done (said plainly in the summary), instead of the rental running out mid-round
+DONE_R=0
 for r in $(seq 1 "$ROUNDS"); do
+  RT0=$(date +%s)
   RR="${JR# }"; [ "$r" = 1 ] && RR="$RR FRAME=$FRAME"
   ROWS="$RR" LAB="$W/lab-bob/app/model-lab" SERVER="$B/llama-server" BPY="$W/bpy/bin/python" OUT="$OUT/jobs-r$r" PACK="$OUT/jobs-r$r.tgz" \
     SETS="$SETS" UNREAL=off GPUS="$NGPU" bash "$TP/pick/pick-jobs.sh" > "$OUT/jobs-r$r.log" 2>&1
   grep -q "^PICK DONE" "$OUT/jobs-r$r.log" || { tail -5 "$OUT/jobs-r$r.log"; fail "jobs round $r"; }
   say "round $r: $(grep -E '^\| (STOCK|NARIQ|WICK|HEAL|FRAME)' "$OUT/jobs-r$r/pick.md" | awk -F'|' '{gsub(/ /,"",$2); printf "%s %s; ", $2, $(NF-1)}')"
+  DONE_R=$r; now=$(date +%s); left=$((ROUNDS - r))
+  spent=$(python3 -c "import sys; print(f'{float(sys.argv[1]) / 3600 * float(sys.argv[2]):.2f}')" "$((now - T0))" "$RATE_USD_H")
+  est=$(python3 -c "import sys; e, rt, n, rate = map(float, sys.argv[1:5]); print(f'{(e + n * rt) / 3600 * rate + 0.25:.2f}')" "$((now - T0))" "$((now - RT0))" "$left" "$RATE_USD_H")
+  say "cost check after round $r: round took $(( (now - RT0) / 60 )) min; \$$spent so far, about \$$est with the $left round(s) left (cap \$$CAP_USD)"
+  if [ "$left" -gt 0 ] && python3 -c "import sys; sys.exit(float(sys.argv[1]) <= float(sys.argv[2]))" "$est" "$CAP_USD"; then
+    say "STOPPED EARLY: $left more round(s) would pass the \$$CAP_USD cap; the verdict below is on $r round(s), weaker than the $ROUNDS asked"; break
+  fi
 done
 step "the verdict"
-python3 "$TP/wick_rounds.py" --out "$OUT" --rounds "$ROUNDS" --sizes "$SIZES" > "$OUT/verdict.md" || fail verdict
+python3 "$TP/wick_rounds.py" --out "$OUT" --rounds "$DONE_R" --sizes "$SIZES" > "$OUT/verdict.md" || fail verdict
 tee -a "$S" < "$OUT/verdict.md"
 step done; say "WICK DONE (files in $KEEP)"
