@@ -47,6 +47,9 @@ jobs:
       - name: Build bob-quick.exe (quick view, light/quick)
         working-directory: app/light/quick
         run: cargo build --release --locked
+      - name: Build bob-term.exe (Terminal Bob, light/term)
+        working-directory: app/light/term
+        run: cargo build --release --locked
       - name: Kit (bob-light.exe + official Node + start-core.mjs)
         shell: pwsh
         run: |
@@ -63,6 +66,7 @@ jobs:
           Copy-Item "node-x\node-v$v-win-x64\node.exe", "node-x\node-v$v-win-x64\LICENSE" (Join-Path $kit 'node')
           Copy-Item light\shell\target\release\bob-light.exe $kit
           Copy-Item light\quick\target\release\bob-quick.exe $kit
+          Copy-Item light\term\target\release\bob-term.exe $kit
           Copy-Item light\start-core.mjs, light\browser.mjs, light\check-browser.mjs, light\README.md, light\measure-ram.ps1 (Join-Path $kit 'light')
           Get-ChildItem -Recurse $kit | Select-Object FullName, Length
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

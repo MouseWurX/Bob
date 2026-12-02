@@ -7,10 +7,8 @@
 //   --owned: opened by Bob Light, which talks on our stdin; we close when it's gone.
 //   --ask: the small ask box (its own chat "ask-box", on top of other windows; Esc closes it), like public/ask.html.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod chat;
-mod net;
-
-use chat::{Chat, Kind};
+use bob_talk::chat::{Chat, Kind};
+use bob_talk::net;
 use egui_software_backend::{SoftwareBackend, SoftwareBackendAppConfiguration};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{json, Value};

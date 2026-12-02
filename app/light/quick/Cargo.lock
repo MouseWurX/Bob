@@ -127,9 +127,17 @@ dependencies = [
 name = "bob-quick"
 version = "0.1.0"
 dependencies = [
+ "bob-talk",
  "egui",
  "egui_commonmark",
  "egui_software_backend",
+ "serde_json",
+]
+
+[[package]]
+name = "bob-talk"
+version = "0.1.0"
+dependencies = [
  "serde_json",
  "ureq",
 ]

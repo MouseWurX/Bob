@@ -32,8 +32,10 @@ pub struct Chat {
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
-// Emoji style marks (U+FE0F, U+FE0E) only choose colour or plain; drawn on their own they're empty boxes.
-fn clean(t: &str) -> String { t.chars().filter(|c| *c != '\u{FE0F}' && *c != '\u{FE0E}').collect() }
+// No emoji (the owner, Dec 1 2026: "they are unprofessional"): picture emoji (U+1F000 to U+1FAFF) and the marks
+// that build them (style marks U+FE0F/U+FE0E, the joiner U+200D, skin tones) are left out. Plain symbols that carry
+// meaning, such as a tick or a warning sign, stay.
+fn clean(t: &str) -> String { t.chars().filter(|c| !matches!(*c as u32, 0x1F000..=0x1FAFF | 0xFE0E | 0xFE0F | 0x200D)).collect() }
 
 impl Chat {
     pub fn new(session: &str) -> Self { Chat { session: session.into(), ..Default::default() } }
@@ -171,10 +173,10 @@ mod tests {
     }
 
     #[test]
-    fn emoji_style_marks_are_dropped() {
+    fn picture_emoji_are_left_out_and_plain_symbols_stay() {
         let mut c = Chat::new("main");
         c.on_event(&json!({ "type": "start", "sessionId": "main", "turnId": "t" }));
-        c.on_event(&json!({ "type": "token", "sessionId": "main", "turnId": "t", "text": "snow \u{1F328}\u{FE0F}!" }));
-        assert_eq!(c.msgs[0].text, "snow \u{1F328}!");
+        c.on_event(&json!({ "type": "token", "sessionId": "main", "turnId": "t", "text": "snow \u{1F328}\u{FE0F}! \u{1F468}\u{200D}\u{1F4BB} done \u{2713} \u{26A0}" }));
+        assert_eq!(c.msgs[0].text, "snow !  done \u{2713} \u{26A0}");
     }
 }

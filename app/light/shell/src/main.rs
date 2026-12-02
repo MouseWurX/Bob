@@ -529,6 +529,11 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .setup(move |app| {
             let handle = app.handle().clone();
+            // --headless (Terminal Bob starts Bob this way): only the brain, with no tray and no window.
+            if std::env::args().any(|a| a == "--headless") {
+                if let Err(e) = start_core(&handle, &c_setup) { eprintln!("Bob: {}", e); std::process::exit(1); }
+                return Ok(());
+            }
             let show = MenuItem::with_id(app, "show", "Show Bob", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Bob", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;

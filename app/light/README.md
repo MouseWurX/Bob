@@ -36,6 +36,17 @@ Measured (Dec 1 2026, cloud Linux desktop, Xvfb, no brain loaded, PSS, one run):
 (bob-light 44, bob-quick 11, node 96); with full Bob open as well 404 MB; after closing full Bob 260 MB (WebKit's
 network helper, 34 MB, stays, and bob-light keeps 86). On Windows it's unproven in our lab, as we have yet to test.
 
+## Terminal Bob (Dec 2 2026, off by default)
+
+`light/term` (`bob-term`) is Bob in a terminal. It and quick view share `light/talk` (`bob-talk`: the connection to
+the brain's local API and the chat built from its events), so both show the very same chat. Typing a line sends it;
+Bob's words stream in (taken-back words are rubbed out), each tool step gets its own line, a card is answered with
+`y`/`n` or a choice's number (cards with a list go to full Bob). Commands: `/effort`, `/session`, `/stop`, `/full`,
+`/clear`, `/help`, `/quit`; Ctrl+C stops Bob while he works and leaves when he's idle. `--plain` (or `NO_COLOR`) drops
+colours. If nothing answers on the port, it starts `bob-light --headless` (only the brain: no tray, no window) and
+closes it when you leave; on Linux that still needs a display. Picture emoji are left out of replies here and in
+quick view (the owner: no emoji); plain symbols such as a tick stay.
+
 ## How it fits together
 
 ```

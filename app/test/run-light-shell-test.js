@@ -194,6 +194,11 @@ check('findNearbyHome stops at the top', JSON.stringify(findNearbyHome(P('a'), {
   check('the brain\'s show opens full Bob; the tray shows quick view', main.includes('"show" => { let a = app.clone(); let _ = app.run_on_main_thread(move || show_full(&a)); }') && /fn show_main[\s\S]{0,300}quick_open\(app, &core, false\)/.test(main));
   check('quick view closes with Bob Light (--owned)', main.includes('cmd.arg("--owned");'));
   check('the ask key opens quick view\'s ask box when it\'s on', /fn toggle_ask[^\n]*\n    if core\.quick\.load\(Ordering::SeqCst\) && quick_open\(app, core, true\)/.test(main));
+  check('--headless starts only the brain (Terminal Bob)', /if std::env::args\(\)\.any\(\|a\| a == "--headless"\) \{\n\s+if let Err\(e\) = start_core/.test(main));
+  const term = fs.readFileSync(path.join(root, 'light', 'term', 'src', 'main.rs'), 'utf8').replace(/\r\n/g, '\n');
+  check('Terminal Bob starts Bob with no window when none answers, and closes him on leaving', term.includes('.arg("--headless")') && /fn leave|let leave = /.test(term) && term.includes('c.kill()'));
+  const talk = fs.readFileSync(path.join(root, 'light', 'talk', 'src', 'chat.rs'), 'utf8').replace(/\r\n/g, '\n');
+  check('no picture emoji in quick view or Terminal Bob', talk.includes('0x1F000..=0x1FAFF'));
   const quick = fs.readFileSync(path.join(root, 'light', 'quick', 'src', 'main.rs'), 'utf8').replace(/\r\n/g, '\n');
   check('quick view exits when Bob Light has gone', /if owned \{ std::process::exit\(0\); \}/.test(quick));
   check('quick view has no console window on Windows', /^#!\[cfg_attr\(not\(debug_assertions\), windows_subsystem = "windows"\)\]$/m.test(quick));
