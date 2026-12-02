@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "visibleTarget": 55,
   "source": "Bob settings page (app/public) and config keys (app/config.example.json, app/src/config.js SETTING_KEYS).",
   "sections": [
     "general",
@@ -91,6 +92,11 @@
         "en",
         "fr",
         "es"
+      ],
+      "optionLabels": [
+        "English",
+        "Français",
+        "Español"
       ],
       "default": "en",
       "was": "Language"
@@ -231,6 +237,12 @@
         "CommandOrControl+Alt+B",
         "Alt+Shift+B"
       ],
+      "optionLabels": [
+        "Ctrl+Shift+Space",
+        "Ctrl+Space",
+        "Ctrl+Alt+B",
+        "Alt+Shift+B"
+      ],
       "default": "CommandOrControl+Shift+Space",
       "was": "The key"
     },
@@ -296,6 +308,11 @@
         "daily",
         "weekdays",
         "hours"
+      ],
+      "optionLabels": [
+        "Daily",
+        "Weekdays",
+        "Every few hours"
       ],
       "default": "daily",
       "was": "Check-ins: how often"
@@ -399,6 +416,12 @@
         "neon",
         "gas"
       ],
+      "optionLabels": [
+        "Mercury",
+        "Sodium",
+        "Neon",
+        "Gas"
+      ],
       "default": "mercury",
       "was": "Lamp"
     },
@@ -443,6 +466,11 @@
         "on",
         "system",
         "off"
+      ],
+      "optionLabels": [
+        "On",
+        "Follow system",
+        "Off"
       ],
       "default": "on",
       "was": "Animations"
@@ -662,6 +690,10 @@
         "keep",
         "delete"
       ],
+      "optionLabels": [
+        "Keep",
+        "Delete"
+      ],
       "default": "keep",
       "was": "Things he made while it was on"
     },
@@ -706,6 +738,10 @@
         "hide",
         "delete"
       ],
+      "optionLabels": [
+        "Hide",
+        "Delete"
+      ],
       "default": "hide",
       "was": "When they fade"
     },
@@ -746,6 +782,12 @@
         "cursor",
         "vscodium",
         "system"
+      ],
+      "optionLabels": [
+        "VS Code",
+        "Cursor",
+        "VSCodium",
+        "Show in folder"
       ],
       "default": "vscode",
       "was": "Open file:line links in"
@@ -871,6 +913,13 @@
         "office",
         "light"
       ],
+      "optionLabels": [
+        "Normal",
+        "Art",
+        "Coding",
+        "Office",
+        "Gaming"
+      ],
       "default": "normal",
       "was": "Session"
     },
@@ -957,6 +1006,10 @@
         1,
         2
       ],
+      "optionLabels": [
+        "1",
+        "2"
+      ],
       "default": 1,
       "was": "Downloads at once"
     },
@@ -981,6 +1034,11 @@
         0,
         4,
         8
+      ],
+      "optionLabels": [
+        "Single connection",
+        "4 connections",
+        "8 connections"
       ],
       "default": 4,
       "was": "Download pieces"
@@ -1036,6 +1094,10 @@
       "options": [
         "sdcpp",
         "comfy"
+      ],
+      "optionLabels": [
+        "Built-in (stable-diffusion.cpp)",
+        "ComfyUI"
       ],
       "default": {
         "engine": "sdcpp"
@@ -1124,6 +1186,11 @@
         "brainengine",
         "llamacpp"
       ],
+      "optionLabels": [
+        "Same as chat",
+        "Lamplight",
+        "Upstream llama.cpp"
+      ],
       "default": "",
       "was": "Engine for the Lab"
     },
@@ -1141,6 +1208,14 @@
         65536,
         131072,
         262144
+      ],
+      "optionLabels": [
+        "8K tokens",
+        "16K tokens",
+        "32K tokens",
+        "64K tokens",
+        "128K tokens",
+        "256K tokens"
       ],
       "default": 32768,
       "was": "Chat memory (ctx)"
@@ -1224,6 +1299,10 @@
         "wake",
         "always"
       ],
+      "optionLabels": [
+        "Unload when idle",
+        "Keep loaded"
+      ],
       "default": "wake",
       "was": "Free memory when Bob is idle"
     },
@@ -1268,6 +1347,11 @@
         "auto",
         "never",
         "always"
+      ],
+      "optionLabels": [
+        "Automatic",
+        "Never use the GPU",
+        "Always use 0.6 GB"
       ],
       "default": "auto",
       "was": "Gaming session: graphics card"
@@ -1353,6 +1437,15 @@
         "progressive83",
         "progressive84",
         "progressive82"
+      ],
+      "optionLabels": [
+        "3-bit",
+        "4-bit",
+        "Progressive, 3 steps",
+        "Progressive, 2 steps",
+        "Progressive 8+3",
+        "Progressive 8+4",
+        "Progressive 8+2 (experimental)"
       ],
       "default": "small",
       "merge": "fast-mode",
@@ -1496,6 +1589,12 @@
         "fastest",
         "auto"
       ],
+      "optionLabels": [
+        "Normal",
+        "Faster",
+        "Fastest",
+        "Automatic"
+      ],
       "default": "normal",
       "was": "Reading speed"
     },
@@ -1579,6 +1678,9 @@
       "options": [
         "llamacpp"
       ],
+      "optionLabels": [
+        "Lamplight"
+      ],
       "default": "llamacpp",
       "was": "Engines"
     },
@@ -1625,6 +1727,12 @@
         "high",
         "extreme"
       ],
+      "optionLabels": [
+        "Low",
+        "Medium",
+        "High",
+        "Maximum"
+      ],
       "default": "low",
       "store": "browser",
       "was": "Effort"
@@ -1660,6 +1768,11 @@
         "high",
         "all",
         "off"
+      ],
+      "optionLabels": [
+        "High and maximum effort",
+        "Every effort level",
+        "Off"
       ],
       "default": "off",
       "was": "Facts first"
@@ -1779,6 +1892,15 @@
         30,
         45,
         60
+      ],
+      "optionLabels": [
+        "5 min",
+        "10 min",
+        "15 min",
+        "20 min",
+        "30 min",
+        "45 min",
+        "60 min"
       ],
       "default": 10,
       "was": "Time limit"
@@ -2825,6 +2947,10 @@
         "keyword",
         "semantic"
       ],
+      "optionLabels": [
+        "Keyword",
+        "Semantic"
+      ],
       "default": false,
       "merge": "documents",
       "facet": "search-mode",
@@ -2877,6 +3003,10 @@
         "whispercpp",
         "ollama"
       ],
+      "optionLabels": [
+        "Whisper (whisper.cpp)",
+        "Ollama"
+      ],
       "default": "whispercpp",
       "was": "Hearing you"
     },
@@ -2892,6 +3022,12 @@
         "piper",
         "chatterbox",
         "windows"
+      ],
+      "optionLabels": [
+        "Kokoro",
+        "Piper",
+        "Chatterbox",
+        "System voice"
       ],
       "default": "",
       "was": "Voice engine"
@@ -3019,6 +3155,10 @@
         "off",
         "xai"
       ],
+      "optionLabels": [
+        "Off",
+        "Cloud (xAI)"
+      ],
       "default": "off",
       "was": "Online hearing and voice"
     },
@@ -3033,6 +3173,11 @@
         "eve",
         "ara",
         "rex"
+      ],
+      "optionLabels": [
+        "Eve",
+        "Ara",
+        "Rex"
       ],
       "default": "eve",
       "was": "xAI voice"
@@ -3839,6 +3984,11 @@
         "busy",
         "always"
       ],
+      "optionLabels": [
+        "While gaming",
+        "While gaming or busy",
+        "Always"
+      ],
       "default": "gaming",
       "store": "config.json",
       "was": "When"
@@ -3943,6 +4093,11 @@
         "toobig",
         "big"
       ],
+      "optionLabels": [
+        "Never",
+        "Only models too large for this computer",
+        "Any model larger than this GPU"
+      ],
       "default": "off",
       "store": "config.json",
       "was": "Spread"
@@ -3957,6 +4112,10 @@
       "options": [
         "more",
         "bigger"
+      ],
+      "optionLabels": [
+        "More devices",
+        "Larger models"
       ],
       "default": "more",
       "store": "config.json",
@@ -4111,6 +4270,10 @@
       "options": [
         "day",
         "week"
+      ],
+      "optionLabels": [
+        "Daily",
+        "Weekly"
       ],
       "default": "week",
       "was": "Every"

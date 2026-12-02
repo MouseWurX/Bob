@@ -52,6 +52,17 @@ const banned = list.flatMap((s) => BANNED.filter(([rx]) => rx.test(s.label) || r
 check('no "I ", "my ", "replicant" or "brain" in labels or descriptions', !banned.length, banned.join(', '));
 const badLabel = list.filter((s) => !s.label || /[.!?:;,]$/.test(s.label) || /^[a-z]/.test(s.label));
 check('labels start with a capital or digit and have no end punctuation', !badLabel.length, badLabel.map((s) => s.key).join(', '));
+// Option labels: selects whose options are stored values carry display labels, one per option, under the same rules.
+// Options that already read as words (a capital first letter, like Automatic or Single model) need none.
+const isDisplay = (o) => typeof o === 'string' && /^[A-Z]/.test(o);
+const needLabels = list.filter((s) => s.type === 'select' && Array.isArray(s.options) && !s.options.every(isDisplay));
+const noLabels = needLabels.filter((s) => !Array.isArray(s.optionLabels));
+check('every select with stored-value options has optionLabels', !noLabels.length, noLabels.map((s) => s.key).join(', '));
+const badLen = list.filter((s) => Array.isArray(s.optionLabels) && s.optionLabels.length !== (s.options || []).length);
+check('optionLabels has one label per option', !badLen.length, badLen.map((s) => s.key).join(', '));
+const optProblems = list.flatMap((s) => (s.optionLabels || []).filter((l) => typeof l !== 'string' || !l || /[.!?:;,]$/.test(l) || /^[a-z]/.test(l) || emoji(l)
+  || BANNED.some(([rx]) => rx.test(l)) || /\bBob\b/.test(l)).map((l) => `${s.key}: "${l}"`));
+check('option labels follow the copy rules', !optProblems.length, optProblems.join(', '));
 const bobAsPerson = list.filter((s) => /\bBob\b/.test(s.label) || /\bBob\b/.test(s.description));
 check('labels and descriptions never name Bob', !bobAsPerson.length, bobAsPerson.map((s) => s.key).join(', '));
 
@@ -162,6 +173,9 @@ check('Plain status messages is in Personalization', get('statusJokes').label ==
 check('renames: uncensored models, Tools and permissions, Lamplight engine, Sampling parameters',
   get('naughtyList').label === 'Show uncensored models' && get('hands.enabled').label === 'Tools and permissions' && get('engine').label === 'Lamplight engine' && get('qwenPresets.on').label === 'Sampling parameters');
 
-console.log(`\nSettings per section: ${SECTIONS.map((s) => `${s} ${list.filter((x) => x.section === s).length}`).join(', ')}`);
+// Reported, not checked: how many switches show without opening Advanced, against the target.
+const visible = list.filter((s) => s.type === 'switch' && !s.advanced).length;
+console.log(`\nVisible switches: ${visible} (target ${doc?.visibleTarget ?? 'not set'}${doc?.visibleTarget ? `, ${visible > doc.visibleTarget ? `${visible - doc.visibleTarget} over` : 'within'}` : ''})`);
+console.log(`Settings per section: ${SECTIONS.map((s) => `${s} ${list.filter((x) => x.section === s).length}`).join(', ')}`);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
