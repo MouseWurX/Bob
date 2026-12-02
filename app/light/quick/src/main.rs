@@ -11,6 +11,7 @@ mod look;
 
 use bob_talk::chat::{Chat, Kind};
 use look::Pal;
+use bob_quick::cube::Cube;
 use bob_talk::net;
 use egui_software_backend::{SoftwareBackend, SoftwareBackendAppConfiguration};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
@@ -73,6 +74,8 @@ struct App {
     md: CommonMarkCache,
     ask: bool,
     stick: bool,
+    cube: Cube,  // the brain cube in its lantern (off unless BOB_QUICK_CUBE=1)
+    still: bool, // the theme's "animation off": the lantern hangs still
 }
 
 impl App {
@@ -89,7 +92,10 @@ impl App {
         let (tx, rx) = channel();
         let c2 = ctx.clone();
         let ctx_for_look = ctx.clone();
-        bob.clone().listen(tx, move || c2.request_repaint());
+        // The cube needs Bob's trace events too (and the engine's live picks), on the same one stream.
+        let mut cube = Cube::from_env();
+        if o.ask { cube.set_on(false); }
+        bob.clone().listen_at(cube.events_path(), tx, move || c2.request_repaint());
         // Bob Light asks on our stdin: "show" brings this window forward (the tray's Show Bob, the Ask key again).
         let (stx, srx) = channel();
         let owned = o.owned;
@@ -101,7 +107,7 @@ impl App {
             }
             if owned { std::process::exit(0); } // Bob Light has gone (even if it was stopped without a goodbye)
         });
-        let mut app = App { bob, chat, rx, said: srx, pal, font: "system".into(), input: String::new(), note: String::new(), md: CommonMarkCache::default(), ask: o.ask, stick: true };
+        let mut app = App { bob, chat, rx, said: srx, pal, font: "system".into(), input: String::new(), note: String::new(), md: CommonMarkCache::default(), ask: o.ask, stick: true, cube, still: false };
         app.load_look(&ctx_for_look);
         app
     }
@@ -111,6 +117,7 @@ impl App {
         let Ok(v) = self.bob.get("/api/look") else { return };
         self.pal = Pal::from_look(&v);
         self.pal.apply(ctx);
+        self.still = v.get("still").and_then(|s| s.as_bool()).unwrap_or(false);
         let font = v.get("font").and_then(|f| f.as_str()).unwrap_or("system").to_string();
         if font != self.font { add_system_fonts(ctx, &font); self.font = font; }
     }
@@ -145,6 +152,7 @@ impl egui_software_backend::App for App {
         let mut restyle = false;
         while let Ok(ev) = self.rx.try_recv() {
             if ev.get("type").and_then(|t| t.as_str()) == Some("look") { restyle = true; continue; }
+            self.cube.on_event(&ev);
             if self.chat.on_event(&ev) { self.stick = true; }
         }
         if restyle { self.load_look(ctx); }
@@ -168,6 +176,13 @@ impl egui_software_backend::App for App {
                 });
             });
         });
+
+        if self.cube.is_on() {
+            let h = (ui.available_height() * 0.38).clamp(140.0, 280.0);
+            egui::Panel::top("cube").resizable(false).exact_size(h).frame(egui::Frame::new().fill(pal.bg)).show_inside(ui, |ui| {
+                self.cube.ui(ui, pal.accent, self.still);
+            });
+        }
 
         egui::Panel::bottom("type").resizable(false).frame(egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::same(10))).show_inside(ui, |ui| {
             if !self.note.is_empty() { ui.label(egui::RichText::new(&self.note).color(pal.muted).small()); }
