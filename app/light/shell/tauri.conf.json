@@ -1,0 +1,8 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Bob Light",
+  "identifier": "ca.mousewurx.bob.light",
+  "build": { "frontendDist": "blank" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["../../public/icons/bob-512.png", "../../public/icons/bob.ico"] }
+}

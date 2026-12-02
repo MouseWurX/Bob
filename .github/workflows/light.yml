@@ -1,0 +1,79 @@
+# Bob Light (off by default; app/light/README.md): builds the "Bob Light kit" for Windows, to try beside an installed Bob.
+# The kit is bob-light.exe (app/light/shell, Tauri, using Windows' own WebView2), the official Node for Windows
+# (node\node.exe, checked against nodejs.org's SHASUMS256.txt) and light\start-core.mjs. Unzip it into the folder
+# that holds Bob.exe and open bob-light.exe instead of Bob.exe; Bob's files, home and settings are the same ones.
+#
+# Only by hand (Actions > Bob Light kit > Run workflow) and on pull requests that change app/light and are ready for
+# review: it never runs for drafts, never publishes a release, and nothing here touches the Windows, Mac or Linux builds.
+# Every action is pinned to a full commit SHA (the tag is in the comment). `npm run check:release` fails if one isn't.
+name: Bob Light kit
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['app/light/**', '.github/workflows/light.yml']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit or branch to build (default: main)'
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24.22.1' # the Node inside Electron 44.10.1 (app/package.json), so Bob's brain runs on the same Node
+
+jobs:
+  kit:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Bob Light's own tests
+        run: node test/run-light-shell-test.js
+      - name: Build bob-light.exe
+        working-directory: app/light/shell
+        run: cargo build --release --locked
+      - name: Build bob-quick.exe (quick view, light/quick)
+        working-directory: app/light/quick
+        run: cargo build --release --locked
+      - name: Build bob-term.exe (Terminal Bob, light/term)
+        working-directory: app/light/term
+        run: cargo build --release --locked
+      - name: Test bob-core (light/core, the front door; not in the kit yet)
+        working-directory: app/light/core
+        run: cargo test --release --locked
+      - name: Kit (bob-light.exe + official Node + start-core.mjs)
+        shell: pwsh
+        run: |
+          $v = $env:NODE_VERSION
+          $kit = Join-Path $PWD 'dist\bob-light-kit'
+          New-Item -ItemType Directory -Force -Path (Join-Path $kit 'node'), (Join-Path $kit 'light') | Out-Null
+          $zip = "node-v$v-win-x64.zip"
+          Invoke-WebRequest "https://nodejs.org/dist/v$v/$zip" -OutFile $zip
+          $sums = (Invoke-WebRequest "https://nodejs.org/dist/v$v/SHASUMS256.txt").Content -split "`n"
+          $want = (($sums | Where-Object { $_ -match "\s$([regex]::Escape($zip))$" }) -split '\s+')[0]
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if (-not $want -or $want -ne $got) { throw "Node's checksum doesn't match ($got, expected $want)" }
+          Expand-Archive $zip -DestinationPath node-x
+          Copy-Item "node-x\node-v$v-win-x64\node.exe", "node-x\node-v$v-win-x64\LICENSE" (Join-Path $kit 'node')
+          Copy-Item light\shell\target\release\bob-light.exe $kit
+          Copy-Item light\quick\target\release\bob-quick.exe $kit
+          Copy-Item light\term\target\release\bob-term.exe $kit
+          Copy-Item light\start-core.mjs, light\browser.mjs, light\check-browser.mjs, light\README.md, light\measure-ram.ps1 (Join-Path $kit 'light')
+          Get-ChildItem -Recurse $kit | Select-Object FullName, Length
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bob-light-kit-windows
+          path: app/dist/bob-light-kit
+          retention-days: 14
