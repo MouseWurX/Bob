@@ -11,7 +11,7 @@
 // A gate holds until his review says "Looks right." or SOLO_ROUNDS reviews have run; then he goes on and says plainly
 // what still isn't right. Reviews say "Improve it:", not "fix it" (the owner's word).
 import { cleanEffort } from './moot.js';
-import { turnCalls, endChecks, fixNote, bestDraft, pickTask, pickNumber, DRAFTS, DRAFT_WAYS, FIX_ROUNDS } from './workflow.js';
+import { turnCalls, endChecks, fixNote, bestDraft, pickTask, pickNumber, DRAFTS, DRAFT_WAYS, FIX_ROUNDS, changedWork, groundedPoints, GROUNDED, KEEP, lostTooMuch } from './workflow.js';
 
 export const SOLO_ROUNDS = 2; // reviews per gate at Max
 // The owner, 16 Nov: Maximus "doesnt need to be 4x longer or more, but it really probably should have the most checks,
@@ -287,7 +287,13 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
   const check = async (n, answer) => {
     say(`\n\n---\n**Checking my own work${n > 1 ? ' (again)' : ''}:**\n\n`);
     reviews++;
-    const text = await review(reviewTask(turnText, user, { answer, ledger: ledger(), better: level === 'max' }));
+    const raw = await review(reviewTask(turnText, user, { answer, ledger: ledger(), better: level === 'max' && !wf?.grounded }) + (wf?.grounded ? `\n\n${GROUNDED}` : ''));
+    let text = raw;
+    if (wf?.grounded) { // only the points whose quotes hold up against the tool results and the answer
+      const kept = groundedPoints(raw, { evidence: turnCalls(msgs, start).map((c) => c.result).join('\n'), answer: [...msgs.slice(start)].reverse().find(shown)?.content || '' });
+      text = kept.length ? kept.map((p) => `Improve it: ${p}`).join('\n') : 'Looks right.';
+      rounds.push({ kind: 'grounded', said: (raw.match(/improve it:/gi) || []).length, kept: kept.length });
+    }
     keep(`My own review: ${text}`, 'check');
     const v = soloVerdict(text);
     rounds.push({ kind: 'check', n, verdict: v });
@@ -296,8 +302,10 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
   const improve = async (text, last) => {
     say('\n\n---\n**Improving it:**\n\n');
     const from = msgs.length;
-    await go(improveNote(text, last, ledger()), { phase: 'do' });
+    const before = lastSaid(start);
+    await go(improveNote(text, last, ledger()) + (wf?.keep ? KEEP : ''), { phase: 'do' });
     rounds.push({ kind: 'improve', unhappy: notHappy(lastSaid(from)) });
+    if (wf?.keep && before && lostTooMuch(before, lastSaid(from), text)) { keep(before, undefined); say(`\n\n---\n\n${before}`); rounds.push({ kind: 'kept' }); }
   };
   // The shown reply must hold the result: one more go if it doesn't, then the last full version (or the job reports).
   const finish = async (from) => {
@@ -508,7 +516,9 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
         await run(ANSWER_NOTE + did(), { phase: 'answer', noTools: true });
         if (!stopped() && weakAnswer(lastSaid(answerFrom))) await run(ANSWER_AGAIN + did(), { phase: 'answer', noTools: true });
       }
-      for (let n = 1; n <= SOLO_ROUNDS && !stopped() && (!wf || wf.review); n++) {
+      const gated = Boolean(wf?.gate) && !changedWork(turnCalls(msgs, start));
+      if (gated) rounds.push({ kind: 'gated' });
+      for (let n = 1; n <= SOLO_ROUNDS && !stopped() && (!wf || wf.review) && !gated; n++) {
         // The first review always runs; a second one only after the first found something and it was improved, and
         // only while there's time for it.
         if (n > 1 && left() < REVIEW_STEPS + 2) break;

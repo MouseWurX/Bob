@@ -12,7 +12,7 @@ const check = (name, ok) => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' :
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 // ---- the setting ----
-check('nine parts, the owner\'s team among them', WORKFLOW_PARTS.length === 9 && WORKFLOW_PARTS.includes('team'));
+check('twelve parts, the owner\'s team and the 2 Dec three among them', WORKFLOW_PARTS.length === 12 && ['team', 'grounded', 'keep', 'gate'].every((p) => WORKFLOW_PARTS.includes(p)));
 check('off unless switched on: no workflow without on: true', cleanWorkflow(null) === null && cleanWorkflow({ plan: true }) === null && cleanWorkflow({ on: true, plan: true, bogus: true })?.plan === true && !('bogus' in cleanWorkflow({ on: true, bogus: true })));
 check('only at Maximus, only with Effort on one brain', workflowFor({ soloEffort: true, workflow: { on: true } }, 'max') && !workflowFor({ soloEffort: true, workflow: { on: true } }, 'high') && !workflowFor({ workflow: { on: true } }, 'max') && !workflowFor({ soloEffort: true }, 'max'));
 {
@@ -164,6 +164,24 @@ check('the brief shows the board only with the team on', /notes board/.test(suba
   const short = hatParts.handoff.call(me, { msgs, turnText: 'who is waiting on me?' }, 131072);
   const full = hatParts.handoff.call(me, { msgs, turnText: 'who is waiting on me?' }, 131072, { fullTools: true });
   check('Bob\'s own review sees this turn\'s tool results whole; other helpers keep the short form', full.includes('Person15') && !short.includes('Person15') && /\.\.\.\(cut\)/.test(short));
+}
+
+{
+  // 2 Dec: grounded, keep and gate (feedback from tool results, not opinion; edit, don't rewrite; review only changed work)
+  const { groundedPoints, changedWork, lostTooMuch } = await import('../src/workflow.js');
+  const evidence = '1. Priya Lunnet: Coffee sometime next month?\n2. Sam Ashvale: budget sheet due Friday\n3. Wren Tamsworth: lamp parts';
+  const answer = '1. Priya Lunnet, coffee\n2. Sam Ashvale, budget sheet due Friday\n3. Wren Tamsworth, lamp parts';
+  const review = 'Looks wrong.\nImprove it: Items 2-3 are hallucinations, «Sam Ashvale» is not in the tool result.\nImprove it: the answer leaves out «lamp parts» detail.\nImprove it: make it friendlier.\nImprove it: the date «12 March» is wrong.';
+  const kept = groundedPoints(review, { evidence, answer });
+  check('grounded: a "made up" claim is dropped when the tool result shows the words', !kept.some((k) => /hallucinat/.test(k)));
+  check('grounded: a point with no quote, or a quote that is nowhere, is dropped; a quoted real point stays', kept.length === 1 && /lamp parts/.test(kept[0]));
+  check('grounded: a made-up claim stands when the quoted answer words are in no tool result', groundedPoints('Improve it: «Omar Velloran» is made up, no tool result has it.', { evidence, answer: answer + '\n4. Omar Velloran' }).length === 1);
+  check('gate: reads and lookups are not changes; a write, a run or a mail action is', !changedWork([{ name: 'read_email', result: 'x' }, { name: 'list_folder', result: 'x' }, { name: 'web_search', result: 'x' }]) && changedWork([{ name: 'edit_file', result: 'ok' }]) && changedWork([{ name: 'manage_email', result: 'drafted' }]) && !changedWork([{ name: 'write_file', result: 'Error: denied' }]));
+  check('keep: an improve round that loses over 40% with no ask to cut keeps the old answer', lostTooMuch('x'.repeat(1000), 'x'.repeat(300), 'Improve it: name the date') && !lostTooMuch('x'.repeat(1000), 'x'.repeat(300), 'Improve it: cut the extra rows'));
+  const g = await fake({ review: true, gate: true });
+  check('gate: a job that changed nothing gets no review', !g.calls.some((c) => c.review) && g.res.rounds.some((r) => r.kind === 'gated'));
+  const r = await fake({ review: true, grounded: true });
+  check('grounded: the review is asked for quoted faults only', r.calls.some((c) => c.review && /«»/.test(c.review)));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

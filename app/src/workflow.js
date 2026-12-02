@@ -13,12 +13,19 @@
 //   retry      F. up to two more fix rounds while the checks still find faults
 //   narrow     G. each step loads only the tool groups its own words call for (use_tools can still add more)
 //   escalate   H. faults still open after that: one more fix round on a bigger brain (escalateTo)
+//   grounded   J. (2 Dec, from how agents work best: feedback from tool results, not opinion) the review lists only
+//                 faults, each quoting the tool result or the answer in «»; Bob keeps a point only if its quote is really
+//                 there, and drops a "made up" claim when the quoted words are in a tool result. No point left = looks right.
+//   keep       K. an improve round changes only what the points name and keeps the rest word for word; if the new
+//                 answer loses over 40% of the old one and no point asked to cut, the old one stays.
+//   gate       L. the review runs only when the turn changed something (a file, a run, a mail, a sent or made thing);
+//                 a read-and-report job ends as Medius does (the Dec 1 runs: reviews cost inbox jobs, helped repo jobs).
 //   team       I. (the owner, 30 Nov) with subagents: they work as a team, one at a time on the one brain. Each reads a short
 //                 notes board and may leave up to 2 notes; after the circle, one more round does the work the notes
 //                 asked for ("Needs:", at most 3 jobs). Then the main chat writes the answer and a fresh review checks it.
 import { weakAnswer, doneNote, WORDS_ONLY } from './solo-effort.js';
 
-export const WORKFLOW_PARTS = ['plan', 'review', 'checks', 'bestOf', 'subagents', 'retry', 'narrow', 'escalate', 'team'];
+export const WORKFLOW_PARTS = ['plan', 'review', 'checks', 'bestOf', 'subagents', 'retry', 'narrow', 'escalate', 'team', 'grounded', 'keep', 'gate'];
 export const FIX_ROUNDS = 2; // retry: fix rounds after the first one
 export const DRAFTS = 3; // bestOf
 
@@ -101,6 +108,28 @@ export function endChecks({ calls = [], answer = '', canRun = false } = {}) {
   if (last && failedResult(last.result) && !/\b(?:fail|error|couldn't|could not|didn't work|did not work|blocked|refused|not found|can't|cannot)/i.test(said)) faults.push(`Your last tool call (${last.name}) failed, and the answer doesn't say so. Fix it, or say plainly what didn't work.`);
   return faults;
 }
+
+// gate: did this turn change anything? Read-only calls (read, list, search, look up) don't count.
+const CHANGES = /(?:^|_)(?:write|edit|run|manage|send|make|save|create|delete|remove|move|rename|install|draft|reply|trash|archive|label|unsubscribe|set|add|update|apply|commit|push)(?:_|$)/i;
+export const changedWork = (calls = []) => calls.some((c) => CHANGES.test(String(c.name || '')) && !failedResult(c.result));
+
+// grounded: the review's points that hold up against what the tools returned and what the answer says.
+const norm = (t) => String(t || '').toLowerCase().replace(/[*_`|#>]+/g, ' ').replace(/\s+/g, ' ').trim();
+const MADE_UP = /\b(?:made up|invent|hallucinat|fabricat|unbacked|not (?:in|backed by|shown in|found in|supported by) (?:the |any )?(?:tool|result|data))/i;
+export function groundedPoints(review, { evidence = '', answer = '' } = {}) {
+  const ev = norm(evidence), ans = norm(answer);
+  const lines = String(review || '').split(/\n|(?=improve it:)/i).map((l) => l.replace(/^\W*(?:looks (?:right|wrong)\.?\s*)?(?:improve it:)?\s*/i, '').trim()).filter((l) => l.length > 8);
+  return lines.filter((l) => {
+    const quotes = [...l.matchAll(/«([^»]{4,300})»/g)].map((m) => norm(m[1])).filter((q) => q.length >= 4);
+    if (!quotes.length) return false; // no evidence quoted: an opinion, not a fault
+    if (!quotes.every((q) => ev.includes(q) || ans.includes(q))) return false; // a quote that isn't there
+    if (MADE_UP.test(l)) return quotes.some((q) => ans.includes(q) && !ev.includes(q)); // "made up", but the tools show it: refuted
+    return true;
+  });
+}
+export const GROUNDED = `List only real faults, not ways it could be nicer. Each fault on its own line starting with exactly "Improve it:", and each must quote the exact words it is about in «», copied from a tool result or from your answer: «the wrong words in the answer» and «what the tool result really says», or «the tool result line the answer leaves out». A point with no quote is dropped. Saying something is made up needs a quote from the answer that no tool result holds; check the whole tool result first. Start with exactly "Looks right." if there is no real fault.`;
+export const KEEP = ' Change only what those points name. Keep every other part of your last answer as it was, word for word: the same items, numbers and order. Don\'t shorten it, apologise or mention the review.';
+export const lostTooMuch = (before, after, points) => String(after || '').length < 0.6 * String(before || '').length && !/\b(?:cut|remove|delete|drop|shorter|shorten)\b/i.test(String(points || ''));
 
 export const fixNote = (faults, ledger = '') => `A check of your work found:\n${faults.map((f) => `- ${f}`).join('\n')}\n\nFix these now, with your tools where they help, and check that the fix worked. Then write the whole final answer for the user, fresh: it is the only reply they see, so never mention the check, the steps or "above". If one can't be fixed, say so plainly in the answer.${doneNote(ledger)}`;
 // bestOf: three drafts, each its own way, so they differ.
