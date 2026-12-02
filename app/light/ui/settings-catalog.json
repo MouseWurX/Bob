@@ -4662,6 +4662,14 @@
     {
       "key": "scutMbpsChosen",
       "why": "Marks share.scutMbps as picked by hand."
+    },
+    {
+      "key": "lightWindow",
+      "why": "Bob Light window switch in Bob; Lightsmith is that window, so it has no setting."
+    },
+    {
+      "key": "quickView",
+      "why": "Bob Light quick view switch in Bob; Lightsmith draws every screen natively, so it has no setting."
     }
   ]
 }

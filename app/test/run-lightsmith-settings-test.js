@@ -127,7 +127,9 @@ const gone = [];
 for (const [f, map] of Object.entries(SINGLE)) for (const [attr, key] of Object.entries(map)) { if ((pageSrc[f] || '').includes(attr)) add(key, f); else gone.push(`${f} ${attr}`); }
 check('every one-off switch this test knows is still on the page', !gone.length, gone.join(', '));
 const keys = new Set(list.map((s) => s.key));
-const missing = [...pageSwitches.keys()].filter((k) => !keys.has(k));
+// A switch that only Bob has (its Bob Light window switches) sits in the internal list, with why.
+const internalKeys = new Set((doc?.internal || []).map((x) => x.key));
+const missing = [...pageSwitches.keys()].filter((k) => !keys.has(k) && !internalKeys.has(k));
 check(`every switch on Bob's Settings page is in the catalog (${pageSwitches.size} switches)`, !missing.length, missing.map((k) => `${k} (${pageSwitches.get(k)})`).join(', '));
 check('the page has at least 94 switches', pageSwitches.size >= 94, String(pageSwitches.size));
 

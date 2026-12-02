@@ -87,6 +87,26 @@ to accept Bob's port in Host (`localHosts` in `src/server.js` is built from its 
 "bad host") and to keep its other doors (Tailscale, home network, `::1`) on Bob's port; and bob-core needs a way to
 end with Bob Light (closing its stdin, like `bob-quick --owned`). Bob.exe (Electron) would follow the same way.
 
+## Lightsmith screens (Dec 2 2026, not shipped yet)
+
+`ui/` (lightsmith-ui) is Lightsmith's design system and its first screens, built from the Lightsmith UI spec:
+
+- **Tokens** (`src/tokens.rs`): type scale 12, 13, 14, 16, 20, 32; ten colour roles in a dark and a light theme; spacing
+  4 to 48; radius 6 for controls and 10 for panels. Tests hold text at 7:1 contrast and muted text at 4.5:1 on every
+  surface, and deepen any lamp accent until its button text reads at 4.5:1.
+- **Line icons** (`line-icons.js`, from the design work, plus chevrons and a tick): drawn once per size with resvg on
+  the CPU and tinted. No emoji anywhere; status is a coloured dot plus a word.
+- **Components** (`src/widgets.rs`): button (primary, secondary, ghost, danger), switch, status badge, setting row,
+  connector row, search field, divider and the setup card.
+- **Settings window** (`src/screens.rs`): 12 sections plus Advanced in one list with search, each section's expert
+  switches folded under its own Advanced group, and Reset to defaults per section. It reads `settings-catalog.json`:
+  every setting in today's Bob (391 entries) with its stored key kept, so existing installs keep their values.
+- **First-run setup**: 8 cards, one decision each, with a review card that names the total download.
+- Fonts: Inter (SIL OFL 1.1, `ui/fonts/OFL.txt`).
+
+`cargo test` checks the tokens, every icon, search, reset and the setup steps. Pictures with no window:
+`cargo run --release --features shot --bin lightsmith-shot -- OUT_DIR [--light] [--scale 2]`.
+
 ## How it fits together
 
 ```

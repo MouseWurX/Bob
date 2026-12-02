@@ -29,4 +29,5 @@ app/light/quick/target/
 app/light/talk/target/
 app/light/term/target/
 app/light/core/target/
+app/light/ui/target/
 .claude/worktrees/
