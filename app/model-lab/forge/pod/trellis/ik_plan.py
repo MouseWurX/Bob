@@ -16,7 +16,8 @@ Writes llama-quantize --tensor-type-file lines (^name$=type). Unproven in our la
 import argparse, json, math, sys
 
 BYTES_256 = {"iq1_s": 50, "iq1_m": 56, "iq2_xxs": 66, "iq2_xs": 74, "iq2_s": 82, "q2_k": 84, "iq3_xxs": 98,
-             "iq3_s": 110, "q3_k": 110, "iq4_xs": 136, "q4_k": 144}
+             "iq3_s": 110, "q3_k": 110, "iq4_xs": 136, "q4_k": 144, "q4_0": 144,
+             "q5_k": 176, "q6_k": 210, "q8_0": 272}
 
 
 def ladders(paths):

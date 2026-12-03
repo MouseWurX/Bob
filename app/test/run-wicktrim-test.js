@@ -206,5 +206,24 @@ print(by <= budget, ty["blk.9.ffn_up.weight"], sum(v == "iq3_xxs" for v in ty.va
   check('the I-vs-K plan fits its byte budget and gives the most sensitive tensor the high-bit I-quant', r.stdout.trim() === 'True iq3_xxs True', r.stdout + r.stderr);
 }
 
+// 3 Dec: split_plan.py picks busy and rare experts from routing counts and gives each part its type inside one budget
+// (the busy part a K-quant or, when sensitive, a higher I-quant; the rare part a 1-2 bit I-quant), on made-up counts
+{
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); import split_plan as s
+counts = {0: [100, 80, 5, 5, 4, 3, 2, 1], 1: [10] * 8}
+shapes = {f"blk.{i}.ffn_{p}_exps": 256 * 64 for i in (0, 1) for p in ("gate", "up", "down")}
+b, got = s.busy_for(counts[0], 0.8)
+print(b == [0, 1], round(got, 2), s.busy_for(counts[1], 0.95)[0] == list(range(7)))
+budget = sum(s.ik_plan.nbytes(w * 11, "iq2_xxs") for w in shapes.values())
+d, by, busy, ty, sh = s.plan_split(counts, shapes, {}, budget)
+print(by <= budget, all(n + "_rare" in ty for n in shapes), set(busy) == {0, 1}, len(busy[0]) < len(busy[1]))
+L = {n: {"n": 1, "d": {1: 8.0, 2: 2.0 * (10 if n == "blk.0.ffn_down_exps" else 1), 3: 0.5, 4: 0.1}} for n in shapes}
+d, by, busy, ty, sh = s.plan_split(counts, shapes, L, budget * 2)
+print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`, dir);
+  check('split_plan: busy = the fewest experts that take the cover, the plan fits its budget, both parts get types, the most sensitive busy tensor the high I-quant, no plan below the floor',
+    r.stdout.trim() === 'True 0.9 True\nTrue True True True\niq3_xxs True', r.stdout + r.stderr);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
