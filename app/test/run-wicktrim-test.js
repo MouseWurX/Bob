@@ -194,5 +194,17 @@ print([bad({"job": "mail-3", "messages": m}), bad({"job": "mail-h-3", "messages"
     r.stdout.trim() === "[None, 'held-out', 'failed', 'failed', 'held-out', 'no answer']" && kit.includes('heal_lessons.py') && !kit.includes('calib-heal.txt') && kit.includes('HEAL_NEUTRAL_SHARE'), r.stdout + r.stderr);
 }
 
+// 3 Dec (the owner's format rule: sensitive parts I-quant at higher bits, the rest K-quant for speed, the least used
+// down to 1-bit): ik_plan.py splits tensors into tiers by drift inside one byte budget, on made-up ladders
+{
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); import ik_plan as k
+L = {f"blk.{i}.ffn_up.weight": {"n": 256 * 1024, "d": {1: 8.0 * (i + 1), 2: 2.0 * (i + 1), 3: 0.5 * (i + 1), 4: 0.12 * (i + 1)}} for i in range(10)}
+budget = sum(k.nbytes(t["n"], "iq2_xxs") for t in L.values())
+d, by, ty, sh = k.plan(L, budget, "iq3_xxs", "q2_k", "iq2_xxs", "iq1_m", min_top=0.1)
+print(by <= budget, ty["blk.9.ffn_up.weight"], sum(v == "iq3_xxs" for v in ty.values()) >= 1)`, dir);
+  check('the I-vs-K plan fits its byte budget and gives the most sensitive tensor the high-bit I-quant', r.stdout.trim() === 'True iq3_xxs True', r.stdout + r.stderr);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
