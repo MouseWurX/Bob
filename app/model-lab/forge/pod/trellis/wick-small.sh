@@ -29,7 +29,18 @@ set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/wick-results}; W=${W:-/workspace/wick}; KEEP=${KEEP:-/workspace/keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-tvall43/Qwen3.5-4B-heretic}  # 2 Dec, the owner: "Wicktrim the heretic" (the catalog's Qwen3.5 4B Heretic, our A/B pick)
-SIZES=${SIZES:-"2 1.6"}
+# 3 Dec (the owner: "fill out the test tree for qwen 3.5 4b heretic down to wqh4_xl", 3 cards, ~$15): TREE=1 makes every
+# WQH size (WQH<level>_<size>, each spending the coded bytes of the stock type named below) as STOCK, WICK and HEAL-WICK
+# (= the WQH file), measured on drift, perplexity and speed only (no job rounds: one round of 7 files took 18 h on the
+# 2 Dec run). No NariQ rows, so only the masked Hessians are made. Ladders 1-6 bits (Q5-sized files need 5 and 6).
+# Sizes run in the order given (most wanted first) with a cost check after each, so a cap stops between sizes, never mid-size.
+TREE=${TREE:-0}
+if [ "$TREE" = 1 ]; then SIZES=${SIZES:-"WQH2_XXS WQH3_M WQH4_M WQH2_M WQH3_S WQH4_S WQH2_S WQH3_L WQH4_L WQH2_XS WQH2_L WQH3_XL WQH4_XL"}
+  # 3 Dec, the owner: "Q8, Q4, Q3, Q2, as well as IQ8 IQ4, IQ3, IQ2, in their size ranges": the other stock types too,
+  # drift and speed only (llama.cpp has no IQ8; Q8_0 and Q6_K are the 8- and 6-bit stock files)
+  EXTRA_STOCK=${EXTRA_STOCK:-"Q8_0 Q6_K Q4_K_S Q4_0 IQ4_NL Q3_K_M Q3_K_S IQ3_XS Q2_K_S IQ1_M IQ1_S"}
+  LADDER=${LADDER:-"1 2 3 4 5 6"}; NARIQ=${NARIQ:-0}; ROUNDS=${ROUNDS:-0}; CAP_USD=${CAP_USD:-15}; RATE_USD_H=${RATE_USD_H:-2.70}
+else SIZES=${SIZES:-"2 1.6"}; LADDER=${LADDER:-"1 2 3 4"}; NARIQ=${NARIQ:-1}; fi
 if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|3"}; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; ROUNDS=${ROUNDS:-1}; SETS=${SETS:-"repo"}
 else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; ROUNDS=${ROUNDS:-3}; SETS=${SETS:-"mail office repo web"}; fi
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
@@ -46,8 +57,11 @@ UPSTREAM_SHA=${UPSTREAM_SHA:-8e23278c7c36f4429fb237467d50e2935a91e655}  # llama.
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 # the files each size makes, in the order the jobs run them
-stock_type() { case $1 in 2) echo IQ2_XXS;; 1.6) echo IQ1_M;; *) echo "SIZES: $1 is not 2 or 1.6" >&2; return 1;; esac; }
-rows_for() { local s=$1; echo "STOCK-$(stock_type "$s") NARIQ-$s WICK-$s HEAL-WICK-$s"; }
+stock_type() { case $1 in 2|WQH2_XXS) echo IQ2_XXS;; 1.6) echo IQ1_M;; WQH2_XS) echo IQ2_XS;; WQH2_S) echo IQ2_S;; WQH2_M) echo IQ2_M;;
+  WQH2_L) echo Q2_K;; WQH3_S) echo IQ3_XXS;; WQH3_M) echo IQ3_S;; WQH3_L) echo IQ3_M;; WQH3_XL) echo Q3_K_L;;
+  WQH4_S) echo IQ4_XS;; WQH4_M) echo Q4_K_M;; WQH4_L) echo Q5_K_S;; WQH4_XL) echo Q5_K_M;;
+  *) echo "SIZES: $1 is not 2, 1.6 or a WQH size" >&2; return 1;; esac; }
+rows_for() { local s=$1; echo "STOCK-$(stock_type "$s")$([ "$NARIQ" = 1 ] && echo " NARIQ-$s") WICK-$s HEAL-WICK-$s"; }
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then  # kit-common practice: print what will run, refuse what doesn't match the intent
   I=$HERE/wick-intent.txt; bad=()
@@ -55,14 +69,15 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then  # kit-common practice: print what will run, 
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
   echo "brain: $HF_MODEL (commit recorded at download)   canary: $CANARY   cap: \$$CAP_USD"
   echo "sizes: $SIZES   rounds: $ROUNDS   held-out sets: $SETS   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
-  for s in $SIZES; do echo "  size $s: $(rows_for "$s")"; done; echo "  FRAME (ceiling): one round"
+  for s in $SIZES; do stock_type "$s" > /dev/null || bad+=("size $s"); echo "  size $s: $(rows_for "$s")"; done; echo "  ladders: $LADDER bits   tree: $TREE"; echo "  FRAME (ceiling): one round"
   echo "tuning sets for calibration and heal: $DEV_SETS (DEV_N $DEV_N); held-out sets only score"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
-  [ "$CANARY" = 1 ] || [ "$ROUNDS" -ge "$(want min_rounds)" ] || bad+=("$ROUNDS rounds, the kit says at least $(want min_rounds)")
-  [ "$CANARY" = 1 ] || [ "$SETS" = "$(want sets)" ] || bad+=("held-out sets are '$SETS', the kit says '$(want sets)'")
+  [ "$CANARY" = 1 ] || [ "$TREE" = 1 ] || [ "$ROUNDS" -ge "$(want min_rounds)" ] || bad+=("$ROUNDS rounds, the kit says at least $(want min_rounds)")
+  [ "$CANARY" = 1 ] || [ "$TREE" = 1 ] || [ "$SETS" = "$(want sets)" ] || bad+=("held-out sets are '$SETS', the kit says '$(want sets)'")
   for d in $DEV_SETS; do case $d in mail|office|repo) ;; *) bad+=("tuning set $d is not mail, office or repo");; esac; done
-  python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
+  python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || { [ "$TREE" = 1 ] && echo tree_cap_usd; } || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
   [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit")
+  [ "$TREE" != 1 ] || [ "$CANARY" = 1 ] || [ -n "${HEAL_LESSONS:-}" ] || bad+=("TREE=1 needs HEAL_LESSONS (checked lessons): without them no WQH (healed) file is made")
   [ ${#bad[@]} = 0 ] || { echo "PRELAUNCH REFUSED:"; printf '  %s\n' "${bad[@]}"; exit 1; }
   echo "PRELAUNCH OK"; exit 0
 fi
@@ -104,7 +119,7 @@ HAVE=$(du -sBG "$W" "$KEEP" "$OUT" 2>/dev/null | awk '{s += $1} END {print s + 0
 # 2 Dec (full run 2 filled its 100 GB volume while saving Hessians): the two Hessian sets of every layer are ~38 GB each
 # (float32 H_in and H_out, ~1.2 GB a layer for the 4B), on top of ~30 GB of brain, frame, files and build, so the full run
 # needs 160 GB; the canary (2 layers) still needs 60
-NEED=$([ "$CANARY" = 1 ] && echo 60 || echo 160)
+NEED=$([ "$CANARY" = 1 ] && echo 60 || { [ "$TREE" = 1 ] && echo 300; } || echo 160)  # tree: 13 sizes x 3 files + 6 ladders
 [ $((FREE + HAVE)) -ge "$NEED" ] || fail "under $NEED GB free disk ($FREE GB free + $HAVE GB this test already has; use a bigger volume)"
 
 step "Bob tools ($BOB_SHA) + engine patches ($ENGINE_SHA) + llama.cpp converter ($UPSTREAM_SHA)"
@@ -121,8 +136,8 @@ if [ "$(git -C "$U" rev-parse HEAD 2>/dev/null)" != "$UPSTREAM_SHA" ]; then
 fi
 P=$W/bob/app/model-lab/forge/pod; TP=$P/trellis
 
-step "trellis kernel self-test, 1-4 bits (CUDA vs torch)"
-python3 "$TP/trl_selftest.py" --bits 1,2,3,4 --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
+step "trellis kernel self-test, ${LADDER// /,} bits (CUDA vs torch)"
+python3 "$TP/trl_selftest.py" --bits "${LADDER// /,}" --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
 export TRL_TUNE="$OUT/tune.json"
 
 step "Lamplight build (llama.cpp $TAG + every patch, CUDA $ARCH)"
@@ -228,8 +243,9 @@ mkdir -p "$H" "$HM"; for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done  # written 
 HESS_GROUP=${HESS_GROUP:-4}
 LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i in range(int(sys.argv[2])) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL")
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
-say "Hessians in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers, two passes each (plain and masked)"
-for d in "$H" "$HM"; do
+HDIRS=("$H" "$HM"); [ "$NARIQ" = 1 ] || HDIRS=("$HM")  # tree: WickTrim only reads the masked ones
+say "Hessians in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers, ${#HDIRS[@]} pass(es) each"
+for d in "${HDIRS[@]}"; do
   for grp in "${HGROUPS[@]}"; do mk="$d/.done-$(echo "$grp" | tr '|' '-')"; [ -f "$mk" ] && continue
     SP=(); [ "$d" = "$HM" ] && SP=(--spans "$OUT/calib.spans.json")
     log="$OUT/$(basename "$d").log"
@@ -245,6 +261,7 @@ for d in "$H" "$HM"; do
   done
 done
 for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done
+[ "$NARIQ" = 1 ] || H=$HM
 say "WickTrim mask: $(grep -h 'spans:' "$OUT/hess-masked.log" | tail -1); $(python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('calls masked', r.get('mask_calls_masked'), ', kept whole', r.get('mask_calls_kept_whole'))" "$OUT/calib.json")"
 
 run() {  # run <codes dir> <bits> <mode> [args]: one trl_run over every card
@@ -256,7 +273,18 @@ run() {  # run <codes dir> <bits> <mode> [args]: one trl_run over every card
   echo "$k $m $* ${HH:-$H}" > "$C/.args"; cp "$C/report.tsv" "$OUT/report-$(basename "$C").tsv"
   say "$(basename "$C"): $(awk -F'\t' '{n++; d+=$6; b+=$9} END{printf "%d tensors, drift estimate %.4g, %.3f GB", n, d, b/1e9}' "$C/report.tsv")"
 }
-for k in 1 2 3 4; do step "trellis $k bits, LDLQ (drift measured on both Hessians)"; run "$W/codes-ldlq-$k" $k ldlq --hess2 "$HM" --out2 "$W/mask-ldlq-$k"; done
+MASKDIRS=(); for k in $LADDER; do
+  if [ "$NARIQ" = 1 ]; then step "trellis $k bits, LDLQ (drift measured on both Hessians)"; run "$W/codes-ldlq-$k" $k ldlq --hess2 "$HM" --out2 "$W/mask-ldlq-$k"; MASKDIRS+=("$W/mask-ldlq-$k")
+  else step "trellis $k bits, LDLQ (masked Hessians)"; run "$W/codes-ldlq-$k" $k ldlq; MASKDIRS+=("$W/codes-ldlq-$k"); fi
+done
+PLAINDIRS=(); for k in $LADDER; do PLAINDIRS+=("$W/codes-ldlq-$k"); done
+# tree: each row's bits per weight = its coded bytes x 8 / the coded weights (the graph's x; the word table and head,
+# kept at the stock file's types, are left out, as the owner asked on 3 Dec)
+CODED_N=$(python3 - "$REF" "$MATCH" <<'PY'
+import re, sys, gguf
+r = gguf.GGUFReader(sys.argv[1]); m = re.compile(sys.argv[2]); print(sum(int(t.n_elements) for t in r.tensors if m.match(t.name)))
+PY
+) || fail "coded weight count"
 
 # the stock files first: their coded bytes set every size's budget
 step "stock yardsticks: llama-quantize with an imatrix from the same calibration text"
@@ -281,6 +309,7 @@ if bad: sys.exit(f"coded tensors the imatrix doesn't cover: {bad[:5]}")
 print(f"{len(names)} uncovered tensor(s) outside the coded set stay at q8_0")
 PY
 say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
+SIZES_DONE=""
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   BUDGET[$s]=$(coded_bytes "$F"); say "size $s: STOCK-$T coded linears ${BUDGET[$s]} bytes (the budget every file of this size spends)"
@@ -288,14 +317,16 @@ done
 
 NC=()
 for s in $SIZES; do
-  b=${BUDGET[$s]}
+  b=${BUDGET[$s]}; ST0=$(date +%s)
+  if [ "$NARIQ" = 1 ]; then
   step "size $s: NariQ YAQA by part (plain drift) in $b bytes"
-  python3 "$TP/trl_parts.py" --codes "$W"/codes-ldlq-{1,2,3,4} --budget-bytes "$b" --out "$OUT/plan-nariq-$s.tsv" --report "$OUT/parts-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "parts $s"
+  python3 "$TP/trl_parts.py" --codes "${PLAINDIRS[@]}" --budget-bytes "$b" --out "$OUT/plan-nariq-$s.tsv" --report "$OUT/parts-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "parts $s"
   run "$W/codes-nariq-$s" 2 yaqa --plan "$OUT/plan-nariq-$s.tsv"
+  NC+=("NARIQ-$s=codes-nariq-$s"); fi
   step "size $s: WickTrim (masked drift) in $b bytes"
-  python3 "$TP/wick_plan.py" --codes "$W"/mask-ldlq-{1,2,3,4} --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
+  python3 "$TP/wick_plan.py" --codes "${MASKDIRS[@]}" --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
   HH=$HM run "$W/codes-wick-$s" 2 yaqa --plan "$OUT/plan-wick-$s.tsv"
-  NC+=("NARIQ-$s=codes-nariq-$s" "WICK-$s=codes-wick-$s")
+  NC+=("WICK-$s=codes-wick-$s")
   if [ "$HEAL" = 1 ]; then
     step "size $s: heal WICK-$s's side vectors on checked lessons (same size, same speed)"
     HC=$W/codes-heal-wick-$s
@@ -308,10 +339,25 @@ for s in $SIZES; do
     cp "$HC/heal-report.json" "$OUT/heal-report-$s.json"; say "$(grep '^heal_trl: \(healed\|NOT\)' "$OUT/heal-$s.log" 2>/dev/null | tail -1)"
     NC+=("HEAL-WICK-$s=codes-heal-wick-$s")
   fi
+  SIZES_DONE="$SIZES_DONE $s"
+  # tree: stop between sizes when the next one (at this one's time) plus the measuring at the end won't fit the cap
+  if [ "$TREE" = 1 ]; then now=$(date +%s); n_left=$(( $(echo $SIZES | wc -w) - $(echo $SIZES_DONE | wc -w) ))
+    est=$(python3 -c "import sys; e, st, rate = map(float, sys.argv[1:4]); print(f'{(e + st + 1800 + 120 * 3 * len(sys.argv[4].split())) / 3600 * rate:.2f}')" "$((now - T0))" "$((now - ST0))" "$RATE_USD_H" "$SIZES_DONE x")
+    say "cost check after $s: size took $(( (now - ST0) / 60 )) min; about \$$est with one more size and the measuring (cap \$$CAP_USD)"
+    if [ "$n_left" -gt 0 ] && python3 -c "import sys; sys.exit(float(sys.argv[1]) <= float(sys.argv[2]))" "$est" "$CAP_USD"; then
+      say "STOPPED EARLY: $n_left size(s) left out to stay under the \$$CAP_USD cap (done:$SIZES_DONE)"; break
+    fi
+  fi
 done
+SIZES=${SIZES_DONE# }
 
 ROWS=()
 for s in $SIZES; do ROWS+=("STOCK-$(stock_type "$s")=$KEEP/STOCK-$(stock_type "$s").gguf"); done
+for T in ${EXTRA_STOCK:-}; do [[ " ${ROWS[*]} " == *" STOCK-$T="* ]] && continue; F=$KEEP/STOCK-$T.gguf
+  # llama.cpp's own choices for the word table and head here (the owner: "normal Q quantization"), unlike the WQH sizes'
+  # stock files, which share the frame's so only the coded linears differ
+  [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || { say "stock $T: llama-quantize failed (left out)"; continue; }
+  ROWS+=("STOCK-$T=$F"); done
 # 1 Dec (canary 4: WICK-2 5.3 GB vs NARIQ-2 4.4 GB on disk at the same coded bytes, and every row Q8 outside the coded set
 # while the stock file is IQ2 there): each row is written into its own size's stock file, so everything outside the coded
 # linears is the stock file's own bytes and only the coded linears differ
@@ -352,6 +398,25 @@ for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   say "$N: The capital of France is$("$B/llama-completion" -m "$F" -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)"
 done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
+# tree: one row per file for the shared quant graph (quant-graph/points.tsv: model, family, name, bpw, ppl_loss_pct, mean_kld)
+python3 - "$OUT" "$HF_MODEL" "$CODED_N" "$REF" "$MATCH" "${ROWS[@]}" > "$OUT/points-add.tsv" <<'PY' && say "graph rows: $OUT/points-add.tsv" || say "graph rows failed"
+import csv, re, sys, gguf
+out, model, n, ref, match = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+m = re.compile(match.replace(r"\.weight$", r"\.(weight|trellis_s16|trellis_pre|trellis_post)$"))
+kld = {}
+for line in open(f"{out}/kld/kld.tsv"):
+    f = line.rstrip("\n").split("\t")
+    if f and not f[0].startswith("#") and len(f) >= 5: kld[f[0]] = f
+print("model\tfamily\tname\tbpw\tppl_loss_pct\tmean_kld")
+for nf in sys.argv[6:]:
+    name, path = nf.split("=", 1)
+    if name not in kld: continue
+    fam = "q8" if name == "FRAME" else "stock-imatrix" if name.startswith("STOCK") else "wqh" if name.startswith("HEAL") else "wick" if name.startswith("WICK") else "other"
+    bpw = 8.5 if name == "FRAME" else sum(int(t.n_bytes) for t in gguf.GGUFReader(path).tensors if m.match(t.name)) * 8 / n
+    label = name.replace("HEAL-WICK-", "") if fam == "wqh" else name
+    print(f"{model}\t{fam}\t{label}\t{bpw:.3f}\t{(float(kld[name][4]) - 1) * 100:.3f}\t{kld[name][1]}")print(f"{model}\tfull\tBF16\t16\t0\t0")  # the reference itself, the 0 line every method leads up to
+PY
+if [ "$ROUNDS" = 0 ]; then step done; say "WICK DONE (no job rounds asked; files in $KEEP)"; exit 0; fi
 
 step "Bob's held-out jobs: $ROUNDS round(s) of $SETS on every file (FRAME once)"
 [ -f "$W/lab-bob/app/model-lab/calib-ideas.mjs" ] || fail "jobs: the Lab harness is made by the calibration step"
