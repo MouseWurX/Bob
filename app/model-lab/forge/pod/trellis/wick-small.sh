@@ -142,7 +142,7 @@ fi
 P=$W/bob/app/model-lab/forge/pod; TP=$P/trellis
 
 step "trellis kernel self-test, ${LADDER// /,} bits (CUDA vs torch)"
-python3 "$TP/trl_selftest.py" --bits "${LADDER// /,}" --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
+[ "$STOCK_ONLY" = 1 ] || python3 "$TP/trl_selftest.py" --bits "${LADDER// /,}" --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
 export TRL_TUNE="$OUT/tune.json"
 
 step "Lamplight build (llama.cpp $TAG + every patch, CUDA $ARCH)"
