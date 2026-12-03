@@ -21,6 +21,7 @@
   },
   "testSolo": [],
   "testSuites": [
+    "test/run-model-safety-test.js",
     "test/run-install-guides-test.js",
     "test/run-changed-tests-test.js",
     "test/run-step-fit-test.js",

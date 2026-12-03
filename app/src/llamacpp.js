@@ -171,6 +171,7 @@ export function besideThreads(cpus = os.cpus()) {
 // 1.5.52 / 1.5.61: the mid-chat system note fold lives in system-notes.js, so Ollama uses it too.
 import { MID_SYSTEM_REFUSED, foldSystem } from './system-notes.js';
 import { stepFitOn, copyPerPassEnv, stepFitPlan, fitPlanEarly, growCap, ubOf, withStep, stepFitLine } from './step-fit.js'; // Nov 27: a smaller step when the working memory doesn't fit the card
+import { ggufProblem } from './model-safety.js';
 export { MID_SYSTEM_REFUSED, foldSystem };
 
 // 1.5.35 (a function since 1.5.72, so the housekeeper can find the embedding file too): see catalogFile below.
@@ -651,6 +652,11 @@ export class LlamaCpp {
     if (this.role === BESIDE) cpu = true;
     const lc = this.lc;
     const { gguf, mmproj, args: modelArgs } = this.resolve(model);
+    // Security fix (Dec 2026, model-safety.js): a brain from a blocked uploader, or with a chat template that holds links,
+    // download/install commands or a hidden trigger on your words, is never started.
+    { let info = null; try { info = ggufInfo(gguf); } catch {}
+      const why = ggufProblem(info, { allow: this.cfg?.allowRiskyTemplates === true, file: gguf });
+      if (why) throw new Error(`This brain won't be started: ${why}.`); }
     const num = (v, flag) => (Number.isInteger(v) && v > 0 ? [flag, String(v)] : []);
     // Settings, Engine tuning (off unless "I'll set them myself"): this brain's levers set by hand. Flags typed by hand win.
     const handFlags = [...(lc.args || []), ...(modelArgs || lc.modelArgs?.[model] || [])];
