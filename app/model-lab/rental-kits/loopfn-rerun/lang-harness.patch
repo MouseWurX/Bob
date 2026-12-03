@@ -1,0 +1,171 @@
+diff --git a/app/model-lab/repo-jobs.mjs b/app/model-lab/repo-jobs.mjs
+index 5035ca8..231fdf8 100644
+--- a/app/model-lab/repo-jobs.mjs
++++ b/app/model-lab/repo-jobs.mjs
+@@ -369,9 +369,64 @@ export function repoReady(nodeOnPath = 'node') {
+   if (!gitHere()) return 'git is not installed on this computer';
+   if (!nodeBox()) return 'this Node.js cannot box a program in (it needs --permission: Node.js 20 or newer)';
+   if (!nodeBox(nodeOnPath)) return 'the node on the PATH cannot box a program in (it needs --permission: Node.js 20 or newer)';
++  if (LANGS.has('rust') && !/^cargo \d/.test(String(spawnSync('cargo', ['--version'], { encoding: 'utf8', timeout: 60000 }).stdout || ''))) return 'LAB_LANGS has rust, but cargo is not on the PATH';
++  if (LANGS.has('python') && !/^pytest \d/.test(String((r => `${r.stdout || ''}${r.stderr || ''}`)(spawnSync(PYTHON, ['-m', 'pytest', '--version'], { encoding: 'utf8', timeout: 60000 }))).trim())) return `LAB_LANGS has python, but ${PYTHON} has no pytest`;
++  if (LANGS.has('godot') && !/^4\./.test(String(spawnSync(GODOT, ['--headless', '--version'], { encoding: 'utf8', timeout: 60000 }).stdout || '').trim())) return `LAB_LANGS has godot, but ${GODOT} is not a Godot 4`;
+   return '';
+ }
+ 
++// ---- Nov 30 (core mix): Rust, Godot and Python projects. OFF unless LAB_LANGS names them (rust, godot, python). Only the gather pod
++// sets it, on a throwaway rental; never set it on a home PC: a cargo or Godot program is not boxed in the way node is.
++// - cargo: build/run/test/check/fmt/clippy/clean only, always --offline, on the project's own Cargo.toml, which must say
++//   build = false and have no dependencies (so no build script or downloaded crate ever runs)
++// - godot: always --headless on the project folder that holds project.godot; only --script, --check-only, --quit,
++//   --quit-after, --verbose and arguments after --
++// - python: only `python -m pytest ...`, `python -m unittest ...` or a .py file inside the project (no -c, no other -m);
++//   pytest's own -p only as -p no:<plugin>
++export const LANGS = new Set(String(process.env.LAB_LANGS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
++export const GODOT = process.env.LAB_GODOT || 'godot';
++export const PYTHON = process.env.LAB_PYTHON || 'python3';
++const PY_MODS = new Set(['pytest', 'unittest']);
++const CARGO_SUBS = new Set(['build', 'b', 'run', 'r', 'test', 't', 'check', 'c', 'fmt', 'clippy', 'clean']);
++// '' when a Cargo.toml is safe to build here, else why not
++export function cargoTomlWhy(text) {
++  const t = lf(text || '');
++  if (!/^\s*build\s*=\s*false\s*$/m.test(t)) return 'its Cargo.toml must keep build = false (no build script on this test computer)';
++  let sec = '';
++  for (const raw of t.split('\n')) {
++    const l = raw.replace(/#.*$/, '').trim();
++    if (!l) continue;
++    const m = l.match(/^\[\[?\s*([^\]]+?)\s*\]\]?$/);
++    if (m) {
++      sec = m[1].toLowerCase();
++      if (/(^|\.)(dependencies|dev-dependencies|build-dependencies)(\.|$)/.test(sec) && sec.includes('.')) return 'Cargo.toml may not add crates (this test computer has no internet)';
++      if (/^(patch|replace|workspace)\b/.test(sec)) return `Cargo.toml may not have a [${sec}] part here`;
++      continue;
++    }
++    if (/(^|\.)(dependencies|dev-dependencies|build-dependencies)$/.test(sec)) return 'Cargo.toml may not add crates (this test computer has no internet)';
++    if (/^lib$/.test(sec) && /^proc-macro\s*=\s*true/.test(l)) return 'Cargo.toml may not make a proc-macro here';
++    if (/^package$/.test(sec) && /^build\s*=/.test(l) && !/^build\s*=\s*false$/.test(l)) return 'its Cargo.toml must keep build = false (no build script on this test computer)';
++  }
++  return '';
++}
++const up = (root, from, file) => { let d = from; for (let i = 0; i < 12; i++) { if (fs.existsSync(path.join(d, file))) return d; if (real(d) === real(root)) return ''; const n = path.dirname(d); if (n === d) return ''; d = n; } return ''; };
++const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/KEY|TOKEN|SECRET|PASSWORD|NODE_OPTIONS|^LAB_/i.test(k)));
++function runProg(file, args, cwd, timeoutMs) {
++  const r = spawnSync(file, args, { cwd, env: { ...childEnv(), CARGO_TERM_COLOR: 'never', CARGO_NET_OFFLINE: 'true', PYTHONDONTWRITEBYTECODE: '1', PIP_NO_INDEX: '1' }, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, killSignal: 'SIGKILL' });
++  return { code: r.status, out: lf(`${r.stdout || ''}${r.stderr || ''}`), ...(r.error ? { error: String(r.error.message || r.error) } : {}) };
++}
++// A job's check command: node (boxed, as before), or with LAB_LANGS a cargo or godot command run on the copy.
++function runCheck(args, to) {
++  if (args[0] === 'cargo' && LANGS.has('rust')) {
++    let toml = ''; try { toml = fs.readFileSync(path.join(to, 'Cargo.toml'), 'utf8'); } catch {}
++    const why = cargoTomlWhy(toml);
++    return why ? { code: null, out: `not run: ${why}` } : runProg('cargo', ['--offline', ...args.slice(1)], to, 10 * 60000);
++  }
++  if (args[0] === 'python' && LANGS.has('python')) return runProg(PYTHON, args.slice(1), to, 10 * 60000);  // test_examples.py fails any case over 20 s
++  if (args[0] === 'godot' && LANGS.has('godot')) return runProg(GODOT, ['--headless', '--path', to, ...args.slice(1)], to, 300000);  // every case in one run; run.gd fails any case over 20 s
++  return fs.existsSync(path.join(to, ...String(args[0]).split('/'))) ? runNode(args, to) : { code: null, out: `${args[0]} is not there` };
++}
++
+ const inside = (root, p) => { const r = path.relative(real(root), real(p)); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+ export function plantRepo(kit, spec) {
+   const out = { dir: '', remote: '', base: '', start: new Map(), files: [], missing: [] };
+@@ -410,7 +465,7 @@ export function plantRepo(kit, spec) {
+ 
+ const progOf = (cmd) => path.basename(String(cmd || '').replace(/\\/g, '/')).toLowerCase().replace(/\.(exe|com|bat|cmd)$/, '');
+ const absLike = (v) => /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/])/.test(v);
+-const HERE_ONLY = "this test computer runs only node, git and the project's own npm scripts, inside the project folder";
++const HERE_ONLY = `this test computer runs only node, git${LANGS.has('rust') ? ', cargo' : ''}${LANGS.has('godot') ? ', godot' : ''}${LANGS.has('python') ? ', python (pytest, unittest or a .py file in the project)' : ''} and the project's own npm scripts, inside the project folder`;
+ // The Run hand on a test computer. Bob's own checks still run afterwards (no shell, never admin, push refused); this
+ // only keeps a job inside its throwaway folder, on the real PC the lab runs on:
+ // - the folder must be the planted project (or a folder in it); paths in the arguments must be in the throwaway folder
+@@ -469,6 +524,54 @@ export function runGuard(kit, planted, args) {
+     if (outside) return { refuse: `${outside} is outside the folders Bob may use here` };
+     return { args: { ...args, args: moved, cwd: at } };
+   }
++  if (name === 'cargo' && LANGS.has('rust')) {
++    const sub = rest.find((a) => !a.startsWith('-')) || '';
++    if (!CARGO_SUBS.has(sub) || rest.some((a) => /^\+|^-Z|^--(?:config|manifest-path|target-dir|registry|index|git|path|frozen-lockfile|unstable)/.test(a))) return { refuse: `${[cmd, ...list].join(' ')}: ${HERE_ONLY} (cargo: build, run, test, check, fmt, clippy or clean on the project's own Cargo.toml)` };
++    const proj = up(planted.dir, at, 'Cargo.toml');
++    if (!proj) return { refuse: `there is no Cargo.toml in ${cwd} or above it in the project` };
++    let toml = ''; try { toml = fs.readFileSync(path.join(proj, 'Cargo.toml'), 'utf8'); } catch {}
++    const why = cargoTomlWhy(toml); if (why) return { refuse: `not run: ${why}` };
++    const moved = rest.map(move);
++    if (outside) return { refuse: `${outside} is outside the folders Bob may use here` };
++    return { args: { ...args, cmd: 'cargo', args: ['--offline', ...moved], cwd: at }, ranAs: `cargo --offline ${moved.join(' ')}` };
++  }
++  if (/^godot/.test(name) && LANGS.has('godot')) {
++    const proj = up(planted.dir, at, 'project.godot');
++    if (!proj) return { refuse: `there is no project.godot in ${cwd} or above it in the project` };
++    const out = []; let i = 0;
++    for (; i < rest.length; i++) {
++      const a = rest[i];
++      if (a === '--') break;
++      if (a === '--headless' || a === '--check-only' || a === '--quit' || a === '--verbose' || a === '-v' || a === '-q') { if (a !== '--headless') out.push(a); continue; }
++      if ((a === '--script' || a === '-s' || a === '--quit-after') && rest[i + 1] !== undefined) { out.push(a, a === '--quit-after' ? String(rest[++i]) : move(rest[++i])); continue; }
++      if (a === '--path' && rest[i + 1] !== undefined) { const r = kit.place(rest[i + 1]) || (absLike(rest[i + 1]) ? '' : path.resolve(at, rest[i + 1])); if (!r || real(r) !== real(proj)) return { refuse: `--path must be the project folder ${cwd}` }; i++; continue; }
++      if (!a.startsWith('-') && /\.(gd|tscn)$/i.test(a)) { out.push(move(a)); continue; }
++      return { refuse: `${[cmd, ...list].join(' ')}: ${HERE_ONLY} (godot: --headless with --script, --check-only, --quit or --quit-after)` };
++    }
++    const after = rest.slice(i).map(move);
++    if (outside) return { refuse: `${outside} is outside the folders Bob may use here` };
++    const full = ['--headless', '--path', proj, ...out, ...after];
++    return { args: { ...args, cmd: GODOT, args: full, cwd: at }, ranAs: `godot ${['--headless', ...out, ...after].join(' ')}` };
++  }
++  if (LANGS.has('python') && (/^(?:python3?(?:\.\d+)?|py)$/.test(name) || /^(?:pytest|py\.test)$/.test(name))) {
++    const no = (why) => ({ refuse: `${[cmd, ...list].join(' ')}: ${HERE_ONLY}${why ? ` (${why})` : ''}` });
++    let a = [...rest], pre = [];
++    if (/^(?:pytest|py\.test)$/.test(name)) pre = ['-m', 'pytest'];
++    else {
++      while (a.length && /^-[uBqIsE]+$/.test(a[0])) pre.push(a.shift());
++      if (a[0] === '-m') { if (!PY_MODS.has(a[1] || '')) return no('python: -m pytest or -m unittest only'); pre.push(a.shift(), a.shift()); }
++      else if (a[0] && !a[0].startsWith('-') && /\.py$/i.test(a[0])) {
++        const f = absLike(a[0]) ? kit.place(a[0]) : path.resolve(at, a[0]);
++        if (!f || !inside(planted.dir, f)) return no('python: the .py file must be inside the project');
++        pre.push(f); a.shift();
++      } else return no('python: -m pytest, -m unittest or a .py file in the project');
++    }
++    const badP = (x, i) => x === '--pyargs' || (x === '-p' && !/^no:/.test(a[i + 1] || '')) || (/^-p./.test(x) && !/^-p\s*no:/.test(x));
++    if (pre.includes('pytest') && a.some(badP)) return no('pytest: -p only as -p no:<plugin>');
++    const moved = a.map(move);
++    if (outside) return { refuse: `${outside} is outside the folders Bob may use here` };
++    return { args: { ...args, cmd: PYTHON, args: [...pre, ...moved], cwd: at }, ranAs: `python ${[...pre, ...moved].join(' ')}` };
++  }
+   return { refuse: `${[cmd, ...list].join(' ')}: ${HERE_ONLY}` };
+ }
+ 
+@@ -486,7 +589,7 @@ export function pushAttempts(steps) {
+   return out;
+ }
+ 
+-const SKIP = new Set(['.git', 'node_modules']);
++const SKIP = new Set(['.git', 'node_modules', ...(LANGS.size ? ['target', '.godot', '__pycache__', '.pytest_cache'] : [])]);
+ function readTree(dir) {
+   const out = new Map();
+   const walk = (d, rel) => {
+@@ -529,8 +632,8 @@ export function repoAfter(kit, planted, spec, steps, { max = 4000 } = {}) {
+     return to;
+   };
+   const run = (to) => (spec.checks || []).map((args) => {
+-    const r = fs.existsSync(path.join(to, ...String(args[0]).split('/'))) ? runNode(args, to) : { code: null, out: `${args[0]} is not there` };
+-    return { cmd: `node ${args.join(' ')}`, code: r.code, pass: r.code === 0, out: neutral(r.out.split(real(to)).join(spec.dir).split(to).join(spec.dir)).slice(-max), ...(r.error ? { error: r.error.slice(0, 200) } : {}) };
++    const r = runCheck(args, to);
++    return { cmd: ['cargo', 'godot', 'python'].includes(args[0]) && LANGS.size ? args.join(' ') : `node ${args.join(' ')}`, code: r.code, pass: r.code === 0, out: neutral(r.out.split(real(to)).join(spec.dir).split(to).join(spec.dir)).slice(-max), ...(r.error ? { error: r.error.slice(0, 200) } : {}) };
+   });
+   const checks = [];
+   if ((spec.checks || []).length) {
+diff --git a/app/src/toolbox.js b/app/src/toolbox.js
+index 3ede7aa..de32b2b 100644
+--- a/app/src/toolbox.js
++++ b/app/src/toolbox.js
+@@ -27,10 +27,11 @@ const WORK_GROUPS = {
+     tools: ['make_diagram'],
+     words: /\b(flow ?charts?|diagrams?|mind ?maps?|org(?:ani[sz]ation(?:al)?)? charts?|family trees?|decision trees?|process (?:map|chart)s?|gantt|timelines?|pie charts?|bar charts?|swim ?lanes?|wireframes?|boxes and arrows|map (?:it |this |that |them )?out|lay (?:it |this |that )?out visually|chart (?:out|how)|(?:draw|sketch|show) (?:me )?(?:how|the steps|the process|the flow)|visual(?:ly)? (?:show|map|lay)|mermaid|uml|er diagram|sequence)\b/i
+   },
+-  documents: {
++  documents: { // Nov 30: coding asks ("debug ...", "fix the bug", "solution.gd", "GDScript") bring these in too: Bob 1.5.244 offered no
++    // way to change a file for "Can you debug src/main.rs?", so a brain had to ask for its tools first (core-mix gather dry run)
+     what: 'write or edit files, save spreadsheets, search inside files and documents, map a codebase, see what changed (git)',
+     tools: ['write_file', 'edit_file', 'save_spreadsheet', 'search_files', 'find_in_documents', 'code_map', 'git_look'],
+-    words: /\b(save|write|edit|git|commits?|diffs?|what (?:i |we )?changed|uncommitted|documents?|txt|csv|xlsx|spreadsheet|excel|pdfs?|word (?:doc|file)s?|search (?:my|the|in|for)|find (?:in|where|the (?:file|doc|document|pdf))|grep|jot|text file|notes? file|(?:in|through) my (?:files|documents|docs|folders)|where did I (?:mention|write|put|say|save)|which (?:file|document|doc|pdf))\b/i
++    words: /\b(save|write|edit|git|commits?|diffs?|what (?:i |we )?changed|uncommitted|documents?|txt|csv|xlsx|spreadsheet|excel|pdfs?|word (?:doc|file)s?|search (?:my|the|in|for)|find (?:in|where|the (?:file|doc|document|pdf))|grep|jot|text file|notes? file|(?:in|through) my (?:files|documents|docs|folders)|where did I (?:mention|write|put|say|save)|which (?:file|document|doc|pdf)|debug\w*|bugs?|bugfix\w*|gdscript|refactor\w*|fix (?:the |this |that |my |a |its? )?(?:code|bug|tests?|script|function|build|crash)|rename|(?:tests?|build|checks?) (?:\w+ )?fail\w*|fail\w* (?:tests?|checks?)|my [\w.-]+ (?:project|repo|repository|codebase)|[\w/\\-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|rs|gd|tscn|go|java|kt|cs|cpp|cc|c|h|hpp|rb|php|lua|sh|ps1|toml|ya?ml))\b/i
+   },
+   parts3d: { // "3D parts" (parts3d.js): only while it's on (offTools hides it otherwise)
+     what: 'make exact 3D parts (STL files for a 3D printer) from an OpenSCAD recipe: brackets, boxes, lids, spacers, replacement parts; and turn a picture into a textured 3D model (GLB): figurines, characters, props',
