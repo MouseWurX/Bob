@@ -181,5 +181,18 @@ check('the disk check counts what this test already has on disk as well as what 
     kit.includes('HESS_GROUP=${HESS_GROUP:-4}') && kit.includes('--only "^blk\\.($1)\\.($CODED)\\.weight\\$"') && kit.includes('one layer at a time') && kit.includes('.done-') && !/\bGROUPS=/.test(kit.replace(/HGROUPS=/g, '')));
 }
 
+// 3 Dec (the owner: "So there could have been bad tool calls it learned on?"): the heal reads only lessons the scorers
+// passed plus neutral text, never the frame brain's own chats; failed and held-out lessons are left out
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); from heal_lessons import bad
+m = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
+print([bad({"job": "mail-3", "messages": m}), bad({"job": "mail-h-3", "messages": m}), bad({"job": "x", "passed": False, "messages": m}),
+       bad({"job": "x", "verdict": "fail", "messages": m}), bad({"job": "x", "held": True, "messages": m}), bad({"job": "x", "messages": m[:1]})])`, dir);
+  check('the heal reads only checked lessons (failed, held-out and unanswered ones left out) plus neutral text, never the brain\'s own chats',
+    r.stdout.trim() === "[None, 'held-out', 'failed', 'failed', 'held-out', 'no answer']" && kit.includes('heal_lessons.py') && !kit.includes('calib-heal.txt') && kit.includes('HEAL_NEUTRAL_SHARE'), r.stdout + r.stderr);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -199,12 +199,21 @@ if [ ! -s "$OUT/calib.txt" ] || [ ! -s "$OUT/calib.spans.json" ]; then
   grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
   grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
 fi
-TRH=$OUT/calib.txt; HT=$OUT/calib-heal.txt
-ht=$(python3 -c "import json,sys; print(int(json.load(open(sys.argv[1])).get('heal_tokens') or 0))" "$OUT/calib.json" 2>/dev/null || echo 0)
+TRH=$OUT/calib.txt; HT=$OUT/heal-lessons.txt
+# 3 Dec (the owner: "So there could have been bad tool calls it learned on?"): the heal no longer reads the frame brain's
+# own chats of passing jobs (a passing job can hold a wrong call partway through). It reads only lessons Bob's scorers
+# passed (HEAL_LESSONS: lessons.jsonl files, comma-separated; never held-out jobs) plus neutral wiki text
+# (HEAL_NEUTRAL_SHARE, 0.25). No lessons given: no heal rows
+ht=0
+if [ -n "${HEAL_LESSONS:-}" ]; then
+  [ -s "$OUT/heal-lessons.json" ] || python3 "$TP/heal_lessons.py" --tokenizer "$HFB" --lessons "$HEAL_LESSONS" --neutral "$TR" \
+    --neutral-share "${HEAL_NEUTRAL_SHARE:-0.25}" --out "$HT" --check-out "$OUT/heal-lessons-check.txt" --json "$OUT/heal-lessons.json" 2>&1 | tee -a "$S"
+  ht=$(python3 -c "import json,sys; print(int(json.load(open(sys.argv[1])).get('heal_tokens') or 0))" "$OUT/heal-lessons.json" 2>/dev/null || echo 0)
+fi
 # 1 Dec (canary 2: 3180 tokens of passed jobs, under 2 chunks of 2048, so no heal ran): with little text (the canary's
 # few tuning jobs) the heal's chunks halve down to 512, so the step still runs; the full run's text fills whole 2048 chunks
 HCTX=$CTX; while [ "$ht" -lt $((3 * HCTX)) ] && [ "$HCTX" -gt 512 ]; do HCTX=$((HCTX / 2)); done
-HEAL=1; if [ "$ht" -lt $((2 * HCTX)) ]; then say "no heal rows: the passed tuning jobs give $ht tokens, under 2 chunks of $HCTX"; HEAL=0; else say "heal text: $ht tokens, $((ht / HCTX)) chunks of $HCTX"; fi
+HEAL=1; if [ "$ht" -lt $((2 * HCTX)) ]; then say "no heal rows: the checked lessons give $ht tokens, under 2 chunks of $HCTX (HEAL_LESSONS ${HEAL_LESSONS:-not set})"; HEAL=0; else say "heal text: $ht tokens, $((ht / HCTX)) chunks of $HCTX"; fi
 
 step "Hessians: plain, and WickTrim's (H_out on the brain's own words only), $CHUNKS x $CTX tokens"
 H=$W/hess; HM=$W/hess-masked
@@ -288,11 +297,11 @@ for s in $SIZES; do
   HH=$HM run "$W/codes-wick-$s" 2 yaqa --plan "$OUT/plan-wick-$s.tsv"
   NC+=("NARIQ-$s=codes-nariq-$s" "WICK-$s=codes-wick-$s")
   if [ "$HEAL" = 1 ]; then
-    step "size $s: heal WICK-$s's side vectors on the brain's own passing tuning jobs (same size, same speed)"
+    step "size $s: heal WICK-$s's side vectors on checked lessons (same size, same speed)"
     HC=$W/codes-heal-wick-$s
     if [ ! -s "$HC/heal-report.json" ]; then
       tail -c 3000000 "$TR" > "$W/heal-ceiling.txt"
-      CHK=(); [ -s "$OUT/calib-heal-check.txt" ] && CHK=(--check-text "$OUT/calib-heal-check.txt")
+      CHK=(); [ -s "$OUT/heal-lessons-check.txt" ] && CHK=(--check-text "$OUT/heal-lessons-check.txt")
       rm -rf "$HC"; python3 "$TP/heal_trl.py" --model "$HFB" --codes "$W/codes-wick-$s" --gguf "$REF" --text "$HT" --out "$HC" --devices "$NGPU" \
         --ctx "$HCTX" --chunks "$CHUNKS" "${CHK[@]}" --ceiling-text "$W/heal-ceiling.txt" --ceiling "$HEAL_CEILING" > "$OUT/heal-$s.log" 2>&1 || { tail -5 "$OUT/heal-$s.log"; fail "heal $s"; }
     fi
