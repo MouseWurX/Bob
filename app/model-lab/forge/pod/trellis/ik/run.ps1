@@ -1,4 +1,4 @@
-# I-quant vs K-quant A/B on the 4B Heretic, npc (Dec 3 2026; the owner's WickTrim format rule). Measure only.
+# I-quant vs K-quant A/B on the 4B Heretic, home PC (Dec 3 2026; the owner's WickTrim format rule). Measure only.
 #   powershell -ExecutionPolicy Bypass -File run.ps1 -Bin <folder with llama-quantize.exe etc> -Bf16 <Qwen3.5-4B-heretic BF16 .gguf> [-Wick <folder with WICK-2.gguf, HEAL-WICK-2.gguf>]
 # Makes 6 files from the BF16 brain with one imatrix (Bob's tool work, calib.txt), then for every file: KLD vs BF16 on
 # wikitext-2 test and on Bob's tool work (calib-test.txt), and llama-bench speed on the card. Writes results.tsv.
@@ -7,7 +7,7 @@
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Bf16, [string]$Wick = "", [string]$Out = "")
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
-# 3 Dec (npc, PowerShell 5.1): $PSScriptRoot is empty in param defaults, so -Out defaults here
+# 3 Dec (home PC, PowerShell 5.1): $PSScriptRoot is empty in param defaults, so -Out defaults here
 if (-not $Out) { $Out = Join-Path $here "out" }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $log = "$Out\steps.log"

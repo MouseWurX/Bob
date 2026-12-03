@@ -1,6 +1,6 @@
-# I-quant vs K-quant A/B, 4B Heretic, on npc (Dec 3 2026)
+# I-quant vs K-quant A/B, 4B Heretic, on the home PC (Dec 3 2026)
 
-Squeak's WickTrim format rule: sensitive parts get I-quant at higher bits, the rest K-quant for speed, the least used
+The owner's WickTrim format rule: sensitive parts get I-quant at higher bits, the rest K-quant for speed, the least used
 down to 1-bit I-quant. The 4B is dense (no experts, nothing routed), so this tests only the sensitivity and speed half.
 
 Files (all from the same BF16 brain and one imatrix made from Bob's tool work):
