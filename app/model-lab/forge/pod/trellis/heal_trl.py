@@ -121,7 +121,9 @@ def main():
     H.expert_modules_cache.update(H.expert_modules(m))
     lin, exps = H.match_names(m, a.gguf)
     codes = load_codes(a.codes)
-    by_g = {g: n for n, g in lin.items()}; by_ge = {g: (n, part) for n, d in exps.items() for part, g in d.items()}
+    by_g = {g: n for n, g in lin.items()}; by_ge = {g: (n, part) for n, d in exps.items() for part, g in d.items() if isinstance(g, str)}
+    # 3 Dec: expert tensors split from one HF block (hess_hf match_segments: gate_up_proj -> ffn_gate_exps + ffn_up_exps)
+    # and fused linears (hess_hf.SEGS) have no single HF weight to heal; coded ones are named below as unknown, not a crash
     unknown = [g for g in codes if g not in by_g and g not in by_ge]
     if unknown: raise SystemExit(f"heal_trl: {len(unknown)} coded tensors match no weight of the brain, e.g. {unknown[:2]}")
     tok = AutoTokenizer.from_pretrained(a.model)

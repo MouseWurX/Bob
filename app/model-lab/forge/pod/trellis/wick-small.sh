@@ -214,6 +214,8 @@ mkdir -p "$H" "$HM"; for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done  # written 
 # 2 Dec (full run on the 4B Heretic: out of card memory at the first H_in sum; the canary had 2 layers): the sums of every
 # coded tensor (~1.2 GB a layer with H_out) don't fit beside the brain and the backward pass, so the layers are read in
 # groups of HESS_GROUP (4) per pass, each group its own process and its own done mark; the same text and chunks every pass
+# 3 Dec (hess_hf now also rebuilds fused GGUF tensors such as attn_qkv_gate): only the coded tensors are recorded,
+# so tensors this test never codes add no card memory or disk
 HESS_GROUP=${HESS_GROUP:-4}
 LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i in range(int(sys.argv[2])) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL")
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
@@ -223,7 +225,7 @@ for d in "$H" "$HM"; do
     SP=(); [ "$d" = "$HM" ] && SP=(--spans "$OUT/calib.spans.json")
     log="$OUT/$(basename "$d").log"
     hp() { timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" "${SP[@]}" --out "$d" --chunks "$CHUNKS" --ctx "$CTX" \
-      --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($1)\." >> "$log" 2>&1; }
+      --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($1)\.($CODED)\.weight\$" >> "$log" 2>&1; }
     if ! hp "$grp"; then
       # out of card memory with this group: each of its layers alone, once
       grep -q "OutOfMemoryError" "$log" || { tail -5 "$log"; fail "$(basename "$d") (layers $grp)"; }

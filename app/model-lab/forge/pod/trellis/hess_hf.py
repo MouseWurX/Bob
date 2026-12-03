@@ -53,11 +53,11 @@ def match_names(model, base, log=print):
     for t in r.tensors:
         m = re.match(r"blk\.(\d+)\.", t.name)
         if m and len(t.shape) in (2, 3): by_blk.setdefault(int(m[1]), []).append(t)
-    def rows(t, n=64):  # first n rows (expert 0 for 3D) as float32, without reading the whole tensor
+    def rows(t, n=64, start=0):  # n rows from start (expert 0 for 3D) as float32, without reading the whole tensor
         ne = [int(x) for x in t.shape]; K = ne[0]
         raw = np.asarray(t.data)
         per_row = raw.size // (int(np.prod(ne[1:])))
-        flat = raw.reshape(-1, per_row)[:n]
+        flat = raw.reshape(-1, per_row)[start:start + n]
         return np.array(dequantize(flat, t.tensor_type), np.float32).reshape(-1, K)
     def lshape(t): return tuple(int(x) for x in reversed(t.shape))
     def cos(a, b): a, b = a.ravel().astype(np.float64), b.ravel().astype(np.float64); return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-30))
@@ -93,7 +93,81 @@ def match_names(model, base, log=print):
                 if g and c > 0.999: d[part] = g; used.add(g)
                 else: log(f"hess_hf: {name}.{part}: no GGUF tensor matches (best cosine {c:.4f})")
             if d: exp[name] = d
+    match_segments(model, by_blk, used, lin, exp, rows, lshape, cos, log)
     return lin, exp
+
+
+SEGS = {}  # {gguf name: [(hf linear, first row, end row), ...]}: a GGUF tensor made of row spans of HF linears
+
+
+def match_segments(model, by_blk, used, lin, exp, rows, lshape, cos, log):
+    """3 Dec 2026 (Qwen 4 stand-in dry run): converters fuse and split rows, so a whole-shape match misses them:
+    qwen4exp's attn_qkv_gate = in_proj_qkv + in_proj_z, ssm_beta_alpha = in_proj_b + in_proj_a, hc_*_down_inject =
+    input_mix_weight_down + block_inject_weight, while index_qk_proj splits into indexer q + k and the experts'
+    gate_up_proj [E, 2I, H] into ffn_gate_exps + ffn_up_exps. Without this, two thirds of a MoE brain's weights (the
+    experts' gate and up) got no Hessian. Each left-over GGUF tensor is rebuilt from row spans of left-over HF weights
+    with the same input width: a span starts where its first row matches, and every row of it must then match one HF
+    row (cosine > 0.999), which also finds the converter's row order (V heads from grouped by K head to tiled, as in
+    in_proj_qkv's V rows, in_proj_z, in_proj_a/b). The spans share one input, so H_in is the HF weight's own; H_out is
+    cut to each span in the GGUF row order (cross terms between fused parts are left out)."""
+    import numpy as np
+    parts = {}  # hf part -> (weight, is expert part); expert parts are "module:gate_up_proj"
+    mapped_exp = {f"{k}:{p}" for k, d in exp.items() for p in d}
+    for name, mod in model.named_modules():
+        m = re.search(r"layers\.(\d+)\.", name + ".")
+        if not m: continue
+        if isinstance(mod, torch.nn.Linear) and mod.weight.dim() == 2 and name not in lin: parts[name] = (int(m[1]), mod.weight, False)
+        elif name in expert_modules_cache:
+            for p in ("gate_up_proj", "down_proj"):
+                if f"{name}:{p}" not in mapped_exp: parts[f"{name}:{p}"] = (int(m[1]), getattr(mod, p), True)
+    taken = {k: [0] for k in parts}  # row starts worth trying in each part: 0 and the ends of spans already taken
+    def sample(w, is_exp, r0, n):
+        x = w.detach()[0, r0:r0 + n] if is_exp else w.detach()[r0:r0 + n]
+        return x.float().cpu().numpy()
+    def row_order(t, off, w, is_exp, r0, n):
+        """GGUF rows off.. = HF rows r0 + order (None: in order), or False when a row has no match"""
+        G = torch.from_numpy(rows(t, n, off)); Hh = torch.from_numpy(sample(w, is_exp, r0, n))
+        G = G / G.norm(dim=1, keepdim=True).clamp(min=1e-30); Hh = Hh / Hh.norm(dim=1, keepdim=True).clamp(min=1e-30)
+        order = torch.empty(n, dtype=torch.long)
+        for i in range(0, n, 2048):
+            best = (G[i:i + 2048] @ Hh.T).max(dim=1)
+            if (best.values < 0.999).any(): return False
+            order[i:i + 2048] = best.indices
+        if len(order.unique()) != n: return False
+        return None if bool((order == torch.arange(n)).all()) else order
+    found = {}
+    for _ in range(4):  # a split part's second span can only start where its first span ended
+        for blk, ts in by_blk.items():
+            for t in ts:
+                if t.name in used or t.name in found: continue
+                sh = lshape(t); is3 = len(sh) == 3; N, K = sh[-2], sh[-1]
+                segs, off = [], 0
+                while off < N:
+                    hit = None
+                    for k, (b, w, is_exp) in parts.items():
+                        if b != blk or is_exp != is3 or w.shape[-1] != K or (is3 and w.shape[0] != sh[0]): continue
+                        for r0 in taken[k]:
+                            n = min(N - off, w.shape[-2] - r0)
+                            if n <= 0: continue
+                            if cos(rows(t, 1, off), sample(w, is_exp, r0, 1)) < 0.999: continue
+                            order = row_order(t, off, w, is_exp, r0, n)
+                            if order is not False: hit = (k, r0, r0 + n, order); break
+                        if hit: break
+                    if not hit: segs = None; break
+                    segs.append(hit); off += hit[2] - hit[1]
+                if segs: found[t.name] = segs
+                for k, r0, r1, _ in segs or []:
+                    if r1 not in taken[k]: taken[k].append(r1)
+    for g, segs in found.items():
+        used.add(g)
+        if parts[segs[0][0]][2]:  # experts: one span of one part
+            mod, p = segs[0][0].split(":")
+            exp.setdefault(mod, {}).setdefault(p, []).append((g,) + segs[0][1:])
+        else: SEGS[g] = segs
+        log(f"hess_hf: {g} = " + " + ".join(f"{k}[{a}:{b}{' reordered' if o is not None else ''}]" for k, a, b, o in segs))
+    for k, (b, w, is_exp) in parts.items():
+        if not any(k == s_[0] for segs in found.values() for s_ in segs) and not k.endswith("_gate"):
+            log(f"hess_hf: {k}: no GGUF tensor matches, even in row spans")
 
 
 expert_modules_cache = {}
@@ -269,18 +343,25 @@ def main():
     else: names, exps = gguf_names(m, a.gguf_arch, m.config.num_hidden_layers), {}
     if a.only:
         names = {k: v for k, v in names.items() if re.search(a.only, v)}
-        exps = {k: {p: g for p, g in d.items() if re.search(a.only, g)} for k, d in exps.items()}
+        exps = {k: {p: g for p, g in d.items() if re.search(a.only, g if isinstance(g, str) else ",".join(x[0] for x in g))}
+                for k, d in exps.items()}
+        for g_ in [g_ for g_ in SEGS if not re.search(a.only, g_)]: del SEGS[g_]
         exps = {k: d for k, d in exps.items() if d}
     if a.group_names is not None:
-        keep = set(a.group_names.split(",")); names = {}; exps = {k: d for k, d in exps.items() if k in keep}
-    if not names and not exps: raise SystemExit("hess_hf: no weight maps to a GGUF tensor")
-    print(f"hess_hf: {len(names)} linears and {len(exps)} expert blocks mapped to GGUF names", flush=True)
+        keep = set(a.group_names.split(",")); names = {}; SEGS.clear(); exps = {k: d for k, d in exps.items() if k in keep}
+    if not names and not exps and not SEGS: raise SystemExit("hess_hf: no weight maps to a GGUF tensor")
+    print(f"hess_hf: {len(names)} linears, {len(SEGS)} fused/split linears and {len(exps)} expert blocks mapped to GGUF names", flush=True)
+    seg_hf = {k for segs in SEGS.values() for k, *_ in segs}
+    # a fused tensor's later parts read the same input as its first: their H_in is never used (and hc's 8192-wide
+    # inputs make it big), so only their H_out is summed
+    seg_no_hin = {k for segs in SEGS.values() for k, *_ in segs[1:]} - set(names) - {segs[0][0] for segs in SEGS.values()}
     for name in exps: expert_modules_cache[name].forward = types.MethodType(recording_forward, expert_modules_cache[name])
     acc = {}
     def fwd(name):
         def f(mod, inp, out):
             if not rec_dense[0]: return
             x = inp[0].detach().reshape(-1, inp[0].shape[-1]).float(); x = x[torch.isfinite(x).all(1)]
+            if name in seg_no_hin: acc.setdefault(name, {"H_in": None, "H_out": None, "n": 0, "n_out": 0}); return
             d = acc.setdefault(name, {"H_in": torch.zeros(x.shape[1], x.shape[1], device=x.device), "H_out": None, "n": 0, "n_out": 0})
             d["H_in"].addmm_(x.T, x); d["n"] += x.shape[0]
         return f
@@ -294,7 +375,7 @@ def main():
         return f
     rec_dense = [True]; hooks = []
     for name, mod in m.named_modules():
-        if name in names:
+        if name in names or name in seg_hf:
             hooks.append(mod.register_forward_hook(fwd(name)))
             if not a.no_out: hooks.append(mod.register_full_backward_hook(bwd(name)))
     text = open(a.text, encoding="utf-8").read()
@@ -340,6 +421,13 @@ def main():
             rec_dense[0] = rd
         print(f"hess_hf: non-finite at {found[0] if found else 'no module (only in the final odds)'}", flush=True)
 
+    def ple_kw(x):
+        """Qwen4-Exp (Flash-Next, Qwen 4): the n-gram (PLE) layer needs the token ids. Given only inputs_embeds,
+        transformers finds them again by comparing every position with the whole token table ([ctx, vocab, hidden]:
+        80 GB at 256 tokens of a 152K-word brain), so pass them along"""
+        cfg = getattr(m.config, "text_config", None) or m.config
+        return {"ple_input_ids": x} if getattr(cfg, "ple_layer_ids", None) else {}
+
     def read_text(tag):
         for c in range(n):
             x = ids[c * a.ctx:(c + 1) * a.ctx][None].to(dev0)
@@ -347,7 +435,7 @@ def main():
                 with torch.no_grad(): m(input_ids=x)
             else:
                 e = emb(x).detach().requires_grad_(True)  # a leaf that needs grad, so the backward hooks fire
-                logits = m(inputs_embeds=e).logits.float()
+                logits = m(inputs_embeds=e, **ple_kw(x)).logits.float()
                 if not torch.isfinite(logits).all():
                     first = int((~torch.isfinite(logits)).any(-1)[0].nonzero()[0])
                     bad.append(c); print(f"hess_hf: {tag}: chunk {c + 1}: odds not finite from position {first} of {a.ctx}; chunk left out", flush=True)
@@ -381,7 +469,7 @@ def main():
                 if a.no_out:
                     with torch.no_grad(): m(input_ids=x)
                 else:
-                    e = emb(x).detach().requires_grad_(True); lg = m(inputs_embeds=e).logits.float()
+                    e = emb(x).detach().requires_grad_(True); lg = m(inputs_embeds=e, **ple_kw(x)).logits.float()
                     if not torch.isfinite(lg).any():  # a brain that reads wrong (every odd NaN: weights not loaded right)
                         raise SystemExit("hess_hf: none of the brain's next-word odds are finite on the first chunk: its weights did not load right")
                     lg.logsumexp(-1).sum().backward(); del lg, e
@@ -440,13 +528,29 @@ def main():
                 # stored as bfloat16 (float32's range, half the disk: Inkling 2 Mini's expert sums are ~210 GB in float32)
                 d = rec[part]; out = {"H_in": (d["H_in"].cpu() / nn_[:, None, None]).bfloat16(), "n": rec["n"].clone()}
                 if d["H_out"] is not None: out["H_out"] = (d["H_out"].cpu() / rec["n_out"].clamp(min=1).to(torch.float32)[:, None, None]).bfloat16()
-                torch.save(out, os.path.join(a.out, exps[name][part] + ".pt"))
+                dst = exps[name][part]
+                if isinstance(dst, str): torch.save(out, os.path.join(a.out, dst + ".pt")); continue
+                for gname, r0, r1, order in dst:  # split rows (gate_up_proj -> ffn_gate_exps + ffn_up_exps): H_out cut to the span
+                    o = dict(out)
+                    if "H_out" in o:
+                        h = o["H_out"][:, r0:r1, r0:r1]
+                        o["H_out"] = (h if order is None else h[:, order][:, :, order]).contiguous()
+                    torch.save(o, os.path.join(a.out, gname + ".pt"))
             mod._rec = None; del rec
         if cuda: torch.cuda.empty_cache()
     for h in hooks: h.remove()
     if a.group_names is not None:
         print(f"hess_hf: pass of {len(exps)} expert blocks done, {len(bad)} chunks left out, {time.time() - t0:.0f} s", flush=True); return
+    for gname, segs in SEGS.items():  # fused or split linears: H_in of the shared input, H_out cut and joined by span
+        ds = [acc[k] for k, *_ in segs]
+        out = {"H_in": (ds[0]["H_in"] / ds[0]["n"]).cpu(), "n": ds[0]["n"]}
+        if segs[0][0] in COL_PERM: idx = COL_PERM[segs[0][0]]; out["H_in"] = out["H_in"][idx][:, idx].contiguous()
+        if all(d["H_out"] is not None for d in ds):
+            cut = lambda h, r0, r1, o: h[r0:r1, r0:r1] if o is None else h[r0:r1, r0:r1][o][:, o]
+            out["H_out"] = torch.block_diag(*[(cut(d["H_out"], r0, r1, o) / max(d["n_out"], 1)).cpu() for d, (_, r0, r1, o) in zip(ds, segs)])
+        torch.save(out, os.path.join(a.out, gname + ".pt"))
     for name, d in acc.items():
+        if name not in names: continue
         out = {"H_in": (d["H_in"] / d["n"]).cpu(), "n": d["n"]}
         if name in COL_PERM: idx = COL_PERM[name]; out["H_in"] = out["H_in"][idx][:, idx].contiguous()
         if d["H_out"] is not None: out["H_out"] = (d["H_out"] / max(d["n_out"], 1)).cpu()
@@ -462,11 +566,12 @@ def main():
             r = subprocess.run([sys.executable, os.path.abspath(__file__), *argv, "--ctx", str(a.ctx), "--chunks", str(n), "--group-names", ",".join(g)])
             if r.returncode: raise SystemExit(f"hess_hf: pass {gi} stopped (exit {r.returncode})")
         groups = [None] * (len(later) + 1)
-    json.dump({"model": a.model, "chunks": n, "ctx": a.ctx, "tensors": len(acc), "expert_tensors": sum(len(v) for v in exps.values()),
+    json.dump({"model": a.model, "chunks": n, "ctx": a.ctx, "tensors": len(names) + len(SEGS), "expert_tensors": sum(1 if isinstance(g, str) else len(g) for v in exps.values() for g in v.values()),
                "passes": len(groups), "chunks_left_out": len(bad), "seconds": round(time.time() - t0, 1), "out_factor": not a.no_out,
-               "names": {**names, **{f"{k}.{p}": v for k, d in exps.items() for p, v in d.items()}}},
+               "names": {**names, **{f"{k}.{p}": (v if isinstance(v, str) else ",".join(x[0] for x in v)) for k, d in exps.items() for p, v in d.items()},
+                         **{g: "+".join(f"{k}[{r0}:{r1}]" for k, r0, r1, _ in segs) for g, segs in SEGS.items()}}},
               open(os.path.join(a.out, "info.json"), "w"), indent=1)
-    print(f"hess_hf: {len(acc)} linears + {sum(len(v) for v in exps.values())} expert tensors, {n} chunks of {a.ctx}, "
+    print(f"hess_hf: {len(acc)} linears + {sum(1 if isinstance(g, str) else len(g) for v in exps.values() for g in v.values())} expert tensors, {n} chunks of {a.ctx}, "
           f"{len(groups)} pass(es), {time.time() - t0:.0f} s -> {a.out}")
 
 
