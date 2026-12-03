@@ -6,6 +6,10 @@ This file is made from app/docs/releases by `node installer/make-changelog.js` (
 
 ## 1.5.257
 
+### New
+
+- **Our Models in the Brain catalogue.** A new section near the end of the catalogue, closed to start with, lists the models MouseWurX made: the Flash-Next REAP cuts Bobert 101Bob, Riker 89Bob and Bill 77Bob, the earlier Bobert 35Bob, Riker 28Bob and Bill 20Bob, and the WickTrim 4B build. Each model has its own header, and each quant has its own row with its file size in MB. None is recommended (unproven in our lab, as we have yet to test). The WickTrim build is listed as not available yet while its files are private, and as an uncensored model it shows only with the naughty list on. The published brain list carries the public ones to Bob 1.5.256 too, under their family; the section itself comes with this version. Windows, Mac and Linux; the phone app keeps its own list.
+
 ### Fixed
 
 - **Gaming's memory note tells the truth.** The Brains page used to say a Gaming brain on the processor takes no RAM from your game. It still uses system RAM, so the note now says that, and calls 32K Gaming's starting size, not a fixed one. Nothing about how Gaming runs changed. Thank you to Citizen Fog (underwoodcharley-cmyk), who found it and sent the fix (#313).

@@ -435,10 +435,10 @@ Every brain and helper Bob can download from his own catalogue, made from [app/c
 <!-- models:start -->
 <!-- Written by installer/make-model-list.js from app/catalog.json. Don't edit by hand: change the catalogue and run it again. -->
 
-Bob's catalogue has **113 brains** and **21 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
+Bob's catalogue has **132 brains** and **21 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
 
 <details>
-<summary><b>Brains</b> (65)</summary>
+<summary><b>Brains</b> (83)</summary>
 
 | Brain | File | Size | Fits | Licence | Status |
 |---|---|---|---|---|---|
@@ -473,10 +473,13 @@ Bob's catalogue has **113 brains** and **21 helpers** for pictures, video, music
 | DeepSeek R1 Distill Qwen 14B | Q4_K_M | 9 GB | 12 GB card | MIT (built on Qwen2.5, Apache 2.0) | Unproven in our lab, as we have yet to test |
 | Hermes 4 14B (Nous Research) | Q4_K_M | 9 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Ministral 3 14B | Q4_K_M | 9.1 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 20Bob Q3_K_M | Q3_K_M | 10.02 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Underdog Saluki 27B | Q2 | 7.9 GB | 12 GB card | CC BY-NC 4.0 (limits commercial use: read it first) | Tried in our lab |
 | Qwen3.6 35B-A3B Coding REAP50 | Q4_K_M | 11.4 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.6 35B-A3B (8 GB card version) | UD-Q3_K_XL | 17.7 GB | 12 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 20Bob Q4_K_M | Q4_K_M | 12.6 GB | 16 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | gpt-oss 20B | MXFP4 | 13 GB | 16 GB card | Apache 2.0 | Tried in our lab |
+| Riker 28Bob Q3_K_M | Q3_K_M | 13.87 GB | 16 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | GLM-4.7 Flash REAP 23B-A3B (Cerebras) | Q4_K_M | 14.1 GB | 16 GB card | MIT | Unproven in our lab, as we have yet to test |
 | LFM2.5 24B-A2B | Q4_K_M | 14.5 GB | 16 GB card | LFM Open License v1.0 (limits commercial use: read it first) | Unproven in our lab, as we have yet to test |
 | Devstral Small 2 24B | Q4_K_M | 15.2 GB | 16 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
@@ -492,7 +495,9 @@ Bob's catalogue has **113 brains** and **21 helpers** for pictures, video, music
 | Qwen3.6 35B-A3B | UD-Q4_K_XL | 23.3 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab, Bob's default brain, measured on a 16 GB card |
 | Qwen3.6 35B-A3B Distilled from Qwen 3.8 27B | UD-Q4_K_XL | 23.8 GB | 16 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.6 35B-A3B Turbo | UD-Q4_K_XL | 23.8 GB | 16 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 35Bob Q3_K_M | Q3_K_M | 16.76 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen 3.8 27B Coding Distilled (khazarai) | Q4_K_M | 17.4 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 28Bob Q4_K_M | Q4_K_M | 17.49 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen 3.8 27B | UD-Q4_K_XL | 17.6 GB | 24 GB card | Apache 2.0 | Tried in our lab |
 | Qwen3.6 27B | Q4_K_M | 17.7 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.6 27B Turbo | Q4_K_M | 18 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
@@ -501,17 +506,30 @@ Bob's catalogue has **113 brains** and **21 helpers** for pictures, video, music
 | Granite 4.2 30B | Q4_K_M | 17.7 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Gemma 4 31B | Q4_0 | 18.8 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | DeepSeek R1 Distill Qwen 32B | Q4_K_M | 19.9 GB | 24 GB card | MIT (built on Qwen2.5, Apache 2.0) | Unproven in our lab, as we have yet to test |
+| Bobert 35Bob Q4_K_M | Q4_K_M | 21.17 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Nemotron 3.5 Bolt 74B-A9B |  | 23.8 GB | 24 GB card | OpenMDW 1.1 | Unproven in our lab, as we have yet to test |
 | DeepSeek R1 Distill Llama 70B | Q4_K_M | 42.5 GB | 46 GB of graphics memory (several cards or a rental) | MIT, plus Meta's Llama 3.3 licence | Unproven in our lab, as we have yet to test |
 | Qwen3-Next 80B-A3B | Q4_K_M | 48.5 GB | 51 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob IQ2_XXS | IQ2_XXS | 53.53 GB | 55 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 77Bob IQ2_M | IQ2_M | 53.56 GB | 55 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 101Bob IQ2_XXS | IQ2_XXS | 56.75 GB | 58 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob IQ2_M | IQ2_M | 57.28 GB | 58 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 101Bob IQ2_M | IQ2_M | 61 GB | 62 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | gpt-oss 120B | MXFP4 | 63.4 GB | 66 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Llama 4 Scout 109B-A17B | Q4_K_M | 65.4 GB | 68 GB of graphics memory (several cards or a rental) | Llama 4 Community License | Unproven in our lab, as we have yet to test |
 | GLM-4.5 Air | UD-Q4_K_XL | 67.7 GB | 70 GB of graphics memory (several cards or a rental) | MIT | Unproven in our lab, as we have yet to test |
+| Bill 77Bob Q3_K_M | Q3_K_M | 69.16 GB | 70 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 77Bob IQ4_XS | IQ4_XS | 71.3 GB | 72 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob Q3_K_M | Q3_K_M | 75.4 GB | 76 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob IQ4_XS | IQ4_XS | 77.85 GB | 79 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 101Bob Q3_K_M | Q3_K_M | 81.65 GB | 83 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 77Bob Q4_K_M | Q4_K_M | 86.96 GB | 88 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob Q4_K_M | Q4_K_M | 95.01 GB | 96 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
 
 </details>
 
 <details>
-<summary><b>Uncensored brains</b> (48), listed only while the Naughty list is on</summary>
+<summary><b>Uncensored brains</b> (49), listed only while the Naughty list is on</summary>
 
 Community builds with the refusals taken out (heretic, abliterated and the like). Bob keeps them off his own picks.
 
@@ -523,6 +541,7 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 | LFM3 1.7B Uncensored (AtomicChat) | Q4_K_M | 1.1 GB | Any computer, even processor only | LFM Open License v1.0 (limits commercial use: read it first) | Unproven in our lab, as we have yet to test |
 | Qwen3.5 2B Abliterated (huihui) | Q4_K_M | 1.6 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.5 2B Heretic | Q4_K_M | 1.6 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| WickTrim 4B HEAL-WICK-2 |  | 1.54 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Raon-1 nano Abliterated (alexwkleung) | Q4_K_M | 2.1 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Josiefied Qwen3 4B Instruct 2507 | Q4_K_M | 2.5 GB | 6 GB card or built-in graphics | Not stated on its page (Qwen3 underneath is Apache 2.0) | Unproven in our lab, as we have yet to test |
 | Qwen3.5 4B Abliterated (huihui) | Q4_K_M | 3.1 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |

@@ -93,6 +93,7 @@
     "test/run-own-copy-test.js",
     "test/run-own-brain-test.js",
     "test/run-catalogue-list-test.js",
+    "test/run-our-models-test.js",
     "test/run-music-models-test.js",
     "test/run-together-test.js",
     "test/run-plan-test.js",
