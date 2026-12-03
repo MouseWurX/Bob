@@ -1,0 +1,26 @@
+model	family	name	bpw	ppl_loss_pct	mean_kld	size_gb
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ2_XXS	2.16	29.0		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ2_XS	2.39	20.2		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ2_S	2.57	14.8		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ2_M	2.77	10.0		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ3_XXS	3.04	6.83		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ3_XS	3.28	4.58		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ3_S	3.47	3.38		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ3_M	3.67	2.38		
+llama.cpp chart (7B, read by eye)	stock-imatrix	IQ4_XS	4.26	1.04		
+llama.cpp chart (7B, read by eye)	stock-imatrix	Q4_K_S	4.54	0.8		
+llama.cpp chart (7B, read by eye)	stock-imatrix	Q4_K_M	4.81	0.73		
+llama.cpp chart (7B, read by eye)	stock-plain	Q2_K	3.33	6.9		
+llama.cpp chart (7B, read by eye)	stock-plain	Q3_K_S	3.47	5.6		
+llama.cpp chart (7B, read by eye)	stock-plain	Q3_K_M	3.87	3.38		
+llama.cpp chart (7B, read by eye)	stock-plain	Q3_K_L	4.24	2.54		
+llama.cpp chart (7B, read by eye)	stock-plain	Q4_K_S	4.54	1.14		
+llama.cpp chart (7B, read by eye)	stock-plain	Q4_K_M	4.81	0.93		
+Qwen3.5 4B Heretic	stock-imatrix	IQ2_XXS	2.06	58.567	0.561251	1.54
+Qwen3.5 4B Heretic	stock-imatrix	IQ1_M	1.75	154.376	1.069073	1.43
+Qwen3.5 4B Heretic	wick	WICK-2	2.06	37.32	0.335810	1.54
+Qwen3.5 4B Heretic	wqh	WQH2-XXS	2.06	30.332	0.321428	1.54
+Qwen3.5 4B Heretic	wick	WICK-1.6	1.75	77.191	0.606229	1.43
+Qwen3.5 4B Heretic	wqh	WQH1-M	1.75	64.158	0.565512	1.43
+Qwen3.5 4B Heretic	q8	Q8_0 frame	8.5	0.954	0.010848	4.16
+Qwen3.5 4B Heretic	full	BF16	16	0	0	~8.4
