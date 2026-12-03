@@ -5,6 +5,7 @@
 // Settings: cfg.catalogAdded = [entry], cfg.catalogAddedGot = [ids that were downloaded once].
 // Hugging Face and ModelScope (modelscope.cn) pages are read. Other sites are told apart and answered plainly.
 import { quantOf } from '../public/place.js';
+import { blockedUploader } from './model-safety.js';
 
 export const ADDED_FAMILY = 'Added by you';
 export const ADDED_MAX = 60;
@@ -133,7 +134,7 @@ export function cleanAdded(list) {
   const out = [], seen = new Set();
   for (const e of [].concat(list || [])) {
     if (!e || typeof e !== 'object' || !/^added-[a-z0-9.-]{3,104}$/.test(e.id || '') || seen.has(e.id) || out.length >= ADDED_MAX) continue;
-    const files = [].concat(e.files || []).slice(0, 2).filter((f) => f && URL_OK.test(f.url || '') && !/\.\./.test(f.url) && ['gguf', 'mmproj'].includes(f.role) && Number.isInteger(f.bytes) && f.bytes > 0 && SHA.test(f.sha256 || ''))
+    const files = [].concat(e.files || []).slice(0, 2).filter((f) => f && URL_OK.test(f.url || '') && !blockedUploader(f.url) && !/\.\./.test(f.url) && ['gguf', 'mmproj'].includes(f.role) && Number.isInteger(f.bytes) && f.bytes > 0 && SHA.test(f.sha256 || ''))
       .map((f) => ({ url: f.url, role: f.role, verify: true, bytes: f.bytes, sha256: f.sha256, ...(f.role === 'mmproj' ? { saveAs: `${e.id}-mmproj.gguf` } : {}) }));
     if (!files.length || files[0].role !== 'gguf' || !txt(e.name, 80)) continue;
     const src = e.source || {};

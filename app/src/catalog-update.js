@@ -12,6 +12,7 @@
 // new flags or templates without breaking the Bobs already out there.
 import fs from 'node:fs';
 import path from 'node:path';
+import { entryBlocked } from './model-safety.js';
 
 // The list moved into the repository's app folder with the rest of Bob's files.
 export const LIST_URL = 'https://raw.githubusercontent.com/MouseWurX/Bob/catalog/catalog.json';
@@ -42,6 +43,7 @@ export function badModel(m, shipped = null) {
   if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 80) return 'no name';
   if (typeof m.family !== 'string' || !m.family.trim()) return 'no family';
   if (!m.category || typeof m.category !== 'string') return 'no category';
+  if (entryBlocked(m)) return 'comes from an uploader known to ship harmful brains';
   // An entry exactly as it ships (same files, same folder) is fine as it is: the shipped list has its own checks, and a
   // few voices are pinned by size only there.
   const same = shipped && JSON.stringify(shipped.files || []) === JSON.stringify(m.files || []) && (shipped.into || '') === (m.into || '');
