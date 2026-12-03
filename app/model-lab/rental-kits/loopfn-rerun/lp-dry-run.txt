@@ -1,0 +1,20 @@
+Lamplight-arm dry run, Dec 3 2026 (~11:55 PM Edmonton, Dec 2): cloud processor, tiny Qwen4-Exp saved as block-FP8 (dry/fp8ify.py),
+the random version-3 add-on of lamplight/tests/qwen4exp-loop.py. Real lp-arm.sh: GitHub fetch of lamplight-next + bundle + sha check, build,
+FP8 -> Q8_0 (Lamplight converter), imatrix, IQ1_M, loop; then each row's server and the pod's loop-line check. Run: dry/run.sh
+Found and fixed on the way: (1) IQ1_M refused output_hc_down/up (no matrix rows): such weights now stay Q8_0 (lp-make/kept-q8.txt);
+(2) Q8_0 source needs --allow-requantize; (3) the loop status line was INFO, which llama-server hides: now a warning (Lamplight 0177/0178).
+
+Lamplight arm: build 4ffe580fc101 and FP8 -> Q8_0 started in the background (lp-make/build.log, convert.log)
+made /tmp/claude-0/-home-user/8671abae-08b4-59fe-9cb2-bcf9b57059f1/scratchpad/lpdry/w/lp/fn-IQ1_M-loop2.gguf in 237 s: made with Lamplight 4ffe580fc101: local /tmp/claude-0/-home-user/8671abae-08b4-59fe-9cb2-bcf9b57059f1/scratchpad/lpdry/base-fp8 -> Q8_0 -> IQ1_M (imatrix wikitext-2, 4 chunks) + loop 2 passes
+row [LLAMA_LOOP_PASSES=1]: loop line as asked: yes (core [4, 8) of 12 layers, up to 2 passes (4 extra cache slots), 1 passes now (LLAMA_LOOP_PASSES)) ; reply: '_menu▥加油站_rel丫头れている丨抡'
+row [LLAMA_LOOP_PASSES=2]: loop line as asked: yes (core [4, 8) of 12 layers, up to 2 passes (4 extra cache slots), 2 passes now (LLAMA_LOOP_PASSES)) ; reply: 'Employbla Lazy.placeholder_=áriosญี่ป(total'
+row [LLAMA_LOOP_PASSES=2 LLAMA_LOOP_CD=0.2]: loop line as asked: yes (core [4, 8) of 12 layers, up to 2 passes (4 extra cache slots), 2 passes now (LLAMA_LOOP_PASSES)) ; LoopCD on (LLAMA_LOOP_CD=0.200, reference the last but one pass, RMS matched over all streams); reply: 'Employbla Might ranged incontrHaving processionarnings'
+leftovers: 0
+tiny-heretic-00001-of-00004.gguf
+tiny-heretic-00002-of-00004.gguf
+tiny-heretic-00003-of-00004.gguf
+tiny-heretic-00004-of-00004.gguf
+join: ok (27871744 bytes, unsplit 27871648)
+heretic-path loop file: ok
+heretic-path server: qwen4exp loop: core [4, 8) of 12 layers, up to 2 passes (4 extra cache slots), 2 passes now (LLAMA_LOOP_PASSES)
+leftovers at end: 0

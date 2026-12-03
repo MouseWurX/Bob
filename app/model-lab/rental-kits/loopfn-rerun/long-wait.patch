@@ -1,0 +1,48 @@
+diff --git a/app/model-lab/do-jobs.mjs b/app/model-lab/do-jobs.mjs
+index 599a343..47ebc40 100644
+--- a/app/model-lab/do-jobs.mjs
++++ b/app/model-lab/do-jobs.mjs
+@@ -116,6 +116,25 @@ const BLOCKED = /^(?:\[Outside text starts[^\]\n]*\]\s*)?(?:No results \(or the
+ // whole request ("parse error"). Every request body goes out whole: such a half becomes \ufffd. (Bob's own engine does
+ // the same since this change, llamacpp.js whole(); this covers an older Bob copy too.)
+ const wholeBody = (body) => JSON.stringify(body).replace(/\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}/g, '\\ufffd');
++// Dec 2 (cm-ink3/4: "the server was lost (process alive, health ok)" on Rust steps): Node's fetch gives up when a reply's
++// headers take over 300 s (undici headersTimeout), and llama-server sends no headers until a non-streamed answer is done, so
++// a long step read as a lost server, was asked again, and do-jobs exited 75. The served brain is asked with node:http and
++// no time limit instead (LAB_BRAIN_WAIT=fetch goes back to fetch); only the rental's $ cap stops a slow brain.
++import http from 'node:http';
++import https from 'node:https';
++import { Readable } from 'node:stream';
++const brainFetch = (u, { method = 'GET', headers = {}, body, signal } = {}) => {
++  if (process.env.LAB_BRAIN_WAIT === 'fetch') return fetch(u, { method, headers, body, signal });
++  return new Promise((resolve, reject) => {
++    const lib = String(u).startsWith('https:') ? https : http;
++    const rq = lib.request(u, { method, headers: { ...headers, ...(body != null ? { 'content-length': Buffer.byteLength(body) } : {}) }, signal, timeout: 0 }, (res) => {
++      const h = new Headers(); for (const [k, v] of Object.entries(res.headers)) if (v != null) h.set(k, Array.isArray(v) ? v.join(', ') : String(v));
++      resolve(new Response([204, 304].includes(res.statusCode) ? null : Readable.toWeb(res), { status: res.statusCode, statusText: res.statusMessage || '', headers: h }));
++    });
++    rq.on('error', (e) => reject(signal?.aborted ? (signal.reason ?? e) : Object.assign(new TypeError('fetch failed'), { cause: e })));   // an abort stays an abort, as with fetch
++    if (body != null) rq.write(body); rq.end();
++  });
++};
+ const fail = (why) => { console.log(scrub(`PRE-FLIGHT FAIL: ${why}`)); process.exit(1); };
+ 
+ // ---- the jobs: requests only, held-out ones left out ----
+@@ -396,7 +415,7 @@ const today = new Date().toISOString().slice(0, 10);
+ let jsonMode = true;
+ async function sceneChat(messages) {
+   const body = { cache_prompt: true, messages, max_tokens: 6000, stream: false, ...thinkBody(false), temperature: 0.3, top_p: 0.8, top_k: 20, ...loraBody, ...(jsonMode ? { response_format: { type: 'json_object' } } : {}) };
+-  const r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: wholeBody(body) });
++  const r = await brainFetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: wholeBody(body) });
+   if (!r.ok) { const full = await r.text(); if (jsonMode && /response_format|json_object|grammar/i.test(full)) { jsonMode = false; return sceneChat(messages); } throw new Error(`llama-server ${r.status}: ${full.slice(0, 200)}`); }
+   return String((await r.json()).choices?.[0]?.message?.content || '');
+ }
+@@ -713,7 +732,7 @@ async function runJob(j) {
+       const netWaits = String(process.env.LAB_NET_WAITS || '15,45,90,180,300,300').split(',').map(Number).filter((x) => x >= 0);
+       for (let k = 0; ; k++) {
+         try {
+-          r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: sent, signal: q.signal });
++          r = await brainFetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: sent, signal: q.signal });
+           if ([502, 503, 504].includes(r.status) && k < netWaits.length) { netErr.push(`http ${r.status}`); await r.text().catch(() => ''); await wait(netWaits[k] * 1000); continue; }
+           break;
+         } catch (e) { if (q.signal?.aborted || k >= netWaits.length) { e.message = `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}${netErr.length ? ` after ${netErr.length} retries` : ''}`; throw e; } netErr.push(String(e.cause?.code || e.message).slice(0, 80)); await wait(netWaits[k] * 1000); }
