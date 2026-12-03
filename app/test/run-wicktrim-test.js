@@ -178,7 +178,7 @@ check('the disk check counts what this test already has on disk as well as what 
 {
   const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
   check('Hessians are read in groups of layers (one layer at a time if a group runs out of card memory), each group marked done',
-    kit.includes('HESS_GROUP=${HESS_GROUP:-4}') && kit.includes('--only "^blk\\.($1)\\."') && kit.includes('one layer at a time') && kit.includes('.done-') && !/\bGROUPS=/.test(kit.replace(/HGROUPS=/g, '')));
+    kit.includes('HESS_GROUP=${HESS_GROUP:-4}') && kit.includes('--only "^blk\\.($1)\\.($CODED)\\.weight\\$"') && kit.includes('one layer at a time') && kit.includes('.done-') && !/\bGROUPS=/.test(kit.replace(/HGROUPS=/g, '')));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
