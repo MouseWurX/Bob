@@ -56,8 +56,24 @@ def render(tok, chat):
     # run) and nearly the same in each; hess_hf.py reads --ctx-token pieces on their own anyway, so it is kept apart
     # and only a share of it goes in (--head-share), not once per chat
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
-    head = tok.apply_chat_template(msgs[:k], tools=tools, tokenize=False) if k else ""
+    head = head_of(lambda ms: tok.apply_chat_template(ms, tools=tools, tokenize=False), msgs[:k], full) if k else ""
     return full, head, prefix
+
+
+HEAD_MARK = "\u27e6calib-head\u27e7"
+
+
+def head_of(write, system_msgs, full):
+    """Bob's prompt and tool list as the template writes them. Some templates refuse a chat with only system turns
+    (Qwen 3.5's: "No user query found in messages.", WickTrim canary, 1 Dec: every chat refused), so then a user turn
+    holding a marker follows and the text is cut at it, down to what the whole chat starts with."""
+    try: return write(system_msgs)
+    except Exception:
+        t = write(list(system_msgs) + [{"role": "user", "content": HEAD_MARK}])
+        t = t[:t.index(HEAD_MARK)]
+        n = 0
+        while n < min(len(t), len(full)) and t[n] == full[n]: n += 1
+        return t[:n]
 
 
 def render_server(url, chat):
@@ -80,7 +96,7 @@ def render_server(url, chat):
     p = ask(msgs + [last, {"role": "user", "content": MARK}], gen=False)
     full = p[:p.index(MARK)]
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
-    head = ask(msgs[:k], gen=False) if k else ""
+    head = head_of(lambda ms: ask(ms, gen=False), msgs[:k], full) if k else ""
     return full, head, ask(msgs, gen=True)
 
 
@@ -116,7 +132,7 @@ def main():
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(a.tokenizer)
+    tok = AutoTokenizer.from_pretrained(a.tokenizer, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
 
     docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""

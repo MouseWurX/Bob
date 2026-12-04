@@ -39,7 +39,7 @@ def main():
     names, exps = H.match_names(m, a.match_gguf)
     if a.only: exps = {k: d for k, d in exps.items() if any(re.search(a.only, g) for g in d.values())}
     blocks = list(exps); print(f"probe: coded expert blocks {blocks}", flush=True)
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = AutoTokenizer.from_pretrained(a.model, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     ids = torch.tensor(tok(open(a.text, encoding="utf-8").read()[:2_000_000])["input_ids"])
     dev0 = next(m.parameters()).device; emb = m.get_input_embeddings(); torch.manual_seed(0)
     chunks = [ids[c * a.ctx:(c + 1) * a.ctx][None].to(dev0) for c in range(a.chunks)]

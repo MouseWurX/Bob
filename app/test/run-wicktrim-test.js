@@ -89,5 +89,145 @@ check('a token takes the weight of its last character', m.status === 0 && mv[11]
 const p = spawnSync('python3', ['-I', path.join(dir, 'wick_predict.py')], { encoding: 'utf8' });
 check('the predictor finds the 27B cliff and says drift can\'t pick files yet', p.status === 0 && /qwen3\.6-27b: 5 file\(s\) with jobs; cliff: 13\.82 GB -> 12\.2 GB loses 6 jobs/.test(p.stdout) && /within noise/.test(p.stdout) && /needs about 12/.test(p.stdout), p.stderr + p.stdout);
 
+// 30 Nov (the owner: "go wicktrim test ... check if it logically makes sense"): the small test's kit and its verdict
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('the small test sizes every file to the stock file\'s coded bytes and checks it, at two sizes, on held-out jobs over rounds',
+    kit.includes('--budget-bytes "$b"') && kit.includes('is not the same size as its stock file') && /SIZES=\$\{SIZES:-"2 1\.6"\}/.test(kit) && kit.includes('jobs-r$r') && kit.includes('PRELAUNCH=1 bash "$0" || exit 1'));
+  const pre = (env) => spawnSync('bash', [path.join(dir, 'wick-small.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, PRELAUNCH: '1', BOB_SHA: 'a'.repeat(40), ...env } });
+  const ok = pre({}), refused = pre({ ROUNDS: '1', CAP_USD: '30' }), canary = pre({ CANARY: '1' });
+  check('PRELAUNCH passes the kit as written and refuses one round or a cap over the intent', ok.status === 0 && /PRELAUNCH OK/.test(ok.stdout) && refused.status === 1 && /1 rounds/.test(refused.stdout) && /cap \$30/.test(refused.stdout) && canary.status === 0, ok.stdout + refused.stdout + canary.stdout);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wickr-'));
+  const put = (r, name, set, n) => { const d = path.join(tmp, `jobs-r${r}`, name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${set}.done`), '');
+    fs.writeFileSync(path.join(d, `${set}-score.log`), `| Run | Jobs | Pass |\n|---|---|---|\n| x | 12 | ${n} |\n`); };
+  // size 2: WickTrim clearly ahead of both; size 1.6: everything at the floor
+  for (const r of [1, 2, 3]) {
+    for (const [nm, a, b] of [['STOCK-IQ2_XXS', 4, 3], ['NARIQ-2', 5, 4], ['WICK-2', 9, 8], ['HEAL-WICK-2', 10, 9], ['STOCK-IQ1_M', 0, 1], ['NARIQ-1.6', 1, 0], ['WICK-1.6', 1, 1], ['HEAL-WICK-1.6', 0, 2]]) { put(r, nm, 'repo', a); put(r, nm, 'web', b); }
+  }
+  const v = spawnSync('python3', ['-I', path.join(dir, 'wick_rounds.py'), '--out', tmp, '--rounds', '3'], { encoding: 'utf8' });
+  check('the verdict: a win needs more than 5 jobs a round over both rivals; a size where every file is near zero says squeezing alone can\'t reach it',
+    v.status === 0 && /\*\*Size 2: win\.\*\*/.test(v.stdout) && /HEAL-WICK-2 beats STOCK-IQ2_XXS by \+12\.0/.test(v.stdout) && /\*\*Size 1\.6: floor\.\*\*/.test(v.stdout), v.stderr + v.stdout);
+  put(1, 'NARIQ-2', 'repo', 16); put(2, 'NARIQ-2', 'repo', 16); put(3, 'NARIQ-2', 'repo', 16);
+  const v2 = spawnSync('python3', ['-I', path.join(dir, 'wick_rounds.py'), '--out', tmp, '--rounds', '3', '--sizes', '2'], { encoding: 'utf8' });
+  check('a small lead or a family that falls is not a win', v2.status === 0 && /\*\*Size 2: no clear difference\.\*\*/.test(v2.stdout) && /lower in repo/.test(v2.stdout), v2.stdout);
+}
+
+// 1 Dec (canary: "No user query found in messages."): calibration chats render through the real Qwen3.5 template
+{
+  const has = spawnSync('python3', ['-c', 'import jinja2'], { encoding: 'utf8' });
+  if (has.status !== 0) console.log('skip: the real-template check needs jinja2');
+  else {
+    const t = spawnSync('python3', [fileURLToPath(new URL('./wick-template-check.py', import.meta.url)), dir, path.join(app, 'src/templates/qwen3.5.jinja')], { encoding: 'utf8' });
+    check('calibration chats render through the real Qwen3.5 template, which refuses a chat with only a system turn', t.status === 0 && /system-only refused/.test(t.stdout) && /OK/.test(t.stdout), t.stderr + t.stdout);
+  }
+}
+
+// 1 Dec (canary 2: "no Hessian for blk.0.ssm_out.weight"; "no heal rows"): Qwen3.5's ssm_out columns are reordered by the
+// converter, so the Hessian, the match and the heal all follow that order; a short heal text still heals in smaller chunks
+{
+  const h = read('model-lab/forge/pod/trellis/hess_hf.py'), heal = read('model-lab/forge/pod/trellis/heal_trl.py'), kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('ssm_out: matched with the converter\'s V-head order, its H_in reordered the same way, the heal feeds it reordered inputs, old Hessians made again',
+    h.includes('def v_head_order') && h.includes('w[:, idx.numpy()]') && h.includes('out["H_in"][idx][:, idx]') && heal.includes('x.index_select(-1, col)') && heal.includes('H.COL_PERM[by_g[g]]') && kit.includes('.hv'));
+  const order = spawnSync('python3', ['-c', `
+import numpy as np
+K, V, D, o = 4, 2, 3, 5; n = K * V * D; W = np.random.randn(o, n)
+Wg = W.reshape(o, K, V, D).transpose(0, 2, 1, 3).reshape(o, n)  # the converter's _reorder_v_heads on dim -1
+idx = np.arange(n).reshape(K, V, D).transpose(1, 0, 2).reshape(n)  # v_head_order
+x = np.random.randn(7, n); H = x.T @ x
+assert np.allclose(Wg, W[:, idx]) and np.allclose(x[:, idx].T @ x[:, idx], H[idx][:, idx]) and np.allclose(x @ W.T, x[:, idx] @ Wg.T)
+print("ok")`], { encoding: 'utf8' });
+  check('the reorder is the converter\'s: same weights, same outputs, Hessian reordered alike', order.status === 0 && /ok/.test(order.stdout), order.stderr);
+  check('a short heal text halves the heal\'s chunks (down to 512) and a too-short check text falls back to the heal text',
+    kit.includes('HCTX=$((HCTX / 2))') && kit.includes('--ctx "$HCTX"') && heal.includes('held back from --text instead'));
+}
+
+// 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the next-word layer): every layer means
+// the brain's own layers, and before the stock files every tensor the imatrix misses is listed: a coded one stops the run
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('the MTP layer is never coded, and the imatrix is checked before the stock files (uncovered tensors outside the coded set stay q8_0)',
+    kit.includes("LAYERS=$(seq -s '|' 0 $((NL - 1)))") && kit.includes('imatrix_gaps.py" --model "$REF" --imatrix "$IM"') && kit.includes('fail "a coded tensor has no importance data"') &&
+    kit.indexOf('imatrix_gaps.py') < kit.indexOf('--imatrix "$IM" "${GAPS[@]}"'));
+}
+
+// 1 Dec (canary 4: NARIQ-1.6 1.7% under budget stopped the run; rows were Q8 outside the coded set while stock was IQ2)
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('each row is written into its own size\'s stock file; over budget or a different rest stops the run, a little under is reported',
+    kit.includes('trl_write.py" --base "$BASEF"') && kit.includes("over*|far*|rest*) fail") && kit.includes('stat -c %s "$F"') && !/sys\.exit\(abs\(int\(sys\.argv\[1\]\) \/ int\(sys\.argv\[2\]\) - 1\) > 0\.01\)/.test(kit));
+}
+
+// 1 Dec (canary 4b: a kept pod with 37 GB free, the rest its own files): the disk check counts this test's own files
+check('the disk check counts what this test already has on disk as well as what is free', read('model-lab/forge/pod/trellis/wick-small.sh').includes('[ $((FREE + HAVE)) -ge "$NEED" ]'));
+
+// 2 Dec (the owner: no more canaries): the full test checks its cost after each job round and stops before the cap
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('after each job round the cost is checked against the cap; rounds stop early and the verdict uses the rounds done',
+    kit.includes('cost check after round') && kit.includes('STOPPED EARLY') && kit.includes('--rounds "$DONE_R"') && /cap_usd=25/.test(read('model-lab/forge/pod/trellis/wick-intent.txt')));
+}
+
+// 2 Dec (the owner: "Wicktrim the heretic"): the brain is Qwen3.5 4B Heretic, its repo checked before the build
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('the small test squeezes the Heretic brain, and checks its repo before the long build',
+    kit.includes('HF_MODEL=${HF_MODEL:-tvall43/Qwen3.5-4B-heretic}') && /model=tvall43\/Qwen3\.5-4B-heretic/.test(read('model-lab/forge/pod/trellis/wick-intent.txt')) && kit.indexOf('model_info(sys.argv[1], files_metadata=False)') < kit.indexOf('Lamplight build'));
+}
+
+// 2 Dec (full run: out of card memory at the Hessians of all 32 layers at once): layers go in groups, one layer alone on OOM
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('Hessians are read in groups of layers (one layer at a time if a group runs out of card memory), each group marked done',
+    kit.includes('HESS_GROUP=${HESS_GROUP:-4}') && kit.includes('--only "^blk\\.($1)\\.($CODED)\\.weight\\$"') && kit.includes('one layer at a time') && kit.includes('.done-') && !/\bGROUPS=/.test(kit.replace(/HGROUPS=/g, '')));
+}
+
+// 3 Dec (the owner: "So there could have been bad tool calls it learned on?"): the heal reads only lessons the scorers
+// passed plus neutral text, never the frame brain's own chats; failed and held-out lessons are left out
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); from heal_lessons import bad
+m = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
+print([bad({"job": "mail-3", "messages": m}), bad({"job": "mail-h-3", "messages": m}), bad({"job": "x", "passed": False, "messages": m}),
+       bad({"job": "x", "verdict": "fail", "messages": m}), bad({"job": "x", "held": True, "messages": m}), bad({"job": "x", "messages": m[:1]})])`, dir);
+  check('the heal reads only checked lessons (failed, held-out and unanswered ones left out) plus neutral text, never the brain\'s own chats',
+    r.stdout.trim() === "[None, 'held-out', 'failed', 'failed', 'held-out', 'no answer']" && kit.includes('heal_lessons.py') && !kit.includes('calib-heal.txt') && kit.includes('HEAL_NEUTRAL_SHARE'), r.stdout + r.stderr);
+}
+
+// 3 Dec (the owner's format rule: sensitive parts I-quant at higher bits, the rest K-quant for speed, the least used
+// down to 1-bit): ik_plan.py splits tensors into tiers by drift inside one byte budget, on made-up ladders
+{
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); import ik_plan as k
+L = {f"blk.{i}.ffn_up.weight": {"n": 256 * 1024, "d": {1: 8.0 * (i + 1), 2: 2.0 * (i + 1), 3: 0.5 * (i + 1), 4: 0.12 * (i + 1)}} for i in range(10)}
+budget = sum(k.nbytes(t["n"], "iq2_xxs") for t in L.values())
+d, by, ty, sh = k.plan(L, budget, "iq3_xxs", "q2_k", "iq2_xxs", "iq1_m", min_top=0.1)
+print(by <= budget, ty["blk.9.ffn_up.weight"], sum(v == "iq3_xxs" for v in ty.values()) >= 1)`, dir);
+  check('the I-vs-K plan fits its byte budget and gives the most sensitive tensor the high-bit I-quant', r.stdout.trim() === 'True iq3_xxs True', r.stdout + r.stderr);
+}
+
+// 4 Dec (the owner: WickTrim quants of the uncensored Qwen 4 35B "without any reaping", posted with how to run them):
+// the MoE kit keeps every expert, never downloads the pickle, deletes each group's Hessians once coded, uploads every
+// file privately first and only files that beat their stock file publicly, and the card says stock llama.cpp can't load them
+{
+  const k = read('model-lab/forge/pod/trellis/wick-moe.sh'), card = read('model-lab/forge/pod/trellis/wick-moe-card.md');
+  check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, private first, public only on a drift win, how-to card',
+    k.includes('--keep-fracs 1') && !/--keep-fracs [^1]/.test(k) && k.includes('never edit.pt') && k.includes('rm -rf "$HG"; touch "$mk"')
+    && k.includes('api.create_repo(priv, private=True') && k.includes('verdict == "pass"') && /Stock llama\.cpp cannot load them/.test(card)
+    && k.includes('export BOB_TRC_TOK=1'));
+  const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
+  check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);
+  // 4 Dec (the full run stopped at the download: a comment swallowed snapshot_download's closing bracket): every Python
+  // block inside the kit compiles
+  const c = py(`
+import re, sys
+s = open(sys.argv[1]).read(); bad = []
+for m in re.finditer(r"<<'PY'[^\\n]*\\n(.*?)\\nPY\\n", s, re.S):
+    try: compile(m.group(1), "h", "exec")
+    except SyntaxError as e: bad.append(str(e))
+print(len(re.findall(r"<<'PY'", s)), bad)`, path.join(dir, 'wick-moe.sh'));
+  check('every Python block in the Qwen 4 35B kit compiles', /^\d+ \[\]$/.test(c.stdout.trim()) && !c.stdout.startsWith('0 '), c.stdout + c.stderr);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

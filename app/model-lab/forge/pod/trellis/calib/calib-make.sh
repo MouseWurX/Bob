@@ -16,13 +16,13 @@
 #
 # Env: GGUF (the brain), TOKENIZER (its Hugging Face folder), PLAIN (plain text), TOKENS, TOOL_SHARE (0.5), OUT, W,
 #      SERVER (llama-server), NODE (a Node 22 bin folder, optional), BPY (a Python with bpy, else installed),
-#      BLENDER_ROUTE (mcp | pyplus | tools), UNREAL (stub | real), UNREAL_ROUTE (python | steps), N_BLENDER (40), N_UNREAL (20), N_WEB (0: fresh look-it-up requests with made-up pages),
+#      BLENDER_ROUTE (mcp | pyplus | tools), UNREAL (stub | real), UNREAL_ROUTE (python | steps), N_BLENDER (40), N_UNREAL (20), N_WEB (0: fresh look-it-up requests with made-up pages), EMPTY_SCENE (0; 1 = a Blender request whose starting scene fails twice runs on an empty scene instead of being dropped),
 #      DEV_N (jobs per tuning set, 0 = all), DEV_SETS (e.g. "mail office repo": the tuning sets, never the held-out ones), OFFICE (1: LibreOffice for the office set), PARALLEL (4), SLOT_CTX (131072), MOCK=1 (a scripted brain, for the dry run), SPANS=1 (WickTrim: calib.spans.json, the words the brain chose).
 # Writes $OUT/calib.txt, $OUT/calib-test.txt (every 5th job's chats, kept out: the tool-work KLD text), $OUT/calib.json, $OUT/calib-ideas.log, $OUT/calib-jobs-blender.log and calib-jobs-unreal.log; picks up where it stopped.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); TP=$(dirname "$HERE")
 : "${GGUF:?}" "${TOKENIZER:?}" "${PLAIN:?}" "${TOKENS:?}" "${OUT:?}" "${W:?}"
-TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; N_WEB=${N_WEB:-0}; DEV_SETS=${DEV_SETS:-}; DEV_N=${DEV_N:-0}; OFFICE=${OFFICE:-1}; PARALLEL=${PARALLEL:-4}; SLOT_CTX=${SLOT_CTX:-131072}
+TOOL_SHARE=${TOOL_SHARE:-0.5}; N_BLENDER=${N_BLENDER:-40}; N_UNREAL=${N_UNREAL:-20}; N_WEB=${N_WEB:-0}; DEV_SETS=${DEV_SETS:-}; DEV_N=${DEV_N:-0}; OFFICE=${OFFICE:-1}; PARALLEL=${PARALLEL:-4}; EMPTY_SCENE=${EMPTY_SCENE:-0}; SLOT_CTX=${SLOT_CTX:-131072}
 MOCK=${MOCK:-0}; PORT=${PORT:-8093}
 # mcp (default): Blender as Bob ships it, his own Python through the Connected apps hand (the owner, 28 Nov: "Python may be
 # the way to go"; Bob's own Blender tools stay off); tools: Bob's Blender tools
@@ -83,7 +83,7 @@ done
 say "brain served: $(basename "$GGUF"), $PARALLEL at once x $SLOT_CTX"
 
 LAB=$L/app/model-lab; I=$W/calib-ideas; mkdir -p "$I"
-( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --unreal-python python3 --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" --web "$N_WEB" ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }
+( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --unreal-python python3 --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" --web "$N_WEB" $( [ "$EMPTY_SCENE" = 1 ] && echo --empty-scene ) ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }
 grep -E "^(blender|unreal|web): " "$OUT/calib-ideas.log" | while read -r l; do say "$l"; done
 [ -s "$I/calib-blender.jsonl" ] || [ -s "$I/calib-unreal.jsonl" ] || [ -s "$I/calib-web.jsonl" ] || die "no requests were kept"
 # Nov 30 (the owner: "Go all"): wider work too, from the tuning sets only (mail, office, repo: never the --held ones,
