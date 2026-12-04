@@ -127,10 +127,35 @@ def build(tok, path, max_len):
 
 def tokenizer(base):
     from transformers import AutoTokenizer
-    try: return AutoTokenizer.from_pretrained(base)
+    try: tok = AutoTokenizer.from_pretrained(base)
     except Exception as e:  # Qwen 4 ships a custom tokenizer (auto_map); trust it for the TOKENIZER only
         log(f"tokenizer needs its own code ({str(e)[:100]}); trust_remote_code for the tokenizer only")
-        return AutoTokenizer.from_pretrained(base, trust_remote_code=True)
+        tok = AutoTokenizer.from_pretrained(base, trust_remote_code=True)
+    if not getattr(tok, "chat_template", None):
+        # Dec 4 (first pod): Qwen 4's tiktoken tokenizer has no chat_template; the template ships beside it as a file,
+        # in the root or in tokenizer-compat/. Use the first one found; stop if there is none (never guess a template).
+        for f in ("chat_template.jinja", "tokenizer-compat/chat_template.jinja"):
+            p = os.path.join(base, f)
+            if os.path.exists(p):
+                tok.chat_template = open(p, encoding="utf-8").read().replace("\r\n", "\n"); log(f"chat template from {f}"); break
+        else:
+            for f in ("tokenizer_config.json", "tokenizer-compat/tokenizer_config.json"):
+                p = os.path.join(base, f)
+                ct = json.load(open(p)).get("chat_template") if os.path.exists(p) else None
+                if isinstance(ct, str) and ct: tok.chat_template = ct; log(f"chat template from {f}"); break
+    if not getattr(tok, "chat_template", None): raise SystemExit(f"no chat template found in {base}")
+    one = lambda t, s: t(s, add_special_tokens=False).input_ids
+    if len(one(tok, "<|im_start|>")) != 1:  # the chat's marker words must stay one token each, or the mask is wrong
+        compat = os.path.join(base, "tokenizer-compat")
+        ok = False
+        if os.path.isdir(compat):
+            c = AutoTokenizer.from_pretrained(compat)
+            plain = "Hello world. def add(a, b):\n    return a + b  # 2026, naïve café"
+            ok = len(one(c, "<|im_start|>")) == 1 and one(c, plain) == one(tok, plain)
+            if ok:
+                c.chat_template = tok.chat_template; log("main tokenizer splits <|im_start|>; using tokenizer-compat (same ids on plain text)"); tok = c
+        if not ok: raise SystemExit("the tokenizer splits <|im_start|> into pieces and no matching tokenizer-compat was found")
+    return tok
 
 
 def cmd_check(a):
