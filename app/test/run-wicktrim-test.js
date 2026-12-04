@@ -234,5 +234,8 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
   check('every Python heredoc in the WickTrim kit parses (graph rows, ...)', blocks.length >= 5 && p.stdout.trim().startsWith('0 '), `${blocks.length} blocks: ${p.stdout}${p.stderr}`);
 }
 
+check('the BF16 logits (base.kld) leave the results folder for a cache, with a link back for a resumed run',
+  read('model-lab/forge/pod/trellis/wick-small.sh').includes('mv -f "$OUT/$d/base.kld" "$W/kld-cache/$d.base.kld" && ln -sfn'));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

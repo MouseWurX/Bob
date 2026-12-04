@@ -405,6 +405,13 @@ tee -a "$S" < "$OUT/kld/kld.tsv"
 if [ -s "$OUT/calib-test.txt" ]; then
   bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
 fi
+# 4 Dec: the BF16 logits (kld*/base.kld, 16 GB on the 4B) are a cache, not a result: they cut the wickstock results
+# tgz in half. They move to $W/kld-cache and a link stays, so a resumed run still reuses them and the pack stays small
+for d in kld kld-tools; do
+  if [ -f "$OUT/$d/base.kld" ] && [ ! -L "$OUT/$d/base.kld" ]; then
+    mkdir -p "$W/kld-cache" && mv -f "$OUT/$d/base.kld" "$W/kld-cache/$d.base.kld" && ln -sfn "$W/kld-cache/$d.base.kld" "$OUT/$d/base.kld"
+  fi
+done
 step "speed of every file (Fable review: a smaller file that is slower is not a win)"
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   "$B/llama-bench" -m "$F" -p 512 -n 128 -ngl 99 -fa 1 -r 2 -o csv > "$OUT/bench-$N.csv" 2>/dev/null &&
