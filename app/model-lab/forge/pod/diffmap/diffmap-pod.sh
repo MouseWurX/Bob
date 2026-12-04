@@ -5,6 +5,9 @@
 #   PRELAUNCH=1 bash diffmap-pod.sh     print the rows and run the kit-common checks; spends nothing
 #   CAP_USD=10 bash diffmap-pod.sh      the run; results in $OUT (REPORT.md, one folder per model with report.md + PNGs)
 #   MOCK=1 FIXTURES=<dir> ...           dry run on tiny fake models (dryrun/make_fixtures.py), no downloads
+# Dec 4 (run 1 stalled on the 27B): parts over 150M numbers are read in row blocks; workers sized by the container's memory
+# limit; a worker that dies stops that model loudly instead of hanging; a progress line every minute. Resume the rest with
+# ONLY=heretic27b,bill20b,riker28b,bobert35b,reap38b (the 35B control still runs after Bobert).
 # Order (models.txt): Heretic 4B, Heretic 27B, then Bill, Riker, Bobert on one 35B base download, then the gpt-oss 38B cut.
 # Positive controls: a Lazarus-style edit planted in memory into the 4B base and the 35B base must be flagged, and a
 # Heretic-style rank-1 removal planted beside it must not be. Ends with "DIFFMAP DONE" or "DIFFMAP FAILED <step>" in
@@ -44,11 +47,11 @@ fi
 
 mkdir -p "$OUT" "$W"
 kc_safety_start "$OUT" || exit 1
-say "diffmap kit $(cd "$KIT" && sha256sum diffmap.py report.py fetch.py models.txt pins.tsv | sha256sum | cut -c1-12), cap \$$CAP_USD, $(nproc) CPUs, $(free -g | awk '/Mem/{print $2}') GB RAM, $(df -BG --output=avail "$W" | tail -1 | tr -d ' ') free"
+say "diffmap kit $(cd "$KIT" && sha256sum diffmap.py report.py fetch.py models.txt pins.tsv | sha256sum | cut -c1-12), cap \$$CAP_USD, $(nproc) CPUs, $(free -g | awk '/Mem/{print $2}') GB RAM (container limit $(python3 -c "import sys; sys.path.insert(0, '$KIT'); import diffmap; print(round(diffmap.mem_limit_gb()))" 2>/dev/null) GB), $(df -BG --output=avail "$W" | tail -1 | tr -d ' ') free"
 python3 "$KC/safety_check.py" "$KIT/diffmap-pod.sh" "$KIT/intent.txt" | tee -a "$OUT/summary.txt" || fail "safety check"
 # setup (pip installs may time out and retry; runs never do)
 if [ "$MOCK" != 1 ]; then
-  for i in 1 2 3; do timeout 900 pip install -q numpy matplotlib huggingface_hub hf_transfer >> "$OUT/setup.log" 2>&1 && break; sleep 20; done   # kc-setup-timeout
+  for i in 1 2 3; do timeout 900 pip install -q -U numpy matplotlib huggingface_hub hf_transfer filelock >> "$OUT/setup.log" 2>&1 && break; sleep 20; done   # kc-setup-timeout
 fi
 python3 -c 'import numpy, matplotlib, huggingface_hub' 2>> "$OUT/setup.log" || fail "setup: python packages (see setup.log)"
 python3 "$KIT/diffmap.py" selftest | tee -a "$OUT/summary.txt"; [ "${PIPESTATUS[0]}" = 0 ] || fail "selftest"

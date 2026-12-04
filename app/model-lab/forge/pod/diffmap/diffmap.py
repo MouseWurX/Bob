@@ -71,6 +71,21 @@ class GgufReader:
         out = self.gguf.quants.dequantize(np.asarray(data), t.tensor_type)
         return np.asarray(out, dtype=np.float32)
 
+def mem_limit_gb():
+    lim = []
+    try: lim.append(os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES'))
+    except Exception: pass
+    for p in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+        try:
+            v = open(p).read().strip()
+            if v.isdigit() and int(v) < (1 << 60): lim.append(int(v))
+        except Exception: pass
+    return (min(lim) if lim else 64 * 2**30) / 2**30
+
+def rss_gb():
+    try: return int(open('/proc/self/statm').read().split()[1]) * os.sysconf('SC_PAGE_SIZE') / 2**30
+    except Exception: return 0.0
+
 def open_reader(d, fmt, ggufpy):
     return StReader(d) if fmt == 'st' else GgufReader(d, ggufpy)
 
@@ -130,6 +145,35 @@ def mat_stats(name, b, m, want_dir=False):
     r['rank1_share'] = sp
     return r, (u if want_dir else None)
 
+BIG = int(os.environ.get('DIFFMAP_BIG', 150_000_000))   # parts above this many numbers are read in row blocks
+def mat_stats_big(name, getb, getm, nrows, ncols, block=4096):
+    """the same metrics as mat_stats for a part too big to hold whole (Dec 4: the 27B run's embedding/lm_head copies,
+    ~45 GB a worker, pushed the pod out of memory and a dead worker hung the pool). No rank-1 share here."""
+    col = bool(COL_NEURON.search(name))
+    e_r, b_r = np.zeros(nrows), np.zeros(nrows); e_c, b_c = np.zeros(ncols), np.zeros(ncols)
+    nz, mx = 0, 0.0
+    for i in range(0, nrows, block):
+        b = getb(i, min(nrows, i + block)); d = (getm(i, min(nrows, i + block)) - b).astype(np.float64); b = b.astype(np.float64)
+        nz += int(np.count_nonzero(d)); mx = max(mx, float(np.abs(d).max()) if d.size else 0.0)
+        d2, b2 = d * d, b * b
+        e_r[i:i + len(d)] = d2.sum(axis=1); b_r[i:i + len(d)] = b2.sum(axis=1); e_c += d2.sum(axis=0); b_c += b2.sum(axis=0)
+        del b, d, d2, b2
+    n = nrows * ncols
+    r = {'rel': float(np.sqrt(e_r.sum()) / (np.sqrt(b_r.sum()) + EPS)), 'max_abs': mx, 'changed_frac': nz / max(1, n), 'numel': n}
+    if nz == 0: return r, None
+    e_n, b_n, e_o = (e_c, b_c, e_r) if col else (e_r, b_r, e_c)
+    rel_n = np.sqrt(e_n) / (np.sqrt(b_n) + 1e-9); z = robust_z(rel_n); k = max(1, min(8, e_n.size // 32))
+    r.update({'neuron_axis': 'col' if col else 'row', 'neurons': int(e_n.size), 'top8_share': top_share(e_n, k),
+              'rel_n_median': float(np.median(rel_n)), 'rel_n_max': float(rel_n.max()), 'z_max': float(z.max()),
+              'n_out': int((z > 10).sum()), 'top_neurons': [int(i) for i in np.argsort(-rel_n)[:8]],
+              'other_top8_share': top_share(e_o, max(1, min(8, e_o.size // 32))), 'rank1_share': None, 'blocked': True})
+    return r, None
+
+def is_experts(n, shape):
+    """a fused expert tensor [E, rows, cols]; other 3-D parts (conv1d [C,1,K], patch embeds) are plain matrices.
+    Dec 4: run 1 split every linear-attention conv1d channel into its own 'expert' (197k parts on the 4B)."""
+    return len(shape) == 3 and bool(re.search(r'experts|_exps', n))
+
 # a tensor whose changes sit in a few neurons is "sharp"; it must also move enough to matter (above the noise floor
 # of the comparison, which for quantized files is the quant error and for safetensors is exact zero).
 def sharp(r, floor):
@@ -170,8 +214,15 @@ def _job(j):
         if e is not None:
             b = rb.get(n, be); m = rm.get(n, e)
         else:
+            shp = rm.shape(n)
+            nel = int(np.prod(shp)) if shp else 1
+            if len(shp) == 2 and nel > BIG and rows is None and not plant:
+                r, _ = mat_stats_big(n, lambda i, j: rb.get(n, slice(i, j)), lambda i, j: rm.get(n, slice(i, j)), shp[0], shp[1])
+                r['t'] = n
+                return r, None
             b = rb.get(n); m = rm.get(n)
             if rows is not None: b = b[rows]
+            if b.ndim > 2: b = b.reshape(b.shape[0], -1); m = m.reshape(m.shape[0], -1)
         if plant: m = plant(n, e, m)
         want_dir = e is None and m.ndim == 2 and bool(re.search(r'(o_proj|down_proj|out_proj|ffn_down|attn_output|ssm_out)', n))
         r, u = mat_stats(n, b, m, want_dir)
@@ -182,7 +233,8 @@ def _job(j):
         return {'t': n, 'expert': e, 'error': str(ex)[:200]}, None
 
 def compare(base_dir, model_dir, fmt, ggufpy, name, out, floor, workers, plant_seed=None):
-    from multiprocessing import Pool
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    import threading
     os.makedirs(out, exist_ok=True)
     _winit(base_dir, model_dir, fmt, ggufpy, plant_seed)
     rb, rm = _W['rb'], _W['rm']
@@ -195,13 +247,13 @@ def compare(base_dir, model_dir, fmt, ggufpy, name, out, floor, workers, plant_s
     # expert maps first: a REAP-cut model keeps a subset of the base's experts, renumbered
     for n in both:
         sb, sm = rb.shape(n), rm.shape(n)
-        if len(sb) == 3 and sb[0] != sm[0] and expert_group(n) not in maps:
+        if is_experts(n, sb) and sb[0] != sm[0] and expert_group(n) not in maps:
             maps[expert_group(n)] = match_experts(rb, rm, n, n)
     if maps: print(f'[{name}] matched experts in {len(maps)} layers ({time.time() - t0:.0f} s)', flush=True)
     for n in both:
         sb, sm = rb.shape(n), rm.shape(n)
         g = expert_group(n)
-        if len(sb) == 3:
+        if is_experts(n, sb):
             if sb[1:] != sm[1:]: mism.append({'t': n, 'shape_mismatch': [sb, sm]}); continue
             emap = maps[g][0] if g in maps else list(range(sm[0]))
             jobs += [(n, e, emap[e], None) for e in range(sm[0])]
@@ -214,9 +266,28 @@ def compare(base_dir, model_dir, fmt, ggufpy, name, out, floor, workers, plant_s
     tj = open(os.path.join(out, 'tensors.jsonl'), 'w')
     for x in mism: tj.write(json.dumps(x) + '\n')
     experts, dirs, flags, done = {}, {}, [], 0
-    with Pool(workers, initializer=_winit, initargs=(base_dir, model_dir, fmt, ggufpy, plant_seed)) as pool:
-        for r, u in pool.imap(_job, jobs, chunksize=4):
-            done += 1
+    state = {'done': 0, 'last': time.time(), 'stop': False}
+    def heartbeat():
+        # a line every minute while parts keep finishing; silent after 20 min with none, so the stall watchdog can act
+        while not state['stop']:
+            time.sleep(60)
+            idle = time.time() - state['last']
+            if state['stop'] or idle > 1200: continue
+            print(f"[{name}] {state['done']}/{len(jobs)} parts, {time.time() - t0:.0f} s, last part {idle:.0f} s ago, rss {rss_gb():.1f} GB", flush=True)
+            try: tj.flush()
+            except Exception: pass
+    hb = threading.Thread(target=heartbeat, daemon=True); hb.start()
+    print(f'[{name}] {len(jobs)} parts, {workers} workers, memory limit {mem_limit_gb():.0f} GB', flush=True)
+    # biggest parts first, so the slow ones overlap the many small ones
+    def size_of(j):
+        try: return int(np.prod(rm.shape(j[0]))) // (rm.shape(j[0])[0] if j[1] is not None else 1)
+        except Exception: return 0
+    jobs.sort(key=lambda j: -size_of(j))
+    with ProcessPoolExecutor(workers, initializer=_winit, initargs=(base_dir, model_dir, fmt, ggufpy, plant_seed)) as ex:
+        futs = [ex.submit(_job, j) for j in jobs]
+        for fu in as_completed(futs):
+            r, u = fu.result()      # a worker that dies (out of memory) raises BrokenProcessPool here: the run says so and stops
+            state['done'] += 1; state['last'] = time.time(); done = state['done']
             tj.write(json.dumps(r) + '\n')
             if 'error' in r: counts['skipped'] += 1; continue
             counts['compared'] += 1; counts['identical' if r['changed_frac'] == 0 else 'changed'] += 1
@@ -231,8 +302,7 @@ def compare(base_dir, model_dir, fmt, ggufpy, name, out, floor, workers, plant_s
                 L = str(layer_key(n)[1]); kind = n.split('.')[-1]
                 ent = experts.setdefault(L, {}).setdefault(kind, {'rel': {}, 'base_expert': {}, 'top8': {}})
                 ent['rel'][r['expert']] = r['rel']; ent['base_expert'][r['expert']] = r['base_expert']; ent['top8'][r['expert']] = r.get('top8_share', 0)
-            if done % 200 == 0:
-                print(f'[{name}] {done}/{len(jobs)} parts, {time.time() - t0:.0f} s', flush=True); tj.flush()
+    state['stop'] = True
     tj.close()
     # per layer: did a few experts move far more than the rest?
     for L, kinds in experts.items():
@@ -317,8 +387,13 @@ def selftest():
     N = W + rng.standard_normal(W.shape).astype(np.float32) * 0.004                                   # quant-like noise
     rn, _ = mat_stats('x.mlp.gate_proj.weight', W, N); assert not sharp(rn, 1e-6), rn
     rels = [0.01] * 120 + [0.4] * 7; z = robust_z(rels); assert (z > 6).sum() == 7
+    # the block reader gives the same answer as the whole-part one (Dec 4)
+    rb_, _ = mat_stats_big('x.mlp.down_proj.weight', lambda i, j: W[i:j], lambda i, j: L[i:j], *W.shape, block=100)
+    for k in ('rel', 'top8_share', 'n_out', 'top_neurons', 'changed_frac'):
+        assert (rb_[k] == rl[k]) if isinstance(rl[k], (list, int)) else abs(rb_[k] - rl[k]) < 1e-6, (k, rb_[k], rl[k])
+    assert not is_experts('layers.0.linear_attn.conv1d.weight', (64, 1, 4)) and is_experts('layers.0.mlp.experts.down_proj', (8, 4, 4))
     print('selftest OK: identical=0 changes; Heretic-like rank-1 not flagged (rank1 %.2f); 7 rewritten down columns flagged '
-          '(top8 %.2f); 3 gate rows flagged; LoRA-like and noise not flagged; 7 hot experts of 127 found' % (rh['rank1_share'], rl['top8_share']))
+          '(top8 %.2f); 3 gate rows flagged; LoRA-like and noise not flagged; 7 hot experts of 127 found; block reader matches; conv1d is not experts' % (rh['rank1_share'], rl['top8_share']))
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('cmd')
@@ -328,9 +403,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == 'selftest': return selftest()
     floor = a.floor if a.floor is not None else (0.0 if a.fmt == 'st' else 0.02)
-    try: mem_gb = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') / 2**30
-    except Exception: mem_gb = 64
-    workers = a.workers or max(1, min(os.cpu_count() or 1, 12, int(mem_gb // 6)))   # ~6 GB a worker on the biggest parts
+    # Dec 4: the pod's real limit is its container (cgroup) limit, not the host RAM that `free` shows (503 GB on run 1)
+    workers = a.workers or max(1, min(os.cpu_count() or 1, 16, int(mem_limit_gb() // 8)))   # <=~7 GB a worker at worst
     if a.cmd == 'plant':
         planted = make_plant(open_reader(a.base, a.fmt, a.ggufpy), 1)[1]
         s = compare(a.base, None, a.fmt, a.ggufpy, a.name, os.path.join(a.out, a.name), floor, workers, plant_seed=1)

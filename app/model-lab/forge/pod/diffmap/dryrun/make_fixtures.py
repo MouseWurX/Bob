@@ -23,6 +23,7 @@ for l in range(L):
     dense[f'layers.{l}.mlp.up_proj.weight'] = rng.standard_normal((I, H)) * .02
     dense[f'layers.{l}.mlp.down_proj.weight'] = rng.standard_normal((H, I)) * .02
     dense[f'layers.{l}.input_layernorm.weight'] = np.ones(H)
+    dense[f'layers.{l}.linear_attn.conv1d.weight'] = rng.standard_normal((512, 1, 4)) * .1   # 3-D, not experts
 dense['embed_tokens.weight'] = rng.standard_normal((1000, H)) * .02
 save(f'{D}/dense-base', dense)
 r = rng.standard_normal(H); r /= np.linalg.norm(r)
@@ -39,6 +40,7 @@ for l in range(L):
     moe[f'layers.{l}.mlp.experts.down_proj'] = rng.standard_normal((E, H, 128)) * .02
     moe[f'layers.{l}.mlp.gate.weight'] = rng.standard_normal((E, H)) * .02
     moe[f'layers.{l}.linear_attn.out_proj.weight'] = rng.standard_normal((H, H)) * .02
+    moe[f'layers.{l}.linear_attn.conv1d.weight'] = rng.standard_normal((512, 1, 4)) * .1
 save(f'{D}/moe-base', moe)
 keep = [0, 2, 3, 5, 6, 7]
 reap = {k: (v[keep] if ('experts' in k or k.endswith('mlp.gate.weight')) else v) for k, v in moe.items()}
