@@ -435,10 +435,10 @@ Every brain and helper Bob can download from his own catalogue, made from [app/c
 <!-- models:start -->
 <!-- Written by installer/make-model-list.js from app/catalog.json. Don't edit by hand: change the catalogue and run it again. -->
 
-Bob's catalogue has **132 brains** and **21 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
+Bob's catalogue has **133 brains** and **21 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
 
 <details>
-<summary><b>Brains</b> (83)</summary>
+<summary><b>Brains</b> (84)</summary>
 
 | Brain | File | Size | Fits | Licence | Status |
 |---|---|---|---|---|---|
@@ -495,6 +495,7 @@ Bob's catalogue has **132 brains** and **21 helpers** for pictures, video, music
 | Qwen3.6 35B-A3B | UD-Q4_K_XL | 23.3 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab, Bob's default brain, measured on a 16 GB card |
 | Qwen3.6 35B-A3B Distilled from Qwen 3.8 27B | UD-Q4_K_XL | 23.8 GB | 16 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.6 35B-A3B Turbo | UD-Q4_K_XL | 23.8 GB | 16 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Qwen 4 35B-A3B | UD-Q4_K_XL | 37.1 GB | 16 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Bobert 35Bob Q3_K_M | Q3_K_M | 16.76 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen 3.8 27B Coding Distilled (khazarai) | Q4_K_M | 17.4 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Riker 28Bob Q4_K_M | Q4_K_M | 17.49 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |

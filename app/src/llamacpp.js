@@ -11,7 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { tidySchema } from './toolbox.js';
-import { templateFor, samplingFor, replyTokens, familyOf, thinkKwargs } from './model-family.js';
+import { templateFor, samplingFor, replyTokens, familyOf, thinkKwargs, hasLookupTable } from './model-family.js';
 import { gaming, LONG_CODER } from './sessions.js';
 import { gamingCard, decideCard, readCard, CARD_BUSY_PCT, CARD_MIN_FREE_MB } from './gaming-card.js';
 import { tuning, cpuPlan, startDir, startFile, promptHash, tidyStarts, cardGB } from './tuning.js';
@@ -37,7 +37,7 @@ import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWI
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
 import { tuningArgs, doorbellEnv, registerRamEnv } from './engine-tuning.js';
 import { turboStandins, STANDIN_ENV, turboDriveStandins, DRIVE_STANDIN_ENV, keepGuessesArgs, keepGuessesEnv, helpHasSink, sinkEnv } from './engine-extras.js'; // Turbo: stand-ins (0043), keep more guesses (0120), sharp start (0122); off unless switched on
-import { helpHasQ3, helpHasQ2, helpHasTiers, tiersEnv, q3CardOk, vulkanFeatures, vulkanCaps, turboExperts, turboPerWord, memArgs, copyGuessArgs, draftNumArgs, laptopThreads, readingArgs, readingChoice, dropReading, everydayTurboArgs, specGateEnv, mtpArgs, lockMemoryArgs, lockRoom, containerThreads } from './engine-extras.js'; // list items 94-103
+import { helpHasQ3, helpHasQ2, helpHasTiers, tiersEnv, q3CardOk, vulkanFeatures, vulkanCaps, turboExperts, turboPerWord, memArgs, copyGuessArgs, draftNumArgs, laptopThreads, readingArgs, readingChoice, dropReading, everydayTurboArgs, tableGuesses, specGateEnv, mtpArgs, lockMemoryArgs, lockRoom, containerThreads } from './engine-extras.js'; // list items 94-103
 import { firstWordMs, learnReadSpeed, replyEnd, EARLY_END, loadDeadline } from './hang-guard.js'; // timeouts and hangs, items 208-217
 import { CrashBudget, crashHoldLine, plainEngineError, memoryFailure, shrinkCtx, memCheck, noRoomLine, shrinkLine, sameSettings, settingsDiff, lastGoodLine, pickPort, SpeedWatch, speedKey, speedBucket, slowLine, checkBrainFile, TextCallWatch, templateLine, readJson, writeJson } from './engine-care.js'; // reliability items 218-228
 
@@ -613,10 +613,13 @@ export class LlamaCpp {
   // it runs. A few GB of RAM are left for the system and the chat's memory.
   readsWhole(args, cpu, gguf) {
     if (cpu || this.lc.loadMode === 'mmap') return false;
+    if (this.tableBrain(gguf)) return false; // Dec 4: its lookup table stays on the drive (model-family.js hasLookupTable)
     if (args.some((a) => ['--mmap', '--no-mmap', '--load-mode', '-lm'].includes(a))) return false; // set by hand
     if (!args.some((a) => ['--fit', '--n-cpu-moe', '-ncmoe', '--cpu-moe', '-ot', '--override-tensor'].includes(a))) return false;
     return !this.biggerThanMemory(gguf);
   }
+  // Dec 4 2026: a brain whose big lookup table is read from the drive as words need it (Qwen 4, Flash-Next).
+  tableBrain(gguf) { try { return Boolean(gguf) && hasLookupTable(ggufInfo(gguf)); } catch { return false; } }
   // The brain file is bigger than the card's share plus the RAM it may use. totalRam is swapped in by the tests.
   biggerThanMemory(gguf) {
     let size = 0;
@@ -795,7 +798,8 @@ export class LlamaCpp {
     this.tuneSaid = tune.said;
     if (!cpu && this.role !== BESIDE && !tunedStep) { const why = readingChoice(this.cfg, { recent: this.recentPrompts, model }).why; if (why && why !== this.readingWhy) this.log?.('engine', `${model}: ${why}`); this.readingWhy = why; }
     // 103 Lock brain memory (opt-in): the part of the brain in RAM stays there.
-    if (this.cfg.lockBrainMemory === true && !cpu && this.role !== BESIDE) {
+    if (this.cfg.lockBrainMemory === true && !cpu && this.role !== BESIDE && this.tableBrain(gguf)) this.log?.('engine', `${model}: Lock brain memory is on, but not used for this brain: its lookup table is read from the drive as words need it, and locking would hold all of it in RAM`);
+    else if (this.cfg.lockBrainMemory === true && !cpu && this.role !== BESIDE) {
       let size = 0; try { size = fs.statSync(gguf).size; } catch {}
       const card = (Number(this.cfg.gpuVramGB || this.cfg.cardGB) || 0) * 1024 ** 3 * 0.9;
       const room = lockRoom({ ramPart: Math.max(0, size - card) });
@@ -852,7 +856,7 @@ export class LlamaCpp {
     // 102 MTP for everyday brains (opt-in): a brain with its own guesser uses it, unless MTP or a draft is set.
     // Nov 23 (the test PC's gate, twice): with the Conductor driving on a graphics card, MTP's own buffers (made after
     // the fill) still pushed 200+ MB off the card at 32K and it ran 3% slower, so the Conductor runs without everyday MTP.
-    { const ev = everydayTurboArgs(this.cfg, { build: this.buildNo(), args, guesser: cpu || this.role === BESIDE || (this.condChat && !this.condApu && !this.condWholeMtp) ? [] : mtpArgs(gguf), cpu: cpu || this.role === BESIDE });
+    { const ev = everydayTurboArgs(this.cfg, { build: this.buildNo(), args, guesser: cpu || this.role === BESIDE || (this.condChat && !this.condApu && !this.condWholeMtp) ? [] : mtpArgs(gguf), cpu: cpu || this.role === BESIDE, max: this.tableBrain(gguf) ? tableGuesses(args) : undefined });
       args.push(...ev);
       // Nov 23: MTP is on by default, so on a brain where its guesses rarely hold (a small brain, a slow card) Brain
       // Engine pauses drafting while under 30% of guesses are kept (patch 0034), and it never costs writing speed for

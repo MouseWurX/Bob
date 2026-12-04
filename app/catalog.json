@@ -554,6 +554,63 @@
       }
     },
     {
+      "id": "qwen4-35b-a3b",
+      "family": "Qwen",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "eyes",
+        "ledger",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B",
+      "published": "2026-12-03",
+      "what": "Qwen's newest all-rounder and coder: sees pictures, thinks before it answers (or not, when asked), and can keep up to 1M in mind. Only 3B of it works at a time, and its big word table (11.5 GB) stays on the drive and is read as needed, so it runs on a 16 GB card with part of it in RAM. Not tried on Bob's own jobs yet.",
+      "sizeGB": 37.1,
+      "vramGB": 16,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "files": [
+        {
+          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/a1d33fca9a3f7cab8a959f600ff3afb9a02d3aa3/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 24719106144,
+          "sha256": "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"
+        },
+        {
+          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/a1d33fca9a3f7cab8a959f600ff3afb9a02d3aa3/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+          "role": "gguf-part-2",
+          "verify": true,
+          "bytes": 11520258240,
+          "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+        },
+        {
+          "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/a1d33fca9a3f7cab8a959f600ff3afb9a02d3aa3/mmproj-F16.gguf",
+          "role": "mmproj",
+          "saveAs": "Qwen4-35B-A3B-mmproj-F16.gguf",
+          "verify": true,
+          "bytes": 899283200,
+          "sha256": "3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      }
+    },
+    {
       "id": "raon-1-mini-preview",
       "family": "Raon",
       "category": "coding",
@@ -6391,7 +6448,7 @@
       "cardGB": 0
     }
   ],
-  "updated": "2026-12-03",
+  "updated": "2026-12-04",
   "bigBrains": [
     {
       "id": "mistral-large-4",
