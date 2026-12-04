@@ -168,11 +168,14 @@ PY
 LIC=$(python -c "import re;t=open('$W/bobert-hf/README.md',encoding='utf-8').read() if __import__('os').path.exists('$W/bobert-hf/README.md') else '';m=re.search(r'^license:\s*(\S+)',t,re.M);print(m.group(1) if m else 'apache-2.0')")
 for who in $WHO; do
   case $who in bobert) K=$NE; NICK=Bobert;; riker) K=$KEEP_RIKER; NICK=Riker;; bill) K=$KEEP_BILL; NICK=Bill;; esac
-  D="$W/out-$who"; mkdir -p "$D"; [ -f "$W/$who.done" ] && continue
+  # done per quant set: a second launch with other QUANTS (Dec 4: Squeak's "good IQ quants", IQ4_XS IQ3_M) makes those
+  # too, re-cutting from Bobert's BF16 when the first launch already cleaned the cut file away
+  QS=$(echo $QUANTS | tr ' ' _); D="$W/out-$who"; mkdir -p "$D"; [ -f "$W/$who-$QS.done" ] && continue
+  [ "$QS" = "Q4_K_M_Q3_K_M" ] && [ -f "$W/$who.done" ] && continue
   if [ "$who" = bobert ]; then SRC=$BF; IMW=$IM; echo '{"bytes_before":0,"bytes_after":0,"removed_main_params":0}' > "$D/cut-report.json"
   else
     SRC="$W/gguf/$who-BF16.gguf"; IMW="$W/imatrix-$who.gguf"
-    if [ ! -f "$W/$who-cut.ok" ]; then
+    if [ ! -f "$W/$who-cut.ok" ] || [ ! -f "$SRC" ] || [ ! -f "$IMW" ]; then
       log "$NICK: cut to $K of $NE experts"
       beat python "$HERE/gguf_cut_experts.py" --src "$BF" --keep-file "$OUT/keep-$K.json" --dst "$SRC" --report "$D/cut-report.json" >> "$OUT/cut-$who.log" 2>&1 || die "$who cut failed"
       python "$HERE/imatrix_cut.py" --src "$IM" --keep-file "$OUT/keep-$K.json" --dst "$IMW" --experts "$NE" 2>&1 | tee -a "$OUT/steps.log"; [ "${PIPESTATUS[0]}" = 0 ] || die "$who imatrix cut failed"
@@ -212,7 +215,7 @@ print(round(sum(s)/1e9,2) if s else 0)" 2>/dev/null || echo 0)
   extra=("$D/README.md" "$OUT/train-report.json" "$OUT/imatrix-source.txt" "$OUT/sha256-$who.txt")
   [ "$who" = bobert ] && extra+=("$OUT/adapter.pt" "$OUT/reap-counts.json" "$OUT/keep-$KEEP_RIKER.json" "$OUT/keep-$KEEP_BILL.json") || extra+=("$D/keep-$K.json" "$D/cut-report.json")
   ls "$W/$who"-*.up >/dev/null 2>&1 && { up_file "$REPO" "${extra[@]}" >> "$OUT/upload.log" 2>&1 || log "card upload $NICK failed"; }
-  [ $ok = 1 ] && { touch "$W/$who.done"; [ "$who" != bobert ] && rm -f "$SRC" "$IMW"; }
+  [ $ok = 1 ] && { touch "$W/$who-$QS.done"; [ "$who" != bobert ] && rm -f "$SRC" "$IMW"; }
   kc_job_saved "$OUT" "$who"
 done
 if [ -s "$OUT/HOLD.txt" ]; then log "DONE WITH FILES ON HOLD (HOLD.txt): do not delete the pod before they are uploaded"
