@@ -206,5 +206,48 @@ print(by <= budget, ty["blk.9.ffn_up.weight"], sum(v == "iq3_xxs" for v in ty.va
   check('the I-vs-K plan fits its byte budget and gives the most sensitive tensor the high-bit I-quant', r.stdout.trim() === 'True iq3_xxs True', r.stdout + r.stderr);
 }
 
+// 3 Dec: split_plan.py picks busy and rare experts from routing counts and gives each part its type inside one budget
+// (the busy part a K-quant or, when sensitive, a higher I-quant; the rare part a 1-2 bit I-quant), on made-up counts
+{
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); import split_plan as s
+counts = {0: [100, 80, 5, 5, 4, 3, 2, 1], 1: [10] * 8}
+shapes = {f"blk.{i}.ffn_{p}_exps": 256 * 64 for i in (0, 1) for p in ("gate", "up", "down")}
+b, got = s.busy_for(counts[0], 0.8)
+print(b == [0, 1], round(got, 2), s.busy_for(counts[1], 0.95)[0] == list(range(7)))
+budget = sum(s.ik_plan.nbytes(w * 11, "iq2_xxs") for w in shapes.values())
+d, by, busy, ty, sh = s.plan_split(counts, shapes, {}, budget)
+print(by <= budget, all(n + "_rare" in ty for n in shapes), set(busy) == {0, 1}, len(busy[0]) < len(busy[1]))
+L = {n: {"n": 1, "d": {1: 8.0, 2: 2.0 * (10 if n == "blk.0.ffn_down_exps" else 1), 3: 0.5, 4: 0.1}} for n in shapes}
+d, by, busy, ty, sh = s.plan_split(counts, shapes, L, budget * 2)
+print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`, dir);
+  check('split_plan: busy = the fewest experts that take the cover, the plan fits its budget, both parts get types, the most sensitive busy tensor the high I-quant, no plan below the floor',
+    r.stdout.trim() === 'True 0.9 True\nTrue True True True\niq3_xxs True', r.stdout + r.stderr);
+}
+
+// 4 Dec: the stock-only run's graph rows stopped on a SyntaxError (two print() calls on one line in a heredoc); every
+// Python block the kit runs from a heredoc must at least parse
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  const blocks = [...kit.matchAll(/<<'PY'[^\n]*\n([\s\S]*?)\nPY\n/g)].map((m) => m[1]);
+  const p = spawnSync('python3', ['-I', '-c', 'import ast, json, sys\nbad = []\nfor i, b in enumerate(json.loads(sys.stdin.read())):\n    try: ast.parse(b)\n    except SyntaxError as e: bad.append(f"{i}: {e}")\nprint(len(bad), bad)'], { encoding: 'utf8', input: JSON.stringify(blocks) });
+  check('every Python heredoc in the WickTrim kit parses (graph rows, ...)', blocks.length >= 5 && p.stdout.trim().startsWith('0 '), `${blocks.length} blocks: ${p.stdout}${p.stderr}`);
+}
+
+{
+  // 4 Dec: the BF16 odds (base.kld, 16 GB) never land in the results folder the live pack carries
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  const calls = kit.split('\n').filter((l) => l.includes('kld_check.sh') && !l.trim().startsWith('#'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kldbase-')), lp = path.join(tmp, 'lp');
+  fs.writeFileSync(lp, '#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = --kl-divergence-base ] && { echo odds > "$2"; echo "Mean    KLD:   0.1 ± 0.01"; }; shift; done\n', { mode: 0o755 });
+  const r = spawnSync('bash', [path.join(app, 'model-lab/forge/pod/kld_check.sh'), 'ref', 'txt', path.join(tmp, 'out'), lp, 'A=a.gguf'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, KLD_BASE: path.join(tmp, 'cache/base.kld') } });
+  check('the kit keeps the BF16 odds (base.kld) out of the packed results: KLD_BASE on every kld_check call, and kld_check writes there',
+    calls.length >= 2 && calls.every((l) => l.includes('KLD_BASE=$W/kld-cache/')) && fs.existsSync(path.join(tmp, 'cache/base.kld')) &&
+    !fs.readdirSync(path.join(tmp, 'out')).some((f) => f.startsWith('base.kld')) && /A\t0\.1/.test(fs.readFileSync(path.join(tmp, 'out/kld.tsv'), 'utf8')),
+    `${calls.length} calls; ${r.stdout}${r.stderr}`);
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -8,13 +8,16 @@
 # Text: neutral public text (wikitext-2 test), never Bob's held-out jobs, never text Claude wrote.
 REF=$1 TXT=$2 OUT=$3 LP=$4; shift 4
 CH=${KLD_CHUNKS:-24} CTX=${KLD_CTX:-512}
+# 4 Dec: KLD_BASE puts the reference odds (16 GB on a 4B at 2048 x 32) outside the out dir, so a kit's live pack of the
+# out dir never carries them (the wickstock results tgz was cut inside one). Default: <out>/base.kld, as before
+BASE=${KLD_BASE:-$OUT/base.kld}; mkdir -p "$(dirname "$BASE")"
 [ -x "$LP" ] || { echo "kld: no llama-perplexity at $LP; KLD skipped"; exit 0; }
 mkdir -p "$OUT"; TSV=$OUT/kld.tsv; [ -f "$TSV" ] || printf '# name\tmean_kld\tkld_pm\tsame_top_pct\tppl_ratio\n' > "$TSV"
 LDP="$(dirname "$LP"):${LD_LIBRARY_PATH:-}"
-if [ ! -s "$OUT/base.kld" ]; then
+if [ ! -s "$BASE" ]; then
   # the Q8_0 cut is bigger than one card: experts stay in system RAM, the rest on the card
   LD_LIBRARY_PATH="$LDP" timeout "${KLD_TIMEOUT:-0}" "$LP" -m "$REF" -f "$TXT" -c $CTX --chunks $CH -ngl 999 --n-cpu-moe 999 \
-    --kl-divergence-base "$OUT/base.kld.part" > "$OUT/base.log" 2>&1 && mv -f "$OUT/base.kld.part" "$OUT/base.kld" \
+    --kl-divergence-base "$BASE.part" > "$OUT/base.log" 2>&1 && mv -f "$BASE.part" "$BASE" \
     || { echo "kld: the reference run failed (see $OUT/base.log)"; tail -3 "$OUT/base.log"; exit 1; }
 fi
 for nc in "$@"; do
@@ -23,7 +26,7 @@ for nc in "$@"; do
   # 26 Nov: a run can end before llama.cpp's log thread writes the closing statistics (seen in 3 of 7 runs on a tiny brain,
   # processor only), so a log with no "Mean KLD" line gets one more run
   for try in 1 2; do
-    LD_LIBRARY_PATH="$LDP" timeout "${KLD_TIMEOUT:-0}" "$LP" -m "$F" -c $CTX --chunks $CH -ngl 999 --kl-divergence-base "$OUT/base.kld" \
+    LD_LIBRARY_PATH="$LDP" timeout "${KLD_TIMEOUT:-0}" "$LP" -m "$F" -c $CTX --chunks $CH -ngl 999 --kl-divergence-base "$BASE" \
       --kl-divergence > "$OUT/kld-$N.log" 2>&1 || { echo "kld: $N failed (see $OUT/kld-$N.log)"; continue 2; }
     grep -Eq "Mean +KLD:" "$OUT/kld-$N.log" && break
   done

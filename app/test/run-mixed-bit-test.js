@@ -34,7 +34,7 @@ check('run.sh: KLD runs before the gate (a failed file still gets its number), o
 check('run.sh: a layer order already in the recipe is kept; only a missing one is read from the imatrix', /get\('layer_rank',\{\}\)\.get\(sys\.argv\[2\]\)/.test(sh) && /layer_rank\.py --imatrix \$IMX --cut \$RCC/.test(sh));
 check('run.sh: publish false leaves the repo, its visibility and its card alone', /CPUB=\$\(plan "\$CJ\.get\('publish',True\)"\)/.test(sh) && /\[ "\$CPUB" = "True" \] && set_visibility/.test(sh) && /\[ "\$CPUB" = "True" \] && \{ PYTHONPATH= python3 \$POD\/cut_card\.py/.test(sh));
 const kld = read('forge/pod/kld_check.sh');
-check('kld_check.sh only measures: no upload, no delete of the reference, writes a .part then renames', !/publish|hf upload|rm -f "\$REF"/.test(kld) && /base\.kld\.part/.test(kld) && /mv -f "\$OUT\/base\.kld\.part" "\$OUT\/base\.kld"/.test(kld));
+check('kld_check.sh only measures: no upload, no delete of the reference, writes a .part then renames', !/publish|hf upload|rm -f "\$REF"/.test(kld) && /BASE=\$\{KLD_BASE:-\$OUT\/base\.kld\}/.test(kld) && /mv -f "\$BASE\.part" "\$BASE"/.test(kld));
 check('the pod builds llama-perplexity for the KLD step', /--target llama-perplexity/.test(read('forge/pod/llama-server-build.sh')));
 
 const py = spawnSync('python3', ['--version'], { encoding: 'utf8' });

@@ -203,7 +203,7 @@ for split, out in (("train", sys.argv[2]), ("test", sys.argv[3])):
 PY
 
 step "Lamplight reads the BF16 brain (the KLD reference, $KLD_CHUNKS x $KLD_CTX tokens of wikitext-2 test)"
-bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld-ref.log" 2>&1 && [ -s "$OUT/kld/base.kld" ] || { tail -5 "$OUT/kld-ref.log"; fail "BF16 in Lamplight"; }
+KLD_BASE=$W/kld-cache/kld.base.kld bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld-ref.log" 2>&1 && [ -s "$W/kld-cache/kld.base.kld" ] || { tail -5 "$OUT/kld-ref.log"; fail "BF16 in Lamplight"; }
 HFB=$W/hf
 step "frame: the BF16 brain at Q8_0 with token table $EMB_TYPE and head $HEAD_TYPE"
 FRAME=$W/frame.gguf
@@ -400,10 +400,10 @@ print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the s
 done
 ROWS+=("FRAME=$FRAME")
 step "KLD against BF16 (recorded, decides nothing)"
-bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
+KLD_BASE=$W/kld-cache/kld.base.kld bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
 tee -a "$S" < "$OUT/kld/kld.tsv"
 if [ -s "$OUT/calib-test.txt" ]; then
-  bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
+  KLD_BASE=$W/kld-cache/kld-tools.base.kld bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
 fi
 step "speed of every file (Fable review: a smaller file that is slower is not a win)"
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
@@ -429,7 +429,8 @@ for nf in sys.argv[6:]:
     bpw = 8.5 if name == "FRAME" else sum(int(t.n_bytes) for t in gguf.GGUFReader(path).tensors if m.match(t.name)) * 8 / n
     # the owner, 3 Dec: WQH<level>-<size letter>, e.g. WQH2-XXS (bits and GB go in the graph's size legend)
     label = name.replace("HEAL-WICK-", "").replace("_", "-") if fam == "wqh" else name.replace("STOCK-", "") if name.startswith("STOCK-") else "Q8_0 frame" if name == "FRAME" else name
-    print(f"{model}\t{fam}\t{label}\t{bpw:.3f}\t{(float(kld[name][4]) - 1) * 100:.3f}\t{kld[name][1]}\t{os.path.getsize(path) / 1e9:.2f}")print(f"{model}\tfull\tBF16\t16\t0\t0\t{os.path.getsize(ref) / 1e9:.2f}")  # the reference itself, the 0 line every method leads up to
+    print(f"{model}\t{fam}\t{label}\t{bpw:.3f}\t{(float(kld[name][4]) - 1) * 100:.3f}\t{kld[name][1]}\t{os.path.getsize(path) / 1e9:.2f}")
+print(f"{model}\tfull\tBF16\t16\t0\t0\t{os.path.getsize(ref) / 1e9:.2f}")  # the reference itself, the 0 line every method leads up to
 PY
 if [ "$ROUNDS" = 0 ]; then step done; say "WICK DONE (no job rounds asked; files in $KEEP)"; exit 0; fi
 
