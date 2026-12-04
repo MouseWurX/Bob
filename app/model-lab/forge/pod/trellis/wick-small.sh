@@ -60,6 +60,7 @@ ENGINE_SHA=${ENGINE_SHA:-de773f034d040f8b46aad012672bae352d06c102}     # engine 
 TAG=b12359; LLAMA_SHA=b1b770d90d94cad9e9ea5b993bdbc383a522fb28
 UPSTREAM_SHA=${UPSTREAM_SHA:-8e23278c7c36f4429fb237467d50e2935a91e655}  # llama.cpp master, 27 Nov 2026 (its converter knows qwen35)
 HERE=$(cd "$(dirname "$0")" && pwd)
+export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}  # 4 Dec: the OOM had 2.84 GB reserved, unallocated
 
 # the files each size makes, in the order the jobs run them
 stock_type() { case $1 in 2|WQH2_XXS) echo IQ2_XXS;; 1.6|WQH1_M) echo IQ1_M;; WQH2_XS) echo IQ2_XS;; WQH2_S) echo IQ2_S;; WQH2_M) echo IQ2_M;;
@@ -274,7 +275,9 @@ fi
 run() {  # run <codes dir> <bits> <mode> [args]: one trl_run over every card
   local C=$1 k=$2 m=$3; shift 3
   [ -s "$C/report.tsv" ] && [ "$(cat "$C/.args" 2>/dev/null)" = "$k $m $* ${HH:-$H}" ] && return 0
-  rm -rf "$C"; mkdir -p "$C"
+  # 4 Dec (tree run: cuda:0 out of memory in the 1-bit ladder after the other cards finished): a folder without
+  # report.tsv is kept, since trl_run skips every tensor whose .npz is written, so a rerun resumes
+  mkdir -p "$C"
   timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "${HH:-$H}" --out "$C" --bits "$k" --mode "$m" --devices "$NGPU" \
     --match "$MATCH" "$@" > "$OUT/$(basename "$C").log" 2>&1 || { tail -5 "$OUT/$(basename "$C").log"; fail "trellis $(basename "$C")"; }
   echo "$k $m $* ${HH:-$H}" > "$C/.args"; cp "$C/report.tsv" "$OUT/report-$(basename "$C").tsv"
@@ -283,7 +286,7 @@ run() {  # run <codes dir> <bits> <mode> [args]: one trl_run over every card
 MASKDIRS=(); if [ "$STOCK_ONLY" != 1 ]; then
 for k in $LADDER; do
   if [ "$NARIQ" = 1 ]; then step "trellis $k bits, LDLQ (drift measured on both Hessians)"; run "$W/codes-ldlq-$k" $k ldlq --hess2 "$HM" --out2 "$W/mask-ldlq-$k"; MASKDIRS+=("$W/mask-ldlq-$k")
-  else step "trellis $k bits, LDLQ (masked Hessians)"; run "$W/codes-ldlq-$k" $k ldlq; MASKDIRS+=("$W/codes-ldlq-$k"); fi
+  else step "trellis $k bits, LDLQ (masked Hessians)"; run "$W/codes-ldlq-$k" $k ldlq --tiles "${LADDER_TILES:-2048}"; MASKDIRS+=("$W/codes-ldlq-$k"); fi
 done
 fi
 PLAINDIRS=(); for k in $LADDER; do PLAINDIRS+=("$W/codes-ldlq-$k"); done
