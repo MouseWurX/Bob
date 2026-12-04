@@ -1,0 +1,348 @@
+#!/usr/bin/env bash
+# WickTrim for Qwen 4 35B-A3B (MoE), Dec 4 2026. The owner: "we post our heretic wicktrim quants there. without any
+# reaping" and "we share with people how to use them, if they need to patch their engine". Base: the uncensored Qwen 4
+# 35B-A3B the owner picked (OpenUncensored/Qwen4-35B-A3B-Uncensored, BF16; its edit.pt pickle is never downloaded).
+# What the 4B test (Dec 2-3) showed, and this keeps: WickTrim (bits by part on the masked drift, YAQA rounding) beat stock
+# IQ2_XXS at the same bytes on drift (0.17 vs 0.35) and on Bob's held-out jobs (19-23 of 65 vs 1 of 25). NariQ (plain drift)
+# lost to stock: dropped. Changes for a 35B MoE:
+#   - no REAP: every expert is kept (wick_plan --keep-fracs 1); every expert of a tensor shares its width (GGUF: one type
+#     per tensor), so the owner's "rare experts down to 1 bit" needs a split-experts engine patch first (not in this kit)
+#   - one Hessian set (the masked one WickTrim uses), streamed: each group of layers gets its Hessians, is coded at 1, 2, 3
+#     and 4 bits with YAQA (the ladder), and its Hessians are deleted (a layer's expert sums are ~10 GB), so disk stays small
+#   - each size's file is put together from the ladder's codes by wick_plan's pick: no second coding pass
+#   - sizes at the coded bytes of stock IQ2_XXS, IQ3_XXS and IQ4_XS; the rest of every file is that stock file's own
+#   - no job rounds here (Bob's 65 held-out jobs run on the home PC after, at no rental cost); drift, speed and a smoke
+#     answer are measured here. No heal by default (needs ~1,500 checked lessons: HEAL_LESSONS)
+#   - files that beat their stock file's drift go to the public repo (the owner asked); any that don't stay private
+# Unproven in our lab, as we have yet to test it on this brain.
+#   CANARY=1 bash wick-moe.sh   -> layers 0 and 3, few chunks, size 2 only, nothing public (~1 h)
+#   bash wick-moe.sh            -> the whole brain, three sizes
+#   PRELAUNCH=1 bash wick-moe.sh -> prints what will run and checks it against wick-moe-intent.txt; runs nothing
+# Env: OUT, W, KEEP, HF_MODEL, SIZES ("2 3 4"), CHUNKS x CTX, NGPU, CAP_USD, RATE_USD_H, HF_TOKEN (upload), PUBLIC_REPO,
+#      PRIVATE_REPO, PUBLIC (1), ENGINE_SHA (Lamplight with qwen4exp + trellis 0139). Ends with "WICK DONE" or "WICK FAILED".
+set -uo pipefail
+CANARY=${CANARY:-0}
+OUT=${OUT:-/workspace/wickq4-results}; W=${W:-/workspace/wickq4}; KEEP=${KEEP:-/workspace/wickq4-keep}; JOBS=${JOBS:-$(nproc)}
+HF_MODEL=${HF_MODEL:-OpenUncensored/Qwen4-35B-A3B-Uncensored}
+if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|3"}; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; SIZES=${SIZES:-"2"}; PUBLIC=0
+else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"2 3 4"}; PUBLIC=${PUBLIC:-1}; fi
+DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
+CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
+EMB_TYPE=${EMB_TYPE:-q4_K}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 12 || echo 150)}; RATE_USD_H=${RATE_USD_H:-10.60}  # two H200s
+PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/Qwen4-35B-A3B-Heretic-GGUF}; PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/Qwen4-35B-A3B-WickTrim-private}
+# every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
+# The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
+CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
+MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
+BOB_SHA=${BOB_SHA:-}
+ENGINE_SHA=${ENGINE_SHA:-6b24f41bbaeaba6cce035295c7ed6c3c50327c5c}   # Lamplight lamplight-next with 0276 qwen4-convert
+HERE=$(cd "$(dirname "$0")" && pwd)
+stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; *) echo "SIZES: $1 is not 2, 3 or 4" >&2; return 1;; esac; }
+rows_for() { echo "STOCK-$(stock_type "$1") WICK-$1"; }
+
+if [ "${PRELAUNCH:-0}" = 1 ]; then
+  I=$HERE/wick-moe-intent.txt; bad=()
+  [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
+  want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
+  echo "brain: $HF_MODEL   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
+  for s in $SIZES; do echo "  size $s: $(rows_for "$s")"; done
+  echo "uploads: passing files -> $PUBLIC_REPO (PUBLIC=$PUBLIC), every file -> $PRIVATE_REPO (private)"
+  [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
+  python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
+  [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit")
+  [ -n "${HF_TOKEN:-}" ] || bad+=("HF_TOKEN not set (files must come home before the pod is deleted)")
+  [ ${#bad[@]} = 0 ] || { echo "PRELAUNCH REFUSED:"; printf '  %s\n' "${bad[@]}"; exit 1; }
+  echo "PRELAUNCH OK"; exit 0
+fi
+[[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "set BOB_SHA to the full MouseWurX/Bob commit with pod/trellis/wick-moe.sh"; exit 1; }
+PRELAUNCH=1 bash "$0" || exit 1
+
+mkdir -p "$OUT" "$W" "$KEEP"; S="$OUT/summary.txt"; : > "$S"
+say() { echo "$*" | tee -a "$S"; }
+fail() { say "WICK FAILED $1"; exit 1; }
+T0=$(date +%s); LAST=$T0
+step() { local now; now=$(date +%s); echo "=== $(date -u +%H:%M:%S) (+$((now - LAST)) s, $((now - T0)) s total) $*" | tee -a "$OUT/steps.log"; LAST=$now; }
+( while sleep 15; do nvidia-smi --query-gpu=index,temperature.gpu,clocks.sm,power.draw,utilization.gpu,memory.used,clocks_event_reasons.active --format=csv,noheader 2>/dev/null | sed "s/^/$(date -u +%H:%M:%S) /"; done >> "$OUT/gpu-log.csv" ) &
+GL=$!; trap 'kill $GL 2>/dev/null' EXIT
+
+step tools
+command -v cmake >/dev/null && command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq cmake git build-essential >"$OUT/apt.log" 2>&1; } || fail tools
+if ! { ldconfig -p | grep -q libXrender.so.1 && ldconfig -p | grep -q libxkbcommon.so.0 && ldconfig -p | grep -q libGL.so.1 && command -v zip >/dev/null; }; then
+  { apt-get update -q || apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends zip unzip \
+      libx11-6 libxext6 libxrender1 libxfixes3 libxi6 libxxf86vm1 libxkbcommon0 libxcb1 libsm6 libice6 libgl1 libegl1 libglu1-mesa; } >>"$OUT/apt.log" 2>&1
+  for l in libXrender.so.1 libxkbcommon.so.0 libGL.so.1; do ldconfig -p | grep -q "$l" || { tail -5 "$OUT/apt.log"; fail "apt: $l missing (apt.log)"; }; done
+fi
+python3 -c 'import torch; assert torch.cuda.is_available()' 2>/dev/null || fail "torch with CUDA missing (use a PyTorch CUDA devel image)"
+command -v nvcc >/dev/null || fail "no nvcc (use a CUDA devel image)"
+TV=$(python3 -c 'import torch; print(torch.__version__)'); echo "torch==$TV" > "$W/pip-keep.txt"
+python3 -c 'import sys, torch; v = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2]); sys.exit(v < (2, 6) or sys.version_info < (3, 11))' ||
+  fail "transformers 5.26 needs torch 2.6+ and Python 3.11+ (this image: torch $TV, $(python3 -V))"
+pip install -q -c "$W/pip-keep.txt" numpy sentencepiece protobuf safetensors "transformers[kernels]==5.26.0" "jinja2>=3.1.6" "accelerate~=1.15" "huggingface-hub>=2.4,<3" hf_transfer ninja tiktoken blobfile flash-linear-attention >"$OUT/pip.log" 2>&1 || { tail -5 "$OUT/pip.log"; fail "pip (with the image's torch $TV kept)"; }
+NV=$(nvcc --version | grep -o 'release [0-9]*\.[0-9]*' | cut -d' ' -f2); TC=$(python3 -c 'import torch; print(torch.version.cuda)')
+[ "${NV%%.*}" = "${TC%%.*}" ] || fail "nvcc is CUDA $NV but torch was built for CUDA $TC"
+# the brain's repo is checked before the 20-minute build, so a wrong or gated name costs a minute, not the build
+python3 -c "import sys; from huggingface_hub import HfApi; i = HfApi().model_info(sys.argv[1], files_metadata=False); fs = [f.rfilename for f in i.siblings]; assert any(f.endswith('.safetensors') for f in fs), 'no safetensors'; assert 'config.json' in fs, 'no config.json'; print('brain repo', sys.argv[1], i.sha)" "$HF_MODEL" >> "$S" 2>"$OUT/brain-repo.log" || { tail -3 "$OUT/brain-repo.log"; fail "brain repo $HF_MODEL (missing, gated or no full weights)"; }
+python3 -c 'import torch, transformers; print("torch", torch.__version__, "cuda", torch.version.cuda, "transformers", transformers.__version__)' | tee -a "$S"
+nvidia-smi --query-gpu=index,name,memory.total,driver_version,compute_cap --format=csv > "$OUT/gpu.txt" 2>&1 || true
+NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}; say "cards: $NGPU x $(sed -n 2p "$OUT/gpu.txt"), RAM $(free -g | awk '/Mem/{print $2}') GB, disk free $(df -BG --output=avail "$W" | tail -1)"
+ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1 | tr -d '. '); [[ "$ARCH" =~ ^[0-9]+$ ]] || fail "card arch"
+# 1 Dec (canary 4b stopped here on a kept pod: 37 GB free, but most of the rest was this test's own files from canary 4):
+# the space the whole test needs counts what this test already has on disk (W, KEEP, OUT) as well as what is free
+HAVE=$(du -sBG "$W" "$KEEP" "$OUT" 2>/dev/null | awk '{s += $1} END {print s + 0}'); FREE=$(df -BG --output=avail "$W" | tail -1 | tr -dc 0-9)
+# 2 Dec (full run 2 filled its 100 GB volume while saving Hessians): the two Hessian sets of every layer are ~38 GB each
+# (float32 H_in and H_out, ~1.2 GB a layer for the 4B), on top of ~30 GB of brain, frame, files and build, so the full run
+# needs 160 GB; the canary (2 layers) still needs 60
+# 35B: HF BF16 (~105 GB with the n-gram table), BF16 GGUF (~105), Q8 frame (~60), three stock files (~45), the
+# ladder codes (~45), three WickTrim files (~45) and one group of Hessians (~45)
+NEED=$([ "$CANARY" = 1 ] && echo 450 || echo 600)
+[ $((FREE + HAVE)) -ge "$NEED" ] || fail "under $NEED GB free disk ($FREE GB free + $HAVE GB this test already has; use a bigger volume)"
+
+step "Bob tools ($BOB_SHA) + Lamplight ($ENGINE_SHA)"
+d=$W/bob
+if [ "$(git -C "$d" rev-parse HEAD 2>/dev/null)" != "$BOB_SHA" ]; then
+  rm -rf "$d"; git init -q "$d" && git -C "$d" remote add origin https://github.com/MouseWurX/Bob.git &&
+    git -C "$d" fetch -q --depth 1 origin "$BOB_SHA" && git -C "$d" checkout -q FETCH_HEAD || fail "fetch Bob"
+fi
+if [ "$(git -C "$W/ll" rev-parse HEAD 2>/dev/null)" != "$ENGINE_SHA" ]; then
+  rm -rf "$W/ll"; git init -q "$W/ll" && git -C "$W/ll" remote add origin https://github.com/MouseWurX/lamplight.git &&
+    git -C "$W/ll" fetch -q --depth 1 origin "$ENGINE_SHA" && git -C "$W/ll" checkout -q FETCH_HEAD || fail "fetch Lamplight"
+fi
+U=$W/ll
+P=$W/bob/app/model-lab/forge/pod; TP=$P/trellis
+
+step "trellis kernel self-test, 1-4 bits (CUDA vs torch)"
+python3 "$TP/trl_selftest.py" --bits 1,2,3,4 --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
+export TRL_TUNE="$OUT/tune.json"
+
+step "Lamplight build (qwen4exp + trellis, CUDA $ARCH)"
+B=$W/ll/build/bin
+if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/llama-bench" ]; then
+  cmake -S "$W/ll" -B "$W/ll/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF \
+    -DLLAMA_OPENSSL=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH >"$OUT/cmake.log" 2>&1 &&
+    cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-server llama-bench >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
+fi
+export LD_LIBRARY_PATH=$B:${LD_LIBRARY_PATH:-}; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}
+"$B/llama-perplexity" --list-devices 2>&1 | tee "$OUT/devices.txt" | grep -q CUDA || fail "the engine sees no CUDA card"
+python3 -c "import gguf; gguf.GGMLQuantizationType.TRL1" || fail "gguf-py without trellis types"
+
+step "full-size brain $HF_MODEL"
+# Dec 4: Qwen 4 ships its own tokenizer code (auto_map); it is trusted for the tokenizer only (BOB_TRC_TOK), the model
+# stays on transformers' own qwen4_moe class
+export BOB_TRC_TOK=1
+export HF_HUB_ENABLE_HF_TRANSFER=1
+python3 - "$HF_MODEL" "$W/hf" > "$OUT/download.txt" 2>&1 <<'PY' || { tail -3 "$OUT/download.txt"; fail download; }
+import sys
+from huggingface_hub import HfApi, snapshot_download
+sha = HfApi().model_info(sys.argv[1]).sha
+snapshot_download(sys.argv[1], revision=sha, local_dir=sys.argv[2], allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "*.tiktoken", "*.py", "LICENSE*"]  # never edit.pt (a pickle); the .py files match Qwen's own byte for byte (checked Dec 3))
+print(f"{sys.argv[1]} revision {sha}")
+PY
+say "$(tail -1 "$OUT/download.txt")"
+REF=$W/ref-bf16.gguf
+[ -s "$REF" ] || PYTHONPATH=$U/gguf-py python3 "$U/convert_hf_to_gguf.py" "$W/hf" --outtype bf16 --outfile "$REF" > "$OUT/convert.log" 2>&1 || { tail -5 "$OUT/convert.log"; fail convert; }
+say "BF16 GGUF: $(du -BM "$REF" | cut -f1)"
+# 1 Dec (canary 3): blocks past the brain's own layers are its next-word (MTP) layer, which neither llama-imatrix nor the
+# Hugging Face Hessian pass ever runs: "every layer" means the brain's own layers only
+NL=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c=c.get('text_config', c); print(int(c['num_hidden_layers']))" "$W/hf/config.json") || fail "config.json: no num_hidden_layers"
+[ "$LAYERS" = "[0-9]+" ] && LAYERS=$(seq -s '|' 0 $((NL - 1))) && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
+# the coded tensors this brain has (a name the regex doesn't find would make every row equal)
+python3 - "$REF" "$MATCH" <<'PY' | tee -a "$S" || fail "no tensor matches the coded set"
+import collections, re, sys, gguf
+r = gguf.GGUFReader(sys.argv[1]); m = re.compile(sys.argv[2])
+hit = [t for t in r.tensors if m.match(t.name)]
+if not hit: sys.exit(1)
+kinds = collections.Counter(re.sub(r"^blk\.\d+\.", "", t.name) for t in hit)
+left = collections.Counter(re.sub(r"^blk\.\d+\.", "", t.name) for t in r.tensors if t.name.startswith("blk.") and len(t.shape) == 2 and not m.match(t.name) and int(t.n_elements) >= 1 << 20)
+print(f"coded tensors: {len(hit)} ({sum(int(t.n_elements) for t in hit) / 1e9:.2f}B weights): {dict(kinds)}; big 2D tensors left at Q8: {dict(left) or 'none'}")
+PY
+
+step texts
+TR=$W/wiki-train.txt; TE=$W/wiki-test.txt
+[ -s "$TE" ] || python3 - "$W/wiki" "$TR" "$TE" > "$OUT/texts.txt" 2>&1 <<'PY' || fail texts
+import os, sys, zipfile
+from huggingface_hub import hf_hub_download
+os.makedirs(sys.argv[1], exist_ok=True)
+z = zipfile.ZipFile(hf_hub_download("ggml-org/ci", "wikitext-2-raw-v1.zip", repo_type="dataset", local_dir=sys.argv[1]))
+for split, out in (("train", sys.argv[2]), ("test", sys.argv[3])):
+    t = z.read(f"wikitext-2-raw/wiki.{split}.raw").decode("utf-8")
+    if len(t) < 100000: sys.exit(f"{split} text is only {len(t)} characters")
+    open(out, "w").write(t); print(split, len(t))
+PY
+
+step "Lamplight reads the BF16 brain (the KLD reference, $KLD_CHUNKS x $KLD_CTX tokens of wikitext-2 test)"
+bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld-ref.log" 2>&1 && [ -s "$OUT/kld/base.kld" ] || { tail -5 "$OUT/kld-ref.log"; fail "BF16 in Lamplight"; }
+HFB=$W/hf
+step "frame: the BF16 brain at Q8_0 with token table $EMB_TYPE and head $HEAD_TYPE"
+FRAME=$W/frame.gguf
+[ -s "$FRAME" ] || "$B/llama-quantize" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$FRAME" Q8_0 "$JOBS" > "$OUT/frame.log" 2>&1 || fail frame
+
+step "calibration: Bob's tool work done by the brain itself (Q8 frame), half and half with wikitext; tuning jobs scored for the heal"
+if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
+  [ -x "$W/node-$NODE_V-linux-x64/bin/node" ] || { curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node.tar.xz" && tar -xJf "$W/node.tar.xz" -C "$W"; } || fail node
+  export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
+fi
+if [ ! -s "$OUT/calib.txt" ] || [ ! -s "$OUT/calib.spans.json" ]; then
+  GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
+    N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL=4 EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+  grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
+  grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
+fi
+
+TRH=$OUT/calib.txt
+step "WickTrim ladder: Hessians (H_out on the brain's own words only) per group of layers, YAQA codes at 1-4 bits, Hessians deleted"
+# a layer's expert sums are ~10 GB (256 experts: H_in 2048x2048 and H_out per expert, float32), so the set for all 40 layers
+# (~400 GB) is never kept: each group is coded at every width as soon as its Hessians are made, then they are deleted.
+# A group's done mark is written only after all four widths of it are saved, so a restart redoes at most one group
+HESS_GROUP=${HESS_GROUP:-2}
+LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i in range(int(sys.argv[2])) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL")
+HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
+say "ladder in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers"
+mkdir -p "$W/ladder-done"; for k in 1 2 3 4; do mkdir -p "$W/codes-yaqa-$k"; done
+HG=$W/hess-group; log=$OUT/hess-masked.log
+for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; [ -f "$mk" ] && continue
+  step "layers $grp: Hessians"
+  rm -rf "$HG"; mkdir -p "$HG"
+  hp() { timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --spans "$OUT/calib.spans.json" --out "$HG" --chunks "$CHUNKS" --ctx "$CTX" \
+    --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($1)\.($CODED)\.weight\$" >> "$log" 2>&1; }
+  if ! hp "$grp"; then
+    grep -q "OutOfMemoryError" "$log" || { tail -5 "$log"; fail "hessians (layers $grp)"; }
+    say "Hessians: layers $grp out of card memory together; one layer at a time"
+    for one in $(echo "$grp" | tr '|' ' '); do hp "$one" || { tail -5 "$log"; fail "hessians (layer $one)"; }; done
+  fi
+  for k in 1 2 3 4; do
+    step "layers $grp: YAQA $k bits"
+    timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "$HG" --out "$W/codes-yaqa-$k" --bits "$k" --mode yaqa --devices "$NGPU" \
+      --match "^blk\.($grp)\.($CODED)\.weight\$" >> "$OUT/codes-yaqa-$k.log" 2>&1 || { tail -5 "$OUT/codes-yaqa-$k.log"; fail "trellis $k bits (layers $grp)"; }
+  done
+  rm -rf "$HG"; touch "$mk"
+  say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"
+done
+for k in 1 2 3 4; do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
+  say "codes-yaqa-$k: $(awk -F'\t' '{n++; d+=$6; b+=$9} END{printf "%d tensors, drift estimate %.4g, %.3f GB", n, d, b/1e9}' "$W/codes-yaqa-$k/report.tsv")"; done
+
+# the stock files first: their coded bytes set every size's budget
+step "stock yardsticks: llama-quantize with an imatrix from the same calibration text"
+IM=$W/imatrix.gguf
+[ -s "$IM" ] || "$B/llama-imatrix" -m "$FRAME" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
+coded_bytes() { python3 - "$1" "$MATCH" <<'PY'
+import re, sys, gguf
+r = gguf.GGUFReader(sys.argv[1]); m = re.compile(sys.argv[2].replace(r"\.weight$", r"\.(weight|trellis_s16|trellis_pre|trellis_post)$"))
+print(sum(int(t.n_bytes) for t in r.tensors if m.match(t.name)))
+PY
+}
+declare -A BUDGET
+# 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
+# tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
+# would be wrong); any other one (the MTP layer) stays at q8_0, as in the frame, the same in every row
+GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
+python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
+import re, sys
+m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
+bad = [n for n in names if m.match(n)]
+if bad: sys.exit(f"coded tensors the imatrix doesn't cover: {bad[:5]}")
+print(f"{len(names)} uncovered tensor(s) outside the coded set stay at q8_0")
+PY
+say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
+for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
+  [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
+  BUDGET[$s]=$(coded_bytes "$F"); say "size $s: STOCK-$T coded linears ${BUDGET[$s]} bytes (the budget every file of this size spends)"
+done
+
+
+NC=()
+for s in $SIZES; do
+  b=${BUDGET[$s]}
+  step "size $s: WickTrim plan in $b bytes (every expert kept)"
+  python3 "$TP/wick_plan.py" --codes "$W"/codes-yaqa-{1,2,3,4} --keep-fracs 1 --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
+  # the file is put together from the ladder: each tensor's codes at the width the plan gave it
+  C=$W/codes-wick-$s; rm -rf "$C"; mkdir -p "$C"
+  python3 - "$OUT/plan-wick-$s.tsv" "$W" "$C" <<'PY' || fail "assemble $s"
+import os, sys
+n = 0
+for line in open(sys.argv[1]):
+    if not line.strip() or line.startswith("#"): continue
+    name, bits = line.rstrip("\n").split("\t")[:2]
+    src = os.path.join(sys.argv[2], f"codes-yaqa-{int(bits)}", name + ".npz")
+    if not os.path.exists(src): sys.exit(f"no {bits}-bit codes for {name}")
+    os.symlink(src, os.path.join(sys.argv[3], name + ".npz")); n += 1
+print(f"assembled {n} tensors")
+PY
+  NC+=("WICK-$s=codes-wick-$s")
+done
+
+ROWS=()
+for s in $SIZES; do ROWS+=("STOCK-$(stock_type "$s")=$KEEP/STOCK-$(stock_type "$s").gguf"); done
+# 1 Dec (canary 4: WICK-2 5.3 GB vs NARIQ-2 4.4 GB on disk at the same coded bytes, and every row Q8 outside the coded set
+# while the stock file is IQ2 there): each row is written into its own size's stock file, so everything outside the coded
+# linears is the stock file's own bytes and only the coded linears differ
+for nc in "${NC[@]}"; do N=${nc%%=*}; BASEF=$KEEP/STOCK-$(stock_type "${N##*-}").gguf
+  step "write $N (into $(basename "$BASEF"))"
+  [ "$(cat "$KEEP/$N.base" 2>/dev/null)" = "$(basename "$BASEF")" ] || rm -f "$KEEP/$N.gguf"
+  [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$BASEF" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
+  echo "$(basename "$BASEF")" > "$KEEP/$N.base"
+  ROWS+=("$N=$KEEP/$N.gguf")
+done
+# 1 Dec (canary 4: NARIQ-1.6 was 1.7% under its budget and stopped the run): with few coded tensors (the canary's 11) the
+# plans can't land within 1% of the budget, only under it. Over the budget by more than 0.5% stops the run (that would be
+# an unfair edge); under it by more than 1% is reported (a handicap for our own rows), and by more than 5% stops it. The
+# rest of each file must be the stock file's own (whole file less coded bytes within 0.5%). Sizes are bytes (stat), not
+# disk blocks (du: canary 4's 5.3 vs 4.4 GB was partly that)
+step "sizes (coded linears within the stock budget; the rest of the file the stock file's)"
+for s in $SIZES; do F=$KEEP/STOCK-$(stock_type "$s").gguf; say "STOCK-$(stock_type "$s"): file $(stat -c %s "$F") bytes, coded linears ${BUDGET[$s]}"; done
+for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}; s=${N##*-}; [[ "$N" == STOCK-* ]] && continue
+  SF=$KEEP/STOCK-$(stock_type "$s").gguf; cb=$(coded_bytes "$F")
+  v=$(python3 -c "
+import sys; cb, b, fs, ss = map(int, sys.argv[1:5]); r = cb / b - 1; rest = (fs - cb) / (ss - b) - 1
+w = 'over budget' if r > 0.005 else 'far under budget' if r < -0.05 else 'rest differs' if abs(rest) > 0.005 else 'under budget (a handicap for this row)' if r < -0.01 else 'ok'
+print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the stock file\'s')" "$cb" "${BUDGET[$s]}" "$(stat -c %s "$F")" "$(stat -c %s "$SF")")
+  say "$N: file $(stat -c %s "$F") bytes, coded linears $cb bytes (budget ${BUDGET[$s]}): $v"
+  case "$v" in over*|far*|rest*) fail "$N is not the same size as its stock file ($v)";; esac
+done
+ROWS+=("FRAME=$FRAME")
+step "KLD against BF16 (recorded, decides nothing)"
+bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
+tee -a "$S" < "$OUT/kld/kld.tsv"
+if [ -s "$OUT/calib-test.txt" ]; then
+  bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
+fi
+step "speed of every file (Fable review: a smaller file that is slower is not a win)"
+for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
+  "$B/llama-bench" -m "$F" -p 512 -n 128 -ngl 99 -fa 1 -r 2 -o csv > "$OUT/bench-$N.csv" 2>/dev/null &&
+    say "$N speed: $(python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); print(', '.join(('read' if int(x['n_prompt']) else 'write') + ' %.0f t/s' % float(x['avg_ts']) for x in r))" "$OUT/bench-$N.csv")" || say "$N speed: llama-bench failed"
+  say "$N: The capital of France is$("$B/llama-completion" -m "$F" -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)"
+done
+(cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
+
+
+step "home and the repos: every file private first (keep the models we make), then the ones that beat their stock file public"
+python3 - "$OUT/kld/kld.tsv" "$SIZES" > "$OUT/gate.txt" <<'PY'
+import sys
+k = {l.split("\t")[0]: float(l.split("\t")[1]) for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")}
+st = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS"}
+for s in sys.argv[2].split():
+    w, b = k.get(f"WICK-{s}"), k.get(f"STOCK-{st[s]}")
+    print(f"WICK-{s}\t{'pass' if w is not None and b is not None and w < b else 'fail'}\t{w}\t{b}")
+PY
+tee -a "$S" < "$OUT/gate.txt"
+python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP/wick-moe-card.md" <<'PY' 2>&1 | tee -a "$S" || fail upload
+import os, sys, hashlib
+from huggingface_hub import HfApi
+keep, out, priv, pub, public, base, eng = sys.argv[1:8]
+api = HfApi()
+api.create_repo(priv, private=True, exist_ok=True)
+gate = dict(l.split("\t")[:2] for l in open(os.path.join(out, "gate.txt")) if l.strip())
+sha = {l.split()[1]: l.split()[0] for l in open(os.path.join(out, "keep-sha256.txt"))}
+for f in sorted(os.listdir(keep)):
+    if not f.endswith(".gguf"): continue
+    api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=f, repo_id=priv)
+    print(f"upload: {f} -> {priv} (private), sha256 {sha.get(f, '?')[:16]}")
+card = open(sys.argv[8]).read().replace("{BASE}", base).replace("{ENGINE}", eng) if os.path.exists(sys.argv[8]) else None
+for f, verdict in gate.items():
+    if public == "1" and verdict == "pass":
+        api.upload_file(path_or_fileobj=os.path.join(keep, f + ".gguf"), path_in_repo=f"Qwen4-35B-A3B-Heretic-{f}.gguf", repo_id=pub)
+        print(f"upload: {f} -> {pub} (public: its drift beat its stock file's)")
+    else: print(f"upload: {f} stays private ({verdict})")
+if card and public == "1": api.upload_file(path_or_fileobj=card.encode(), path_in_repo="README.md", repo_id=pub)
+PY
+step done; say "WICK DONE (files in $KEEP and $PRIVATE_REPO)"

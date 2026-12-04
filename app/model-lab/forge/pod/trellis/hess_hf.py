@@ -337,7 +337,7 @@ def main():
     if cuda and a.devices <= 1: m = m.to("cuda:0")
     m.eval(); [p.requires_grad_(False) for p in m.parameters()]
     no_expert_weight_grads()
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = AutoTokenizer.from_pretrained(a.model, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     expert_modules_cache.update(expert_modules(m))
     if a.match_gguf: names, exps = match_names(m, a.match_gguf)
     else: names, exps = gguf_names(m, a.gguf_arch, m.config.num_hidden_layers), {}

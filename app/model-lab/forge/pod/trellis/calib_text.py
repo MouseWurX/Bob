@@ -132,7 +132,7 @@ def main():
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(a.tokenizer)
+    tok = AutoTokenizer.from_pretrained(a.tokenizer, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
 
     docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""
