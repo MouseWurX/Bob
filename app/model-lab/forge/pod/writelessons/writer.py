@@ -22,6 +22,9 @@ ap.add_argument('--max-tokens', type=int, default=16384); ap.add_argument('--thi
 ap.add_argument('--temperature', type=float, default=0.7); ap.add_argument('--top-p', type=float, default=0.95)
 ap.add_argument('--checkers', type=int, default=0); ap.add_argument('--bridges', type=int, default=0)
 ap.add_argument('--max-asks', type=int, default=0, help='the speed test: answer only this many new asks (round 1), then stop')
+ap.add_argument('--prefill', choices=['auto', 'on', 'off'], default='auto',
+                help='thinking off for a teacher with no real off-switch (Inkling): start the answer inside a text block')
+ap.add_argument('--think-check', type=int, default=4, help='short asks before the run that must come back with no thinking (0 = skip)')
 ap.add_argument('--stats', default='', help='write answer tokens/s and answers/h of this start to this JSON file')
 a = ap.parse_args()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -184,11 +187,12 @@ CHECK = {'repo': check_repo, 'office': check_office, 'blender': check_blender}
 
 # ---- format flags (never a skip) ----
 RAW = re.compile(r'<\|im_start\|>|<\|im_end\|>|<\|think\|>|</?think>|</?tool_call>|<\|channel\|?>|<\|start_header_id\|>|<\|eot_id\|>|<\|end\|>|<\|message\|>')
-def flags_of(ask, content, finish):
+def flags_of(ask, content, finish, reasoning=''):
     f = []
     if not (content or '').strip(): f.append('empty answer')
     if RAW.search(content or ''): f.append('raw template tags')
     if finish == 'length': f.append('cut at the length limit')
+    if reasoning and a.think == 'off': f.append('thinking written with thinking off')
     if ask['check']['kind'] in ('repo', 'blender') and code_of(content, ask['check'].get('lang', 'python')) is None: f.append('no code block')
     return f
 
@@ -197,9 +201,22 @@ LOST = threading.Event()
 def health():
     try: return urllib.request.urlopen(a.url + '/health', timeout=10).status == 200
     except Exception: return False
-def teach(text):
-    body = {'model': a.teacher, 'messages': [{'role': 'user', 'content': text}], 'max_tokens': a.max_tokens, 'temperature': a.temperature, 'top_p': a.top_p,
+# Dec 4: Inkling's template has no enable_thinking; Lamplight 0093 maps it to reasoning_effort "none", which only shortens
+# thinking (wl3: 180 of 267 fails were 6,144 tokens of thinking and no answer). The working off-switch: the answer starts
+# inside a text block (an assistant prefill "\n" continued as content), so the model never opens a thinking block first.
+PREFILL_TEXT = '\n'
+def wants_prefill():
+    if a.think == 'on' or a.prefill == 'off': return False
+    if a.prefill == 'on': return True
+    try: t = json.loads(urllib.request.urlopen(a.url + '/props', timeout=30).read()).get('chat_template') or ''
+    except Exception: t = ''
+    return '<|message_model|>' in t and '<|content_text|>' in t   # the Inkling block format
+PREFILL = wants_prefill()
+def teach(text, max_tokens=None):
+    msgs = [{'role': 'user', 'content': text}]
+    body = {'model': a.teacher, 'messages': msgs, 'max_tokens': max_tokens or a.max_tokens, 'temperature': a.temperature, 'top_p': a.top_p,
             'chat_template_kwargs': {'enable_thinking': a.think == 'on'}}
+    if PREFILL: msgs.append({'role': 'assistant', 'content': PREFILL_TEXT}); body['continue_final_message'] = 'content'
     data = json.dumps(body).encode(); herr = 0
     for tries in range(60):
         if LOST.is_set(): return None
@@ -232,7 +249,7 @@ if need_bpy:
     nb = a.bridges or max(1, min(16, CHECKERS // 4))
     for _ in range(nb): BRIDGES.put(Bridge())
     log(f'{nb} test Blenders up')
-log(f"{len(asks)} asks, {len(done)} answers already saved; teacher {a.teacher} at {a.url}; {a.parallel} at once, {CHECKERS} checkers, thinking {a.think}, rounds {a.rounds}, sandbox {'nobody' if SBX else 'off'}")
+log(f"{len(asks)} asks, {len(done)} answers already saved; teacher {a.teacher} at {a.url}; {a.parallel} at once, {CHECKERS} checkers, thinking {a.think} (prefill {'on' if PREFILL else 'off'}), rounds {a.rounds}, sandbox {'nobody' if SBX else 'off'}")
 
 def save(line):
     with lock:
@@ -248,8 +265,9 @@ def finish(ask, lid, rnd, resp, secs):
     if resp is None: return
     msg = ((resp.get('choices') or [{}])[0].get('message') or {}) if 'error' not in resp else {}
     content, reasoning = msg.get('content') or '', msg.get('reasoning_content') or ''
+    if PREFILL and content.startswith(PREFILL_TEXT): content = content[len(PREFILL_TEXT):]
     fin = (resp.get('choices') or [{}])[0].get('finish_reason') if 'error' not in resp else 'refused'
-    fl = flags_of(ask, content, fin) if 'error' not in resp else ['server refused the ask']
+    fl = flags_of(ask, content, fin, reasoning) if 'error' not in resp else ['server refused the ask']
     try: ok, why = CHECK[ask['check']['kind']](ask, content) if content.strip() else (False, 'empty answer')
     except Exception as e: ok, why = False, f'check error: {e}'
     if ok is None: verdict = 'world'
@@ -270,9 +288,32 @@ def report(final=False):
         el = max(1, time.time() - t0)
         parts = [f"{k} {s['pass']}/{s['n']}" for k, s in sorted(stats.items())]
         fl = Counter(); [fl.update({k[6:]: v for k, v in s.items() if k.startswith('flag: ')}) for s in stats.values()]
-    log(f"{'DONE ' if final else ''}answers this start {n}, passed {p} ({', '.join(parts)}); {toks['out'] / el:.0f} answer tokens/s; flags {dict(fl) or 'none'}")
+    log(f"{'DONE ' if final else ''}answers this start {n}, passed {p} ({', '.join(parts)}); {toks['out'] / el:.0f} answer tokens/s; "
+        f"{p * 3600 / el:.0f} passed/h; empty {fl.get('empty answer', 0)}, cut at limit {fl.get('cut at the length limit', 0)}, "
+        f"thinking {fl.get('thinking written with thinking off', 0)}; flags {dict(fl) or 'none'}")
     if n >= 50 and (fl.get('raw template tags', 0) > 0.1 * n or fl.get('empty answer', 0) > 0.1 * n):
         log('FORMAT FLAG: over 10% of answers have raw template tags or are empty (the server may not read the teacher\'s format); the run goes on')
+
+# the thinking off-switch, proven before any lesson is asked: short asks must come back with an answer and no thinking
+def think_check():
+    if a.think == 'on' or a.think_check <= 0: return
+    tries = ['Write a Python function add(a, b) that returns a + b. Reply with one code block.',
+             'In Godot 4 GDScript, write a function that returns the larger of two ints. One code block.',
+             'Write a Blender Python line that adds a cube at the origin. One code block.',
+             'What is 17 * 23? Answer with the number only.'][:a.think_check]
+    bad = []
+    for t in tries:
+        r = teach(t, max_tokens=1024)
+        if r is None: sys.exit(75)
+        if 'error' in r: bad.append(f"server: {r['error'][:120]}"); continue
+        c = r['choices'][0]; m = c.get('message') or {}
+        content, reasoning = (m.get('content') or ''), (m.get('reasoning_content') or '')
+        tk = (r.get('usage') or {}).get('completion_tokens')
+        log(f"think check: {tk} tokens, answer {len(content.strip())} chars, thinking {len(reasoning)} chars, finish {c.get('finish_reason')}")
+        if reasoning or not content.strip() or c.get('finish_reason') == 'length': bad.append(f'{tk} tokens, thinking {len(reasoning)} chars, answer {len(content.strip())} chars')
+    if bad:
+        log(f"THINKING NOT OFF (prefill {'on' if PREFILL else 'off'}): {'; '.join(bad)}"); sys.exit(4)
+    log(f"thinking off proven on {len(tries)} asks (prefill {'on' if PREFILL else 'off'})")
 
 def work(todo, rnd):
     q = queue.Queue()
@@ -293,6 +334,7 @@ def work(todo, rnd):
         if time.time() - last > 60: report(); last = time.time()
     for f in pend: f.result()
 
+think_check()
 for rnd in range(1, (1 if a.max_asks else a.rounds) + 1):
     if rnd == 1:
         todo = [(x, x['id']) for x in asks if x['id'] not in done]

@@ -170,6 +170,29 @@ if [ "$MOCK" != 1 ]; then
   KC_GGUFPY=$W/lamplight/gguf-py kc_setup_check "$T_NAME" "http://127.0.0.1:$PORT" "$GG" "$T_REPO" "$T_FILE" "$T_FLAGS" "$T_FAM" "{\"chat_template_kwargs\":{\"enable_thinking\":$( [ "$THINK" = on ] && echo true || echo false )}}" "$OUT" || fail "setup check: the teacher is not served as what it is"
   kc_format_warmup "$T_NAME" "http://127.0.0.1:$PORT" "$OUT"
 fi
+# Dec 4: the thinking off-switch is proven before any lesson (writer.py think_check: short asks must come back with an
+# answer and no thinking; exit 4 if not). PROOF=N: prove it, answer N real asks (saved), print empty / cut / thinking counts
+# and stop: the short test before a long run.
+if [ -n "${PROOF:-}" ]; then
+  step "proof"
+  python3 "$HERE/writer.py" --asks "$OUT/asks.jsonl" --out "$OUT" --url "http://127.0.0.1:$PORT" --teacher "$T_NAME" --parallel "${NP:-${NP_TRY%%,*}}" --max-asks "$PROOF" --max-tokens "$MAX_TOKENS" --think "$THINK" --stats "$OUT/speed-proof.json" >> "$OUT/writer.out" 2>&1; rc=$?
+  kc_job_saved "$OUT" "proof"
+  grep -E "think check|THINKING NOT OFF|thinking off proven" "$OUT/writer.log" | tail -6 >> "$S"
+  [ "$rc" = 4 ] && fail "thinking off-switch: the teacher still thinks (see writer.log)"
+  [ "$rc" = 0 ] || fail "proof: writer exit $rc (see writer.out)"
+  python3 - "$OUT/lessons.jsonl" "$OUT/speed-proof.json" >> "$S" <<'ENDPROOF'
+import json, sys
+from collections import Counter
+rows = [json.loads(l) for l in open(sys.argv[1], encoding='utf-8') if l.strip()]
+fl = Counter(f for r in rows for f in r.get('flags', [])); n = len(rows); p = sum(r.get('verdict') == 'pass' for r in rows)
+tk = sorted(int((r.get('tokens') or {}).get('answer') or 0) for r in rows)
+st = json.load(open(sys.argv[2]))
+print(f"proof: {n} answers, {p} passed; empty {fl['empty answer']}, cut at limit {fl['cut at the length limit']}, thinking written {fl['thinking written with thinking off']}; "
+      f"answer tokens median {tk[n // 2] if n else 0}, max {tk[-1] if n else 0}; about {st.get('passed_h')} passed lessons an hour at {st.get('parallel')} at once")
+ENDPROOF
+  stop_server; say "PROOF DONE"; exit 0
+fi
+
 # Speed test on this card (Dec 3, the owner: "make it faster"): each of NP_TRY answers 3 asks a slot from the real list
 # (saved like any other answer, nothing wasted); the most answer tokens a second wins and runs the rest. NP=N skips it.
 if [ -z "$NP" ]; then
@@ -177,7 +200,8 @@ if [ -z "$NP" ]; then
   for np_ in ${NP_TRY//,/ }; do
     [ "$first" = 1 ] || { stop_server; start_server "$np_" || { say "speed test: $np_ at once did not start"; continue; }; }; first=0
     python3 "$HERE/writer.py" --asks "$OUT/asks.jsonl" --out "$OUT" --url "http://127.0.0.1:$PORT" --teacher "$T_NAME" --parallel "$np_" --max-asks $((np_ * 3)) --max-tokens "$MAX_TOKENS" --think "$THINK" --stats "$OUT/speed-np$np_.json" >> "$OUT/writer.out" 2>&1
-    kc_job_saved "$OUT" "speed-np$np_"
+    rc_=$?; kc_job_saved "$OUT" "speed-np$np_"
+    [ "$rc_" = 4 ] && fail "thinking off-switch: the teacher still thinks (see writer.log)"
     r_=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(int(d['answer_tok_s']), d['answers_h'], d['passed_h'])" "$OUT/speed-np$np_.json" 2>/dev/null) || r_="0 0 0"
     say "speed test: $np_ at once: ${r_%% *} answer tokens/s, about $(echo $r_ | cut -d' ' -f2) answers and $(echo $r_ | cut -d' ' -f3) passed lessons an hour"
     [ "${r_%% *}" -gt "$best" ] && { best=${r_%% *}; bestnp=$np_; }
@@ -194,6 +218,7 @@ while :; do
   python3 "$HERE/writer.py" --asks "$OUT/asks.jsonl" --out "$OUT" --url "http://127.0.0.1:$PORT" --teacher "$T_NAME" --parallel "$NP" --rounds "$ROUNDS" --max-tokens "$MAX_TOKENS" --think "$THINK" >> "$OUT/writer.out" 2>&1; rc=$?
   kc_job_saved "$OUT" "writer-pass-$k"
   [ "$rc" = 0 ] && break
+  [ "$rc" = 4 ] && fail "thinking off-switch: the teacher still thinks (see writer.log)"
   [ "$rc" = 75 ] || { tail -20 "$OUT/writer.out" >> "$S"; fail "writer stopped (exit $rc, see writer.out)"; }
   say "the teacher server was lost: restarting it (answers saved so far are kept)"
   stop_server; start_server "$NP" || fail "the teacher server did not come back (see server.log)"

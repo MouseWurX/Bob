@@ -48,6 +48,21 @@ scored by code and saved as a lesson line in the Lab's lessons format (the one h
 - Flash-Next teachers on Lamplight with 32+ answers at once and q8_0 chat memory are unproven in our lab, as we have yet to
   test (the Nov 27 run used 4 at once). If the server fails to start, the summary says so before any lesson is asked.
 
+## Thinking really off (Dec 4; wl3: 180 of 267 fails were 6,144 tokens of thinking and no answer)
+
+Inkling's template has no enable_thinking switch. Lamplight 0093 turns enable_thinking=false into reasoning_effort "none",
+which only shortens the thinking (our own Nov 23 note), so wl3 answers thought until the token limit. Now writer.py starts
+each answer inside Inkling's text block (an assistant prefill continued as content, `continue_final_message`), so the model
+cannot open a thinking block first. It turns on by itself for a template in Inkling's block format (`--prefill auto`).
+Checked on a CPU build of Lamplight 90cfce8990df with a stand-in Inkling template: the prompt ends in
+`<|message_model|><|content_text|>` and the answer is parsed as content. Unproven on the real model in our lab, as we have
+yet to test.
+
+- Before any lesson, 4 short asks must come back with an answer and no thinking, or the run stops ("thinking off-switch").
+- `PROOF=64 CAP_USD=5 bash writelessons-pod.sh`: the check, then 64 real asks (saved), then a line with empty, cut and
+  thinking counts, answer token sizes and passed lessons an hour; ends "PROOF DONE". Run it before a long run.
+- writer.log's minute line now shows passed/h and the empty, cut-at-limit and thinking counts live.
+
 Pip installs are pinned (huggingface_hub 2.5.0, hf_transfer 0.1.9, pyarrow 17.0.0): an unpinned pyarrow pulled a NumPy-2 build
 on an image with NumPy 1.26 and broke the TACO load (wl1, Dec 3). Every other install is pinned or sha-checked.
 
