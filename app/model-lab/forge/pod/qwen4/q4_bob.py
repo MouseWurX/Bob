@@ -223,6 +223,26 @@ def attach(model, r, alpha):
     return wrapped, params
 
 
+STOP = {"now": False}
+
+
+def answer_loss(model, ids, mask, chunk=1024):
+    """Sum of next-word losses on Bob's own words, and how many there are. The full logits (tokens x 248k vocab, about
+    8 GB in float32 at 8k tokens, plus the same again for log-softmax and its gradient) are never made: only the answer
+    positions go through lm_head, 1,024 at a time, each chunk recomputed in the backward pass instead of kept."""
+    import torch, torch.nn.functional as F
+    from torch.utils.checkpoint import checkpoint
+    x = torch.tensor(ids, device="cuda")[None]
+    m = torch.tensor(mask, device="cuda")
+    pos = (m[1:] == 1).nonzero(as_tuple=True)[0]  # hidden at p predicts token p + 1
+    h = model.model(input_ids=x, use_cache=False)[0][0]
+    tgt = x[0, pos + 1]; hp = h[pos]
+    head = model.lm_head if hasattr(model, "lm_head") else model.get_output_embeddings()
+    part = lambda hh, tt: F.cross_entropy(head(hh).float(), tt, reduction="sum")
+    total = sum(checkpoint(part, hp[i:i + chunk], tgt[i:i + chunk], use_reentrant=False) for i in range(0, len(pos), chunk))
+    return total, int(len(pos))
+
+
 def cmd_train(a):
     import torch
     tok = tokenizer(a.base)
@@ -232,43 +252,57 @@ def cmd_train(a):
     if os.path.exists(adapter): log("adapter.pt is there already: training was done"); return
     model = load_model(a.base); model.config.use_cache = False
     wrapped, params = attach(model, a.r, a.alpha)
-    state_path = os.path.join(a.out, "train-state.pt"); step = 0; done = set()
+    state_path = os.path.join(a.out, "train-state.pt"); step = 0; done = set(); spent_s = a.spent_min * 60
     random.seed(1); random.shuffle(rows)
     opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=0.0, betas=(0.9, 0.95))
     if os.path.exists(state_path):
         s = torch.load(state_path, map_location="cuda")
         for (n, w) in wrapped.items(): w.A.data.copy_(s["lora"][n]["A"]); w.B.data.copy_(s["lora"][n]["B"])
-        opt.load_state_dict(s["opt"]); step = s["step"]; done = set(s["done"]); log(f"resumed at step {step}, {len(done)} lessons done")
+        opt.load_state_dict(s["opt"]); step = s["step"]; done = set(s["done"]); spent_s = s.get("secs", spent_s)
+        log(f"resumed at step {step}, {len(done)} lessons done, {spent_s / 60:.0f} min of training already spent")
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.train()
     todo = [r for r in rows if r["id"] not in done]
     total_tok = sum(len(r["ids"]) for r in rows); steps_total = max(1, math.ceil(total_tok * a.epochs / a.tokens_per_step))
     t0 = time.time(); acc_tok = acc_loss = acc_n = 0; seen = 0; t_last = t0
+    def save_state():
+        torch.save({"lora": {n: {"A": w.A.detach(), "B": w.B.detach()} for n, w in wrapped.items()}, "opt": opt.state_dict(),
+                    "step": step, "done": sorted(done), "secs": spent_s + time.time() - t0}, state_path)
     lr_at = lambda s: a.lr * min(1.0, (s + 1) / 10) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(s, steps_total) / steps_total)))
-    stop_at = t0 + a.hours * 3600
+    stop_at = t0 + a.hours * 3600 - spent_s
+    import signal  # SIGTERM: save the state at the next lesson and stop, so a restart loses nothing
+    signal.signal(signal.SIGTERM, lambda *_: STOP.update(now=True))
     oom = 0
     for r in todo:
         if time.time() > stop_at: log(f"time budget reached ({a.hours} h): stopping with {len(done)} of {len(rows)} lessons"); break
-        ids = torch.tensor(r["ids"], device="cuda")[None]
-        lab = ids.clone(); lab[0, torch.tensor(r["mask"], device="cuda") == 0] = -100
-        try:
-            out = model(input_ids=ids, labels=lab, use_cache=False)
-            n_ans = int(sum(r["mask"]))
-            (out.loss * n_ans / a.tokens_per_step).backward()
-            acc_loss += float(out.loss) * n_ans; acc_n += n_ans
-        except torch.cuda.OutOfMemoryError:
-            oom += 1; opt.zero_grad(set_to_none=True); torch.cuda.empty_cache(); log(f"out of memory on {len(r['ids'])} tokens: lesson skipped"); continue
-        acc_tok += len(r["ids"]); seen += len(r["ids"]); done.add(r["id"])
+        if STOP["now"]: break
+        n_ans = 0
+        for cut in (a.max_len, 4096, 2048):  # Dec 4: never drop a long lesson for memory; try it shorter first
+            ids_l, mask_l = r["ids"][:cut], r["mask"][:cut]
+            if not any(mask_l[1:]): break
+            try:
+                loss_sum, n_ans = answer_loss(model, ids_l, mask_l)
+                (loss_sum / a.tokens_per_step).backward()
+                acc_loss += float(loss_sum); acc_n += n_ans
+                if cut < len(r["ids"]): log(f"lesson of {len(r['ids'])} tokens trained at {cut} (memory)")
+                break
+            except torch.cuda.OutOfMemoryError:
+                n_ans = 0; loss_sum = None; torch.cuda.empty_cache()
+        if not n_ans:
+            oom += 1; log(f"out of memory on {len(r['ids'])} tokens even at 2048: lesson skipped"); continue
+        acc_tok += len(ids_l); seen += len(ids_l); done.add(r["id"])
         if acc_tok >= a.tokens_per_step or r is todo[-1]:
             for g in opt.param_groups: g["lr"] = lr_at(step)
             torch.nn.utils.clip_grad_norm_(params, 1.0); opt.step(); opt.zero_grad(set_to_none=True); step += 1
             el = time.time() - t0
             log(f"step {step}/{steps_total} loss {acc_loss / max(acc_n, 1):.4f} lr {lr_at(step):.2e} {seen / el:.0f} tok/s, "
-                f"{len(done)}/{len(rows)} lessons, {el / 60:.1f} min")
+                f"{len(done)}/{len(rows)} lessons, {el / 60:.1f} min, peak {torch.cuda.max_memory_allocated() / 1e9:.0f} GB")
+            torch.cuda.reset_peak_memory_stats()
             acc_tok = acc_loss = acc_n = 0
-            if time.time() - t_last > 900:
-                torch.save({"lora": {n: {"A": w.A.detach(), "B": w.B.detach()} for n, w in wrapped.items()}, "opt": opt.state_dict(),
-                            "step": step, "done": sorted(done)}, state_path); t_last = time.time()
+            if time.time() - t_last > 600 or STOP["now"]:
+                save_state(); t_last = time.time()
+    if STOP["now"]:
+        save_state(); log("stopped by SIGTERM: state saved, rerun to go on"); sys.exit(143)
     torch.save({"r": a.r, "alpha": a.alpha, "lora": {n: {"A": w.A.detach().cpu(), "B": w.B.detach().cpu()} for n, w in wrapped.items()}}, adapter)
     rep = {"steps": step, "lessons_trained": len(done), "lessons": len(rows), "tokens_seen": seen, "minutes": (time.time() - t0) / 60,
            "oom_skipped": oom, "r": a.r, "alpha": a.alpha, "lr": a.lr, "trained": "attention, linear attention, shared expert (LoRA); experts and router frozen",
@@ -407,6 +441,7 @@ def main():
     ap.add_argument("--hours", type=float, default=1.3); ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--r", type=int, default=16); ap.add_argument("--alpha", type=int, default=32); ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--tokens-per-step", type=int, default=65536)
+    ap.add_argument("--spent-min", type=float, default=0, help="training minutes already spent by an earlier try (state files without them)")
     ap.add_argument("--score-lessons", type=int, default=400); ap.add_argument("--keeps", default="208,144")
     ap.add_argument("--named", type=float, default=35); ap.add_argument("--removed", type=float, default=0)
     a = ap.parse_args()

@@ -63,7 +63,7 @@ else BUILD_PID=""; fi
 kc_job_saved "$OUT" setup
 
 # 2. lesson check with the real tokenizer and template (config and tokenizer files only: minutes, not the 70 GB)
-export HF_HUB_ENABLE_HF_TRANSFER=1
+export HF_HUB_ENABLE_HF_TRANSFER=1 PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
 if [ ! -f "$W/check.ok" ]; then
   hf download "$BASE_REPO" --local-dir "$W/base" --exclude "*.safetensors" >> "$OUT/download.log" 2>&1 || die "tokenizer download failed"
   python "$HERE/q4_bob.py" check --base "$W/base" --lessons "$LESSONS" --out "$OUT" 2>&1 | tee -a "$OUT/steps.log"
@@ -85,7 +85,7 @@ log "base $(cat "$OUT/base-commit.txt") $(du -sh "$W/base" | cut -f1), spent \$$
 TRAIN_H=$(python3 -c "print(round($TRAIN_USD/$RATE_USD_H,2))")
 if [ ! -f "$OUT/adapter.pt" ]; then
   log "train (stops at ${TRAIN_H} h of training)"
-  beat python "$HERE/q4_bob.py" train --base "$W/base" --lessons "$LESSONS" --out "$OUT" --hours "$TRAIN_H" >> "$OUT/train.log" 2>&1
+  beat python "$HERE/q4_bob.py" train --base "$W/base" --lessons "$LESSONS" --out "$OUT" --hours "$TRAIN_H" --spent-min "${TRAIN_SPENT_MIN:-0}" >> "$OUT/train.log" 2>&1
   [ -f "$OUT/adapter.pt" ] || { tail -20 "$OUT/train.log" | tee -a "$OUT/steps.log"; die "training made no adapter (train.log)"; }
 fi
 grep -a "saved\|time budget" "$OUT/train.log" | tail -2 | tee -a "$OUT/steps.log"; log "spent \$$(spent)"; kc_job_saved "$OUT" train
