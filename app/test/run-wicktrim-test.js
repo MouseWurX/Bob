@@ -234,8 +234,20 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
   check('every Python heredoc in the WickTrim kit parses (graph rows, ...)', blocks.length >= 5 && p.stdout.trim().startsWith('0 '), `${blocks.length} blocks: ${p.stdout}${p.stderr}`);
 }
 
-check('the BF16 logits (base.kld) leave the results folder for a cache, with a link back for a resumed run',
-  read('model-lab/forge/pod/trellis/wick-small.sh').includes('mv -f "$OUT/$d/base.kld" "$W/kld-cache/$d.base.kld" && ln -sfn'));
+{
+  // 4 Dec: the BF16 odds (base.kld, 16 GB) never land in the results folder the live pack carries
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  const calls = kit.split('\n').filter((l) => l.includes('kld_check.sh') && !l.trim().startsWith('#'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kldbase-')), lp = path.join(tmp, 'lp');
+  fs.writeFileSync(lp, '#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = --kl-divergence-base ] && { echo odds > "$2"; echo "Mean    KLD:   0.1 ± 0.01"; }; shift; done\n', { mode: 0o755 });
+  const r = spawnSync('bash', [path.join(app, 'model-lab/forge/pod/kld_check.sh'), 'ref', 'txt', path.join(tmp, 'out'), lp, 'A=a.gguf'],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, KLD_BASE: path.join(tmp, 'cache/base.kld') } });
+  check('the kit keeps the BF16 odds (base.kld) out of the packed results: KLD_BASE on every kld_check call, and kld_check writes there',
+    calls.length >= 2 && calls.every((l) => l.includes('KLD_BASE=$W/kld-cache/')) && fs.existsSync(path.join(tmp, 'cache/base.kld')) &&
+    !fs.readdirSync(path.join(tmp, 'out')).some((f) => f.startsWith('base.kld')) && /A\t0\.1/.test(fs.readFileSync(path.join(tmp, 'out/kld.tsv'), 'utf8')),
+    `${calls.length} calls; ${r.stdout}${r.stderr}`);
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
