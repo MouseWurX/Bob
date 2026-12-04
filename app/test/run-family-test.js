@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ggufInfo } from '../src/gguf.js';
-import { familyOf, templateFor, samplingFor, TEMPLATE_DIR, TOOL_TEMP, replyTokens, cleanPresets } from '../src/model-family.js';
+import { familyOf, templateFor, samplingFor, TEMPLATE_DIR, TOOL_TEMP, replyTokens, cleanPresets, thinkKwargs, hasLookupTable } from '../src/model-family.js';
+import { tableGuesses, everydayTurboArgs } from '../src/engine-extras.js';
 import { LlamaCpp } from '../src/llamacpp.js';
 import { FRONT_DESK, CORE } from '../src/persona.js';
 
@@ -151,6 +152,30 @@ check('core: "mention it and ask" is only about extras nobody asked for', /only 
   check('make_music: picks a style when none was given', /No style given\? Pick one/.test(t.make_music.schema.function.parameters.properties.prompt.description));
   check('ask_specialist: passes the job on without asking for paths', /don't ask for paths first/.test(t.ask_specialist.schema.function.parameters.properties.task.description));
   check('web search off: offers the switch (1.5.91: the Set it up card)', /offer_setup with "web"/.test(webPrompt({ userName: 'Sam' })) && /switch/i.test(webPrompt({ userName: 'Sam' })));
+}
+
+// Dec 4 2026: Qwen 4 (qwen4exp, like Flash-Next): its own family by name, Qwen's card settings, top-level
+// reasoning_effort, its word table kept on the drive (never read in whole), and 1 MTP guess when part is in RAM.
+{
+  const q4 = gguf(path.join(tmp, 'qwen4.gguf'), { 'general.architecture': 'qwen4exp', 'general.name': 'Qwen4-35B-A3B' });
+  const fn = gguf(path.join(tmp, 'flash-next.gguf'), { 'general.architecture': 'qwen4exp', 'general.name': 'Qwen3.8 Flash Next' });
+  check('qwen4: family from the name', familyOf('qwen4-35b-a3b', ggufInfo(q4)) === 'qwen4' && familyOf('Qwen4-35B-A3B-Heretic') === 'qwen4');
+  check('qwen4: Flash-Next (same file kind) keeps the Qwen3.6 settings', familyOf('qwen3.8-flash-next', ggufInfo(fn)) === 'qwen3.5');
+  check('qwen4: qwen4exp alone is not Qwen 4', familyOf('x', { arch: 'qwen4exp', name: '' }) !== 'qwen4');
+  const on = samplingFor({}, 'qwen4-35b-a3b', q4, {}), off = samplingFor({}, 'qwen4-35b-a3b', q4, { think: false });
+  check('qwen4: thinking settings', on.temperature === 1 && on.top_p === 0.95 && on.top_k === 20 && on.min_p === 0 && on.presence_penalty === 0, JSON.stringify(on));
+  check('qwen4: no-thinking settings', off.temperature === 0.7 && off.top_p === 0.8 && off.top_k === 20 && off.presence_penalty === 1.5, JSON.stringify(off));
+  check('qwen4: coding jobs use the thinking set', samplingFor({}, 'qwen4-35b-a3b', q4, { task: 'coding' }).temperature === 1);
+  check('qwen4: thinking off is a top-level reasoning_effort', JSON.stringify(thinkKwargs('qwen4', false)) === '{"reasoning_effort":"off"}');
+  check('qwen4: deep thought asks for xhigh, the default sends nothing', thinkKwargs('qwen4', 'high').reasoning_effort === 'xhigh' && !Object.keys(thinkKwargs('qwen4', undefined)).length);
+  check('qwen4: other families unchanged', JSON.stringify(thinkKwargs('qwen3.5', false)) === '{"chat_template_kwargs":{"enable_thinking":false}}');
+  check('table brains: qwen4exp has a lookup table', hasLookupTable(ggufInfo(q4)) && !hasLookupTable(ggufInfo(own)));
+  const lc = new LlamaCpp({ agentDir: tmp, dataDir: tmp, llamacpp: {} });
+  lc.totalRam = () => 64e9;
+  check('table brains: never read in whole, even with --fit', lc.readsWhole(['--fit', 'on'], false, q4) === false && lc.readsWhole(['--fit', 'on'], false, own) === true);
+  check('table brains: 1 guess with part in RAM, 2 all on the card', tableGuesses(['--fit', 'on']) === 1 && tableGuesses(['-ngl', '999']) === 2);
+  const ev = everydayTurboArgs({}, { build: 99999, guesser: ['--spec-type', 'draft-mtp'], max: 1 });
+  check('table brains: the guess count reaches the engine', ev.includes('1') && !ev.includes('3'), ev.join(' '));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
