@@ -481,6 +481,7 @@ export class ModelShop {
     if (!entry) throw new Error('No such model in the catalog.');
     const blocked = gatedBlock(this.cfg, entry); // Nov 22 2026: a gated brain downloads only with the switch on and a key saved
     if (blocked) throw new Error(blocked);
+    if (typeof entry.notYet === 'string' && entry.notYet) throw new Error(`${entry.name} isn't available to download yet. ${entry.notYet}`); // Dec 3 2026 Our Models
     return { id, name: entry.name, kind: 'model', total: Math.round(entry.sizeGB * 1e9), viaOllama: this.viaOllama(entry) };
   }
 

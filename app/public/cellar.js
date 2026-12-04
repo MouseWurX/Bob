@@ -19,6 +19,7 @@ import { phoneAccessHtml, mountPhoneAccess } from './phone-access.js';
 import { lockSettingsHtml, mountLockSettings, lockSummary } from './lock-settings.js'; // 🔒 Passcode lock
 import { secretsHtml, mountSecrets } from './secrets.js';
 import { moreToolsHtml, mountMoreTools } from './more-tools.js';
+import { mountNetLog } from './net-log.js'; // Nov 23 2026: 📡 Where Bob connected (Online services)
 import { emailAccountHtml, mountEmailAccount } from './email-account.js'; // 📧 Email account (Online services)
 import { telegramHtml, mountTelegram } from './telegram.js';
 import { discordHtml, mountDiscord } from './discord.js';
@@ -685,6 +686,7 @@ export function createCellar({ popOut = null } = {}) {
     mountPhoneAccess(dlg.querySelector('.phone-box')); // Bob-Net, This Bob: Bob-Net access
     mountLockSettings(dlg.querySelector('.lock-box'), { onChange: (v) => { if (settings) settings.passcodeLock = v; const n = dlg.querySelector('[data-panel="ev-lock"] .spanel-note'); if (n) n.textContent = lockSummary(v); } }); // 🔒 Passcode lock
     mountTelegram(dlg.querySelector('.telegram-box')); // Online services: Bob on Telegram
+    mountNetLog(dlg.querySelector('.net-log-box')); // Online services: 📡 Where Bob connected
     mountDiscord(dlg.querySelector('.discord-box')); // Online services: Bob on Discord
     mountAppsDoor(dlg.querySelector('.apps-door-box')); // Other apps: Brains for other apps
     mountClaudeDoor(dlg.querySelector('.claude-door-box')); // Other apps: Hands for Claude
@@ -1445,6 +1447,7 @@ export function createCellar({ popOut = null } = {}) {
       }
       if ('margsmodel' in el.dataset) { speedModel = el.value; draw(); return; }
       if ('tunemodel' in el.dataset) { speedModel = el.value; draw(); return; } // Engine tuning
+      if ('tunelive' in el.dataset) { const r = await api('/api/settings', { engineTuning: { [el.dataset.tunelive]: el.checked } }); settings.engineTuning = r.engineTuning; draw(); return; } // the live dials (Nov 27)
       if ('tunefit' in el.dataset) { const r = await api('/api/settings', { engineTuning: { fitWindow: el.checked } }); settings.engineTuning = r.engineTuning; draw(); return; } // the window lever
       if (el.dataset.tunemode) { const r = await api('/api/settings', { engineTuning: { mode: el.dataset.tunemode } }); settings.engineTuning = r.engineTuning; draw(); return; }
       if (el.dataset.tune) {
@@ -1523,7 +1526,7 @@ export function createCellar({ popOut = null } = {}) {
       if (el.dataset.set === 'quantPicker') { const r = await api('/api/settings', { quantPicker: el.checked }); settings.quantPicker = r.quantPicker === true; el.checked = settings.quantPicker; draw(); return; } // Nov 19 2026
       if (el.dataset.set === 'naughtyList') { const r = await api('/api/settings', { naughtyList: el.checked }); settings.naughtyList = r.naughtyList === true; el.checked = settings.naughtyList; if (!settings.naughtyList && catView === 'naughty') setCatView('well'); flash(el, settings.naughtyList ? 'On. The Naughty list side (the red devil) is at the top of the Brain catalogue.' : 'Off. The naughty list is out of every list again.'); return; }
       if (el.dataset.set === 'hfGated') { const r = await api('/api/settings', { hfGated: el.checked }); settings.hfGated = r.hfGated === true; settings.hfKeySaved = r.hfKeySaved === true; el.checked = settings.hfGated; flash(el, settings.hfGated ? (settings.hfKeySaved ? 'On. Brains that need a Hugging Face account can download now.' : 'On. Now save your read-only Hugging Face key as HF_TOKEN in 🔐 Locked secrets.') : 'Off. Brains that need a Hugging Face account stay locked, and Bob never sends your key.'); return; } // Nov 22 2026
-      if (el.dataset.set === 'catalogUpdates') { const r = await api('/api/settings', { catalogUpdates: el.checked }); settings.catalogUpdates = r.catalogUpdates === true; el.checked = settings.catalogUpdates; flash(el, settings.catalogUpdates ? (r.listCheck?.why ? `On. ${r.listCheck.why}` : 'On. Bob looks for a newer brain list once a day.') : 'Off. Bob uses the brain list that came with this version.'); await load().catch(() => {}); return; } // 1.5.137
+      if (el.dataset.set === 'catalogUpdates') { const r = await api('/api/settings', { catalogUpdates: el.checked }); settings.catalogUpdates = r.catalogUpdates !== false; el.checked = settings.catalogUpdates; flash(el, settings.catalogUpdates ? (r.listCheck?.why ? `On. ${r.listCheck.why}` : 'On. Bob looks for a newer brain list once a day.') : 'Off. Bob uses the brain list that came with this version.'); await load().catch(() => {}); return; } // 1.5.137
       if (el.dataset.set === 'webSearch') { const r = await api('/api/settings', { webSearch: el.checked }); settings.webSearch = r.webSearch; el.checked = r.webSearch; window.dispatchEvent(new CustomEvent('bob-web', { detail: { webSearch: r.webSearch } })); flash(el, r.webSearch ? 'On. Bob can search the web when a question needs it.' : 'Off. Bob won\'t go online to look things up.'); return; }
       if (el.dataset.gcard) {
         const r = await api('/api/settings', { gamingCard: el.dataset.gcard }); settings.gamingCard = r.gamingCard; settings.gamingCardNow = r.gamingCardNow;
@@ -1605,10 +1608,10 @@ export function createCellar({ popOut = null } = {}) {
       else if (el.dataset.rentenable) { // 1.5.127: the first time a service goes on, a warning card says what leaves this replicant matrix
         const id = el.dataset.rentenable;
         const s = (rent.services || []).find((x) => x.id === id);
-        if (el.checked && s && !s.warned) {
-          el.checked = false;
-          const box = el.closest('.rent-service')?.querySelector('.rent-warn');
-          if (box) { box.hidden = false; box.innerHTML = `<p><strong>This sends your chat to ${esc(s.name)}.</strong> When you hire a brain for a job, the chat of that job, the files you attach to it, Bob's instructions and what he remembers about you go to ${esc(s.name)} to be worked on there, and come under their privacy policy, not Bob's.${s.plain ? ' With a hired machine the chat travels over a plain, unencrypted connection.' : ''} Nothing goes until you press Hire it on a job, and Bob shuts the machine down when the job is done. Bob never stores your key.</p><div class="row"><button type="button" class="get" data-rentwarnok="${esc(id)}">I understand, turn it on</button><button type="button" data-rentwarnno="${esc(id)}">Leave it off</button></div>`; }
+        // Nov 23 2026: the privacy card (privacy-card.js) now asks every time a service goes on, so no box here.
+        if (el.checked && s) {
+          try { rent = await api('/api/rent/settings', { enabled: { [id]: true }, warned: { [id]: true } }); flash(el.closest('.cloud'), 'On. Bob still asks before every hire.'); draw(); }
+          catch { el.checked = false; flash(el.closest('.cloud'), 'Kept off.'); }
           return;
         }
         rent = await api('/api/rent/settings', { enabled: { [id]: el.checked } }); flash(el.closest('.cloud'), el.checked ? 'On. Bob still asks before every hire.' : 'Off.'); draw(); return;

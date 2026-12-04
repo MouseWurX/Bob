@@ -61,14 +61,14 @@ This is **fNRI**, the Lab's brain imager, recorded from Bob's own window. [Watch
 
 | | Download | Install guide |
 |---|---|---|
-| **Windows 10 / 11** | [`Bob-1.5.255-win-x64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-win-x64.zip) | [Windows](app/docs/install/windows.md) · [laptops](app/docs/install/laptop.md) · [handhelds](app/docs/install/handheld.md) |
-| **Mac (Apple Silicon)** | [`Bob-1.5.255-mac-arm64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-mac-arm64.zip) | [Mac](app/docs/install/mac.md) |
-| **Linux (64-bit)** | [`Bob-1.5.255-linux-x86_64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-x86_64.AppImage) | [Linux](app/docs/install/linux.md) |
-| **Linux .deb** (Ubuntu, Debian, Mint, Pop!_OS) | [`Bob-1.5.255-linux-amd64.deb`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-amd64.deb) | [Linux](app/docs/install/linux.md) |
-| **Linux Flatpak** (any distro with Flatpak) | [`Bob-1.5.255-linux-x86_64.flatpak`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-x86_64.flatpak) | [Linux](app/docs/install/linux.md) |
-| **Raspberry Pi and ARM** | [`Bob-1.5.255-linux-arm64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-linux-arm64.AppImage) (also as `-linux-arm64.deb` and `-linux-aarch64.flatpak`) | [Raspberry Pi](app/docs/install/raspberry-pi.md) |
-| **Android phone** | [`Bob-1.5.255-android.apk`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-android.apk) | [Android](app/docs/install/android.md) |
-| **iPhone app** (new, unproven on a real iPhone) | [`Bob-1.5.255-iphone.ipa`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.255-iphone.ipa), signed with your own free Apple ID | [iPhone and iPad](app/docs/install/iphone.md) |
+| **Windows 10 / 11** | [`Bob-1.5.256-win-x64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-win-x64.zip) | [Windows](app/docs/install/windows.md) · [laptops](app/docs/install/laptop.md) · [handhelds](app/docs/install/handheld.md) |
+| **Mac (Apple Silicon)** | [`Bob-1.5.256-mac-arm64.zip`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-mac-arm64.zip) | [Mac](app/docs/install/mac.md) |
+| **Linux (64-bit)** | [`Bob-1.5.256-linux-x86_64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-x86_64.AppImage) | [Linux](app/docs/install/linux.md) |
+| **Linux .deb** (Ubuntu, Debian, Mint, Pop!_OS) | [`Bob-1.5.256-linux-amd64.deb`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-amd64.deb) | [Linux](app/docs/install/linux.md) |
+| **Linux Flatpak** (any distro with Flatpak) | [`Bob-1.5.256-linux-x86_64.flatpak`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-x86_64.flatpak) | [Linux](app/docs/install/linux.md) |
+| **Raspberry Pi and ARM** | [`Bob-1.5.256-linux-arm64.AppImage`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-linux-arm64.AppImage) (also as `-linux-arm64.deb` and `-linux-aarch64.flatpak`) | [Raspberry Pi](app/docs/install/raspberry-pi.md) |
+| **Android phone** | [`Bob-1.5.256-android.apk`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-android.apk) | [Android](app/docs/install/android.md) |
+| **iPhone app** (new, unproven on a real iPhone) | [`Bob-1.5.256-iphone.ipa`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-iphone.ipa), signed with your own free Apple ID | [iPhone and iPad](app/docs/install/iphone.md) |
 | **iPhone and iPad, no app** | Nothing to download: the phone screen from your computer's Bob | [iPhone and iPad](app/docs/install/iphone.md) |
 
 Every build has a `.sha256` checksum on the [Releases page](https://github.com/MouseWurX/Bob/releases/latest). Install steps are under [Getting Bob](#getting-bob), and there's [a guide for every device](app/docs/install/README.md), with [which brain for which size](app/docs/install/sizes.md).
@@ -76,6 +76,16 @@ Every build has a `.sha256` checksum on the [Releases page](https://github.com/M
 **On Windows 11?** Bob isn't code signed yet, so Smart App Control may stop him from running. [Read this first](#windows-11-smart-app-control).
 
 ## What's new
+
+**In 1.5.256, with Lamplight 46** (30 Nov 2026):
+
+| | |
+|---|---|
+| 📚 **Brain list from GitHub** | New brains reach you without a new Bob, from a published list that passes Bob's own checks. On to start with. |
+| 🧾 **Picture text reader** | A photo of a table or invoice becomes an Excel file that adds up. On only with Qwen 3.8 27B, where it got 18 of 20 pictures fully right instead of 13. |
+| ⬇️ **Downloads in pieces** | Big brain files come down in 4 pieces at once, same checksum, on PC and Android. |
+| 🧮 **Calculator on** | Sums are worked out, not guessed. |
+| 🧪 **New switches, off** | Gap fixes, quick follow-ups, Routines, phone hands, a DeX layout and a rented brain on Android, and live dials for Lamplight 0151. |
 
 **In 1.5.255, with Lamplight 46** (26 Nov 2026):
 
@@ -425,10 +435,10 @@ Every brain and helper Bob can download from his own catalogue, made from [app/c
 <!-- models:start -->
 <!-- Written by installer/make-model-list.js from app/catalog.json. Don't edit by hand: change the catalogue and run it again. -->
 
-Bob's catalogue has **113 brains** and **19 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
+Bob's catalogue has **132 brains** and **21 helpers** for pictures, video, music, voices and memory. Each one is a pinned file, checked against its sha256 when it downloads. **Fits** is the smallest hardware tier it's sized for ([the tiers](#set-up-for-your-hardware)). **Tried in our lab** (24 brains) means it ran on our own PCs before Bob would suggest it. Everything else is listed but never suggested until it's tried. **Size** is the download.
 
 <details>
-<summary><b>Brains</b> (65)</summary>
+<summary><b>Brains</b> (83)</summary>
 
 | Brain | File | Size | Fits | Licence | Status |
 |---|---|---|---|---|---|
@@ -463,10 +473,13 @@ Bob's catalogue has **113 brains** and **19 helpers** for pictures, video, music
 | DeepSeek R1 Distill Qwen 14B | Q4_K_M | 9 GB | 12 GB card | MIT (built on Qwen2.5, Apache 2.0) | Unproven in our lab, as we have yet to test |
 | Hermes 4 14B (Nous Research) | Q4_K_M | 9 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Ministral 3 14B | Q4_K_M | 9.1 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 20Bob Q3_K_M | Q3_K_M | 10.02 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Underdog Saluki 27B | Q2 | 7.9 GB | 12 GB card | CC BY-NC 4.0 (limits commercial use: read it first) | Tried in our lab |
 | Qwen3.6 35B-A3B Coding REAP50 | Q4_K_M | 11.4 GB | 12 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.6 35B-A3B (8 GB card version) | UD-Q3_K_XL | 17.7 GB | 12 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 20Bob Q4_K_M | Q4_K_M | 12.6 GB | 16 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | gpt-oss 20B | MXFP4 | 13 GB | 16 GB card | Apache 2.0 | Tried in our lab |
+| Riker 28Bob Q3_K_M | Q3_K_M | 13.87 GB | 16 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | GLM-4.7 Flash REAP 23B-A3B (Cerebras) | Q4_K_M | 14.1 GB | 16 GB card | MIT | Unproven in our lab, as we have yet to test |
 | LFM2.5 24B-A2B | Q4_K_M | 14.5 GB | 16 GB card | LFM Open License v1.0 (limits commercial use: read it first) | Unproven in our lab, as we have yet to test |
 | Devstral Small 2 24B | Q4_K_M | 15.2 GB | 16 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
@@ -482,7 +495,9 @@ Bob's catalogue has **113 brains** and **19 helpers** for pictures, video, music
 | Qwen3.6 35B-A3B | UD-Q4_K_XL | 23.3 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab, Bob's default brain, measured on a 16 GB card |
 | Qwen3.6 35B-A3B Distilled from Qwen 3.8 27B | UD-Q4_K_XL | 23.8 GB | 16 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.6 35B-A3B Turbo | UD-Q4_K_XL | 23.8 GB | 16 GB card, the rest in RAM | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 35Bob Q3_K_M | Q3_K_M | 16.76 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen 3.8 27B Coding Distilled (khazarai) | Q4_K_M | 17.4 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 28Bob Q4_K_M | Q4_K_M | 17.49 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen 3.8 27B | UD-Q4_K_XL | 17.6 GB | 24 GB card | Apache 2.0 | Tried in our lab |
 | Qwen3.6 27B | Q4_K_M | 17.7 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.6 27B Turbo | Q4_K_M | 18 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
@@ -491,17 +506,30 @@ Bob's catalogue has **113 brains** and **19 helpers** for pictures, video, music
 | Granite 4.2 30B | Q4_K_M | 17.7 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Gemma 4 31B | Q4_0 | 18.8 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | DeepSeek R1 Distill Qwen 32B | Q4_K_M | 19.9 GB | 24 GB card | MIT (built on Qwen2.5, Apache 2.0) | Unproven in our lab, as we have yet to test |
+| Bobert 35Bob Q4_K_M | Q4_K_M | 21.17 GB | 24 GB card | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Nemotron 3.5 Bolt 74B-A9B |  | 23.8 GB | 24 GB card | OpenMDW 1.1 | Unproven in our lab, as we have yet to test |
 | DeepSeek R1 Distill Llama 70B | Q4_K_M | 42.5 GB | 46 GB of graphics memory (several cards or a rental) | MIT, plus Meta's Llama 3.3 licence | Unproven in our lab, as we have yet to test |
 | Qwen3-Next 80B-A3B | Q4_K_M | 48.5 GB | 51 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob IQ2_XXS | IQ2_XXS | 53.53 GB | 55 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 77Bob IQ2_M | IQ2_M | 53.56 GB | 55 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 101Bob IQ2_XXS | IQ2_XXS | 56.75 GB | 58 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob IQ2_M | IQ2_M | 57.28 GB | 58 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 101Bob IQ2_M | IQ2_M | 61 GB | 62 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | gpt-oss 120B | MXFP4 | 63.4 GB | 66 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Llama 4 Scout 109B-A17B | Q4_K_M | 65.4 GB | 68 GB of graphics memory (several cards or a rental) | Llama 4 Community License | Unproven in our lab, as we have yet to test |
 | GLM-4.5 Air | UD-Q4_K_XL | 67.7 GB | 70 GB of graphics memory (several cards or a rental) | MIT | Unproven in our lab, as we have yet to test |
+| Bill 77Bob Q3_K_M | Q3_K_M | 69.16 GB | 70 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 77Bob IQ4_XS | IQ4_XS | 71.3 GB | 72 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob Q3_K_M | Q3_K_M | 75.4 GB | 76 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob IQ4_XS | IQ4_XS | 77.85 GB | 79 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bobert 101Bob Q3_K_M | Q3_K_M | 81.65 GB | 83 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Bill 77Bob Q4_K_M | Q4_K_M | 86.96 GB | 88 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| Riker 89Bob Q4_K_M | Q4_K_M | 95.01 GB | 96 GB of graphics memory (several cards or a rental) | Apache 2.0 | Unproven in our lab, as we have yet to test |
 
 </details>
 
 <details>
-<summary><b>Uncensored brains</b> (48), listed only while the Naughty list is on</summary>
+<summary><b>Uncensored brains</b> (49), listed only while the Naughty list is on</summary>
 
 Community builds with the refusals taken out (heretic, abliterated and the like). Bob keeps them off his own picks.
 
@@ -513,6 +541,7 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 | LFM3 1.7B Uncensored (AtomicChat) | Q4_K_M | 1.1 GB | Any computer, even processor only | LFM Open License v1.0 (limits commercial use: read it first) | Unproven in our lab, as we have yet to test |
 | Qwen3.5 2B Abliterated (huihui) | Q4_K_M | 1.6 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.5 2B Heretic | Q4_K_M | 1.6 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| WickTrim 4B HEAL-WICK-2 |  | 1.54 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Raon-1 nano Abliterated (alexwkleung) | Q4_K_M | 2.1 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Josiefied Qwen3 4B Instruct 2507 | Q4_K_M | 2.5 GB | 6 GB card or built-in graphics | Not stated on its page (Qwen3 underneath is Apache 2.0) | Unproven in our lab, as we have yet to test |
 | Qwen3.5 4B Abliterated (huihui) | Q4_K_M | 3.1 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
@@ -559,7 +588,7 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 </details>
 
 <details>
-<summary><b>Helpers</b> (19): pictures, video, music, voices and memory</summary>
+<summary><b>Helpers</b> (21): pictures, video, music, voices and memory</summary>
 
 | Helper | Job | Size | Fits | Licence | Status |
 |---|---|---|---|---|---|
@@ -573,6 +602,8 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 | Qwen Image Edit 2509 | images | 19 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab |
 | FLUX.1 schnell | images | 28 GB | 16 GB card, the rest in RAM | Apache 2.0 | Tried in our lab |
 | ACE-Step 1.5 music models | music | 10.1 GB | 8 GB card, the rest in RAM | MIT (ACE-Step 1.5); Apache-2.0 (Qwen3 Embedding) | Tried in our lab |
+| GLM-OCR | ocr | 1.4 GB | Any computer, even processor only | MIT | Unproven in our lab, as we have yet to test |
+| PaddleOCR-VL 1.6 | ocr | 1.8 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Alan (British English) | speech | 0.065 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
 | Lessac (US English, high quality) | speech | 0.12 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
 | Ryan (US English, high quality) | speech | 0.12 GB | Any computer, even processor only | MIT (Piper); voice data licence on its model card (limits commercial use: read it first) | Tried in our lab |
@@ -656,7 +687,7 @@ Brains are tested on **real jobs** in Bob's real loop, with his real tools, in a
 - **Checks from real mistakes.** Slips that kept coming back are now code checks at the end of Bob's turn (shipped in 1.5.248).
 - **Effort levels, Minimus to Maximus,** tested on the same 100 jobs. More effort isn't better yet.
 - **One untested category at a time,** starting with Office files.
-- **Every release on a rented card first.** Since 1.5.255, a release is installed with Bob's own installer on a rented 16 GB Linux card and runs every held-out job set with Bob's defaults before it ships. 1.5.255 took seven tries (about $1.29) and four real Linux bugs were fixed on the way.
+- **Every release on a rented card first.** Since 1.5.255, a release is installed with Bob's own installer on a rented 16 GB Linux card and runs every held-out job set with Bob's defaults before it ships. 1.5.255 took seven tries (about $1.29) and four real Linux bugs were fixed on the way. 1.5.256 kept 1.5.255's engine and shipped on the owner's go without its own rental run.
 - **Code does the clerk work.** On mail, the brain writes the rule and code does the paging, counting and moving (built, off by default, untested on a rental).
 
 ## Coming next
@@ -738,6 +769,13 @@ Bob installs no services or drivers and needs no admin rights.
 Bob is inspired by the wonderful books of Dennis E. Taylor. Bob is an independent, fan-made project. It is not affiliated with, sponsored by or endorsed by Dennis E. Taylor or by his publishers, distributors or licensees. All characters, names, titles, stories and other rights in those books remain the property of their respective owners. Bob contains no text from the books; any similar names or ideas are used only as a tribute. The licences below cover only MouseWurX's own original work in this repository, not anything that belongs to the author or his publishers. If you hold rights in those books and have a concern, please [open an issue](https://github.com/MouseWurX/Bob/issues) and we'll respond promptly.
 
 Bob's own brains are made from [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) by Alibaba's Qwen team (Apache 2.0). Bob's engine, [Lamplight](https://github.com/MouseWurX/Lamplight), is built on [llama.cpp](https://github.com/ggml-org/llama.cpp) by the ggml authors (MIT).
+
+**Thank you to everyone who has pitched in.** Bob gets better every time someone uses him, finds something wrong and sends a fix:
+
+- [bfs2021](https://github.com/bfs2021): Adventure's Met tab keeps the scene a character was met in (1.5.130).
+- [miargue](https://github.com/miargue): the window title goes back to "Bob" when an Adventure ends or pauses ([#13](https://github.com/MouseWurX/Bob/pull/13), 1.5.130).
+- [mohdmunis161](https://github.com/mohdmunis161): Bob's and Patches' lines float in word bubbles, so the menu stays put ([#62](https://github.com/MouseWurX/Bob/pull/62), 1.5.170).
+- [Citizen Fog (underwoodcharley-cmyk)](https://github.com/underwoodcharley-cmyk): the Gaming memory note now says Bob still uses system RAM on the processor ([#313](https://github.com/MouseWurX/Bob/pull/313), 1.5.257).
 
 Testing and releases: **Porter**, a Claude assistant made by Anthropic, carried Bob's builds through testing on real hardware and out the door as releases. Thanks, Porter.
 

@@ -122,7 +122,9 @@ object WebLook {
         for (hop in 0..4) {
             if (!allowed(url)) return JSONObject().put("status", 0).put("text", "only public https:// pages").put("url", url)
             if (!publicAddress(URL(url).host)) return JSONObject().put("status", 0).put("text", "that address isn't on the public web").put("url", url)
-            val c = URL(url).openConnection() as HttpURLConnection
+            // No internet (PhoneNet): written down in Where Bob connected, and stopped when the site isn't allowed.
+            val c = try { PhoneNet.open(url, "Look things up online") { it.instanceFollowRedirects = false } }
+                catch (e: PhoneNet.Stopped) { return JSONObject().put("status", 0).put("text", e.message ?: "No internet is on").put("url", url) }
             try {
                 c.instanceFollowRedirects = false
                 c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs

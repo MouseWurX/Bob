@@ -19,6 +19,10 @@ export const isNaughty = (m) => m?.naughty === true;
 export const isCommunity = (m) => Boolean(m?.community && typeof m.community === 'object');
 // 1.5.135: a brain of your own (a GGUF file on this replicant matrix added under ➕ Your own brains); explicit marker.
 export const isOwn = (m) => m?.own === true;
+// Dec 3 2026: Our Models, the models MouseWurX made (catalog.json `ours: { line, quant }`), listed in their own section
+// at the end of the catalogue instead of the job lists. `notYet` (text) = listed, not downloadable yet.
+export const isOurs = (m) => Boolean(m?.ours && typeof m.ours === 'object' && m.ours.line);
+export const mb = (m) => { const b = (m?.files || []).reduce((n, f) => n + (Number(f.bytes) || 0), 0) || Math.round((Number(m?.sizeGB) || 0) * 1e9); return `${Math.round(b / 1e6).toLocaleString('en-US')} MB`; };
 // The models the rest of the window may see: the naughty ones only while the switch is on.
 export const visibleModels = (models, naughtyOn) => (naughtyOn ? models : (models || []).filter((m) => !isNaughty(m)));
 // One line of credit for a community build, for the "i" tip: who made it, from whose model, who packed the files.
@@ -227,7 +231,8 @@ export const FAMILIES = {
   Mistral: 'Made by Mistral AI in France. Ministral brains that see pictures, and Devstral for coding.',
   Nemotron: 'Made by NVIDIA. Quick brains built for tools and long jobs; some see pictures.',
   DeepSeek: 'Made by DeepSeek. Their R1 thinking taught to smaller Qwen and Llama brains: each one writes out its reasoning step by step before it answers, and you can read it under Bob\'s thinking. The big DeepSeek brains are under Rented brains.',
-  GLM: 'Made by Z.ai. A coding and tools brain that thinks before it answers.',
+  GLM: 'Made by Z.ai. A coding and tools brain that thinks before it answers, and GLM-OCR, a small reader for text and tables in pictures.',
+  PaddleOCR: 'Made by Baidu\'s PaddlePaddle team. PaddleOCR-VL, a small reader for text and tables in photos and scans.',
   Laguna: 'Made by Poolside. A coder that is small for what it does.',
   Muse: 'Made by Meta. Muse Glimmer, a 30B that sees pictures and is strong with tools.',
   LFM: 'Made by Liquid AI. Quick brains built a different way inside, from a tiny 1.7B for phones to a fast 24B. Liquid\'s own licence: free for personal use; read it before using one for a business.',
@@ -243,6 +248,7 @@ export const FAMILIES = {
   Kokoro: 'A pack of natural English voices.',
   Nomic: 'Made by Nomic. Helps Bob find things in his memory.',
   Bob: 'Brains made for Bob in his own workshop from open Qwen brains, and benchmarked before they reach you. None are in the list right now: one comes back only when it beats stock Qwen3.6 35B-A3B on a held-out test; others can be added from a file with its brain card, under ➕ Your own brains.',
+  MouseWurX: 'Models made by MouseWurX from open Qwen brains: the Flash-Next REAP cuts (Bobert 101Bob, Riker 89Bob, Bill 77Bob) and the earlier Bobert 35Bob, Riker 28Bob and Bill 20Bob. They are listed under Our Models near the end of the catalogue, with every quant and its file size, and none is recommended until it has been tested.',
   'Your own': 'Brains you added from files on this replicant matrix (➕ Your own brains, at the end of the Well behaved list). Bob only knows what each file says about itself.',
   'ACE-Step': 'Made by ACE Studio and StepFun. Makes songs.',
 };
@@ -372,7 +378,7 @@ function jobHtml(job, ctx) {
   // 1.5.137: a brain too big for this replicant matrix and for every Bob on your Bob-Net isn't listed here at all; it's
   // under Rented brains (and the Lab), where a rented card can run it. Installed ones always stay.
   const focus = job.id === 'brains' && isBrainJob(ctx.focus) ? ctx.focus : '';
-  const all = modelsFor(job, ctx.models).filter((m) => !focus || canDo(focus, { entry: m }));
+  const all = modelsFor(job, ctx.models).filter((m) => !isOurs(m) && (!focus || canDo(focus, { entry: m }))); // Dec 3 2026: Our Models have their own section
   const list = all.filter((m) => !tooBigEverywhere(m, ctx, ctx.bobNet, ctx.platform));
   const away = all.length - list.length;
   // Bob's pick first, then what's here, then what fits, then the rest.
@@ -392,6 +398,47 @@ function jobHtml(job, ctx) {
   const jobPick = job.id === 'brains' ? ` <label class="cat-brainjob"><span class="sr-only">Show brains made for</span><select data-catbrainjob aria-label="Show brains made for"><option value="">Every job</option>${BRAIN_JOBS.map((id) => `<option value="${esc(id)}"${focus === id ? ' selected' : ''}>Made for: ${esc(SLOT_NAMES[id])}</option>`).join('')}</select></label>` : '';
   return `<section class="cat-job" id="catjob-${esc(job.id)}"><h3>${job.icon} ${esc(SLOT_NAMES[job.id] || job.name)} ${tipHtml(job.does, `About ${job.name}`)}${jobPick}</h3>${rule}
     ${(shown.length && flat) || famOrder.map(([f, ms]) => familyHtml(job, f, ms, ctx)).join('') || `<ul class="kit-list cat-list"><li class="muted">${filtersOn(ctx.filters) ? 'Nothing here matches the filters above.' : 'Nothing in Bob\'s list for this job yet.'}</li></ul>`}${note}${rentNote}</section>`;
+}
+
+// Dec 3 2026 (the owner): Our Models, an expandable section with the models we made, one group per model and one row
+// per quant with its file size in MB. Closed until opened (remembered like the families). Never recommended (trial).
+export const OURS_LINES = {
+  'Bobert 101Bob': 'Qwen3.8 Flash-Next with 80% of its experts removed (REAP80), no training after the cut. About 6B parameters work on each token.',
+  'Riker 89Bob': 'Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut. About 6B parameters work on each token.',
+  'Bill 77Bob': 'Qwen3.8 Flash-Next with 60% of its experts removed (REAP60), no training after the cut. About 6B parameters work on each token.',
+  'Bobert 35Bob': 'The whole Qwen3.6 35B-A3B, trained on our tool lessons.',
+  'Riker 28Bob': 'Qwen3.6 35B-A3B cut to 28B and healed with our lessons.',
+  'Bill 20Bob': 'Bobert 35Bob cut to 20B and healed with our lessons.',
+  'WickTrim 4B': 'Qwen3.5 4B Heretic in our own WickTrim quant format, healed on its own successful jobs.',
+};
+export function oursHtml(ctx) {
+  const every = (ctx.allModels || ctx.models || []).filter(isOurs);
+  // An uncensored one (naughty: true) shows only while the naughty list is on, like everywhere else in the catalogue.
+  const ours = visibleModels(every, ctx.naughtyOn === true), hidden = every.length - ours.length;
+  if (!every.length) return '';
+  const lines = new Map();
+  for (const m of ours) { if (!lines.has(m.ours.line)) lines.set(m.ours.line, []); lines.get(m.ours.line).push(m); }
+  const key = famKey('ours', 'section');
+  const row = (m) => {
+    const here = m.status?.state === 'installed';
+    const level = suit(m, ctx, ctx.platform).level;
+    const act = here ? '<span class="tag good">On this computer</span>'
+      : m.notYet ? `<span class="tag" tabindex="0" data-tip="${esc(m.notYet)}">Not available yet</span>`
+      : (ctx.action ? ctx.action(m) : `<button class="get" data-get="${esc(m.id)}">Get</button>`);
+    return `<li class="cat-row model ours-row" id="cat-ours-${esc(m.id)}"><span class="kit-name">${esc(m.ours.quant || quantOf(m) || m.name)}</span><span class="muted">${mb(m)}</span>${!here && level !== 'ok' ? LEVEL_TAG[level] || '' : ''}<span class="cat-act">${act}</span></li>`;
+  };
+  const group = ([line, ms]) => {
+    const sorted = [...ms].sort((a, b) => (a.sizeGB || 0) - (b.sizeGB || 0));
+    const k = famKey('ours', line), first = sorted[0];
+    const repo = String(first.files?.[0]?.url || '').match(/^https:\/\/huggingface\.co\/([\w.-]+\/[\w.-]+)\//)?.[1];
+    return `<details class="cat-fam ours-line" data-fam="${esc(k)}"${ctx.famOpen?.[k] === true ? ' open' : ''}>
+      <summary><span class="fam-name">${esc(line)}</span><span class="muted">${sorted.length} ${sorted.length === 1 ? 'quant' : 'quants'} · ${mb(sorted[0])}${sorted.length > 1 ? ` to ${mb(sorted[sorted.length - 1])}` : ''}</span></summary>
+      <p class="muted ours-what">${esc(OURS_LINES[line] || first.what || '')}${repo && !first.notYet ? ` <a href="https://huggingface.co/${esc(repo)}" target="_blank" rel="noopener">Model page</a>` : ''}</p>
+      <ul class="kit-list cat-list">${sorted.map(row).join('')}</ul></details>`;
+  };
+  return `<details class="cat-job our-models" id="catjob-ours" data-fam="${esc(key)}"${ctx.famOpen?.[key] === true ? ' open' : ''}><summary><h3>Our Models <span class="muted">(${ours.length})</span></h3></summary>
+    <p class="muted">Models made by MouseWurX, with every quant and its file size. Unproven in our lab, as we have yet to test them against the brains above, so none is recommended. Downloads ask first, with the size. <button type="button" class="mini help-link" data-help="faq-our-models" aria-label="Help: Our Models">? Help</button></p>
+    ${[...lines.entries()].map(group).join('')}${hidden ? `<p class="muted">${hidden} more ${hidden === 1 ? 'is an uncensored model' : 'are uncensored models'}, listed here when the naughty list is on.</p>` : ''}</details>`;
 }
 
 // 1.5.135: ➕ Your own brains: GGUF files on this replicant matrix that you put on Bob's list yourself. The rows
@@ -475,7 +522,7 @@ export function catalogueHtml(ctx0) {
   }
   return `<div class="cat-top">${toggle}<p class="muted">Every brain Bob knows, once each, by family, with the jobs it was made for. Other models by the job they do. Press a family's name to open it. Turn <strong>Active</strong> on for the ones you want to see on the Brains page and the brain menus. ${tipHtml(`Picked for this replicant matrix: ${card}. ★ Recommended is Bob's pick for that job here. Brains not tried on a real replicant matrix yet are listed but not recommended. New means one of the five newest releases in its family; Dated means newer brains do its job better (it stays on the list). Turning Active off only hides a model; it stays on this replicant matrix (your computer). Turning it on for a model you don't have yet shows it on the Brains page with a Get button.`, 'How the catalogue works')} ${keep('Downloads always ask first, with the size.')} ${famBtns} <button type="button" class="mini help-link" data-help="catalogue" aria-label="Help: the Brain catalogue">? Help</button></p>
     ${bar}${nav}</div>
-    ${jobs.map((j) => jobHtml(j, ctx)).join('')}${ownHtml(ctx)}${findHtml(ctx)}${addPageHtml(ctx)}${othersHtml(ctx)}${removedHtml(ctx)}`;
+    ${jobs.map((j) => jobHtml(j, ctx)).join('')}${oursHtml(ctx)}${ownHtml(ctx)}${findHtml(ctx)}${addPageHtml(ctx)}${othersHtml(ctx)}${removedHtml(ctx)}`;
 }
 
 // 1.5.137: the brains Rented brains offers to fill in Add a rental: the really big ones (catalog.json bigBrains, too big

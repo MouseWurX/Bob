@@ -104,6 +104,18 @@
 <section class="panel hidden" id="brain"><div class="top"><button class="plain back" aria-label="Back">←</button><h2>Phone brain</h2></div><div class="body">
   <label class="switch"><div class="words"><strong>On-device brain</strong><p class="help-line">A small brain on this phone answers when no Bob on your network can. It needs a one-time download of about 3 GB.</p></div><span class="pill"><input type="checkbox" id="phone-on"><span></span></span></label>
   <div id="brain-models"></div>
+  <label class="switch"><div class="words"><strong>Naughty list</strong><p class="help-line">Adds other people's remixes of open brains (Qwen, LFM) with the refusals cut out ("heretic" or "abliterated") to the list above. They are not the makers' own releases, they answer without refusing, so what they say is on you, and they can be a little rougher than the originals. Bob never recommends one. Off: hidden; one already in use stays.</p></div><span class="pill"><input type="checkbox" id="naughty-list"><span></span></span></label>
+  <div id="rent-box" class="hidden">
+  <h3>🏗 Rented brain</h3>
+  <label class="switch"><div class="words"><strong>Rented brain on this phone</strong><p class="help-line">A big online brain (like Gemini 4 Neon) answers in the phone brain's place when no Bob on your network can, straight from this phone with your own key. Paid per answer, by the words in and out, and nothing keeps running. Your chat, Bob's instructions and what he remembers go to that service; the tools below still run here. Off until you turn it on.</p></div><span class="pill"><input type="checkbox" id="rent-on"><span></span></span></label>
+  <div class="rent-row"><label>Service <select id="rent-service" aria-label="Rented brain service"></select></label><label>Model <input id="rent-model" aria-label="Rented brain model" placeholder="gemini-4-neon" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
+  <div class="rent-row hidden" id="rent-prices"><label>$ per million words read <input id="rent-in" inputmode="decimal" aria-label="Price per million words read"></label><label>$ per million written <input id="rent-out" inputmode="decimal" aria-label="Price per million words written"></label></div>
+  <p class="help-line" id="rent-key-state"></p>
+  <div class="rent-row"><input id="rent-key" type="password" aria-label="Paste the service's API key" placeholder="Paste the key" autocomplete="off"><button id="rent-key-save">Save key</button><button id="rent-forget" class="hidden">Remove key</button></div>
+  <div class="rent-row"><label>Month limit ($) <input id="rent-cap" inputmode="decimal" aria-label="Rented brain month limit in dollars"></label></div>
+  <p class="help-line" id="rent-spent"></p>
+  <p class="help-line" id="rent-why" role="status"></p>
+  </div>
   <h3>Tools</h3>
   <label class="switch"><div class="words"><strong>Let the phone brain use tools</strong><p class="help-line">The phone brain can make and fill in Excel spreadsheets and Word documents in Bob's documents (below), work sums out with the calculator, tell the date and keep notes. Every change keeps the version before it. Works best with LFM3 1.7B or Qwen3.5 4B.</p></div><span class="pill"><input type="checkbox" id="phone-tools"><span></span></span></label>
   <label class="switch"><div class="words"><strong>Look things up online</strong><p class="help-line">With tools on, the phone brain can search the web (DuckDuckGo) and read a page when it isn't sure. Only the search words and the page address leave the phone. After it reads the web, changes to your files wait for your OK.</p></div><span class="pill"><input type="checkbox" id="phone-online"><span></span></span></label>
@@ -204,6 +216,18 @@
   <label class="switch"><div class="words"><strong>Saved prompts with /</strong><p class="help-line">Type / at the start of the message box and tap a saved prompt. Its words go in the box for you to finish and send. Words in {curly brackets} are blanks: Next blank picks each one to type over.</p></div><span class="pill"><input type="checkbox" id="prompt-on"><span></span></span></label>
   <div id="prompt-list"></div>
   <p class="help-line" id="prompt-msg" role="status"></p>
+  <div id="ni-section">
+  <h3>Privacy</h3>
+  <label class="switch"><div class="words"><strong>🚫 No internet</strong><p class="help-line">Off unless you turn it on. Bob on this phone connects to nothing except what you allow here. Brain downloads stop unless huggingface.co is on your list.</p></div><span class="pill"><input type="checkbox" id="ni-on"><span></span></span></label>
+  <label class="switch"><div class="words"><strong>Allow my own Bobs (Bob-Net)</strong></div><span class="pill"><input type="checkbox" id="ni-bobnet"><span></span></span></label>
+  <label class="switch"><div class="words"><strong>Allow my home network</strong><p class="help-line">Finding your Bobs on Wi-Fi uses it.</p></div><span class="pill"><input type="checkbox" id="ni-home"><span></span></span></label>
+  <p><strong>Allowed sites</strong> <span class="help-line">example.com allows everything under it too.</span></p>
+  <div id="ni-sites"></div>
+  <p><input id="ni-site" placeholder="example.com" aria-label="Site to allow"> <button type="button" id="ni-add">Allow this site</button></p>
+  <p><strong>📡 Where Bob connected</strong> <span class="help-line">Every site this phone's Bob connected to lately, when and what for (never what was sent). Stopped ones are marked. Kept in net-log.jsonl in the app's own folder.</span></p>
+  <div id="ni-log"></div>
+  <p class="help-line" id="ni-msg" role="status"></p>
+  </div>
   <h3>Back up and move</h3>
   <div class="btns"><button id="phone-backup">Save a backup of this phone</button><button id="phone-restore">Restore from a backup</button></div>
   <p class="help-line">One file with this phone's chats, what Bob remembers here, these settings and your list of Bobs, saved to Downloads/Bob. Restore it on a new phone. No passcodes or keys are in it: sign in to each Bob again. Your other Bobs have their own backup, in their Settings.</p>

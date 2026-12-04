@@ -184,7 +184,18 @@
     // Bob for Android only: answered so the page draws, refused when asked to do something.
     'brain.status': () => ({ files: {}, loaded: null, busy: false }),
     'lend.status': () => ({}),
+    // 🏗 A rented brain on the phone itself is Bob for Android's; here your PC's Bob hires rented brains for you.
+    'rent.status': () => ({ keys: {}, cap: 0, spent: 0, prices: {}, services: [] }),
+    'rent.key': () => { throw new Error(NOT_HERE); },
+    'rent.forget': () => false,
+    'rent.cap': () => { throw new Error(NOT_HERE); },
+    'rent.chat': () => { throw new Error(NOT_HERE); },
+    'rent.stop': () => true,
     'pair.waiting': () => [],
+    // Nov 27 2026: No internet and Where Bob connected live in the phone apps (PhoneNet.kt, PhoneNet.swift); the browser
+    // screen hides them. Your PC's Bob has his own, in Settings, Online services.
+    'privacy.view': () => { throw new Error(NOT_HERE); },
+    'privacy.set': () => { throw new Error(NOT_HERE); },
     // 🧰 Bob's documents and Look things up online belong to the phone brain, which is Bob for Android's.
     'docs.list': () => [],
     'docs.read': () => null,

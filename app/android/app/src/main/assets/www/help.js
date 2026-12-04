@@ -35,6 +35,11 @@ globalThis.BobHelp = {
 <p>My hands (Let Bob use apps) follow the app in front onto the big screen: the red bar, the OK card and my taps go to the screen that app is on. Not yet proven on a real DeX screen in our lab, as we have yet to test it.</p>`
     },
     {
+      id: 'phone-naughty', title: 'The naughty list on the phone',
+      html: `<p>Phone brain page, <strong>Naughty list</strong> (off to start with). It adds a few small brains with the refusals cut out (Qwen3.5 4B, 2B and 0.8B Heretic, and LFM3 1.7B Uncensored) to the list of brains you can download, marked 😈 Naughty list. They're the same files as the naughty list in my computer's Brain catalogue, pinned and checked the same way. They are other people's remixes, not the makers' own releases, they answer without refusing, so what they say is on you, and they can be a little rougher than the originals. I never recommend one; you pick it yourself. Turn the switch off and they're hidden again, except one you're already using.</p>
+<p>The best of them, Qwen3.5 4B Heretic, passed 38 of my 65 held-out jobs on a computer; the 2B and 0.8B are for simple chats. None has been tried on a phone in our lab yet, as we have yet to test.</p>`
+    },
+    {
       id: 'maths', title: 'Maths as formulas',
       html: `<p>Settings, Look, <strong>Render maths</strong> (off to start with). Brains write maths as code, like <code>\\frac{1}{2}</code> for a half. With this on I draw it as real formulas: fractions stacked, powers raised. Prices like $5 stay prices. It's all done on the phone, nothing goes online. A formula I can't read shows as I wrote it, in red. Keyboard shortcuts are only on my computer window, not here.</p>`
     },
@@ -71,6 +76,13 @@ globalThis.BobHelp = {
 <p>Each download asks first, shows its size, comes from an exact pinned version, and is checked against its checksum before I use it. If the check fails, the file is deleted. Pause keeps what's downloaded; Resume carries on. A network hiccup is retried twice by itself. A brain over 256 MB comes down in 4 pieces at the same time, which is often quicker; if the website can't send it in parts, I fetch it in one stream instead. Same file, same checksum either way.</p>
 <p><strong>Use this one</strong> picks which downloaded brain answers. <strong>Delete</strong> frees its space (tap twice).</p>
 <p>What the phone brain can't do: pictures, music, programs, PDFs or slides. Files and web search only with <strong>Let the phone brain use tools</strong> on. It's honest about that and points you to a bigger Bob.</p>`
+    },
+    {
+      id: 'phone-rent', title: 'Rented brain on this phone',
+      html: `<p>Phone brain page, <strong>🏗 Rented brain</strong> (off to start with). A big online brain, like Google's Gemini 4 Neon, answers in the phone brain's place when no Bob on your network can. The phone talks to the service itself, so your other replicant matrix can be off. You pay that service per answer, by the words in and out, with your own account; nothing keeps running between messages, so nothing can keep billing.</p>
+<p><strong>Setting it up:</strong> pick the <strong>Service</strong> (Google Gemini, OpenRouter or Together AI) and type the <strong>Model</strong> (for Neon: <code>gemini-4-neon</code>). Paste your key from that service and tap <strong>Save key</strong>: it's locked on this phone at once, and I never show it again, only that one is saved. Set a <strong>Month limit</strong> in dollars: it starts at 0, and nothing goes out until it's set. Then switch on <strong>Rented brain on this phone</strong>. For a model I don't know the price of, type its two prices per million words, so my count of what you spent is right.</p>
+<p><strong>What leaves the phone:</strong> the chat so far, my instructions and what I remember about you, to that service, under its privacy policy. The tools on this page (documents, the calculator, looking things up, apps) still run here, and only their results go across. Under each answer I show about what it cost and the month so far; the service's billing page is the real bill.</p>
+<p>When a Bob on your network is reachable, he answers as before, and his own rented brains (set up on your other replicant matrix) work through him. iPhone: not yet. Unproven in our lab, as we have yet to test it with a real key.</p>`
     },
     {
       id: 'phone-tools', title: 'Let the phone brain use tools',
@@ -138,6 +150,12 @@ globalThis.BobHelp = {
     {
       id: 'theme', title: 'Theme',
       html: `<p>Settings, <strong>Theme</strong>: Moondust (dark, the starting position: quiet grey with a teal accent, the same one Bob starts with on your other replicant matrices), Bob's Inn (dark, warm tavern browns), Light, or Follow the phone (matches Android's dark mode). A theme you pick stays picked.</p>`
+    },
+    {
+      id: 'privacy', title: 'No internet and Where Bob connected',
+      html: `<p>Settings, Privacy. <strong>🚫 No internet</strong> is off to start with. With it on, I connect to nothing except what you allow: <strong>Allow my own Bobs (Bob-Net)</strong> and <strong>Allow my home network</strong> (both on to start with; finding your Bobs on Wi-Fi uses the home network), and the <strong>Allowed sites</strong> you add. example.com allows everything under it too.</p>
+<p>What stops while it's on: brain downloads (unless huggingface.co is on your list), and anything else that would leave this phone for a site you didn't allow. The phone brain, your chats and memory here keep working. When something is stopped I say so instead of trying again.</p>
+<p><strong>📡 Where Bob connected</strong> lists every site this phone's Bob connected to lately, when and what for, never what was sent. Ones No internet stopped are marked Stopped. The whole list is net-log.jsonl in my own folder on the phone. Links you open go to your phone's browser, which is its own app with its own rules. Your computer's Bob has his own No internet switch, in Settings, Online services.</p>`
     },
     {
       id: 'resume', title: 'Resume replies',
@@ -333,6 +351,8 @@ globalThis.BobHelp = {
     {
       id: 'glossary', title: 'Glossary',
       html: `<dl>
+<dt>Rented brain</dt><dd>A big online brain I use with your own key and pay-per-answer account, like Gemini 4 Neon. On the phone: Phone brain page, 🏗 Rented brain.</dd>
+<dt>Month limit</dt><dd>The most the phone's rented brain may spend in a month, in dollars. It starts at 0, which means nothing goes out.</dd>
 <dt>Talk over</dt><dd>Speaking while I read aloud, so I stop and listen. Settings, Voice, Talk over Bob.</dd>
 <dt>Wake word</dt><dd>"Hey Bob": the words that make me listen without a tap. Settings, Voice.</dd>
 <dt>Hands-free</dt><dd>The big-button page where we only speak and listen. Menu, Hands-free.</dd>
@@ -340,6 +360,8 @@ globalThis.BobHelp = {
 <dt>Share menu</dt><dd>Android's list of apps you can send a link, picture or file to from another app. I'm in it while Accept shares is on.</dd>
 <dt>Widget</dt><dd>A small piece of an app that sits on your home screen. Mine has Ask Bob, 🎙 and your next reminder.</dd>
 <dt>Carry on</dt><dd>Handing a chat to another of your Bobs, words and all, so you keep going there.</dd>
+<dt>No internet</dt><dd>A switch in Settings, Privacy: I connect to nothing except your own Bobs, your home network and the sites you allow.</dd>
+<dt>Where Bob connected</dt><dd>The list in Settings, Privacy of every site I connected to lately, when and what for.</dd>
 <dt>Metered connection</dt><dd>One Android counts as costing by the megabyte, usually mobile data. Low-data mode can go by it.</dd>
 <dt>Low-data mode</dt><dd>Text only: what your other Bob makes waits for your tap. Settings, Data.</dd>
 <dt>Bob on your network</dt><dd>A Bob running on one of your replicant matrices that lets this phone in. He does the heavy lifting.</dd>
@@ -381,6 +403,7 @@ globalThis.BobHelp = {
 <dt>Saved prompt</dt><dd>Words you ask me often, saved with a short name. Type / at the start of the message box to pull one up. Blanks in {curly brackets} are what you fill in.</dd>
 <dt>OK card</dt><dd>A Bob on your network asking before he does something outside his own folder.</dd>
 <dt>Tool</dt><dd>Something I can use instead of guessing, like the calculator or a spreadsheet. On the phone: Let the phone brain use tools.</dd>
+<dt>Naughty list</dt><dd>Brains with the refusals cut out ("heretic" or "abliterated"): other people's remixes of open brains. Hidden until you turn on Naughty list on the Phone brain page. What they say is on you.</dd>
 <dt>Desktop mode</dt><dd>When the phone drives a big screen with windows, a mouse and a keyboard. Samsung calls theirs DeX. Settings, Desktop layout in desktop mode.</dd>
 <dt>Bob's hands</dt><dd>On Android: me using your other apps for you (open, read the screen, tap, type, scroll), one OK at a time. Phone brain page, Let Bob use apps. On a PC it's the Apps hand.</dd>
 <dt>Accessibility service</dt><dd>Android's way for an app to read the screen and tap for you, made for screen readers. My hands use it, only while you have them on.</dd>
@@ -398,10 +421,13 @@ globalThis.BobHelp = {
       id: 'faq', title: 'Questions and fixes',
       html: `<table>
 <tr><th>What happens</th><th>What to do</th></tr>
+<tr><td>Can I use Gemini 4 Neon on my phone without my PC?</td><td>Yes. Phone brain page, 🏗 Rented brain: Service Google Gemini, Model gemini-4-neon, paste your Gemini key (Google AI Studio, paid tier), set a Month limit, and switch it on. It answers whenever no Bob on your network can.</td></tr>
+<tr><td>The rented brain says it isn't answering yet</td><td>The line under it says why: no key saved for that service, or the Month limit is still 0. A month that reached its limit stops it until next month or until you raise it.</td></tr>
 <tr><td>No Try again, Edit or Delete in the … menu</td><td>Settings, Try again, Edit and Delete: turn it back on. They also wait while I'm still answering in that chat.</td></tr>
 <tr><td>Can I get a deleted message back?</td><td>No. Delete is for good, so I ask once first. Try again and Edit keep the old version instead.</td></tr>
 <tr><td>The chest is empty or says no Bob is reachable</td><td>The chest is your other Bob's Made by Bob list, so it needs him on Tailscale. Once he's reachable, open the menu and tap Chest again.</td></tr>
 <tr><td>I forgot my passcode</td><td>If Lock my chats and memory was on, those chats and my memory are gone for good: the passcode is the only key and there is no reset. To start fresh, clear my storage (Android Settings, Apps, Bob, Storage, Clear storage); that removes the lock, the chats and your phone settings. Your other replicant matrix's chats aren't touched.</td></tr>
+<tr><td>A brain download says No internet is on</td><td>Settings, Privacy: add huggingface.co to Allowed sites, or switch No internet off.</td></tr>
 <tr><td>The pill says Nobody home</td><td>Tap it. Usually your other replicant matrix is asleep, or Tailscale is off on the phone or your other replicant matrix.</td></tr>
 <tr><td>"Isn't letting other replicant matrices in yet"</td><td>On your other replicant matrix: Bob's Settings, Bob-Net, Bob-Net access. Turn it on, then restart Bob on your other replicant matrix.</td></tr>
 <tr><td>"That isn't a Tailscale address"</td><td>Use the address your other replicant matrix's Bob-Net access setting shows: a name ending in .ts.net, or a number starting 100.</td></tr>
@@ -430,6 +456,8 @@ globalThis.BobHelp = {
 <tr><td>Can I move a chat from the phone to my computer?</td><td>Yes: Menu, Carry on. That Bob needs Accept chats on (his Settings, Bob-Net).</td></tr>
 <tr><td>Pictures don't load on mobile data</td><td>That's Low-data mode: tap the button to load one, or set it to Off in Settings, Data.</td></tr>
 <tr><td>Can I use the phone away from home?</td><td>Yes, as long as your other replicant matrix is on and Tailscale is on at both ends. Without that, the phone brain can still chat.</td></tr>
+<tr><td>Why can't I pick a Heretic brain on the phone?</td><td>Turn on Naughty list on the Phone brain page. The small ones that fit a phone (Qwen3.5 4B, 2B, 0.8B Heretic and LFM3 1.7B Uncensored) show up marked 😈. The big ones from my computer's catalogue are too big for a phone.</td></tr>
+<tr><td>Why is the phone's brain list shorter than my computer's?</td><td>The phone lists only brains small enough to think on a phone (about 5 GB at most) and that make sense there. The big ones need a graphics card.</td></tr>
 <tr><td>In DeX Bob looks like a stretched phone app</td><td>Settings, turn on Desktop layout in desktop mode. If it says Right now: phone screen, Android hasn't told me it's on a big screen: tell us which phone and mode.</td></tr>
 <tr><td>Enter makes a new line instead of sending</td><td>On a phone screen that's on purpose. In desktop mode, with Desktop layout on, Enter sends and Shift+Enter makes a new line.</td></tr>
 <tr><td>Bob's hands aren't in Android's Accessibility list</td><td>Turn on Let Bob use apps on the Phone brain page first: until then they're not listed at all. Then look under Installed apps or Downloaded apps.</td></tr>

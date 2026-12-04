@@ -117,8 +117,8 @@ export function createSettingsParts(now) {
       ${sswitch('tray', settings.tray !== false, 'Minimise to tray', `Closing or minimising tucks Bob into ${settings.platform === 'darwin' ? 'the menu bar at the top of the screen' : settings.platform === 'win32' ? 'the tray by the clock' : 'your desktop\'s tray'} and he keeps running. To close him fully, ${settings.platform === 'darwin' ? 'click' : 'right-click'} his icon and pick <strong>Quit Bob</strong>.${settings.trayHere ? '' : ' Only in Bob\'s own window, not in a browser.'}`, settings.trayHere ? '' : 'disabled')}
       <h4 class="ssub">Going online</h4>
       ${sswitch('webSearch', settings.webSearch === true, 'Web search', keep('Searches DuckDuckGo and reads pages when needed. Only search terms and addresses leave this replicant matrix.'))}
-      ${sswitch('catalogUpdates', settings.catalogUpdates === true, 'Auto-update the brain list', keep('Checks GitHub once a day for new brains for the Brain catalogue. Nothing about you is sent, and downloads still ask first.'))}
-      <p class="muted list-date">${data?.updated ? `Bob's brain list is from ${esc(dayWords(data.updated))}.` : ''} ${settings.catalogUpdates === true ? '<button type="button" class="mini" data-listcheck>Check now</button>' : ''}</p>
+      ${sswitch('catalogUpdates', settings.catalogUpdates !== false, 'Auto-update the brain list', keep('On to start with. Checks GitHub once a day for new brains for the Brain catalogue, without waiting for a new Bob. Nothing about you is sent, and downloads still ask first.'))}
+      <p class="muted list-date">${data?.updated ? `Bob's brain list is from ${esc(dayWords(data.updated))}.` : ''} ${settings.catalogUpdates !== false ? '<button type="button" class="mini" data-listcheck>Check now</button>' : ''}</p>
       ${sswitch('hfGated', settings.hfGated === true, 'Download brains that need a Hugging Face account', keep('Some brains only download for a signed-in Hugging Face account that accepted their terms. Bob uses the HF_TOKEN you save in 🔐 Locked secrets (make it a read-only key) and sends it to huggingface.co only, only for those brains. Every other download stays signed out.'))}
       ${settings.hfGated === true ? `<p class="muted">${settings.hfKeySaved ? '✓ A Hugging Face key is saved.' : 'No Hugging Face key saved yet: Settings, This replicant matrix, 🔐 Locked secrets, Save a key, name HF_TOKEN.'}</p>` : ''}
       <h4 class="ssub">Brains</h4>
@@ -236,6 +236,7 @@ export function createSettingsParts(now) {
   }
   function onlineHtml() {
     return `<p class="muted">Each of these sends something over the internet, and says what.</p>
+      <div class="net-log-box"><strong>📡 Where Bob connected</strong> <span class="muted">Loading…</span></div>
       ${rentHtml()}
       <div><strong>Cloud helpers</strong> <span class="tag">off unless you turn one on</span>
         ${more('Paid cloud AIs Bob can hand one job to. He asks every time, with the rough cost and exactly what text would leave this replicant matrix. Bob never stores or sees your keys: you add a key as a Windows environment variable yourself (Settings, System, About, Advanced system settings, Environment Variables, under "User variables").')}
