@@ -44,7 +44,7 @@ if [ ! -f "$W/setup.ok" ]; then
   log "setup"
   TV=$(python -c "import torch;print(torch.__version__.split('+')[0])"); echo "torch==$TV" > "$W/c.txt"
   pip install -q -c "$W/c.txt" "transformers[kernels]==5.26.0" "huggingface-hub>=2.4,<3" hf_transfer "accelerate~=1.15" safetensors \
-    flash-linear-attention tiktoken sentencepiece blobfile protobuf numpy >> "$OUT/pip.log" 2>&1 || die "pip failed (pip.log)"
+    flash-linear-attention tiktoken sentencepiece blobfile protobuf numpy "jinja2>=3.1.6" >> "$OUT/pip.log" 2>&1 || die "pip failed (pip.log)"
   [ -d "$W/ll/.git" ] || { git clone -q --filter=blob:none https://github.com/mousewurx/lamplight "$W/ll" || die "lamplight clone failed"; }
   git -C "$W/ll" checkout -q "$LL_SHA" || die "lamplight $LL_SHA checkout failed"
   pip install -q -c "$W/c.txt" -e "$W/ll/gguf-py" >> "$OUT/pip.log" 2>&1 || die "gguf-py install failed"
