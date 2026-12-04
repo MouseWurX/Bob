@@ -36,7 +36,7 @@ PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/Qwen4-35B-A3B-Heretic-GGUF}; PRIVATE_REPO=$
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
 MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
 BOB_SHA=${BOB_SHA:-}
-ENGINE_SHA=${ENGINE_SHA:-6b24f41bbaeaba6cce035295c7ed6c3c50327c5c}   # Lamplight lamplight-next with 0276 qwen4-convert
+ENGINE_SHA=${ENGINE_SHA:-8465b72d3e42896f3de3e13d0ff3b6f288774307}   # Lamplight lamplight-next: 0276 qwen4-convert + 0281 (Qwen 4 tokenizer from tokenizer-compat/, "qwen4" pre-tokenizer). 6b24f41 wrote no merges (run 1, Dec 4)
 HERE=$(cd "$(dirname "$0")" && pwd)
 stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; *) echo "SIZES: $1 is not 2, 3 or 4" >&2; return 1;; esac; }
 rows_for() { echo "STOCK-$(stock_type "$1") WICK-$1"; }
