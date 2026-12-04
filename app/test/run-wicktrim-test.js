@@ -225,5 +225,14 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
     r.stdout.trim() === 'True 0.9 True\nTrue True True True\niq3_xxs True', r.stdout + r.stderr);
 }
 
+// 4 Dec: the stock-only run's graph rows stopped on a SyntaxError (two print() calls on one line in a heredoc); every
+// Python block the kit runs from a heredoc must at least parse
+{
+  const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
+  const blocks = [...kit.matchAll(/<<'PY'[^\n]*\n([\s\S]*?)\nPY\n/g)].map((m) => m[1]);
+  const p = spawnSync('python3', ['-I', '-c', 'import ast, json, sys\nbad = []\nfor i, b in enumerate(json.loads(sys.stdin.read())):\n    try: ast.parse(b)\n    except SyntaxError as e: bad.append(f"{i}: {e}")\nprint(len(bad), bad)'], { encoding: 'utf8', input: JSON.stringify(blocks) });
+  check('every Python heredoc in the WickTrim kit parses (graph rows, ...)', blocks.length >= 5 && p.stdout.trim().startsWith('0 '), `${blocks.length} blocks: ${p.stdout}${p.stderr}`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -429,7 +429,8 @@ for nf in sys.argv[6:]:
     bpw = 8.5 if name == "FRAME" else sum(int(t.n_bytes) for t in gguf.GGUFReader(path).tensors if m.match(t.name)) * 8 / n
     # the owner, 3 Dec: WQH<level>-<size letter>, e.g. WQH2-XXS (bits and GB go in the graph's size legend)
     label = name.replace("HEAL-WICK-", "").replace("_", "-") if fam == "wqh" else name.replace("STOCK-", "") if name.startswith("STOCK-") else "Q8_0 frame" if name == "FRAME" else name
-    print(f"{model}\t{fam}\t{label}\t{bpw:.3f}\t{(float(kld[name][4]) - 1) * 100:.3f}\t{kld[name][1]}\t{os.path.getsize(path) / 1e9:.2f}")print(f"{model}\tfull\tBF16\t16\t0\t0\t{os.path.getsize(ref) / 1e9:.2f}")  # the reference itself, the 0 line every method leads up to
+    print(f"{model}\t{fam}\t{label}\t{bpw:.3f}\t{(float(kld[name][4]) - 1) * 100:.3f}\t{kld[name][1]}\t{os.path.getsize(path) / 1e9:.2f}")
+print(f"{model}\tfull\tBF16\t16\t0\t0\t{os.path.getsize(ref) / 1e9:.2f}")  # the reference itself, the 0 line every method leads up to
 PY
 if [ "$ROUNDS" = 0 ]; then step done; say "WICK DONE (no job rounds asked; files in $KEEP)"; exit 0; fi
 
