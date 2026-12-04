@@ -26,6 +26,31 @@ def bad(l):
     return None
 
 
+def shape(msgs):
+    """4 Dec (tree run: 1,122 of 2,669 lessons "template refused"): the shapes Qwen-style templates reject but that
+    mean the same chat. Tool-call arguments given as a JSON string become an object; system messages after the first
+    turn join the first system message; a tool call missing its "function" wrapper gets one. Nothing else changes"""
+    out, sys_extra = [], []
+    for i, m in enumerate(msgs):
+        m = dict(m)
+        if m.get("role") == "system" and i > 0 and out: sys_extra.append(str(m.get("content") or "")); continue
+        if m.get("tool_calls"):
+            tc = []
+            for c in m["tool_calls"]:
+                c = dict(c); fn = dict(c.get("function") or {k: c[k] for k in ("name", "arguments") if k in c})
+                if isinstance(fn.get("arguments"), str):
+                    try: fn["arguments"] = json.loads(fn["arguments"] or "{}")
+                    except Exception: pass
+                c["function"] = fn; c.setdefault("type", "function"); tc.append(c)
+            m["tool_calls"] = tc
+        if m.get("content") is None: m["content"] = ""
+        out.append(m)
+    if sys_extra:
+        if out and out[0].get("role") == "system": out[0] = dict(out[0], content="\n\n".join([str(out[0].get("content") or "")] + sys_extra))
+        else: out.insert(0, {"role": "system", "content": "\n\n".join(sys_extra)})
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tokenizer", required=True); ap.add_argument("--lessons", required=True)
@@ -44,8 +69,8 @@ def main():
             except Exception: why["not json"] = why.get("not json", 0) + 1; continue
             r = bad(l)
             if not r:
-                try: t = tok.apply_chat_template(l["messages"], tools=l.get("tools") or None, tokenize=False)
-                except Exception: r = "template refused"
+                try: t = tok.apply_chat_template(shape(l["messages"]), tools=l.get("tools") or None, tokenize=False)
+                except Exception as e: r = "template refused: " + (str(e).strip().splitlines() or ["?"])[0][:80]
             if r: why[r] = why.get(r, 0) + 1; continue
             (check if (len(kept) + len(check) + 1) % a.check_every == 0 else kept).append(t)
     if not kept: sys.exit(f"heal_lessons: no lesson kept ({why})")
