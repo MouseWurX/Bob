@@ -217,6 +217,16 @@ print(by <= budget, ty["blk.9.ffn_up.weight"], sum(v == "iq3_xxs" for v in ty.va
     && k.includes('export BOB_TRC_TOK=1'));
   const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
   check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);
+  // 4 Dec (the full run stopped at the download: a comment swallowed snapshot_download's closing bracket): every Python
+  // block inside the kit compiles
+  const c = py(`
+import re, sys
+s = open(sys.argv[1]).read(); bad = []
+for m in re.finditer(r"<<'PY'[^\\n]*\\n(.*?)\\nPY\\n", s, re.S):
+    try: compile(m.group(1), "h", "exec")
+    except SyntaxError as e: bad.append(str(e))
+print(len(re.findall(r"<<'PY'", s)), bad)`, path.join(dir, 'wick-moe.sh'));
+  check('every Python block in the Qwen 4 35B kit compiles', /^\d+ \[\]$/.test(c.stdout.trim()) && !c.stdout.startsWith('0 '), c.stdout + c.stderr);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

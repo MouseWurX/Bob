@@ -135,7 +135,7 @@ python3 - "$HF_MODEL" "$W/hf" > "$OUT/download.txt" 2>&1 <<'PY' || { tail -3 "$O
 import sys
 from huggingface_hub import HfApi, snapshot_download
 sha = HfApi().model_info(sys.argv[1]).sha
-snapshot_download(sys.argv[1], revision=sha, local_dir=sys.argv[2], allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "*.tiktoken", "*.py", "LICENSE*"]  # never edit.pt (a pickle); the .py files match Qwen's own byte for byte (checked Dec 3))
+snapshot_download(sys.argv[1], revision=sha, local_dir=sys.argv[2], allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "*.tiktoken", "*.py", "LICENSE*"])  # never edit.pt (a pickle); the .py files match Qwen's own byte for byte (checked Dec 3)
 print(f"{sys.argv[1]} revision {sha}")
 PY
 say "$(tail -1 "$OUT/download.txt")"
