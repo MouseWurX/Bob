@@ -81,7 +81,7 @@ command -v nvcc >/dev/null || fail "no nvcc (use a CUDA devel image)"
 TV=$(python3 -c 'import torch; print(torch.__version__)'); echo "torch==$TV" > "$W/pip-keep.txt"
 python3 -c 'import sys, torch; v = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2]); sys.exit(v < (2, 6) or sys.version_info < (3, 11))' ||
   fail "transformers 5.26 needs torch 2.6+ and Python 3.11+ (this image: torch $TV, $(python3 -V))"
-pip install -q -c "$W/pip-keep.txt" numpy sentencepiece protobuf safetensors "transformers[kernels]==5.26.0" "jinja2>=3.1.6" "accelerate~=1.15" "huggingface-hub>=2.4,<3" hf_transfer ninja tiktoken blobfile flash-linear-attention >"$OUT/pip.log" 2>&1 || { tail -5 "$OUT/pip.log"; fail "pip (with the image's torch $TV kept)"; }
+pip install -q -c "$W/pip-keep.txt" numpy sentencepiece protobuf safetensors "transformers[kernels]==5.26.0" "jinja2>=3.1.6" "accelerate~=1.15" "huggingface-hub>=2.4,<3" hf_transfer ninja tiktoken blobfile xgrammar flash-linear-attention >"$OUT/pip.log" 2>&1 || { tail -5 "$OUT/pip.log"; fail "pip (with the image's torch $TV kept)"; }
 NV=$(nvcc --version | grep -o 'release [0-9]*\.[0-9]*' | cut -d' ' -f2); TC=$(python3 -c 'import torch; print(torch.version.cuda)')
 [ "${NV%%.*}" = "${TC%%.*}" ] || fail "nvcc is CUDA $NV but torch was built for CUDA $TC"
 # the brain's repo is checked before the 20-minute build, so a wrong or gated name costs a minute, not the build
