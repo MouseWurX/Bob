@@ -7,3 +7,5 @@ min_rounds=3
 cap_usd=25
 # 1 Dec: canary 5 needed 7044 s (~$2.1 on an L40S) to reach the job round, so the canary cap is $3
 canary_cap_usd=3
+tree_cap_usd=15   # TREE=1: every WQH size, measured only (3 Dec, the owner picked 3 cards, ~$15)
+stock_cap_usd=3   # STOCK_ONLY=1: every stock type, measured only, one card (3 Dec)
