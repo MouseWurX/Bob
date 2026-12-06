@@ -5,7 +5,7 @@
 // Its own window, so it can sit beside the Lab or a chat. The Lab opens it with ?brain=<id>&rec=<id>; it can also
 // open a recording file by itself (one made on another Bob, or on a rented card), with the Lab off.
 import { applySavedStyle } from './themes.js';
-import { NAME, cleanRecording, specialise, timeline, inWords, expertDetail, lookOf, LEANS, partOf, PART_LABEL, say as inKind, cutOf, cutEffect, keepList, setColour, resetColours, COVERS, cutSteps, findPatterns, PATTERN_CHOICES, PATTERN_DEFAULT, hasFloors, floorScale, floorsAt, LOAD_STYLES, loadStyle, UNLOAD_STYLES, unloadStyle, cleanDials, skillDials, dialWords, dialScale, dialKey, compareScans, compareWords, movedBlocks, targetsOf, pairUp, pairWords, videoName } from './lab-watch-math.js';
+import { NAME, cleanRecording, specialise, timeline, inWords, expertDetail, lookOf, LEANS, partOf, PART_LABEL, say as inKind, cutOf, cutEffect, keepList, setColour, resetColours, COVERS, cutSteps, findPatterns, PATTERN_CHOICES, PATTERN_DEFAULT, hasFloors, floorScale, floorsAt, LOAD_STYLES, loadStyle, UNLOAD_STYLES, unloadStyle, cleanDials, skillDials, dialWords, dialScale, dialKey, compareScans, compareWords, movedBlocks, targetsOf, pairUp, pairWords, videoName, MAP_FORMAT, cleanMap, mapShade, mapRecording } from './lab-watch-math.js';
 const LOAD_IN_MS = 2200, LOAD_OUT_MS = 900, DRAIN_OUT_MS = 1800; // Drain takes longer, so the water can be seen going down
 import { createView, GREY } from './watch-view.js';
 applySavedStyle();
@@ -39,8 +39,12 @@ function relook() {
   skillsHtml(); wordsHtml(); cutHtml(); if (mode === 'floor') floorHtml(); if (mode === 'expert') expertHtml(); seek(Math.min(t, frames.length - 1));
 }
 function byHtml() {
+  if (dataMap) { // a data map: its own maps are the only colourings (no skills, no patterns, no weights to read)
+    $('watchBy').innerHTML = dataMap.maps.map((m, i) => `<option value="map:${i}">${esc(m.label)}</option>`).join('');
+    heatOff(); fscale = null; floorsOn = false; view.setFloors(null); $('watchFloors').hidden = true; return;
+  }
   const wOk = src && base.brain.kind !== 'heads'; // the weight maps read the brain's own file, so it has to be in this Bob's Lab
-  $('watchBy').innerHTML = `<option value="">The skills you asked about</option>${PATTERN_CHOICES.map((k) => `<option value="${k}">Patterns Bob found (${k} of them)</option>`).join('')}${wOk ? `<option value="w">${esc(w('How strong each expert\'s weights are'))}</option><option value="d">${esc(w('How much each expert differs from another brain'))}</option>` : ''}`;
+  $('watchBy').innerHTML = `<option value="">The skills you asked about</option>${PATTERN_CHOICES.map((k) => `<option value="${k}">Patterns Bob found (${k} of them)</option>`).join('')}${wOk ? `<option value="w">${esc(w('How strong each expert\'s weights are'))}</option><option value="d">${esc(w('How much each expert differs from another brain'))}</option><option value="b">${esc(w('How many bits each expert is packed in'))}</option>${base.brain.kind === 'experts' ? '<option value="h">How busy each expert is (hot experts)</option>' : ''}` : ''}`;
   heatOff();
   const f = hasFloors(base); fscale = f ? floorScale(base) : null; floorsOn = false; view.setFloors(null);
   $('watchFloors').hidden = !f; flipSw($('watchFloors'), false);
@@ -54,8 +58,20 @@ async function heatLoad(vs = '') {
   if (want === 'd' && !vs) { says.textContent = 'Pick the brain to compare with.'; return; }
   says.textContent = 'Reading the weights from the brain file…';
   try {
-    const r = await post('/api/lab/watch/weights', { brain: src.brain, vs, kind: base.brain.kind, experts: base.brain.experts, layers: base.brain.layers });
+    const r = await post('/api/lab/watch/weights', { brain: src.brain, vs, kind: base.brain.kind, experts: base.brain.experts, layers: base.brain.layers, what: { b: 'bits', h: 'busy' }[want] || '' });
     if (heatOn !== want) return;
+    if (r.kind === 'bits' || r.kind === 'busy') {
+      const fl = r.raw.map((row) => row.filter((x) => Number.isFinite(x)));
+      if (r.kind === 'bits') {
+        const per = fl.map((v) => (v.length ? v[0] : null)), ok = per.filter((x) => x != null);
+        view.set({ heat: { vals: r.vals, low: `Fewest bits (${Math.min(...ok)})`, high: `Most bits (${Math.max(...ok)})` } });
+        says.textContent = w(`Coloured by how many bits each expert's weights are packed in, read from the file's table of contents (nothing unpacked). All the experts of a floor share their packing, so it changes floor by floor: from ${Math.min(...ok)} to ${Math.max(...ok)} bits a weight.`);
+      } else {
+        view.set({ heat: { vals: r.vals, low: 'Picked least (for its floor)', high: 'Picked most' } });
+        says.textContent = w(`Coloured by how often each expert was picked in this brain's hot-experts profile (${r.vs || 'mixed'} work), against the rest of its floor. The busiest are the ones Bob fills the card's expert cache with first. Glow still shows what the brain used in this scan.`);
+      }
+      lastIdx = -1; need = true; return;
+    }
     const by = r.raw.map((fl) => { const v = fl.filter((x) => Number.isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; });
     const most = by.indexOf(Math.max(...by)) + 1;
     view.set(r.kind === 'change' ? { heat: { vals: r.vals, low: `Same as ${r.vs}`, high: 'Changed the most' } } : { heat: { vals: r.vals, low: 'Weaker (for its floor)', high: 'Stronger (for its floor)' } });
@@ -72,7 +88,8 @@ async function vsHtml() {
 $('watchByVs').onchange = (ev) => { if (heatOn === 'd') heatLoad(ev.target.value); };
 $('watchBy').onchange = (ev) => {
   const v = ev.target.value;
-  if (v === 'w' || v === 'd') {
+  if (v.startsWith('map:')) { mapShow(Number(v.slice(4)) || 0); return; }
+  if (v === 'w' || v === 'd' || v === 'b' || v === 'h') {
     if (patternsOn) { patternsOn = false; relook(); }
     heatOn = v; $('watchByVsBox').hidden = v !== 'd'; $('watchByVsHint').hidden = v !== 'd';
     if (v === 'd') { vsHtml(); $('watchBySays').textContent = 'Pick the brain to compare with.'; } else heatLoad();
@@ -81,6 +98,35 @@ $('watchBy').onchange = (ev) => {
   heatOff();
   const k = Number(v) || 0; patternsOn = k > 0; if (k) patternK = k; say(patternsOn ? 'Sorting the words into patterns…' : ''); setTimeout(() => { relook(); say(''); }, 20); };
 $('watchFloors').onclick = (ev) => { floorsOn = !floorsOn; flipSw(ev.currentTarget, floorsOn); if (!floorsOn) view.setFloors(null); lastIdx = -1; need = true; };
+
+// A data map (lab-watch-math.js, MAP_FORMAT): numbers from outside a scan, such as how much each expert's weights
+// differ from the brain it was made from, on the same cube. Blocks worth a look are listed under it; press one to go there.
+let dataMap = null, mapNow = 0;
+const mapPlace = (l, e) => `floor ${l + 1}, ${dataMap?.brain.cols ? esc(dataMap.brain.cols[e]) : `expert ${e}`}`;
+function mapShow(i) {
+  const m = dataMap?.maps[i]; if (!m) return;
+  mapNow = i; heatOn = 'map'; lastIdx = -1;
+  view.set({ heat: { vals: mapShade(m), low: m.low, high: m.high } });
+  const says = $('watchBySays'); says.textContent = m.says || '';
+  if (dataMap.marks.length) {
+    const p = document.createElement('p'); p.className = 'watch-marks';
+    p.append(`Worth a look (${dataMap.marks.length}): `);
+    dataMap.marks.slice(0, 40).forEach((k, j) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = `${mapPlace(k.layer, k.expert)}`; b.title = k.note;
+      b.onclick = () => { floor = k.layer; expert = k.expert; $('watchFloor').value = floor + 1; $('watchExpert').value = expert; setMode('expert'); };
+      if (j) p.append(', '); p.append(b);
+    });
+    says.append(p);
+  }
+  lastIdx = -1; need = true;
+}
+function mapExpertHtml() {
+  const l = floor, e = expert, fmt = (v) => (v == null ? 'no number' : Math.abs(v) >= 100 || v === Math.round(v) ? v.toLocaleString() : Math.abs(v) >= 0.01 ? v.toFixed(3) : v.toExponential(2));
+  const notes = dataMap.marks.filter((k) => k.layer === l && k.expert === e);
+  $('watchExpertView').innerHTML = `<h2>${dataMap.brain.cols ? esc(dataMap.brain.cols[e]) : `Expert ${e}`} on floor ${l + 1} <span class="muted">(layer ${l})</span></h2>
+    ${dataMap.maps.map((m) => `<p><strong>${esc(m.label)}:</strong> ${fmt(m.vals[l]?.[e])}</p>`).join('')}
+    ${notes.map((k) => `<p class="watch-mark-note">⚑ ${esc(k.note)}</p>`).join('')}`;
+}
 
 // A recording loads in block by block, in the order the person picked (Load in); the one before it comes apart first.
 let loadGen = 0;
@@ -92,6 +138,9 @@ function load(j) {
 function outMs() { return $('watchUnload').value === 'drain' ? DRAIN_OUT_MS : LOAD_OUT_MS; }
 function loadIn() { view.set({ reveal: 0 }); view.sweep(1, LOAD_IN_MS, still()).then(() => { need = true; }); }
 function loadNow(j) {
+  dataMap = null;
+  if (j?.format === MAP_FORMAT) { dataMap = cleanMap(j); j = mapRecording(dataMap); }
+  document.body.classList.toggle('map-mode', Boolean(dataMap)); // a data map has no words, skills, cuts or dials to show
   base = rec = cleanRecording(j); patternsOn = false; parts = j.parts && Array.isArray(j.parts.layers) ? j.parts : null;
   sp = specialise(rec);
   view.setData(rec, sp, parts);
@@ -113,6 +162,11 @@ function loadNow(j) {
   skillsHtml(); wordsHtml(); setMode('brain'); seek(0); say(''); cutHtml();
   dialEntries = j.dials?.length ? [{ label: `From this scan: ${dialWords(j.dials)}`, items: j.dials }] : []; askedDialUnload = false; dialHtml();
   recKeep = j.keep || null; cmpOff(); recFrom = String(j.from || ''); cmpList();
+  if (dataMap) {
+    $('watchPlayer').hidden = true; $('watchSave').hidden = true;
+    $('watchSub').textContent = `${dataMap.note || dataMap.brain.name}`.trim() + ` ${dataMap.brain.layers} floors of ${dataMap.brain.experts} ${dataMap.brain.cols ? 'parts' : 'experts'}.`;
+    mapShow(0);
+  }
   loadIn();
 }
 
@@ -315,6 +369,7 @@ function frameBits(i) {
 
 function busiestFloors(f) { const a = floorsAt(base, fscale, f.clip, f.word) || []; return a.map((v, l) => [v, l]).sort((x, y) => y[0] - x[0]).slice(0, 3).map(([, l]) => l + 1).join(', '); }
 function caption(i) {
+  if (dataMap) { const m = dataMap.maps[mapNow]; view.setCaption({ title: dataMap.name || dataMap.brain.name, color: '#ffffff', text: m ? `${m.label}: ${m.low} to ${m.high}` : '' }); return; }
   const b = frameBits(i); if (!b) return;
   const { f, c, si } = b, [color, letter] = lookOf(si);
   const reading = f.word < c.prompt;
@@ -369,6 +424,7 @@ function floorHtml() {
 }
 
 function expertHtml() {
+  if (dataMap) { mapExpertHtml(); return; }
   const d = expertDetail(rec, sp, floor, expert);
   const top = d.top >= 0 ? rec.skills[d.top] : null;
   $('watchExpertView').innerHTML = `<h2>Expert ${d.expert} on floor ${d.layer + 1} <span class="muted">(layer ${d.layer})</span></h2>
@@ -543,8 +599,8 @@ $('watchSave').onclick = () => {
 };
 $('watchFile').onchange = async (ev) => {
   const f = ev.target.files?.[0]; ev.target.value = ''; if (!f) return;
-  if (f.size > 64e6) { say('That file is too big to be an expert recording.'); return; }
-  try { src = null; load(JSON.parse(await f.text())); } catch (e) { say(e instanceof SyntaxError ? 'That file isn\'t an expert recording from Bob\'s Lab.' : e.message); }
+  if (f.size > 64e6) { say('That file is too big to be an expert recording or a data map.'); return; }
+  try { src = null; load(JSON.parse(await f.text())); } catch (e) { say(e instanceof SyntaxError ? 'That file isn\'t an expert recording or a data map from Bob.' : e.message); }
 };
 document.querySelector('.watch-open').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('watchFile').click(); } });
 document.querySelector('.watch-open').tabIndex = 0;
