@@ -35,9 +35,10 @@ export function brainWhy(st, ch, b, o = {}) {
   const s = (ch.services || []).find((x) => x.id === st.service), kind = o.kind || s?.kind;
   if (kind === 'answer') return st.have && !st.have[b.id] ? `not on ${s?.name || 'this service'}` : '';
   if (b.answerOnly) return 'too big for one machine: pay per answer only';
+  if (o.anyCard) return ''; // making small files or cutting: the brain needn't fit on the card
   const cards = o.cards || ch.cards || [];
   if (!fitCards(needOf(b, o), cards, o).some((c) => c.fits)) return 'too big for these cards';
-  if (st.card && !o.anyCard && !fitsOn(b, st.card, cards, o)) return `too big for the ${cards.find((c) => c.id === st.card)?.name || 'card'} you picked`;
+  if (st.card && st.ownCard && !fitsOn(b, st.card, cards, o)) return `too big for the ${cards.find((c) => c.id === st.card)?.name || 'card'} you picked`;
   return '';
 }
 
@@ -50,9 +51,10 @@ export function rentPickHtml(st, ch, o = {}) {
   const p = o.prefix || 'rp', services = (ch.services || []).filter((s) => !o.kinds || o.kinds.includes(s.kind));
   const s = services.find((x) => x.id === st.service), kind = o.kind || s?.kind;
   const where = o.services === false ? '' : `<label>Where <select data-rp="service" data-rpp="${p}"><option value="">(pick where to rent it)</option>${services.map((x) => `<option value="${esc(x.id)}" ${x.id === st.service ? 'selected' : ''}>${esc(x.name)}${x.keyFound === false ? ' (no key yet)' : ''}</option>`).join('')}</select></label>
-    ${s ? `<p class="muted">${esc(s.what)}${s.keyFound === false ? ` <strong>No key yet:</strong> <a href="${esc(s.keyPage)}" target="_blank" rel="noopener">get one</a>, then paste it once in Settings, Online services.` : ''}</p>` : ''}
-    ${kind === 'answer' && st.haveWhy ? `<p class="muted">${esc(st.haveWhy)}</p>` : ''}`;
-  const list = brainsFor(ch, o.need), good = new Set((ch.goodAt || {})[o.job] || []);
+    ${s ? `<p class="muted">${esc(s.what)}${s.keyFound === false ? ` <strong>No key yet:</strong> <a href="${esc(s.keyPage)}" target="_blank" rel="noopener">get one</a>, then add it as its row under Services says. You only do this once.` : ''}</p>` : ''}
+    ${kind === 'answer' && st.haveWhy && s?.keyFound !== false ? `<p class="muted">${esc(st.haveWhy)}</p>` : ''}`;
+  // pay per answer serves the big open brains, not Bob's own files: only those, or the ones its own list has
+  const list = brainsFor(ch, o.need).filter((x) => kind !== 'answer' || (st.have ? st.have[x.id] || x.big : x.big)), good = new Set((ch.goodAt || {})[o.job] || []);
   const opt = (b) => { const why = brainWhy(st, ch, b, { ...o, kind }); return `<option value="${esc(b.id)}" ${b.id === st.brain ? 'selected' : ''} ${why && b.id !== st.brain ? 'disabled' : ''}>${esc(b.name)}${b.published ? ` (${esc(b.published.slice(0, 7))})` : ''}${why ? ` · ${esc(why)}` : ''}</option>`; };
   const groups = [
     [o.job && JOB_WORDS[o.job] ? `Good at ${JOB_WORDS[o.job]} (leaderboards, untested by us)` : '', list.filter((b) => good.has(b.id))],
@@ -66,7 +68,7 @@ export function rentPickHtml(st, ch, o = {}) {
   if (kind && kind !== 'answer') {
     const cards = o.cards || ch.cards || [], maxCards = o.maxCards || (kind === 'serverless' ? 1 : 8);
     const fit = b && !o.anyCard ? fitCards(needOf(b, o), cards, { maxCards }) : fitCards(0, cards, { maxCards: 1 });
-    cardsHtml = `<fieldset><legend>Card</legend><div class="lab-mode" role="radiogroup" aria-label="Card">${fit.map((c) => `<button type="button" class="lab-chip${c.id === st.card ? ' on' : ''}" role="radio" aria-checked="${c.id === st.card}" data-rpcard="${esc(c.id)}" data-rpcards="${c.cards || 1}" data-rpp="${p}" ${c.fits ? '' : 'disabled'} title="${esc(c.fits ? `about $${c.perHour.toFixed(2)} an hour` : c.why)}">${esc(c.label || c.name)}${c.fits ? ` · $${c.perHour.toFixed(2)}/h${c.cards > 1 ? ' ⚠️' : ''}` : ` · ${esc(c.why)}`}</button>`).join('')}</div>
+    cardsHtml = `<fieldset><legend>Card</legend><div class="lab-mode" role="radiogroup" aria-label="Card">${fit.map((c) => `<button type="button" class="lab-chip${c.id === st.card ? ' on' : ''}" role="radio" aria-checked="${c.id === st.card}" data-rpcard="${esc(c.id)}" data-rpcards="${c.cards || 1}" data-rpp="${p}" ${c.fits ? '' : 'disabled'}>${esc(c.label || c.name)}${c.fits ? ` · $${c.perHour.toFixed(2)}/h${c.cards > 1 ? ' ⚠️' : ''}` : ` · ${esc(c.why)}`}</button>`).join('')}</div>
       ${(() => { const on = fit.find((c) => c.id === st.card && c.fits); return on?.cards > 1 ? `<p class="error"><strong>⚠️ ${on.cards} cards at once: about $${on.perHour.toFixed(2)} an hour, ${on.cards} times one card,</strong> billed while the machine runs. Only for a brain that doesn't fit one card.</p>` : b && !st.card && kind !== 'answer' ? `<p class="muted">${esc(b.name)} needs several cards on one machine, which costs more: pick one above if you want it.</p>` : ''; })()}
       ${b && !o.anyCard ? `<p class="muted">Only the cards that hold all of ${esc(b.name)} can be picked; the cheapest is picked for you.</p>` : o.anyCard ? '<p class="muted">This job doesn\'t need the whole brain on the card, so the cheapest card is fine.</p>' : ''}</fieldset>`;
   }
@@ -79,6 +81,7 @@ export function settleCard(st, ch, o = {}) {
   const s = (ch?.services || []).find((x) => x.id === st.service), kind = o.kind || s?.kind;
   if (!kind || kind === 'answer') { st.card = ''; st.cards = 1; return; }
   const b = brainsFor(ch, o.need).find((x) => x.id === st.brain);
+  if (!st.brain && !st.ownCard) { st.card = ''; st.cards = 1; return; } // no brain yet: no card, so no brain is greyed by one
   const fit = fitCards(b && !o.anyCard ? needOf(b, o) : 0, o.cards || ch.cards || [], { maxCards: b && !o.anyCard ? o.maxCards || (kind === 'serverless' ? 1 : 8) : 1 }).filter((c) => c.fits);
   const keep = fit.find((c) => c.id === st.card);
   const pick = keep || fit.find((c) => (c.cards || 1) === 1); // never several cards by itself (the owner's rule): that's your press
@@ -92,7 +95,7 @@ export function rentPickEvent(st, ch, el, o = {}) {
   const d = el?.dataset || {};
   if (d.rp === 'service') { st.service = el.value; st.have = null; st.haveWhy = ''; settleCard(st, ch, o); return 'service'; }
   if (d.rp === 'brain') { st.brain = el.value; if (!st.ownCard) st.card = ''; settleCard(st, ch, o); return true; } // cheapest, unless you picked the card yourself
-  if (d.rpcard) { st.card = d.rpcard; st.cards = Number(d.rpcards) || 1; st.ownCard = true; return true; }
+  if (d.rpcard) { if (st.card === d.rpcard && (st.cards || 1) === (Number(d.rpcards) || 1)) { st.card = ''; st.cards = 1; st.ownCard = false; return true; } st.card = d.rpcard; st.cards = Number(d.rpcards) || 1; st.ownCard = true; return true; }
   if (d.rpspend) { st.spend = Number(d.rpspend); return true; }
   return false;
 }
@@ -100,6 +103,6 @@ export function rentPickEvent(st, ch, el, o = {}) {
 export async function loadHave(st, api) {
   st.have = null; st.haveWhy = '';
   if (!st.service) return;
-  try { const r = await api(`/api/lab/rent-choices/on?service=${encodeURIComponent(st.service)}`); st.have = r.have || null; st.haveWhy = r.have ? `${Object.keys(r.have).length} of Bob's brains are on it.` : r.why || ''; }
+  try { const r = await api(`/api/lab/rent-choices/on?service=${encodeURIComponent(st.service)}`); st.have = r.have || null; st.haveWhy = r.have ? `${Object.keys(r.have).length} of Bob's brains are on it.` : /key yet/.test(r.why || '') ? '' : r.why || ''; }
   catch (e) { st.haveWhy = e.message; }
 }

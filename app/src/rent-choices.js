@@ -38,7 +38,7 @@ export function rentBrains(catalog = {}) {
     if (!m?.id || !RENTABLE.has(m.category) || m.notYet || m.naughty || m.maxCardGB) continue;
     const f = (m.files || []).find((x) => x.role === 'gguf'), hit = String(f?.url || '').match(GGUF_URL);
     if (!hit) continue;
-    out.push({ id: m.id, name: m.name, by: m.family || '', published: m.published || '', license: m.license || '', what: m.what || '', hf: '', gguf: `${hit[1]}/${hit[2]}`, ggufRepo: hit[1], ggufFile: hit[2], ggufBytes: Number(f.bytes) || 0, needGB: Math.ceil((Number(m.vramGB) || Number(m.sizeGB) + 1 || 8) + 4), answerOnly: false, big: false });
+    out.push({ id: m.id, name: m.name, by: m.family || '', published: m.published || '', license: m.license || '', what: m.what || '', hf: '', gguf: `${hit[1]}/${hit[2]}`, ggufRepo: hit[1], ggufFile: hit[2], ggufBytes: Number(f.bytes) || 0, needGB: f.bytes ? Math.ceil((Number(f.bytes) / 1e9) * 1.04 + 32768 / 16384 + 1.5) : Math.ceil((Number(m.vramGB) || Number(m.sizeGB) + 1 || 8) + 4), answerOnly: false, big: false });
   }
   return out.sort((a, b) => String(b.published).localeCompare(String(a.published)));
 }

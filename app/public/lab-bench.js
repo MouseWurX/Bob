@@ -185,7 +185,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
       ${cut ? `<label class="forge-num">Wait this many minutes for my pick <input data-bench="rj-wait" type="number" min="10" max="240" step="5" value="${esc(String(rj.wait_min))}"></label><p class="muted">The card waits (and costs) until you pick. If nobody picks in time it uploads when there's a repo, otherwise it stops and the files go with the card.</p>` : ''}
       <div class="row"><button type="button" class="link" data-benchrent="check" ${checking ? 'disabled' : ''}>${checking ? 'Checking...' : 'Check everything'}</button></div>
       ${check(rcheck)}
-      ${!r.allowed ? `<label class="lab-opt"><input type="checkbox" data-bench="allow"> <span><strong>Let the Lab rent cards</strong><br><span class="muted">It spends money on your RunPod account, up to the cap you type, each time you press Rent.</span></span></label>` : ''}
+      ${!r.allowed ? `<label class="lab-opt"><input type="checkbox" data-bench="allow"> <span><strong>Let the Lab rent cards</strong><br><span class="muted">It spends money on your RunPod account, up to the most you picked, each time you press Rent.</span></span></label>` : ''}
       <div class="row"><button type="button" class="get" data-benchrent="go" ${rcheck?.ok && r.allowed && !rented()?.running ? '' : 'disabled'}>${rented()?.running ? 'A rented job is running' : `Rent and run (stops at $${esc(String(rj.pick.spend))})`}</button></div>
       ${(r.jobs || []).length ? `<details class="lab-fold"><summary>Rented jobs so far</summary><ul class="tlist">${r.jobs.slice(0, 10).map((j) => `<li><strong>${esc(j.job?.name || j.id)}</strong> <span class="muted">${esc(j.live?.step || '')}${j.live?.cost != null ? `, $${j.live.cost}` : ''}</span>${j.running ? '' : ` <button type="button" class="link" data-benchforget="${esc(j.id)}">Forget</button>`}<details><summary>Log</summary><pre tabindex="0">${esc((j.log || []).join('\n'))}</pre></details></li>`).join('')}</ul></details>` : ''}`;
   }
@@ -234,7 +234,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
       <label>Save lessons into the set <input data-bench="chat-set" value="${esc(ch.lesson_set)}" maxlength="40"></label>
       <div class="row"><button type="button" class="link" data-benchrent="check" ${checking ? 'disabled' : ''}>${checking ? 'Checking...' : 'Check everything'}</button></div>
       ${check(rcheck)}
-      ${!r.allowed ? '<label class="lab-opt"><input type="checkbox" data-bench="allow"> <span><strong>Let the Lab rent cards</strong><br><span class="muted">It spends money on your RunPod account, up to the cap you type, each time you press Rent.</span></span></label>' : ''}
+      ${!r.allowed ? '<label class="lab-opt"><input type="checkbox" data-bench="allow"> <span><strong>Let the Lab rent cards</strong><br><span class="muted">It spends money on your RunPod account, up to the most you picked, each time you press Rent.</span></span></label>' : ''}
       <div class="row"><button type="button" class="get" data-benchrent="go" ${rcheck?.ok && r.allowed && !rented()?.running ? '' : 'disabled'}>${rented()?.running ? 'A rented job is running' : `Rent and chat (stops at $${esc(String(ch.pick.spend))})`}</button></div>`;
   }
   async function loadCouncil() { try { council = await api('/api/lab/council'); } catch { council = null; } }

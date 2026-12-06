@@ -26,7 +26,7 @@ const B = rentBrains(catalog);
 ok('big brains and Bob\'s own running files are offered, newest first', B.map((b) => b.id).join() === 'qwen4-35b,glm-5.3,kimi-k3,gpt-oss-120b');
 ok('naughty and non-chat brains are left out', !B.some((b) => b.id === 'wild' || b.id === 'tts'));
 ok('a big brain needs its cards\' memory; a pay-per-answer-only one needs none', B.find((b) => b.id === 'glm-5.3').needGB === 1128 && B.find((b) => b.id === 'kimi-k3').answerOnly === true);
-ok('a running file brings its repo and file name', B[0].ggufRepo === 'unsloth/Qwen4-35B-A3B-GGUF' && B[0].ggufFile === 'Qwen4-35B-A3B-UD-Q4_K_XL.gguf' && B[0].needGB === 28);
+ok('a running file brings its repo and file name', B[0].ggufRepo === 'unsloth/Qwen4-35B-A3B-GGUF' && B[0].ggufFile === 'Qwen4-35B-A3B-UD-Q4_K_XL.gguf' && B[0].needGB === 27);
 ok('the good-at lists name catalogue brains', GOOD_AT.code.includes('glm-5.3') && GOOD_AT.lookup.length > 2);
 
 // ---- brains and cards, both ways ----
@@ -44,9 +44,15 @@ rentPickEvent(st, ch, { dataset: { rpcard: '48', rpcards: '2' } });
 ok('several cards only when you press them, with the cost warning', st.card === '48' && st.cards === 2 && st.ownCard === true && /2 cards at once: about \$2\.40 an hour/.test(rentPickHtml(st, ch, {})));
 const stg = newRentPick({ service: 'runpod' }); rentPickEvent(stg, ch, { dataset: { rp: 'brain' }, value: 'glm-5.3' });
 ok('a brain that needs several cards picks none and says so', stg.card === '' && /needs several cards on one machine/.test(rentPickHtml(stg, ch, {})));
-const st2 = newRentPick({ service: 'runpod', card: '24' });
+const st2 = newRentPick({ service: 'runpod', card: '24', ownCard: true });
 ok('a picked card greys the brains too big for it (on a one-card job)', /too big for the 24 GB card/.test(brainWhy(st2, ch, B.find((b) => b.id === 'gpt-oss-120b'), { maxCards: 1 })));
 ok('a pay-per-answer-only brain is greyed for a machine', /pay per answer only/.test(brainWhy(st2, ch, B.find((b) => b.id === 'kimi-k3'))));
+const st4 = newRentPick(); rentPickEvent(st4, ch, { dataset: { rp: 'service' }, value: 'runpod' });
+ok('picking a service picks no card, so no brain is greyed by one', st4.card === '' && !brainWhy(st4, ch, B.find((b) => b.id === 'gpt-oss-120b')));
+rentPickEvent(st4, ch, { dataset: { rpcard: '24', rpcards: '1' } }); rentPickEvent(st4, ch, { dataset: { rpcard: '24', rpcards: '1' } });
+ok('pressing the picked card again unpicks it', st4.card === '' && !st4.ownCard);
+ok('a job that needn\'t fit the brain on the card greys nothing for size', !brainWhy(st2, ch, B.find((b) => b.id === 'glm-5.3'), { anyCard: true, maxCards: 1 }));
+ok('pay per answer lists only brains such a service serves, not Bob\'s own files', !/Qwen 4 35B/.test(rentPickHtml(newRentPick({ service: 'openrouter' }), ch, {})) && /GLM-5\.3/.test(rentPickHtml(newRentPick({ service: 'openrouter' }), ch, {})));
 const st3 = newRentPick({ service: 'openrouter', have: { 'glm-5.3': 'z-ai/glm-5.3' } });
 ok('on a pay-per-answer service, brains it doesn\'t have are greyed', /not on OpenRouter/.test(brainWhy(st3, ch, B[0])) && !brainWhy(st3, ch, B[1]));
 const h = rentPickHtml(st3, ch, { job: 'code' });

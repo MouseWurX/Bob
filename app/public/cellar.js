@@ -1161,7 +1161,7 @@ export function createCellar({ popOut = null } = {}) {
         try {
           const r = await api('/api/lab/rent-quick', { service: setPick.service, brain: setPick.brain, card: setPick.card, cards: setPick.cards });
           [rent, rch] = await Promise.all([api('/api/rent'), api('/api/lab/rent-choices').catch(() => rch)]);
-          Object.assign(setPick, newRentPick({ spend: 0 })); rentPickOpen = false; const y = dlg.scrollTop; draw(); dlg.scrollTop = y;
+          Object.assign(setPick, newRentPick({ spend: 0 })); rentPickOpen = true; const y = dlg.scrollTop; draw(); dlg.scrollTop = y; // stays open, no jump
           flash(dlg.querySelector('#sub-adv-online .rent-list') || dlg, `Added ${r.name} (${r.price}). Use this one puts it in the Rented brain slot.`);
         } catch (e) { b.disabled = false; if (note) { note.textContent = e.message; note.classList.add('error'); } else alertIn(b, e.message); }
         return;
