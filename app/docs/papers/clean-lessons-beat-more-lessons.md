@@ -12,7 +12,7 @@
 
 Bob's training lessons were written by a model playing the agent. We read them all. A full read of 5,788 tool lessons by a strong reviewer kept 189 as written (3%), while scripts had removed only 231 of 9,059 lessons. The faults were the kind that counting cannot see: tool results no real tool returns, calls that "succeed" with wrong arguments, and private details. A cheaper reviewer let most of them through.
 
-One fault was found by accident. In the first 717 coding lessons, 263 (37%) answered by handing the job to a coding tool with a pretend result. A full healing pass on those lessons left coding where it was (6 of 13 on a coding race, 3 of 6 on a quick code test). A later model healed on rewritten coding lessons scored 9 of 13 and 6 of 6. **This is not evidence that the lessons alone caused the lift.** The later model also kept more experts (208 against 176), and its lesson set was larger and trained for more tokens (63.4 million against 35.5 million). We cannot separate these changes. Each score is a single run on a small test. The habit does show in the models' own answers: on the same 314 held-out turns, the model healed on the hand-off lessons handed the job off unasked 12 times, against 3 for the same cut without them.
+One fault was found by accident. In the first 717 coding lessons, 263 (37%) answered by handing the job to a coding tool with a pretend result. A full healing pass on those lessons left coding where it was (6 of 13 on a coding race, 3 of 6 on a quick code test). A later model healed on rewritten coding lessons scored 9 of 13 and 6 of 6. **This is not evidence that the lessons alone caused the lift.** The later model also kept more experts (208 against 176), and its lesson set was larger and trained for more tokens (63.4 million against 35.5 million). We cannot separate these changes. Each score is a single run on a small test. Saved reports show the habit in the models' own tool choices: the model healed on the hand-off lessons handed off unasked 12 times in 314 turns, against 3 for the same cut without them, but the clean-lessons model also handed off 12 times, so cleaning the coding lessons alone did not remove it.
 
 A second finding makes older scores suspect. Of 534 held-out tool items, 519 appear word for word in training-side lesson files. We have counted the leak but not measured how much it inflated any score.
 
@@ -129,7 +129,8 @@ This section carries the weight of the paper's caveat. The clean Riker differed 
 1. **More experts.** The clean Riker kept 208 experts and v2 kept 176. At 208, coding keeps 97% of its routing on average and 92% in the worst layer. At 176 it keeps 93% and 84% (ch07, 7.7.2; BOBS-OWN-MODELS.md, ladder table). Some of the gain could be the bigger cut.
 2. **A larger set.** The replacement set had 2,329 clean coding lessons against 717. It also added run-and-fix lessons, 13 other skill sets, and longer requests of two to four sentences.
 3. **More training tokens.** The clean Riker saw 63.4 million tokens and v2 saw 35.5 million, about 1.8 times as many (our division).
-4. **Single runs on small tests.** The race has 13 tasks and the quick test has 6. The project has not repeated either run.
+4. **Not a clean model.** The "clean lessons" Riker was healed on the rewritten coding and skill sets on top of Bob's old base lessons (`out/lessons` in its plan, app/model-lab/forge/plans/riker-v3.json), the same base that later proved poisoned (Section 3). Only its coding lessons were clean.
+5. **Single runs on small tests.** The race has 13 tasks and the quick test has 6. The project has not repeated either run.
 
 The clean Riker is a bundle of changes, and the study cannot separate them. The re-cut also kept more experts than v1 and v2, which is why the dissertation says the gain "cannot be put on the lessons alone" (ch15, 15.2.2).
 
@@ -141,19 +142,26 @@ This argument is supportive and not conclusive. It does not say that 32 more exp
 
 ### 4.5 The habit, where the files let us see it
 
-The dissertation counted hand-offs in the lessons only, and called the habit an inference (ch07, 7.7.2). The saved tool-score reports let us look at the models' own choices. The tool score replays 196 held-out conversations (314 turns) and lists every turn where a model's tool choice differs from the reference. From those lists we counted the turns where a model called the hand-off tool `ask_specialist` although the reference turn did not call it (our count; app/docs/forge-runs/benchmarks/).
+The dissertation counted hand-offs in the lessons only, and called the habit an inference (ch07, 7.7.2). On 6 December we mined the saved reports for the models' own choices (data/clean-lessons/README.md). Two findings matter.
+
+**The coding race could not show a hand-off.** The race harness sends its coding tasks with no tools offered, so no model could call a tool there. Every failed race answer still ran far enough to define its function, and failed on an assertion, a type, value, key or memory error, or the token cap. None failed the way an answer with no code would. So v2's 6 of 13 was not caused by handing the race tasks off: on the race, v2 wrote code and the code was worse. The raw answer text is gone (the harness wrote it only to a temporary folder), so we cannot read it.
+
+**The tool score can.** The tool score replays 196 held-out conversations (314 turns) and lists each turn where a model's tool choice differs from the reference. We counted the turns where a model called the hand-off tool `ask_specialist` although the reference turn did not call it.
 
 | Model | Unasked hand-offs, of 314 turns | Lessons |
 |---|---|---|
 | Full Qwen3.6 35B | 4 | none (the teacher) |
 | Riker v1 (176 experts) | 3 | Bob's lessons |
 | Riker v2 (176 experts, same list) | 12 | Bob's lessons plus the 717 coding lessons |
+| Riker, clean lessons (208 experts) | 12 (14 and 12 in two later runs) | rewritten coding lessons plus new skill sets, on top of Bob's lessons |
 | Bill v1 | 5 | Bob's lessons |
 | Bill v2 | 8 | Bob's lessons plus the 717 coding lessons |
 
-*Table 4b. Turns where the model handed the job off unasked (our count from tool-score-full-riker-v1-coder30b-2026-11-05.md and tool-score-riker-v2-bill-v2-2026-11-06.md, Bill v1 from tool-score-18Bob-Bill-v1-2026-11-05.md). Two v2 and one full-model turns where the reference wanted `ask_specialist` together with another tool are not counted.*
+*Table 4b. Turns where the model handed the job off unasked. Full, v1, v2 and Bill: our count from the misses lists in app/docs/forge-runs/benchmarks/, leaving out turns where the reference wanted `ask_specialist` together with another tool. Clean Riker: the 205/314 run cited in BOBS-OWN-MODELS.md, and two later runs at 208/314 (data/clean-lessons/README.md, section 3).*
 
-Riker v1 and v2 share a cut, a keep list and a base set. The main difference is the 717 coding lessons, and v2 hands off four times as often (12 against 3). Bill moves the same way (8 against 5). This is the first sign of the habit in the models' own answers, and it points the way the lesson count predicted. It is still weak. The counts are small, each is a single run, `ask_specialist` covers every specialist and not only coding, v1 was only partly healed (Table 1), and the held-out conversations may share text with training files (Section 5). The same report for the clean Riker is not in the repository, so the habit after cleaning is not counted here.
+Riker v1 and v2 share a cut, a keep list and a base set; the main difference is the 717 coding lessons, and v2 hands off four times as often (12 against 3). Bill moves the same way (8 against 5). That fits the lesson count. **But the clean Riker hands off just as often as v2 (12).** Its coding lessons had the hand-offs removed, yet it still kept Bob's old base lessons, in which `ask_specialist` was the most-called tool (Section 3.2). So by this count, cleaning the coding lessons did not remove the habit. It also means that the clean Riker's coding gain did not come from handing off less in these conversations.
+
+These counts are weak evidence. They are small, each is one run, `ask_specialist` covers every specialist and not only coding, and v1 was only partly healed. The clean Riker's run was served from a rented card, and the scoring script was reorganised between the runs, so the scoring rule is not verified to be identical. The conversations, tool text and turn counts were the same for v1, v2 and the clean Riker (196 conversations, 123 tool turns, 191 no-tool turns, one tool-text file last changed before every run).
 
 ## 5. Leaks in the test
 
@@ -173,6 +181,8 @@ The project held out part of its lessons as a test. The rule was a fixed 5% of l
 519 of 534 (97.2%, our division) appear word for word. Of the 82 held-out items in the main lessons set, 81 were first found in the conversation files of one 12 November run (ch09, 9.4.2). The likely mechanism is that a hash of the id cannot see the request. The same request written again under a new id has a 95% chance of landing on the training side. That is arithmetic from the 5% rate and not a measurement (ch09, 9.6).
 
 The held-out items were also faulty. Haiku sorted 148 as keep, 381 as fix and 5 as discard, and Opus's spot-check of 27 items agreed with Haiku on 25 (ch09, 9.5).
+
+**Exposure per build (counted 6 December).** A per-build audit listed every copy, not only the first, inside the lesson folders each Riker build read (data/clean-lessons/README.md, section 1). Riker v1's folders held none of the 534 items, v2's held 14 and the clean Riker's held 164, all exact. Every one of those copies carries an idea id that the trainer's own 5% hash holds out, so if the builds trained through that split with unchanged ids, none of the copies reached training. The 196 tool-score conversations are a different case. None is copied in v1's or v2's folders. Six are copied in the clean Riker's folders (5 exact, 1 near) under ids the trainer does not hold out, so the clean Riker most likely trained on 6 of the 196 conversations it was scored on. Its tool score of 65% may be slightly flattered by that; v1's and v2's are not, by this check. The folders were read as they are today, not as they were on each build's date.
 
 **What this does not show.** The count shows copies in files. It does not show that any model trained on a copy, because the files do not say which model read which file. It also does not show how much any score was inflated, because no model has been re-scored. The coding race and the quick code test are not among the 534 items, and whether they leaked into lessons has not been checked (ch09, 9.7.1). Comparisons across different lesson sets, such as v2 against the clean Riker, do not cancel the exposure the way a same-lessons comparison would (ch09, 9.7.2). The tool-score differences of 1 point in Table 4 are inside the noise anyway.
 
@@ -246,8 +256,8 @@ The title claims that clean lessons beat more lessons. Nothing run so far tests 
 2. **A size-matched control.** Add an arm that heals on a random sample of the old set with the same number of lessons as the clean set. If it matches the clean arm, the gain is about size and not about clean data. If the old set at full size matches the clean arm, the review did not help at this size (ch13, 13.10).
 3. **The hand-off ablation.** Heal the old 717 coding lessons with the hand-offs removed, at 176 experts, and compare with v2. This separates the lessons from the cut. It was not run (ch07, 7.7.2).
 4. **A same-cut, same-token comparison.** Heal the clean coding lessons at 176 experts, and heal the old set at 208 experts. Match the training tokens across arms. This separates the lessons from the cut and from training length, which Table 4 confounds.
-5. **Re-scoring old models on leak-free items.** Build a leak-free item set and re-score the models that were scored on the leaked set. The gap is the measure of inflation that Section 5 lacks (ch15, 15.6.2). A free exposure audit comes first. For each past model, list the lesson files its plan used and intersect them with the leak list (ch09, 9.7.3).
-6. **Measuring the hand-off habit in model outputs.** Section 4.5 counts it for v1 and v2 from saved reports. The clean Riker's count, and a count on the coding race answers themselves, still need the saved answer files.
+5. **Re-scoring old models on leak-free items.** The free exposure audit has now been run (Section 5); it found 6 tool-score conversations in the clean Riker's training files and none in v1's or v2's. Build a leak-free item set and re-score the models that were scored on the leaked set. The gap is the measure of inflation that Section 5 lacks (ch15, 15.6.2). A free exposure audit comes first. For each past model, list the lesson files its plan used and intersect them with the leak list (ch09, 9.7.3).
+6. **Measuring the hand-off habit in model outputs.** Section 4.5 counts it from saved tool-score reports. What is left is a test that offers tools during coding tasks, and a heal whose base lessons are also free of the old hand-offs, to see whether the count falls below v1's.
 7. **Repeats and error bars.** Run the coding race and the quick code test more than once per model. The project has no repeat of either. The race's noise is unknown, and the 97-question quiz's noise of 3 to 5 per run cannot be carried over to it (ch15, 15.2.2).
 8. **A human check of the reader.** Hand-read a sample of reviewed lessons and report the agreement between the reader and a person. The roadmap plans 100 (ch13, 13.6.1).
 
@@ -337,6 +347,9 @@ All dissertation paths are under `app/docs/dissertation/`. Other paths are repo-
 | Re-scoring on leak-free items; hand-read sample of 100 | ch15, 15.6.2; ch13, 13.6.1 | |
 | Quiz noise 3 to 5 on 97 questions | ch07, 7.3; ch15, 15.3 | |
 | Unasked hand-offs: full 4, v1 3, v2 12, Bill v1 5, Bill v2 8, of 314 turns | app/docs/forge-runs/benchmarks/tool-score-*.md, misses lists | Our count, added 6 Dec; turns where the reference also wanted `ask_specialist` excluded |
+| Clean Riker unasked hand-offs 12 (205/314), 14 and 12 (208/314); run conditions | data/clean-lessons/README.md, section 3; script ask_specialist_misses.mjs | Mined from the lab's saved tool-score files, 6 Dec |
+| Race: no tools offered; 0 of 26 hand-offs per model; failure kinds | data/clean-lessons/README.md, section 2 | From the surviving score files and logs; answer text lost |
+| Leak exposure per build: v1 0, v2 14, clean 164; tool-score conversations 0, 0, 6 | data/clean-lessons/README.md, section 1; scripts leak_audit.mjs, toolscore_exposure.mjs | Folders as of 6 Dec |
 | 440 clean ids match the published v4 set | Split manifest against `clean-2026-11-16/lessons.jsonl` of the dataset | Our check, added 6 Dec |
 | Split by skill (Table 6b) | Split manifest ids | Our count from the job name in each id, added 6 Dec |
 | APIGen, DEITA, LESS, model collapse figures | Each paper's abstract | Checked 6 Dec |
