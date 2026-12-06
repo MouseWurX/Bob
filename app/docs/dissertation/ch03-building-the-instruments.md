@@ -26,7 +26,7 @@ The Forge does not replace these libraries. It reuses the same published ideas o
 
 ### 3.2.3 Cutting and distilling
 
-The Forge removes experts and then teaches the smaller model to match the original. Minitron showed that pruning a large model and retraining it with distillation on a small share of the data can be much cheaper than training each size from scratch (Muralidharan et al., 2024). Classic distillation trains a small model on the soft odds of a large one (Hinton et al., 2015). REAP, the scoring the Forge uses, ranks experts by router gate value and activation norm and argues that pruning beats merging for generative tasks (Lasby et al., 2025). The merge script also offers the linear blend, TIES (Yadav et al., 2023) and DARE (Yu et al., 2023), all off unless a plan asks. This chapter reports no merge results. Representation engineering steers groups of neurons, not single units (Zou et al., 2023); the dials and live control vector serve similar work, reported in chapter 10.
+The Forge removes experts and then teaches the smaller model to match the original. Minitron showed that pruning a large model and retraining it with distillation on a small share of the data can be much cheaper than training each size from scratch (Muralidharan et al., 2024). Classic distillation trains a small model on the soft odds of a large one (Hinton et al., 2015). REAP, the scoring the Forge uses, ranks experts by router gate value and activation norm and argues that pruning beats merging for generative tasks (Lasby et al., 2025). The merge script also offers the linear blend, TIES (Yadav et al., 2023) and DARE (Yu et al., 2023), all off unless a plan asks. This chapter reports no merge results. Representation engineering steers groups of neurons, not single units (Zou et al., 2023); the dials and live control vector serve similar work, reported in chapter 12.
 
 ## 3.3 Architecture of the three layers
 
@@ -74,7 +74,7 @@ The patches fall into four groups: change a model live (0001, 0003, 0013), watch
 
 **0001, expert mask.** A new adapter, `llama_adapter_emask`, sits next to the control-vector adapter and holds one keep-row per layer. In the expert-layer builder, a very large negative number is added to the router logits of every switched-off expert before the top-k pick, so they are never chosen (ENGINE-MAP.md). The server exposes `GET` and `POST /expert-mask`, and refuses a mask narrower than the number of experts each word uses. It was needed to test a keep list without cutting a file. Placing the mask before the pick matters: a mask after the pick would silently change the weights.
 
-**0003, dials.** A dial multiplies what one part adds to the stream, which is the same as scaling that part's output weights. The part can be one expert, one attention head, or a layer's attention or feed-forward block. A scale of 1 is as built, 0 is silent, and the maximum is 8. Switching off is a blunt test, and the evil-check and sweep scripts also turn parts up (chapter 10). A known risk is that a change to the head layout upstream would make the dial scale the wrong slice without failing loudly (ENGINE-MAP.md).
+**0003, dials.** A dial multiplies what one part adds to the stream, which is the same as scaling that part's output weights. The part can be one expert, one attention head, or a layer's attention or feed-forward block. A scale of 1 is as built, 0 is silent, and the maximum is 8. Switching off is a blunt test, and the evil-check and sweep scripts also turn parts up (chapter 12). A known risk is that a change to the head layout upstream would make the dial scale the wrong slice without failing loudly (ENGINE-MAP.md).
 
 **0013, experts per word.** The model's own count (8 for Qwen3, 4 for gpt-oss) can be replaced live, per layer. The graph is rebuilt and the scheduler's memory laid out again before the call returns. A count that does not fit is refused and the old count restored. It was needed for the experts-per-word test, which compares 8, 6, 4, 3 and 2 on one file (docs/forge-runs/benchmarks/experts-per-word-full-qwen-2026-11-04.md). Without it, each setting is a separate load.
 
@@ -94,7 +94,7 @@ Together these patches feed Bob's **fNRI system**. It has two parts: brain scans
 
 #### Does the fNRI trace change what the brain writes? (16 to 17 November)
 
-**Why we ran it.** The fNRI system is meant to watch the brain, not steer it. If tracing changes the words, a scan describes a slightly different brain from the one users talk to. The live view would then also change Bob's answers whenever it is switched on. Night 1 of the speed tests (section 4.3.3) found exactly that. With the live trace on, stock Qwen3.6 35B A3B wrote different words at temperature 0 than with it off, although every row wrote the same words in all 5 of its own runs. So we tested whether the trace itself alters the words, and which part of it does.
+**Why we ran it.** The fNRI system is meant to watch the brain, not steer it. If tracing changes the words, a scan describes a slightly different brain from the one users talk to. The live view would then also change Bob's answers whenever it is switched on. Night 1 of the speed tests (section 5.2) found exactly that. With the live trace on, stock Qwen3.6 35B A3B wrote different words at temperature 0 than with it off, although every row wrote the same words in all 5 of its own runs. So we tested whether the trace itself alters the words, and which part of it does.
 
 **What we tested.** The trace path changes two things in the engine's graph. It marks the router's sort as an output (`ggml_set_output`), and it adds an eval callback that reads the picks. Three settings were run, 5 times each, on the start prompt and a 32K prompt, in the same engine, brain and settings:
 
@@ -119,7 +119,7 @@ A likely common cause, which we have not confirmed: the card fuses the router's 
 
 **The fix.** Patch 0021 in Lamplight 11 reads the picks from kept copies, with no eval callback and no `ggml_set_output`, so the router's fused kernel stays whole. An earlier build of the fix (Lamplight 10) crashed when the trace and the hot-experts cache were on together, and Lamplight 11 fixed that. Before the fix, the same pairing crashed in round 1.
 
-**Results after the fix (17 November).** Lamplight 11 (llama.cpp b12359 with patches 0001 to 0021) ran on the same card and brain, 5 rounds, 25 loads, and all 25 ran clean. The settings were Normal and the step 2048 + 4 GB copy cache from section 4.3.3.
+**Results after the fix (17 November).** Lamplight 11 (llama.cpp b12359 with patches 0001 to 0021) ran on the same card and brain, 5 rounds, 25 loads, and all 25 ran clean. The settings were Normal and the step 2048 + 4 GB copy cache from section 5.2.
 
 - **Same words.** With the trace on, the brain wrote exactly the same words as with it off, on the start prompt and at 32K, in every run and at both settings.
 - **The fused kernel is no longer broken.** As a control, the fused kernel was switched off by hand (`GGML_CUDA_DISABLE_FUSION`), and that run wrote different words. So it was the broken fusion that changed the words, and the trace no longer breaks it.
@@ -165,7 +165,7 @@ The checks differ in strength, and the list is ordered from strongest to weakest
 
 No patch is tested automatically against a real engine build. Placement errors are the dangerous kind: a mask after the top-k pick, or a dial on the wrong head slice, still builds and gives wrong answers without an error, and would show up only in the PC test (ENGINE-MAP.md). The map proposes a short engine test on a tiny mixture-of-experts file (mask, trace rows, dials against mask, card handshake, SCUT off). It is proposed and not built.
 
-Lamplight has no choice of how the kept experts are weighed when fewer are used. llama.cpp's Qwen3 mixture-of-experts graph scales the chosen experts' weights to add up to 1 (src/models/qwen3moe.cpp, read on 16 November), so patch 0013 at 4 experts uses the weighting that Chen and Yao (2026) found cost 4.65 MMLU points on the same base model, against 0.35 when the four keep their share of the top 16. The project's own test at 4 experts held tools, facts and code level (section 3.4.5), but on far fewer questions and different tasks. The other weighting is not built; it is future work (section 13.6.9).
+Lamplight has no choice of how the kept experts are weighed when fewer are used. llama.cpp's Qwen3 mixture-of-experts graph scales the chosen experts' weights to add up to 1 (src/models/qwen3moe.cpp, read on 16 November), so patch 0013 at 4 experts uses the weighting that Chen and Yao (2026) found cost 4.65 MMLU points on the same base model, against 0.35 when the four keep their share of the top 16. The project's own test at 4 experts held tools, facts and code level (section 3.4.5), but on far fewer questions and different tasks. The other weighting is not built; it is future work (section 15.6.9).
 
 There are no clean overhead numbers per patch. Only a few patches have any timing, and none was taken in the full study configuration. The dissertation therefore makes no claim about what the patches cost in speed: not measured.
 
@@ -278,7 +278,7 @@ The never-taught gate, `never-gate.mjs`, checks every user turn of a plan's less
 
 ## 3.7 Discussion
 
-The instruments were made because the questions demanded them: the mask, dials, experts-per-word and trace patches map one-to-one onto the experiments in chapters 5 to 10. The Forge's cost controls matter as much as its training code, since every costly mistake in section 3.5.6 came from a quiet default or a missing guard. And instruments fail like lesson sets fail: a fast-kernel fallback, a template that skipped 45% of tool lessons and a judge that rated loops as harsh each looked normal from outside. That is the theme of this dissertation and the reason for the gates in chapter 4.
+The instruments were made because the questions demanded them: the mask, dials, experts-per-word and trace patches map one-to-one onto the experiments in chapters 7 to 12. The Forge's cost controls matter as much as its training code, since every costly mistake in section 3.5.6 came from a quiet default or a missing guard. And instruments fail like lesson sets fail: a fast-kernel fallback, a template that skipped 45% of tool lessons and a judge that rated loops as harsh each looked normal from outside. That is the theme of this dissertation and the reason for the gates in chapter 4.
 
 ## 3.8 Threats to validity and limits
 
