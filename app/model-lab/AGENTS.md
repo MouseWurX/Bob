@@ -132,8 +132,13 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
   is on Hugging Face. Run 1: the server program build was skipped, so every load check failed; Bill ran out of disk;
   a guard script kept the idle pod alive to its cap. Run 2: the download crawled for 3 hours. The trained adapter is
   saved at home. Kit: draft PR #445 (`forge/pod/qwen4/`). Fixes are listed in the private file.
-- **WickTrim on Qwen 4 35B:** pod stopped 4 Dec. Blockers: expert statistics (Hessian) names don't match, the
-  statistics take ~10 hours (~$105), model revision mismatch. Needs MoE per-expert support.
+- **WickTrim on Qwen 4 35B (uncensored, no REAP):** pod stopped 4 Dec at about $27, nothing uploaded. Blockers: expert
+  statistics (Hessian) names don't match, the statistics take ~10 hours (~$105, too slow), model revision drifted.
+  Files go private first and public (MouseWurX/Qwen4-35B-A3B-Heretic-GGUF, with how-to notes) only if their KLD beats
+  stock. Qwen 4 gotchas, fixed on #428: tokenizer-only remote code (`BOB_TRC_TOK=1`); HF allow-list adds `*.py` and
+  `*.tiktoken`; pip adds xgrammar and tiktoken; the tokenizer gives no offsets, so use tokenizer-compat after checking the
+  ids match; the n-gram table can't be q4_K, use q4_0. WickTrim files need Lamplight (patch 0139); stock llama.cpp can't
+  load them. Recipe `forge/pod/trellis/wick-moe.sh` on #428 (tip d05895a, 28 checks in `app/test/run-wicktrim-test.js`).
 - **WickTrim small test (Qwen3.5 4B):** round 1 done (results above). Kit: draft PR #428. Tree of every WQH size for
   the quant graph: draft PR #438.
 - **WickBook:** designed, paused, restarts on Qwen 4 35B (needs per-expert tiles and a rented card for statistics).
@@ -150,7 +155,13 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
   Say "draft table" for the n-gram guess table, never "memory".
 - **Lessons:** 3,145 passed lessons in the split (training third 1,031, heal two-thirds 2,114) plus about 180 more not
   yet added (3,325 in all). Heavy on mail and Rust, light on Python, Java and JS. Best lesson writing speed 226 passed
-  an hour per pod (target 250). Kit: draft PR #439.
+  an hour per pod (target 250). Kit: draft PR #439 (a1e16d5b8768), **without** the go2/go3 fixes: those are only in the
+  private-file bundle (go2.sh, go3.sh, each embedding the newer writer.py and pod script); fold them into #439 and
+  re-zip before reuse. Inkling has no real thinking off-switch: the writer sends an assistant prefill "\n" with
+  continue_final_message and add_generation_prompt=false (both on gives a 400), and stops (exit 4) if 4 warm-up asks
+  still think; 0/64 thought on the pod. Best: 24 slots, f16, per-answer memory (no `-kvu`) = 226 passed an hour. go3
+  (stop rambling answers, fairer "file is not there" grading) was sent 4 Dec; no result yet. MAX_TOKENS 2048 (passing
+  median ~267). Short test first: `PROOF=64 CAP_USD=5`. Pins: huggingface_hub 2.5.0, hf_transfer 0.1.9, pyarrow 17.0.0.
 - **Weight-diff maps (backdoor check) done:** no sign of a planted edit in any of the 5 models. The "4 expert flags" on
   Bill and Riker were a bug in our diff tool (it paired some experts, mostly layer 0, with the wrong Qwen 3.6 expert);
   range reads match each to its real Qwen expert. Tool fixed in draft PR #440, which also draws diff maps on the cube
@@ -159,6 +170,15 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
   "Cut experts" (download, upload or both), a rental chat that makes lessons, 4 merge methods, MoE merge, Add eyes /
   Eyes off. None of the rental tools has run on a real card. **The PC running Bob is the watcher** that enforces the cap,
   idle and stale rules and deletes the card, so it must stay on during a rental (the pod never deletes itself).
+- **Parent council ("Teach" in the Lab Workbench), being built** (branch claude/project-thread-u7ale1, stacked on #450):
+  pick a child model and parent models, each owning job types (tools, code/3D, tone, facts/safety). The child writes
+  several answers per job; objective gates first (valid tool calls, build/test pass, thinking closed); only passing
+  answers are graded by the owning parent (API or local). Output is make-pairs format for `heal.py --pref orpo|dpo|kto`,
+  plus rewards.jsonl. Starts with Code and Lookups. Off by default, dollar cap per parent, the owner presses run.
+  Allowed parents (terms checked 6 Dec): MiniMax-M4 (no ban on training other models, but MiniMax may use the data, so
+  nothing private), local open-weight models under their own licences. **Not allowed:** Claude (Anthropic Commercial
+  Terms D.4, no training competing models) and Gemini (Gemini API terms, same). Keys come from the locked key store; the
+  council never reads or logs them.
 - **What fails most** (about 19,000 graded runs, sets lesson priorities): mail 96%, Office 67%, Blender 61% (units and
   scale), web 51%, repo jobs 16 to 59% by kind.
 
