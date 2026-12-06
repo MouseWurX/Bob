@@ -139,8 +139,10 @@ check('make_folder is there by default', fileActions({}).includes('make_folder')
   check('edit_file: a miss says where the first line is', /line 2/.test(msg));
   let twice = ''; try { applyEdits('x\r\ny\r\nx\r\ny\r\n', [{ find: 'x\ny', replace: 'z' }]); } catch (e) { twice = e.message; }
   check('edit_file: a loose match in two places still refuses', /2 times/.test(twice));
-  check('skills: only Godot, the job our tests showed him failing', SKILL_LIST.map((x) => x.id).join() === 'godot');
-  check('skills: a Godot request gets the sheet, a Python one gets none', skillsFor('make a platformer in Godot 4').length === 1 && skillsFor('fix my python script').length === 0 && skillsFor('edit player.gd').length === 1);
+  check('skills: one for each kind of job the graded runs show failing, none for mail (96%)', SKILL_LIST.map((x) => x.id).join() === 'code,web,office,blender,godot');
+  check('skills: each request gets only its own sheets', skillsFor('make a platformer in Godot 4').map((x) => x.id).join() === 'godot' && skillsFor('add a slide to my powerpoint').map((x) => x.id).join() === 'office' && skillsFor('sort my inbox').length === 0 && skillsFor('hi there').length === 0);
+  check('skills: the code sheet says run the check before saying done', /Never say it's fixed or done until you have run it/.test(skillsPrompt(skillsFor('fix the bug in my repo'))));
+  check('skills: the Blender sheet says Blender works in metres', /metres: 45 cm is 0.45/.test(skillsPrompt(skillsFor('make a chair in blender'))));
   check('skills: the sheet says to make the scene run first and check before saying done', /runnable part FIRST/.test(skillsPrompt(skillsFor('godot'))) && /Don't say it works/.test(skillsPrompt(skillsFor('godot'))));
   check('skills: on unless switched off', skillsOn({}) && !skillsOn({ skills: false }));
 }

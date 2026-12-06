@@ -2969,3 +2969,9 @@ body.still .phone-menu { animation: none; }
 .think.open .think-steps { max-height: 75vh; }
 .think.open .think-draft, .think.open .think-thought { max-height: none; overflow-y: visible; }
 .think.open .think-line { white-space: normal; }
+
+/* Dec 6 2026 (the real-app check: the Size menu hid with the meter on a new chat, and was a white box on the dark theme):
+   always shown next to the chat meter, in the theme's colours. */
+.chat-mem-size { display: inline-flex; align-items: center; margin-left: 6px; }
+.chat-mem-select { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.chat-mem-select option { background: var(--panel); color: var(--text); }
