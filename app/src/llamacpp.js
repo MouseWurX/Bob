@@ -6,7 +6,8 @@ import { perWordFor, perWordWords, sendPerWord } from './experts-per-word.js'; /
 import { replyStats } from './speed-stats.js';
 import fs from 'node:fs';
 import { IN_TEST } from './recycle.js'; // Dec 6: tests never read the real card (cardUsed)
-import { sideBuild } from './side-build.js'; // Dec 6: a Lamplight side build's number
+import { sideBuild } from './side-build.js';
+const NO_TIERS_ARCH = /^qwen4/i; // Dec 6: Progressive Memory doesn't reach these brains' attention yet (see memCaps) // Dec 6: a Lamplight side build's number
 import { commandLineOf } from './util.js';
 import { saveNameOf, idFolderFile } from './models.js';
 import path from 'node:path';
@@ -359,7 +360,7 @@ export class LlamaCpp {
     const gb = (b) => Math.round((b / 1024 ** 3) * 10) / 10;
     try {
       const f = this.resolve(model).gguf;
-      const need = needBytes(fs.statSync(f).size, ggufInfo(f)?.shape, ctx, memArgs(this.cfg, model, this.lc.args, this.memCaps()), this.tiersFor(model, ctx)); // 100: the brain's memory type
+      const need = needBytes(fs.statSync(f).size, ggufInfo(f)?.shape, ctx, memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), this.tiersFor(model, ctx)); // 100: the brain's memory type
       if (!need) return { fits: null };
       const room = roomBytes(ramBytes, cardBytes);
       return { fits: need <= room, needGB: gb(need), roomGB: gb(room) };
@@ -642,10 +643,14 @@ export class LlamaCpp {
   kvQ3() { return this.kvCaps().has; }
   kvTiers() { return this.kvCaps().tiers; }
   // The brain's chat memory flags and, for Progressive, its steps (both from the Brains page pick).
-  memCaps() { const c = this.kvCaps(); return { q3: c.has, q2: c.q2, tiers: c.tiers, sink: c.sink === true }; }
+  // Dec 6 (the speed thread, npc): Progressive Memory's sharper copies never reach Qwen 4's sparse-attention layers (an engine
+  // gap), so a Progressive pick there is plain 3-bit and writes slower than 4-bit for nothing. For such a brain the tiers
+  // count as missing and a Progressive pick falls back to Smaller (4-bit), as on an engine without them.
+  memCaps(model) { const c = this.kvCaps(); return { q3: c.has, q2: c.q2, tiers: c.tiers && !(model && this.noTiers(model)), sink: c.sink === true }; }
+  noTiers(model) { try { return NO_TIERS_ARCH.test(String(ggufInfo(this.resolve(model)?.gguf)?.arch || '')); } catch { return false; } }
   // The steps the room counter adds, and that a resize in place must keep: Progressive's rings, then the sharp start.
   tiersFor(model, ctx) {
-    const caps = { ...this.memCaps(), handArgs: this.lc.args };
+    const caps = { ...this.memCaps(model), handArgs: this.lc.args };
     const s = sinkEnv(this.cfg, model, ctx, caps).LLAMA_KV_SINK;
     return [tiersEnv(this.cfg, model, ctx, caps).LLAMA_KV_TIERS || '', s ? `sink:${s}` : ''].filter(Boolean).join(',');
   }
@@ -714,7 +719,7 @@ export class LlamaCpp {
       ...this.stretchArgs(gguf, ctx || lc.ctx || DEFAULT_CTX),
       ...(mmproj && lc.vision !== false && !(lc.noEyes || []).includes(model) && !this.eyesShut?.has(model) ? ['--mmproj', mmproj] : []), // Lab: "Load without eyes and ears" for one brain; eyesShut: no room (below)
       // 100 (opt-in, the Brains page): the brain's chat memory type, Standard (8-bit) unless picked. Flags set by hand win.
-      ...memArgs(this.cfg, model, lc.args, this.memCaps()),
+      ...memArgs(this.cfg, model, lc.args, this.memCaps(model)),
       // 98 Laptop mode (opt-in): on battery, half the cores. Games-first and threads set by hand win.
       ...(this.role === BESIDE ? ['-t', String(besideThreads())] : cpu && cpuPlan(this.cfg) ? ['-t', String(cpuPlan(this.cfg).threads), ...(cpuPlan(this.cfg).range ? ['--cpu-range', cpuPlan(this.cfg).range] : [])] : laptopThreads(this.cfg) ? ['-t', String(laptopThreads(this.cfg))] : num(lc.threads, '-t').length ? num(lc.threads, '-t') : containerThreads(this.cfg) ? ['-t', String(containerThreads(this.cfg))] : []), // Nov 27: a container's processor limit (off unless switched on)
       ...num(lc.batch, '-b'), ...num(lc.ubatch, '-ub'),
@@ -1397,7 +1402,7 @@ export class LlamaCpp {
     if (!card || !Number.isFinite(card.freeMB)) return null;
     let shape = null;
     try { shape = ggufInfo(gguf)?.shape; } catch {}
-    const kvFor = (c) => kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps()), this.tiersFor(model, c)) || 0;
+    const kvFor = (c) => kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), this.tiersFor(model, c)) || 0;
     return { ...memCheck({ fileBytes: size, kvFor, ctx, cardFreeMB: card.freeMB, ramFreeBytes: this.freeRam ? this.freeRam() : os.freemem(), cardOnly }), cardFreeMB: card.freeMB };
   }
 
@@ -1412,7 +1417,7 @@ export class LlamaCpp {
     // file), which is what the Legion Go's measured safe range was found with, until a Go check of the smaller count
     experts = 0;
     const c = ctx || this.lc.ctx || DEFAULT_CTX;
-    const kv = kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps()), this.tiersFor(model, c)) ?? Math.min(c, 131072) * 60 * 1024;
+    const kv = kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), this.tiersFor(model, c)) ?? Math.min(c, 131072) * 60 * 1024;
     return apuNeed({ fileBytes: size, kvBytes: kv, ubatch: this.lc.ubatch || 512, extraBytes: extra, experts });
   }
   apuMaxCtx(model) { return this.cfg.sharedGraphics === true ? Number(this.careData.apuFit?.[model]?.maxCtx) || 0 : 0; }
@@ -1696,9 +1701,9 @@ export class LlamaCpp {
     if (args.includes('--moe-cache-mib') && this.hotEnv?.[RANKING_ENV]) env = { ...env, ...this.hotEnv }; // Nov 16: the hot-expert profile (patch 0016)
     // Nov 20 (patch 0039, opt-in): Progressive chat memory, the newest words kept sharper. Its steps come from the
     // context it loads with (a resize in place that would need other steps starts the engine again instead).
-    { const t = tiersEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(), handArgs: args }); if (t.LLAMA_KV_TIERS) { env = { ...env, ...t }; this.log?.('engine', `${model}: Progressive chat memory, sharper copies of the newest words (${t.LLAMA_KV_TIERS})`); } }
+    { const t = tiersEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(model), handArgs: args }); if (t.LLAMA_KV_TIERS) { env = { ...env, ...t }; this.log?.('engine', `${model}: Progressive chat memory, sharper copies of the newest words (${t.LLAMA_KV_TIERS})`); } }
     // Nov 24 (patch 0122, Turbo only, off unless switched on): the sharp start, the chat's first tokens kept at 16-bit
-    { const s = sinkEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(), handArgs: args }); if (s.LLAMA_KV_SINK) { env = { ...env, ...s }; this.log?.('engine', `${model}: Turbo: sharp start, the chat's first tokens kept at 16-bit (${s.LLAMA_KV_SINK}; the words change a little)`); } }
+    { const s = sinkEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(model), handArgs: args }); if (s.LLAMA_KV_SINK) { env = { ...env, ...s }; this.log?.('engine', `${model}: Turbo: sharp start, the chat's first tokens kept at 16-bit (${s.LLAMA_KV_SINK}; the words change a little)`); } }
     if (helpers.length) env = { ...env, ...scutEnv(this.cfg, { wired: Boolean(this.spread?.allWired?.()) }), ...linkEnv(this.cfg), ...(this.spread?.sealEnv?.() || {}) }; // SCUT (off unless switched on): the fast link to the lent cards, sealed unless that's switched off
     { const rr = registerRamEnv(env, { args, cpu: card === 'none' }); if (rr.LLAMA_MOE_REGISTER_RAM) { env = { ...env, ...rr }; this.log?.('engine', `${model}: the experts in RAM are locked there for the card (Linux default, Brain Engine 0109)`); } }
     { const db = doorbellEnv(env); if (Object.keys(db).length) { env = { ...env, ...db }; this.log?.('engine', `${model}: the doorbell is on, so ${Object.entries(db).map(([k, v]) => `${k}=${v}`).join(' and ')} (safe on Windows)`); } }
@@ -2146,7 +2151,7 @@ export class LlamaCpp {
   condWinCache(model, win) {
     try {
       const shape = ggufInfo(this.resolve(model).gguf)?.shape;
-      const args = memArgs(this.cfg, model, this.lc.args, this.memCaps()), tiers = this.tiersFor(model, this.condWinFull);
+      const args = memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), tiers = this.tiersFor(model, this.condWinFull);
       return windowCacheMiB(kvBytes(shape, this.condWinFull, args, tiers), kvBytes(shape, win, args, tiers));
     } catch { return 0; }
   }

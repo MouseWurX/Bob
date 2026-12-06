@@ -283,5 +283,14 @@ fs.rmSync(tmp, { recursive: true, force: true });
   const p = new LlamaCpp({ agentDir: o, dataDir: o, llamacpp: { exe: path.join(o, 'llama-server'), models: {} } }); clearInterval(p.idleTimer);
   check('a plain llama.cpp with no tree is still not Brain Engine', p.beNo() === 0);
   fs.rmSync(t, { recursive: true, force: true }); fs.rmSync(o, { recursive: true, force: true }); }
+// Dec 6: Progressive Memory doesn't reach Qwen 4's sparse attention yet, so its Progressive pick falls back to 4-bit
+{ const { writeGgufFrom } = await import('../src/lab-gguf.js');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-q4-'));
+  const mk = async (name, arch) => { const f = path.join(d, name), buf = Buffer.alloc(64); await writeGgufFrom(f, { kvs: [{ key: 'general.architecture', type: 8, value: arch }], tensors: [{ name: 'x.weight', dims: [16, 4], type: 0, bytes: buf.length, data: async () => buf }] }); return f; };
+  const q4 = await mk('q4.gguf', 'qwen4exp'), q36 = await mk('q36.gguf', 'qwen35moe');
+  const e = new LlamaCpp({ agentDir: d, dataDir: d, llamacpp: { models: { q4, q36 } } }); clearInterval(e.idleTimer);
+  e.kvCaps = () => ({ has: true, q2: true, tiers: true, sink: false });
+  check('Qwen 4: no Progressive tiers (they miss its attention), so a Progressive pick is 4-bit; other brains keep them', e.memCaps('q4').tiers === false && e.memCaps('q36').tiers === true && e.memCaps().tiers === true);
+  fs.rmSync(d, { recursive: true, force: true }); }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
