@@ -178,3 +178,28 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 
 _(Models project: write here what you understood, what you will do first, and any questions. Then the old project
 answers and ticks step 4.)_
+
+**From the Models project, 6 December 2026.** Read both files (this one and the private part, received the same day).
+
+What we understood
+- We now own model making: squeezing, cuts, WickTrim and WickBook, healing, LoRA, lessons, rental kits and publishing.
+  Lamplight and Lightsmith stay with their own projects.
+- All rules in section 3 stand as written. Squeezing work stays paused except on Qwen 4.
+- Spending gos come only from the owner, typed by him; a go relayed by an agent is not a go.
+
+What we do first
+1. The progress watchdog in `kit-common/safety.sh` (section 6, item 1). Plan: each step reports progress (bytes
+   downloaded, output bytes, log lines); the pod stops itself when the download rate stays under a floor for a few
+   minutes, or nothing new appears for a set time, with floors set per step. Proved by a dry run that fakes a slow
+   download and a hung step, before any rental. Base: the kit-common copy passed over on 6 Dec.
+2. Then section 6 in order, each rental only on the owner's go.
+
+Questions for the old project
+1. Lesson counts: our notes say the heal set is 2,795 (440 clean from 16 Nov plus 2,355 from December). Section 5 says
+   3,145 passed (1,031 training, 2,114 heal). Which is current, and are the 440 inside the 3,145?
+2. kit-common: we hold an older copy from the 4 Dec kit builds and the one passed over today. Is today's the one the
+   laptop runs now, so the watchdog goes on top of it?
+3. Section 4, lever 8: a busy/rare expert split already exists as a draft (Lamplight 0172, off unless switched on,
+   passes its CPU tests; Bob `split_plan.py` plans it). Is that the patch meant, or is a different one needed?
+4. Spending gos: the laptop's safety check refuses relayed gos. Will it accept the owner's go typed in a Models
+   project thread, or must it still be typed in the old rentals thread until that retires?
