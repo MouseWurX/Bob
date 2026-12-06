@@ -2,6 +2,9 @@
 //   node rent-job.mjs --job <job.json> --check            every check, nothing rented (prints and writes <job>.check.json)
 //   node rent-job.mjs --job <job.json> --go               the checks again, then rent, watch, pull, delete
 //   node rent-job.mjs --kill <podId>                      delete that pod now
+//   node rent-job.mjs --job <job.json> --pick download    a cut is ready: download | upload | both (the --go run acts on it)
+// Two kinds of job: "quants" (make running files, upload each) and "cut" (cut experts, make running files, then wait for
+// the person to pick Download to this PC, Upload to Hugging Face, or both). See jobs/quants-pod.sh.
 // Keys come from the environment only (the Lab passes them from Bob's locked secrets): RUNPOD_API_KEY, HF_TOKEN (a key
 // that can write). Neither is ever printed, logged or written to a file.
 //
@@ -35,10 +38,13 @@ export const STALE_MIN = 40, ANSWER_MIN = 25, TICK_S = 30;
 
 // ---- the job, cleaned ----
 const REPO_RE = /^[A-Za-z0-9][\w.-]{0,95}\/[\w.-]{1,96}$/;
+export const COUNT_ON = ['general', 'lessons', 'file'];
 export function cleanJob(j = {}) {
   const levels = [...new Set([].concat(j.levels || []).map(String))].filter((x) => LEVELS.includes(x));
+  const kind = j.kind === 'cut' ? 'cut' : 'quants';
   return {
-    kind: 'quants',
+    kind,
+    ...(kind === 'cut' ? { cut: { keep: Math.floor(Number(j.cut?.keep) || 0), count_on: COUNT_ON.includes(j.cut?.count_on) ? j.cut.count_on : 'general' }, wait_min: Math.max(10, Math.min(240, Math.floor(Number(j.wait_min) || 60))), download_dir: typeof j.download_dir === 'string' ? j.download_dir : '' } : {}),
     name: String(j.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60),
     source: { repo: String(j.source?.repo || '').trim(), revision: String(j.source?.revision || 'main').trim() || 'main' },
     upload: { repo: String(j.upload?.repo || '').trim() },
@@ -51,15 +57,19 @@ export function cleanJob(j = {}) {
 }
 
 // ---- the estimate: hours from sizes, on paper (unproven in our lab until a run measures it) ----
-export function estimate(job, srcBytes, price) {
-  const full = srcBytes * 1.02; // BF16 GGUF is about the size of the safetensors
+export function estimate(job, srcBytes, price, { experts = 0 } = {}) {
+  const whole = srcBytes * 1.02; // BF16 GGUF is about the size of the safetensors
+  // A cut keeps the non-expert part (about a tenth of a mixture-of-experts brain) and keep/experts of the rest.
+  const share = job.kind === 'cut' && experts ? 0.1 + 0.9 * (job.cut.keep / experts) : 1;
+  const full = whole * share;
   const bits = { Q8_0: 8.5, Q6_K: 6.6, Q5_K_M: 5.7, Q4_K_M: 4.9, IQ4_XS: 4.3, Q3_K_M: 3.9, Q2_K: 3.0 };
   const qBytes = job.levels.map((l) => (full * bits[l]) / 16);
-  const sec = 15 * 60 /* card start, tools */ + srcBytes / (150e6) /* download */ + full / (250e6) /* convert */
+  const cutSec = job.kind === 'cut' ? (job.cut.count_on === 'file' ? 0 : Math.max(15 * 60, (whole / GB) * 60)) /* count */ + whole / 200e6 /* cut */ + job.wait_min * 60 /* the longest wait for a pick */ : 0;
+  const sec = 15 * 60 /* card start, tools */ + srcBytes / (150e6) /* download */ + whole / (250e6) /* convert */ + cutSec
     + (job.imatrix ? Math.max(10 * 60, (full / GB) * 40) : 0) + qBytes.reduce((s, b) => s + full / 200e6 + b / 60e6, 0) + (job.keep_full ? full / 60e6 : 0);
   const hours = Math.round((sec / 3600) * 10) / 10;
-  const diskGB = Math.ceil((srcBytes + full + Math.max(0, ...qBytes)) / GB * 1.15 + 20);
-  return { hours, diskGB, usd: Math.round(hours * price * 100) / 100, qGB: qBytes.map((b) => Math.round((b / GB) * 10) / 10) };
+  const diskGB = Math.ceil((srcBytes + whole + (job.kind === 'cut' ? full + qBytes.reduce((a, b) => a + b, 0) : Math.max(0, ...qBytes))) / GB * 1.15 + 20);
+  return { hours, cutGB: Math.round((full / GB) * 10) / 10, sendGB: Math.round(((qBytes.reduce((a, b) => a + b, 0) + (job.keep_full ? full : 0)) / GB) * 10) / 10, diskGB, usd: Math.round(hours * price * 100) / 100, qGB: qBytes.map((b) => Math.round((b / GB) * 10) / 10) };
 }
 
 // ---- Hugging Face, with the key only in the Authorization header, only to huggingface.co ----
@@ -81,6 +91,10 @@ export function hf(token, fetchFn = fetch) {
       const r = await fetchFn(`https://huggingface.co/api/models/${repo}/commit/main`, { method: 'POST', headers: h({ 'content-type': 'application/x-ndjson' }), body: lines });
       return { ok: r.status === 200, status: r.status, text: r.status === 200 ? '' : (await r.text().catch(() => '')).slice(0, 200) };
     },
+    async config(repo, rev = 'main') {
+      const r = await fetchFn(`https://huggingface.co/${repo}/resolve/${encodeURIComponent(rev)}/config.json`, { headers: h() });
+      return r.status === 200 ? await r.json().catch(() => null) : null;
+    },
     async readFile(repo, file) {
       const r = await fetchFn(`https://huggingface.co/${repo}/resolve/main/${file}?t=${Date.now()}`, { headers: h() });
       return r.status === 200 ? await r.text() : null;
@@ -94,7 +108,8 @@ export async function check(jobIn, { env = process.env, fetchFn = fetch, now = D
   const ok = (what) => steps.push({ what, ok: true }), bad = (what, why) => { steps.push({ what, ok: false, why }); problems.push(why); };
   if (!job.name) bad('Name', 'Give the files a name.');
   if (!REPO_RE.test(job.source.repo)) bad('The brain', 'Type the brain\'s Hugging Face name, like Qwen/Qwen3-8B.');
-  if (!REPO_RE.test(job.upload.repo)) bad('Where the files go', 'Type where the files go on Hugging Face, like YourName/Qwen3-8B-GGUF.');
+  if (job.kind === 'quants' ? !REPO_RE.test(job.upload.repo) : job.upload.repo && !REPO_RE.test(job.upload.repo)) bad('Where the files go', 'Type where the files go on Hugging Face, like YourName/Qwen3-8B-GGUF.');
+  if (job.kind === 'cut' && !job.upload.repo) notes.push('No Hugging Face repo: the files can only come to this PC, so if nobody picks Download in time they go with the card.');
   if (!job.levels.length) bad('Sizes', 'Pick at least one size.');
   if (!job.cards.length) bad('Card', 'Pick at least one card.');
   if (!(job.cap_usd > 0)) bad('Money cap', 'Type the most you want to spend, in dollars.');
@@ -102,7 +117,7 @@ export async function check(jobIn, { env = process.env, fetchFn = fetch, now = D
   if (!runpodKey) bad('Rental key', 'There\'s no RunPod key. Save it as RUNPOD_API_KEY in Settings, This replicant matrix, Locked secrets.');
   if (!hfKey) bad('Hugging Face key', 'There\'s no Hugging Face key. Save one that can write as HF_TOKEN in Settings, This replicant matrix, Locked secrets.');
   const H = hf(hfKey, fetchFn);
-  let srcBytes = 0, price = 0;
+  let srcBytes = 0, price = 0, experts = 0;
   if (hfKey && REPO_RE.test(job.source.repo)) {
     const m = await H.model(job.source.repo, job.source.revision).catch((e) => ({ status: 0, text: e.message }));
     if (m.status === 200 && m.j) {
@@ -110,11 +125,20 @@ export async function check(jobIn, { env = process.env, fetchFn = fetch, now = D
       srcBytes = files.reduce((s, x) => s + (Number(x.size) || Number(x.lfs?.size) || 0), 0);
       if (!files.length) bad('The brain', `${job.source.repo} has no .safetensors files. This job starts from the original weights, not from GGUF files.`);
       else ok(`The brain: ${job.source.repo}, ${Math.round((srcBytes / GB) * 10) / 10} GB`);
+      if (job.kind === 'cut' && files.length) {
+        const cfg = await H.config(job.source.repo, job.source.revision).catch(() => null);
+        const c = cfg?.text_config || cfg || {};
+        experts = Number(c.num_experts || c.num_local_experts || c.n_routed_experts || 0);
+        if (!cfg) bad('Experts', `Couldn't read ${job.source.repo}'s config.json to count its experts.`);
+        else if (!experts) bad('Experts', `${job.source.repo} isn't a mixture-of-experts brain, so it has no experts to cut.`);
+        else if (job.cut.count_on !== 'file' && !(job.cut.keep >= 1 && job.cut.keep < experts)) bad('Experts to keep', `Keep between 1 and ${experts - 1} of its ${experts} experts in each layer.`);
+        else ok(job.cut.count_on === 'file' ? `Experts: ${experts} in each layer; your keep file says which stay` : `Experts: keeping ${job.cut.keep} of ${experts} in each layer, the ones ${job.cut.count_on === 'lessons' ? 'your lessons' : 'general text'} use most`);
+      }
       if (m.j.gated) notes.push(`${job.source.repo} is gated: your Hugging Face account must have accepted its terms on its page.`);
     } else bad('The brain', m.status === 401 || m.status === 403 ? `Hugging Face won't open ${job.source.repo} with your key. If it's gated, accept its terms on its page first.` : m.status === 404 ? `There's no brain called ${job.source.repo} on Hugging Face (check the spelling and the capitals).` : `Couldn't reach Hugging Face (${m.status || m.text}).`);
   }
   // The upload check: write a small file to the upload repo and read it back, before any money is spent.
-  if (hfKey && REPO_RE.test(job.upload.repo)) {
+  if (hfKey && REPO_RE.test(job.upload.repo || '')) {
     const me = await H.whoami().catch(() => ({ status: 0 }));
     const role = me.j?.auth?.accessToken?.role;
     if (me.status !== 200) bad('Upload check', 'Hugging Face didn\'t accept your key. Make a new one at huggingface.co/settings/tokens and save it as HF_TOKEN.');
@@ -141,26 +165,28 @@ export async function check(jobIn, { env = process.env, fetchFn = fetch, now = D
       if (Number.isFinite(bal) && bal < job.cap_usd + 20) bad('RunPod balance', `Your RunPod balance is $${bal.toFixed(2)}. Keep the cap plus $20 free: top up, or lower the cap.`);
     }
   }
-  const est = srcBytes && price ? estimate(job, srcBytes, price) : null;
+  const est = srcBytes && price ? estimate(job, srcBytes, price, { experts }) : null;
+  if (est && job.kind === 'cut') notes.push(`The cut and its files come to about ${est.sendGB} GB. The guess counts the longest wait for your pick (${job.wait_min} min); picking sooner costs less. How fast a download to this PC goes is unproven in our lab, as we have yet to test; the card keeps running (and costing) while it sends.`);
   if (est) {
     ok(`About ${est.hours} h, about $${est.usd} at that price, ${est.diskGB} GB of disk (a guess from the sizes; unproven in our lab until a run measures it)`);
     if (est.usd > job.cap_usd) bad('Money cap', `The guess is about $${est.usd}, above your $${job.cap_usd} cap. Raise the cap to at least $${Math.ceil(est.usd * 1.3)}, pick fewer sizes or a cheaper card.`);
     else if (est.usd * 1.3 > job.cap_usd) notes.push(`The cap is close to the guess ($${est.usd}). If it runs slow it stops at the cap; files already uploaded stay on Hugging Face.`);
   }
-  return { job, ok: !problems.length, problems, notes, steps, est, price, srcBytes, at: now() };
+  return { job, ok: !problems.length, problems, notes, steps, est, price, srcBytes, experts, at: now() };
 }
 
 // ---- the pod's command: the kit (pod script + safety.sh) and the job, gzipped and base64'd into the environment ----
 export function kitBlob(dir = here) {
-  const files = { 'quants-pod.sh': fs.readFileSync(path.join(dir, 'jobs', 'quants-pod.sh'), 'utf8').replace(/\r\n/g, '\n'), 'kit-common/safety.sh': fs.readFileSync(path.join(dir, 'kit-common', 'safety.sh'), 'utf8').replace(/\r\n/g, '\n') };
+  const read = (...p) => fs.readFileSync(path.join(dir, ...p), 'utf8').replace(/\r\n/g, '\n');
+  const files = { 'quants-pod.sh': read('jobs', 'quants-pod.sh'), 'cut-pod.mjs': read('jobs', 'cut-pod.mjs'), 'lab-gguf.js': read('..', '..', 'src', 'lab-gguf.js'), 'kit-common/safety.sh': read('kit-common', 'safety.sh') };
   return zlib.gzipSync(Buffer.from(JSON.stringify(files))).toString('base64');
 }
 export const POD_CMD = 'mkdir -p /workspace/kit && python3 -c "import os,json,gzip,base64; f=json.loads(gzip.decompress(base64.b64decode(os.environ[\'JOB_KIT\']))); [ (os.makedirs(os.path.dirname(\'/workspace/kit/\'+k), exist_ok=True), open(\'/workspace/kit/\'+k,\'w\').write(v)) for k,v in f.items() ]" && bash /workspace/kit/quants-pod.sh; sleep infinity';
-export function podBody(job, { kit, hfToken, price, est }) {
+export function podBody(job, { kit, hfToken, price, est, secret = '' }) {
   return {
-    name: `bob-lab-quants-${job.name}`.slice(0, 60), imageName: IMAGE, cloudType: 'SECURE', gpuCount: 1, volumeMountPath: '/workspace',
+    name: `bob-lab-${job.kind}-${job.name}`.slice(0, 60), imageName: IMAGE, cloudType: 'SECURE', gpuCount: 1, volumeMountPath: '/workspace',
     volumeInGb: Math.max(60, est?.diskGB || 200), containerDiskInGb: 40, ports: ['8765/http'],
-    env: { JOB_KIT: kit, JOB_JSON: JSON.stringify(job), HF_TOKEN: hfToken, CAP_USD: String(job.cap_usd), PRICE_HR: String(price), CRAWL_MB: String(job.crawl_mb), CRAWL_MIN: String(job.crawl_min), KC: '/workspace/kit/kit-common' },
+    env: { JOB_KIT: kit, JOB_JSON: JSON.stringify(job), HF_TOKEN: hfToken, CAP_USD: String(job.cap_usd), PRICE_HR: String(price), CRAWL_MB: String(job.crawl_mb), CRAWL_MIN: String(job.crawl_min), KC: '/workspace/kit/kit-common', ...(secret ? { PICK_SECRET: secret } : {}) },
     dockerEntrypoint: ['bash', '-c'], dockerStartCmd: [POD_CMD]
   };
 }
@@ -196,8 +222,9 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
     return j;
   };
   say(`renting one card for ${job.name}: ${job.cards.join(' or ')}, cap $${job.cap_usd}`);
+  const secret = crypto.randomBytes(24).toString('hex'); // lets only this PC fetch the files and pick (never logged)
   let pod;
-  try { pod = await createPod(rp, podBody(job, { kit, hfToken: env.HF_TOKEN, price: c.price, est: c.est }), job.cards); }
+  try { pod = await createPod(rp, podBody(job, { kit, hfToken: env.HF_TOKEN, price: c.price, est: c.est, secret }), job.cards); }
   catch (e) { live({ state: 'refused', step: 'No card was free', problems: [String(e.message).slice(0, 300)] }); say(`no card rented: ${String(e.message).slice(0, 300)}`); return { rented: false, problems: [e.message] }; }
   const podId = pod.id, startedAt = now(), price = Number(pod.costPerHr) || c.price;
   live({ state: 'running', podId, startedAt, price, cap: job.cap_usd, step: 'Starting the card', estHours: c.est?.hours || null });
@@ -227,6 +254,37 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
     fs.writeFileSync(path.join(pullDir, 'out.live', 'manifest.txt'), man);
     return Boolean(doneSha) && crypto.createHash('sha256').update(man).digest('hex') === doneSha;
   };
+  // A cut: send the lessons or the keep file once the card answers; then act on the person's pick (<job>.pick).
+  const post = async (p, body) => { try { const r = await fetchFn(url(p), { method: 'POST', headers: { 'x-pick-secret': secret, 'user-agent': 'bob-lab/1.0' }, body }); return r.status === 200; } catch { return false; } };
+  let sentInputs = job.kind !== 'cut' || job.cut.count_on === 'general', picked = '', dl = null;
+  const filesDir = job.download_dir || `${base}-files`;
+  // Download every ready file to this PC, resuming where a broken one stopped, then check its sha256.
+  const download = async (files) => {
+    fs.mkdirSync(filesDir, { recursive: true });
+    const got = [];
+    for (const f of files) {
+      const dest = path.join(filesDir, f.name), part = `${dest}.part`;
+      if (fs.existsSync(dest) && fs.statSync(dest).size === f.bytes) { got.push({ ...f, path: dest }); continue; }
+      for (let tries = 0; ; tries++) {
+        const have = fs.existsSync(part) ? fs.statSync(part).size : 0;
+        if (have >= f.bytes) break;
+        const r = await fetchFn(url(`files/${f.name}`), { headers: { 'x-pick-secret': secret, 'user-agent': 'bob-lab/1.0', ...(have ? { range: `bytes=${have}-` } : {}) } }).catch(() => null);
+        if (r && (r.status === 200 || r.status === 206)) {
+          if (r.status === 200 && have) fs.truncateSync(part, 0);
+          const fd = fs.openSync(part, 'a');
+          try { for await (const chunk of r.body) { fs.writeSync(fd, chunk); dl.bytes += chunk.length; } } catch {} finally { fs.closeSync(fd); }
+          if (fs.statSync(part).size >= f.bytes) break;
+        }
+        if (tries >= 20) throw new Error(`${f.name} wouldn't download (20 tries)`);
+        say(`${f.name}: the download broke at ${Math.round(fs.statSync(part).size / 1e6)} MB; resuming`); await wait(15e3);
+      }
+      const h = crypto.createHash('sha256');
+      await new Promise((ok, no) => fs.createReadStream(part).on('data', (b) => h.update(b)).on('end', ok).on('error', no));
+      if (h.digest('hex') !== f.sha256) { fs.rmSync(part, { force: true }); throw new Error(`${f.name} came down different from the card's copy (checksum); deleted it`); }
+      fs.renameSync(part, dest); got.push({ ...f, path: dest }); say(`${f.name} is on this PC and matches: ${dest}`);
+    }
+    return got;
+  };
   // "Something new" is any change in the pod's out folder (its live checksum moves with every log line), not only the
   // status line: a long step (an importance matrix on a big brain) writes its log without changing its status.
   let lastAnswer = 0, lastChange = 0, lastSeen = null, status = null;
@@ -237,18 +295,34 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
     const seen = `${status?.at || ''}|${(await fetchText('out.live.sha')) || ''}`;
     if (t !== null && seen !== lastSeen) { lastSeen = seen; lastChange = now(); }
     const done = await fetchText('out.done');
+    if (!sentInputs && t !== null) {
+      const f = job.cut.count_on === 'lessons' ? `${base}-lessons.txt` : `${base}-keep.json`;
+      if (fs.existsSync(f) && await post(`put/${path.basename(f).replace(/^.*-(lessons\.txt|keep\.json)$/, '$1')}`, fs.readFileSync(f)) && await post('put/ready', 'ok')) { sentInputs = true; say(job.cut.count_on === 'lessons' ? 'sent your lessons to the card' : 'sent your keep file to the card'); }
+      else if (!fs.existsSync(f)) { sentInputs = true; await post('put/ready', 'ok'); say('no lessons file on this PC: the card counts on general text'); }
+    }
+    if (job.kind === 'cut' && status?.phase === 'waiting' && !picked) {
+      const p = (() => { try { return fs.readFileSync(`${base}.pick`, 'utf8').trim(); } catch { return ''; } })();
+      if (['download', 'upload', 'both'].includes(p) && await post('pick', p)) { picked = p; say(`picked: ${p}`); }
+    }
+    if (job.kind === 'cut' && (picked === 'download' || picked === 'both') && status?.phase === 'sending' && !dl) {
+      dl = { bytes: 0, of: (status.ready || []).reduce((a, f) => a + f.bytes, 0), files: null, error: '' };
+      download(status.ready || []).then(async (files) => { dl.files = files; for (let i = 0; i < 5 && !(await post('pick', 'done')); i++) await wait(10e3); }).catch((e) => { dl.error = e.message; say(`download stopped: ${e.message}`); });
+    }
+    if (dl?.error) { status = { ...status, phase: 'failed', why: `the download to this PC failed: ${dl.error}` }; }
     const d = decide({ startedAt, now: now(), price, cap: job.cap_usd, status, done, lastAnswer, lastChange });
-    live({ state: 'running', step: status?.step || 'Starting the card', phase: status?.phase || 'starting', cost: Math.round(d.cost * 100) / 100, files: status?.files || [], got: Number(status?.got_bytes) || 0, want: Number(status?.want_bytes) || 0, done: Number(status?.done) || 0, of: Number(status?.of) || job.levels.length });
+    live({ ...(job.kind === 'cut' ? { ready: status?.ready || [], canUpload: status?.can_upload === 'yes', waitMin: job.wait_min, waitingS: Number(status?.waiting_s) || 0, picked, dlBytes: dl?.bytes || 0, dlOf: dl?.of || 0, downloaded: dl?.files || [] } : {}), state: 'running', step: status?.step || 'Starting the card', phase: status?.phase || 'starting', cost: Math.round(d.cost * 100) / 100, files: status?.files || [], got: Number(status?.got_bytes) || 0, want: Number(status?.want_bytes) || 0, done: Number(status?.done) || 0, of: Number(status?.of) || job.levels.length });
     if (d.act === 'wait') continue;
     if (d.act === 'finish') {
       // The files must be on Hugging Face at their sizes before the card goes.
       const m = await hf(env.HF_TOKEN, fetchFn).model(job.upload.repo).catch(() => null);
       const there = new Map((m?.j?.siblings || []).map((s) => [s.rfilename, Number(s.size) || Number(s.lfs?.size) || 0]));
+      if (job.kind === 'cut' && (picked === 'download' || picked === 'both') && !dl?.files) { status = { ...status, why: 'the card says done but this PC doesn\'t have its copies yet' }; }
       const missing = (status.files || []).filter((f) => there.get(f.name) !== Number(f.bytes)).map((f) => f.name);
       const pulled = await pull();
       say(pulled ? 'the card\'s log and status are on this PC and match its checksum' : 'the card\'s log didn\'t fully come home (the files on Hugging Face are what count)');
       await kill(missing.length ? `done, but ${missing.join(', ')} isn't on Hugging Face at its size` : 'done');
-      live({ state: missing.length ? 'failed' : 'done', step: missing.length ? `Done, but ${missing.length} file(s) are missing on Hugging Face` : 'Done: every file is on Hugging Face', missing, cost: Math.round(d.cost * 100) / 100, repo: job.upload.repo });
+      const where = job.kind !== 'cut' ? 'every file is on Hugging Face' : [dl?.files ? `the files are on this PC (${filesDir})` : '', (status.files || []).length ? 'on Hugging Face' : ''].filter(Boolean).join(' and ') || 'nothing was kept';
+      live({ state: missing.length ? 'failed' : 'done', step: missing.length ? `Done, but ${missing.length} file(s) are missing on Hugging Face` : `Done: ${where}`, missing, cost: Math.round(d.cost * 100) / 100, repo: job.upload.repo, ...(dl?.files ? { downloaded: dl.files } : {}) });
       return { rented: true, ok: !missing.length, missing };
     }
     // delete: pull what can be pulled quickly (a stopped card has packed), then delete
@@ -274,6 +348,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (arg('kill')) { console.log(JSON.stringify(await killPod(arg('kill')))); return; }
     const jobFile = arg('job'); if (!jobFile) { console.log('node rent-job.mjs --job <job.json> --check | --go,  or --kill <podId>'); process.exit(2); }
     if (a.includes('--check')) { const c = await check(JSON.parse(fs.readFileSync(jobFile, 'utf8'))); fs.writeFileSync(jobFile.replace(/\.json$/, '.check.json'), JSON.stringify(c, null, 1)); for (const s of c.steps) console.log(`${s.ok ? 'ok' : 'NO'}  ${s.ok ? s.what : s.why}`); for (const n of c.notes) console.log(`note: ${n}`); console.log(c.ok ? 'CHECK OK: nothing rented' : 'CHECK REFUSED: nothing rented'); process.exit(c.ok ? 0 : 1); }
+    if (arg('pick')) { if (!['download', 'upload', 'both'].includes(arg('pick'))) { console.log('--pick download | upload | both'); process.exit(2); } fs.writeFileSync(jobFile.replace(/\.json$/, '.pick'), arg('pick')); console.log(`picked ${arg('pick')}: the running --go acts on it within a minute`); return; }
     if (a.includes('--go')) { const r = await go(jobFile); process.exit(r.rented && r.ok ? 0 : 1); }
   })().catch((e) => { console.error(`ERROR ${String(e.message).replace(/(hf_|rpa_)[A-Za-z0-9]+/g, '$1***')}`); process.exit(1); });
 }

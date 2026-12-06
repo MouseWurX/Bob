@@ -18,7 +18,7 @@ export const TOOLS = [
   { id: 'eyes', icon: '👁️', label: 'Add eyes', what: 'Lets a brain see pictures, with a picture reader from its own family.' },
   { id: 'noeyes', icon: '🙈', label: 'Eyes off', what: 'Runs a brain without its picture reader, to save memory. Undo any time.' },
   { id: 'refusals', icon: '🔓', label: 'No refusals', what: 'Takes out the habit of saying no by reflex. Safeguards stay on.' },
-  { id: 'cut', icon: '✂️', label: 'Cut experts', what: 'Keeps the experts your work uses and drops the rest. Opens its own page.' },
+  { id: 'cut', icon: '✂️', label: 'Cut experts', what: 'Keeps the experts your work uses and drops the rest: here, or on a rented card for big brains.' },
   { id: 'test', icon: '🧪', label: 'Test it', what: 'Scores a brain on quizzes, tools, code and sums. Opens Challenges.' },
   { id: 'teach', icon: '🎓', label: 'Teach it', what: 'Teaches a brain lessons on a rented card. Opens the Forge.' }
 ];
@@ -27,10 +27,10 @@ const LEVEL_WORDS = { Q8_0: 'Q8 (nearly the same, half the size)', Q6_K: 'Q6', Q
 const CARD_WORDS = { 'NVIDIA RTX A5000': 'RTX A5000, 24 GB (cheapest)', 'NVIDIA L40S': 'L40S, 48 GB', 'NVIDIA RTX A6000': 'RTX A6000, 48 GB', 'NVIDIA H100 80GB HBM3': 'H100, 80 GB (fastest, dearest)' };
 
 export function createBench({ api, view, reload, openPage }) {
-  let noEyes = new Set(), tool = '', brainId = '', msg = '', rent = null, rcheck = null, checking = false, eyes = null, eyesBusy = false, askUnload = null, timer = 0;
+  let note = '', noEyes = new Set(), tool = '', brainId = '', msg = '', rent = null, rcheck = null, checking = false, eyes = null, eyesBusy = false, askUnload = null, timer = 0;
   const hw = createHomeWays({ api, view });
   const here = { types: ['Q4_K_M'], name: '' };
-  const rj = { where: 'here', name: '', source: '', upload: '', levels: ['Q4_K_M', 'Q8_0'], imatrix: true, keep_full: false, cards: ['NVIDIA L40S'], cap_usd: '' };
+  const rj = { where: 'here', name: '', source: '', upload: '', levels: ['Q4_K_M', 'Q8_0'], imatrix: true, keep_full: false, cards: ['NVIDIA L40S'], cap_usd: '', keep: '', count_on: 'general', lessonSet: '', wait_min: 60 };
   const v = () => view() || {};
   const brains = () => v().brains || [];
   const brain = () => brains().find((b) => b.id === brainId) || null;
@@ -44,12 +44,11 @@ export function createBench({ api, view, reload, openPage }) {
   // Why a tool can't be used on the brain in the middle, or ''.
   function whyNot(id, b) {
     const f = b?.facts;
-    if (['smaller', 'mix', 'stitch', 'stack', 'refusals', 'test', 'teach'].includes(id)) return '';
+    if (['smaller', 'cut', 'mix', 'stitch', 'stack', 'refusals', 'test', 'teach'].includes(id)) return '';
     if (!b) return 'Pick a brain first.';
     if (!f) return 'Bob couldn\'t read this brain\'s file.';
     if (id === 'noeyes') return f.sight ? '' : `${b.name} has no eyes to switch off.`;
     if (id === 'eyes') return f.sight ? `${b.name} can already see.` : '';
-    if (id === 'cut') return f.experts ? '' : `${b.name} has no experts to cut.`;
     return '';
   }
 
@@ -77,13 +76,19 @@ export function createBench({ api, view, reload, openPage }) {
 
   // ---- the right side: the picked tool's settings ----
   const check = (c) => !c ? '' : `<div class="lab-check" role="status">${c.problems?.length ? `<p><strong>Before it can start:</strong></p><ul>${c.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : '<p><strong>Ready.</strong></p>'}${(c.steps || []).filter((s) => s.ok).map((s) => `<p class="muted">✓ ${esc(s.what)}</p>`).join('')}${c.est ? `<p><strong>Estimate:</strong> about ${c.est.hours < 1 ? `${Math.max(1, Math.round(c.est.hours * 60))} minutes` : `${Math.round(c.est.hours * 10) / 10} hours`}, about $${c.est.usd}${c.price ? ` ($${Number(c.price).toFixed(2)} an hour)` : ''}.</p>` : ''}${(c.notes || []).map((n) => `<p class="muted">${esc(n)}</p>`).join('')}</div>`;
-  function smallerHtml() {
-    const b = brain(), f = b?.facts;
+  function smallerHtml(kind = 'quants') {
+    const b = brain(), f = b?.facts, cut = kind === 'cut', title = cut ? 'Cut experts' : 'Make it smaller';
     const where = `<div class="lab-mode" role="radiogroup" aria-label="Where"><button type="button" class="lab-chip${rj.where === 'here' ? ' on' : ''}" role="radio" aria-checked="${rj.where === 'here'}" data-benchwhere="here">On this PC</button><button type="button" class="lab-chip${rj.where === 'rented' ? ' on' : ''}" role="radio" aria-checked="${rj.where === 'rented'}" data-benchwhere="rented">On a rented card</button></div>`;
     const levels = (list, key) => `<fieldset><legend>Sizes to make</legend>${list.map((l) => `<label class="lab-opt"><input type="checkbox" data-bench="${key}" value="${l}" ${(key === 'here-type' ? here.types : rj.levels).includes(l) ? 'checked' : ''}> <span>${esc(LEVEL_WORDS[l] || l)}</span></label>`).join('')}</fieldset>`;
+    if (rj.where === 'here' && cut) {
+      const why = !b ? 'Pick the brain in the middle first.' : !f?.experts ? `${b.name} has no experts to cut (it isn't a mixture-of-experts brain).` : '';
+      return `<h3 id="bench-opt-h">${title}</h3>${where}
+        <p class="muted">On this PC the cut runs in Make a brain, which counts which experts your lessons use, cuts the rest, and tests the result. Free; the brain must fit this PC.</p>
+        ${why ? `<p>${esc(why)}</p>` : '<div class="row"><button type="button" class="get" data-benchcuthere>Open the cut for this brain</button></div>'}`;
+    }
     if (rj.where === 'here') {
       const why = !b ? 'Pick the brain in the middle first.' : !f?.fullSize ? `${b.name} is already a running file (${f?.fileType || '?'}). Small files are made from the full-size copy: pick that one, or use a rented card, which starts from Hugging Face.` : '';
-      return `<h3 id="bench-opt-h">Make it smaller</h3>${where}
+      return `<h3 id="bench-opt-h">${title}</h3>${where}
         <p class="muted">Makes the small files from the full-size brain in the middle, on this PC, then tests them. Free; it takes a while for big brains.</p>
         ${why ? `<p>${esc(why)}</p>` : `${levels(['Q8_0', 'Q6_K', 'Q5_K_M', 'Q4_K_M', 'Q3_K_M'], 'here-type')}
         <label>Name <input data-bench="here-name" value="${esc(here.name)}" maxlength="60" placeholder="${esc(b.name)} small"></label>
@@ -92,15 +97,23 @@ export function createBench({ api, view, reload, openPage }) {
     }
     const r = rent || {};
     const keys = [!r.hasRunpod && 'a RunPod key (RUNPOD_API_KEY)', !r.hasHf && 'a Hugging Face key that can write (HF_TOKEN)'].filter(Boolean);
-    return `<h3 id="bench-opt-h">Make it smaller</h3>${where}
-      <p class="muted">Rents one card, downloads the brain from Hugging Face, makes the sizes you tick, puts each one on Hugging Face and checks it's there, then deletes the card. Nothing is rented until every check passes, and it stops itself at your money cap.</p>
+    const sets = r.sets || [];
+    return `<h3 id="bench-opt-h">${title}</h3>${where}
+      <p class="muted">${cut ? 'Rents one card, downloads the brain from Hugging Face, counts which experts get used, keeps the busiest, and makes the sizes you tick. Then it waits for you: download the files to this PC, put them on Hugging Face, or both. The card is deleted after.' : 'Rents one card, downloads the brain from Hugging Face, makes the sizes you tick, puts each one on Hugging Face and checks it\'s there, then deletes the card.'} Nothing is rented until every check passes, and it stops itself at your money cap.</p>
       ${keys.length ? `<p class="error">First save ${esc(keys.join(' and '))} in Settings, This replicant matrix, Locked secrets.</p>` : ''}
-      <label>The brain, from Hugging Face <input data-bench="rj-source" value="${esc(rj.source)}" maxlength="200" placeholder="Qwen/Qwen3-8B"></label>
-      <label>Where the files go <input data-bench="rj-upload" value="${esc(rj.upload)}" maxlength="200" placeholder="YourName/Qwen3-8B-GGUF"></label>
+      <label>The brain, from Hugging Face <input data-bench="rj-source" value="${esc(rj.source)}" maxlength="200" placeholder="${cut ? 'Qwen/Qwen3-30B-A3B' : 'Qwen/Qwen3-8B'}"></label>
+      ${cut ? `<label class="forge-num">Experts to keep in each layer <input data-bench="rj-keep" type="number" min="1" max="511" step="1" value="${esc(String(rj.keep))}" placeholder="64"></label>
+      <fieldset><legend>Count which experts get used on</legend>
+        <label class="lab-opt"><input type="radio" name="bench-counton" value="general" ${rj.count_on === 'general' ? 'checked' : ''}> <span>General text (a mix of chat, code and facts)</span></label>
+        <label class="lab-opt"><input type="radio" name="bench-counton" value="lessons" ${rj.count_on === 'lessons' ? 'checked' : ''} ${sets.length ? '' : 'disabled'}> <span>One of my lesson sets${sets.length ? '' : ' (you have none yet)'}</span></label>
+        ${rj.count_on === 'lessons' ? `<select data-bench="rj-set" aria-label="Lesson set"><option value="">(pick a set)</option>${sets.map((x) => `<option value="${esc(x.id)}" ${x.id === rj.lessonSet ? 'selected' : ''}>${esc(x.name)} (${x.count} lessons)</option>`).join('')}</select>` : ''}
+      </fieldset>` : ''}
+      <label>${cut ? 'Hugging Face repo, if you may upload (leave empty to only download)' : 'Where the files go'} <input data-bench="rj-upload" value="${esc(rj.upload)}" maxlength="200" placeholder="YourName/${cut ? 'Qwen3-30B-cut' : 'Qwen3-8B'}-GGUF"></label>
       <label>File names start with <input data-bench="rj-name" value="${esc(rj.name)}" maxlength="60" placeholder="Qwen3-8B"></label>
       ${levels(['Q8_0', 'Q6_K', 'Q5_K_M', 'Q4_K_M', 'IQ4_XS', 'Q3_K_M', 'Q2_K'], 'rj-level')}
       <label class="lab-opt"><input type="checkbox" data-bench="rj-imatrix" ${rj.imatrix ? 'checked' : ''}> <span>Measure which weights matter first (an importance matrix). Better small files; adds a little time.</span></label>
-      <label class="lab-opt"><input type="checkbox" data-bench="rj-full" ${rj.keep_full ? 'checked' : ''}> <span>Upload the full-size file too</span></label>
+      <label class="lab-opt"><input type="checkbox" data-bench="rj-full" ${rj.keep_full ? 'checked' : ''}> <span>${cut ? 'Keep the full-size cut file too' : 'Upload the full-size file too'}</span></label>
+      ${cut ? `<label class="forge-num">Wait this many minutes for my pick <input data-bench="rj-wait" type="number" min="10" max="240" step="5" value="${esc(String(rj.wait_min))}"></label><p class="muted">The card waits (and costs) until you pick. If nobody picks in time it uploads when there's a repo, otherwise it stops and the files go with the card.</p>` : ''}
       <fieldset><legend>Card</legend>${Object.entries(CARD_WORDS).map(([id, w]) => `<label class="lab-opt"><input type="radio" name="bench-card" value="${esc(id)}" ${rj.cards[0] === id ? 'checked' : ''}> <span>${esc(w)}</span></label>`).join('')}</fieldset>
       <label class="forge-num">Most I'll spend, in dollars <input data-bench="rj-cap" type="number" min="1" max="500" step="1" value="${esc(String(rj.cap_usd))}" placeholder="10"></label>
       <div class="row"><button type="button" class="link" data-benchrent="check" ${checking ? 'disabled' : ''}>${checking ? 'Checking...' : 'Check everything'}</button></div>
@@ -132,6 +145,7 @@ export function createBench({ api, view, reload, openPage }) {
     const t = TOOLS.find((x) => x.id === tool);
     if (HOME[tool]) return hw.html({ formOnly: true });
     if (tool === 'smaller') return smallerHtml();
+    if (tool === 'cut') return smallerHtml('cut');
     if (tool === 'eyes') return eyesHtml();
     if (tool === 'noeyes') return noEyesHtml();
     return `<h3 id="bench-opt-h">${esc(t.label)}</h3><p>${esc(t.what)}</p>`;
@@ -143,9 +157,13 @@ export function createBench({ api, view, reload, openPage }) {
     const here = r ? `<div class="bench-job"><strong>${esc(r.name)}</strong> <span class="muted">${esc(r.stepLabel || 'working')}</span>${r.progress ? `<progress max="100" value="${r.progress}" aria-label="${esc(r.name)}">${r.progress}%</progress>` : ''}<button type="button" class="link" data-benchstop="here">Stop</button></div>` : '';
     const L = x?.live || {};
     const card = x ? `<div class="bench-job"><strong>Rented: ${esc(x.job?.name || x.id)}</strong> <span class="muted">${esc(L.step || '')}${L.cost != null ? ` · $${L.cost} of $${esc(String(x.job?.cap_usd || ''))}` : ''}${L.want ? ` · downloaded ${Math.round((L.got / Math.max(1, L.want)) * 100)}%` : ''}${L.of ? ` · ${L.done || 0} of ${L.of} files up` : ''}</span>
+        ${L.phase === 'waiting' ? `<span><strong>Ready.</strong> ${(L.ready || []).length} file(s), ${Math.round((L.ready || []).reduce((a, f) => a + f.bytes, 0) / 1e8) / 10} GB.</span><button type="button" class="get" data-benchpick="download">Download to this PC</button>${L.canUpload ? '<button type="button" class="link" data-benchpick="upload">Upload to Hugging Face</button><button type="button" class="link" data-benchpick="both">Both</button>' : ''}${L.picked ? `<span class="muted">Picked: ${esc(L.picked)}</span>` : ''}` : ''}
+        ${L.dlOf ? `<progress max="${L.dlOf}" value="${L.dlBytes || 0}" aria-label="Download to this PC">${Math.round((100 * (L.dlBytes || 0)) / L.dlOf)}%</progress>` : ''}
         ${x.lost ? '<span class="error">The watcher stopped (Bob closed?). Press Stop and delete to make sure the card is gone.</span>' : ''}
         <button type="button" class="link" data-benchstop="${esc(x.id)}">Stop and delete the card</button></div>` : '';
-    return `<footer class="bench-bar" role="status" aria-live="polite">${here || card ? here + card : '<span class="muted">Nothing running.</span>'}${msg ? ` <span class="error" role="alert">${esc(msg)}</span>` : ''}</footer>`;
+    const done = (rent?.jobs || []).find((j) => !j.running && (j.live?.downloaded || []).length);
+    const use = done ? `<div class="bench-job"><strong>On this PC:</strong> ${done.live.downloaded.map((f) => `${esc(f.name)} <button type="button" class="link" data-benchuse="${esc(done.id)}" data-file="${esc(f.name)}">Use in Bob</button>`).join(' ')}</div>` : '';
+    return `<footer class="bench-bar" role="status" aria-live="polite">${use}${here || card ? here + card : '<span class="muted">Nothing running.</span>'}${msg ? ` <span class="error" role="alert">${esc(msg)}</span>` : ''}${note ? ` <span class="muted">${esc(note)}</span>` : ''}</footer>`;
   }
 
   function html() {
@@ -153,16 +171,18 @@ export function createBench({ api, view, reload, openPage }) {
       ${toolbox()}${canvas()}<section class="bench-opts" aria-labelledby="bench-opt-h">${options()}</section>${bar()}</div>`;
   }
 
-  const jobOut = () => ({ name: rj.name || rj.source.split('/').pop() || '', source: { repo: rj.source.trim() }, upload: { repo: rj.upload.trim() }, levels: rj.levels, imatrix: rj.imatrix, keep_full: rj.keep_full, cards: rj.cards, cap_usd: Number(rj.cap_usd) });
+  const jobOut = () => ({ ...(tool === 'cut' ? { kind: 'cut', cut: { keep: Number(rj.keep), count_on: rj.count_on }, wait_min: Number(rj.wait_min) } : {}), name: rj.name || `${rj.source.split('/').pop() || ''}${tool === 'cut' && rj.keep ? `-${rj.keep}e` : ''}`, source: { repo: rj.source.trim() }, upload: { repo: rj.upload.trim() }, levels: rj.levels, imatrix: rj.imatrix, keep_full: rj.keep_full, cards: rj.cards, cap_usd: Number(rj.cap_usd) });
 
   async function change(el, draw) {
     const k = el.dataset.bench;
-    if (!k && el.name !== 'bench-card') { const h = await hw.change(el, draw); return h ? 'draw' : false; }
+    if (!k && el.name !== 'bench-card' && el.name !== 'bench-counton') { const h = await hw.change(el, draw); return h ? 'draw' : false; }
     msg = '';
     if (k === 'brain') { brainId = el.value; eyes = null; return 'draw'; }
     if (k === 'here-type') { here.types = el.checked ? [...new Set([...here.types, el.value])] : here.types.filter((x) => x !== el.value); return 'draw'; }
     if (k === 'here-name') { here.name = el.value; return false; }
     if (el.name === 'bench-card') { rj.cards = [el.value]; rcheck = null; return 'draw'; }
+    if (el.name === 'bench-counton') { rj.count_on = el.value; rcheck = null; return 'draw'; }
+    if (k === 'rj-set') { rj.lessonSet = el.value; return 'draw'; }
     if (k === 'rj-level') { rj.levels = el.checked ? [...new Set([...rj.levels, el.value])] : rj.levels.filter((x) => x !== el.value); rcheck = null; return 'draw'; }
     if (k === 'rj-imatrix') { rj.imatrix = el.checked; rcheck = null; return 'draw'; }
     if (k === 'rj-full') { rj.keep_full = el.checked; rcheck = null; return 'draw'; }
@@ -172,7 +192,7 @@ export function createBench({ api, view, reload, openPage }) {
   }
   function input(el, draw) {
     const k = el.dataset.bench;
-    const map = { 'rj-source': 'source', 'rj-upload': 'upload', 'rj-name': 'name', 'rj-cap': 'cap_usd' };
+    const map = { 'rj-source': 'source', 'rj-upload': 'upload', 'rj-name': 'name', 'rj-cap': 'cap_usd', 'rj-keep': 'keep', 'rj-wait': 'wait_min' };
     if (map[k]) { rj[map[k]] = el.value; rcheck = null; if (k === 'rj-source' && !rj.name) rj.name = ''; return true; }
     if (k === 'here-name') { here.name = el.value; return true; }
     return hw.input(el, draw);
@@ -182,12 +202,11 @@ export function createBench({ api, view, reload, openPage }) {
     if (d.benchtool) {
       if (b.getAttribute('aria-disabled') === 'true') { msg = b.title; return 'draw'; }
       const t = d.benchtool; msg = '';
-      if (t === 'cut') { openPage('make', 'cut', brainId); return 'done'; }
       if (t === 'test') { openPage('test', 'challenges', brainId); return 'done'; }
       if (t === 'teach') { openPage('forge'); return 'done'; }
       tool = tool === t ? '' : t;
       if (HOME[tool]) await hw.open(HOME[tool]); else await hw.open('');
-      if (tool === 'smaller') await loadRent();
+      if (tool === 'smaller' || tool === 'cut') await loadRent();
       if (tool === 'noeyes') { try { noEyes = new Set(((await api('/api/lab/senses')).brains || []).filter((x) => x.noEyes).map((x) => x.id)); } catch {} }
       return 'draw';
     }
@@ -195,7 +214,10 @@ export function createBench({ api, view, reload, openPage }) {
     if (d.benchrent === 'check') {
       checking = true; draw(); try { rcheck = await api('/api/lab/rent/check', { job: jobOut() }); } catch (e) { rcheck = { problems: [e.message] }; } checking = false; return 'draw';
     }
-    if (d.benchrent === 'go') { try { await api('/api/lab/rent/start', { job: jobOut() }); rcheck = null; await loadRent(); watch(draw); } catch (e) { msg = e.message; } return 'draw'; }
+    if ('benchcuthere' in d) { openPage('make', 'cut', brainId); return 'done'; }
+    if (d.benchpick) { try { await api('/api/lab/rent/pick', { id: rented()?.id, pick: d.benchpick }); await loadRent(); } catch (e) { msg = e.message; } return 'draw'; }
+    if (d.benchuse) { try { const r = await api('/api/lab/rent/use', { id: d.benchuse, file: d.file }); msg = ''; await reload(); await loadRent(); note = `${d.file} is in Bob now, with the brains made in the Lab.`; void r; } catch (e) { msg = e.message; } return 'draw'; }
+    if (d.benchrent === 'go') { try { await api('/api/lab/rent/start', { job: jobOut(), lessonSet: rj.lessonSet }); rcheck = null; await loadRent(); watch(draw); } catch (e) { msg = e.message; } return 'draw'; }
     if (d.benchforget) { try { await api('/api/lab/rent/forget', { id: d.benchforget }); await loadRent(); } catch (e) { msg = e.message; } return 'draw'; }
     if (d.benchstop) {
       try { if (d.benchstop === 'here') await api('/api/lab/stop', {}); else { const r = await api('/api/lab/rent/stop', { id: d.benchstop }); msg = r.why; await loadRent(); } } catch (e) { msg = e.message; }

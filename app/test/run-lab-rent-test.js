@@ -15,12 +15,13 @@ let pass = 0, fail = 0;
 const ok = (name, cond, more = '') => { if (cond) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name}${more ? ` ${more}` : ''}`); } };
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-rent-'));
+const readJsonF = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 // ---- a fake world: Hugging Face, RunPod and the card's out folder ----
-function world({ role = 'write', srcGB = 16, balance = 100, gated = false, podFiles = () => ({}), cardPrice = 0.86, uploadEcho = true } = {}) {
-  const w = { hfFiles: new Map(), created: [], deleted: [], rented: [], calls: [] };
-  const res = (status, body, type = 'json') => ({ status, ok: status >= 200 && status < 300, json: async () => body, text: async () => (type === 'json' ? JSON.stringify(body) : String(body)), arrayBuffer: async () => (Buffer.isBuffer(body) ? body : Buffer.from(String(body))) });
+function world({ role = 'write', srcGB = 16, balance = 100, gated = false, podFiles = () => ({}), cardPrice = 0.86, uploadEcho = true, config = null } = {}) {
+  const w = { hfFiles: new Map(), created: [], deleted: [], rented: [], calls: [], posts: [] };
+  const res = (status, body, type = 'json') => ({ status, ok: status >= 200 && status < 300, json: async () => body, body: (async function* () { yield Buffer.isBuffer(body) ? body : Buffer.from(String(body)); })(), text: async () => (type === 'json' ? JSON.stringify(body) : String(body)), arrayBuffer: async () => (Buffer.isBuffer(body) ? body : Buffer.from(String(body))) });
   w.fetch = async (url, o = {}) => {
     const u = new URL(url); w.calls.push(`${o.method || 'GET'} ${u.host}${u.pathname}`);
     if (u.host === 'huggingface.co') {
@@ -28,12 +29,20 @@ function world({ role = 'write', srcGB = 16, balance = 100, gated = false, podFi
       if (u.pathname.startsWith('/api/models/Qwen/')) return u.pathname.includes('Nope') ? res(404, 'no') : res(200, { gated, siblings: [{ rfilename: 'model-00001.safetensors', size: srcGB * 0.5e9 }, { rfilename: 'model-00002.safetensors', size: srcGB * 0.5e9 }, { rfilename: 'config.json', size: 1000 }] });
       if (u.pathname === '/api/repos/create') { w.created.push(JSON.parse(o.body)); return res(200, {}); }
       if (/\/commit\/main$/.test(u.pathname)) { const lines = o.body.split('\n').map((l) => JSON.parse(l)); const f = lines.find((l) => l.key === 'file').value; w.hfFiles.set(f.path, Buffer.from(f.content, 'base64').toString()); return res(200, {}); }
+      if (/^\/Qwen\/.*\/config\.json$/.test(u.pathname)) return config ? res(200, config) : res(404, 'no');
       if (/\/resolve\/main\//.test(u.pathname)) { const f = u.pathname.split('/resolve/main/')[1]; return w.hfFiles.has(f) && uploadEcho ? res(200, w.hfFiles.get(f), 'text') : res(404, 'no'); }
       if (u.pathname.startsWith('/api/models/MouseWurX/')) return res(200, { siblings: [...(w.uploaded || [])].map(([rfilename, size]) => ({ rfilename, size })) });
     }
     if (u.host === 'api.runpod.io' && u.pathname === '/graphql') return res(200, { data: { gpuTypes: [{ id: 'NVIDIA L40S', securePrice: cardPrice }, { id: 'NVIDIA RTX A5000', securePrice: 0.27 }], myself: { clientBalance: balance } } });
     if (u.host === 'api.runpod.io' && u.pathname === '/v2/pods' && o.method === 'POST') { const b = JSON.parse(o.body); w.rented.push(b); return res(200, { id: 'pod123abc', cost: { perHour: cardPrice }, gpu: { id: b.gpu.id } }); }
     if (u.host === 'api.runpod.io' && u.pathname.startsWith('/v2/pods/') && o.method === 'DELETE') { w.deleted.push(u.pathname.split('/').pop()); return res(200, {}); }
+    if (u.host === 'pod123abc-8765.proxy.runpod.net' && o.method === 'POST') { w.posts.push({ path: u.pathname, secret: o.headers?.['x-pick-secret'] || '', body: String(o.body) }); return res(200, 'ok', 'text'); }
+    if (u.host === 'pod123abc-8765.proxy.runpod.net' && u.pathname.startsWith('/files/')) {
+      const b = (w.ready || {})[u.pathname.slice(7)]; if (!b || !o.headers?.['x-pick-secret']) return res(404, 'no');
+      const from = Number((o.headers.range || '').replace(/^bytes=(\d+)-$/, '$1')) || 0;
+      // the first try of every file breaks halfway, so the resume is tested
+      w.tries = (w.tries || 0) + 1; const part = from ? b.subarray(from) : b.subarray(0, Math.floor(b.length / 2));
+      return res(from ? 206 : 200, part, 'buf'); }
     if (u.host === 'pod123abc-8765.proxy.runpod.net') { const files = podFiles(w); const f = u.pathname.slice(1); return f in files ? res(200, files[f], Buffer.isBuffer(files[f]) ? 'buf' : 'text') : res(404, 'no'); }
     return res(404, `nothing at ${url}`);
   };
@@ -74,8 +83,10 @@ const job = { name: 'Qwen3-8B', source: { repo: 'Qwen/Qwen3-8B' }, upload: { rep
   const b = podBody(cleanJob(job), { kit, hfToken: 'hf_x', price: 0.86, est: { diskGB: 90 } });
   ok('the pod gets the cap, the price, the kit, a disk from the guess and one port, and never the RunPod key', b.env.CAP_USD === '15' && b.env.PRICE_HR === '0.86' && b.env.JOB_KIT === kit && b.volumeInGb === 90 && b.ports.join() === '8765/http' && !JSON.stringify(b).includes('rpa_'));
   ok('the pod waits after its job, so a finished card is never restarted into a second run', POD_CMD.endsWith('sleep infinity'));
-  const py = spawnSync('python3', [path.join(app, 'model-lab', 'forge', 'kit-common', 'safety_check.py'), path.join(app, 'model-lab', 'forge', 'jobs', 'quants-pod.sh')], { encoding: 'utf8' });
-  ok('the pod script passes kit-common\'s safety check (or python is not here)', py.error ? true : /SAFETY OK/.test(py.stdout), py.stdout + py.stderr);
+  // Python may be missing (on Windows "python3" can be a shop link that prints nothing useful): then this check is skipped.
+  const py = ['python3', 'python'].map((exe) => spawnSync(exe, [path.join(app, 'model-lab', 'forge', 'kit-common', 'safety_check.py'), path.join(app, 'model-lab', 'forge', 'jobs', 'quants-pod.sh')], { encoding: 'utf8' })).find((x) => /SAFETY (OK|REFUSED)/.test(`${x.stdout}${x.stderr}`));
+  ok('the pod script passes kit-common\'s safety check (or python is not here)', !py || /SAFETY OK/.test(py.stdout), py ? py.stdout + py.stderr : '');
+  ok('the kit carries Bob\'s own cutter for a cut', /writeGguf/.test(files['cut-pod.mjs']) && /export async function writeGguf/.test(files['lab-gguf.js']));
   const sh = fs.readFileSync(path.join(app, 'model-lab', 'forge', 'jobs', 'quants-pod.sh'), 'utf8');
   ok('the pod script proves the upload first, watches for a crawl, and never deletes its own pod', sh.indexOf('upload check') < sh.indexOf('Downloading the brain') && /the download crawled/.test(sh) && !/DELETE|podTerminate|runpodctl remove/.test(sh)); }
 
@@ -119,6 +130,63 @@ const runWith = async (w, j = job) => {
 { const w = world({ role: 'read' });
   const { r, live } = await runWith(w);
   ok('a run whose checks fail rents nothing', r.rented === false && !w.rented.length && live.state === 'refused'); }
+
+// ---- a cut: experts checked on Hugging Face, lessons sent, the person's pick, the download resumed and checked ----
+const cutJob = { ...job, kind: 'cut', name: 'Qwen3-30B-cut', source: { repo: 'Qwen/Qwen3-30B-A3B' }, upload: { repo: '' }, levels: ['Q4_K_M'], cut: { keep: 64, count_on: 'lessons' }, wait_min: 30, cap_usd: 40 };
+{ const j = cleanJob(cutJob);
+  ok('a cut job keeps its experts, what to count on and the wait', j.kind === 'cut' && j.cut.keep === 64 && j.cut.count_on === 'lessons' && j.wait_min === 30 && cleanJob({ kind: 'cut', wait_min: 9999 }).wait_min === 240 && cleanJob({ kind: 'cut', cut: { count_on: 'x' } }).cut.count_on === 'general');
+  ok('a cut\'s guess is smaller than the whole brain and counts the wait', estimate(j, 60e9, 0.86, { experts: 128 }).cutGB < 60 && estimate(j, 60e9, 0.86, { experts: 128 }).hours > estimate({ ...j, wait_min: 10 }, 60e9, 0.86, { experts: 128 }).hours); }
+{ const w = world({ config: { num_experts: 128 } }); const c = await check(cutJob, { env, fetchFn: w.fetch });
+  ok('a cut with no upload repo passes, says the files can only come to this PC, and makes no repo', c.ok && c.notes.some((n) => /only come to this PC/.test(n)) && !w.created.length && c.steps.some((s) => /keeping 64 of 128/.test(s.what)), JSON.stringify(c.problems)); }
+{ const w = world({ config: { num_experts: 128 } }); const c = await check({ ...cutJob, cut: { keep: 128 } }, { env, fetchFn: w.fetch });
+  ok('keeping every expert is refused with the range', !c.ok && c.problems.some((p) => /between 1 and 127/.test(p))); }
+{ const w = world({ config: { hidden_size: 4096 } }); const c = await check(cutJob, { env, fetchFn: w.fetch });
+  ok('a brain without experts is refused for a cut', !c.ok && c.problems.some((p) => /isn't a mixture-of-experts/.test(p))); }
+{ const files = { 'Qwen3-30B-cut-Q4_K_M.gguf': crypto.randomBytes(5000) };
+  const ready = Object.entries(files).map(([name, b]) => ({ name, bytes: b.length, sha256: sha(b) }));
+  const delta = Buffer.from('packed'); const man = `000001.tgz ${sha(delta)} ${delta.length} t files=1\n`;
+  let file = '';
+  const w = world({ config: { num_experts: 128 }, podFiles: (w) => {
+    w.ready = files; const done = w.posts.some((p) => p.path === '/pick' && p.body === 'done');
+    const picked = w.posts.some((p) => p.path === '/pick' && p.body === 'download');
+    if (done) return { 'out/status.json': JSON.stringify({ phase: 'done', at: 99, ready }), 'out.live/manifest.txt': man, 'out.live/000001.tgz': delta, 'out.done': sha(man), 'out.live.sha': sha(man) };
+    if (picked) return { 'out/status.json': JSON.stringify({ phase: 'sending', at: Date.now(), ready }) };
+    return { 'out/status.json': JSON.stringify({ phase: 'waiting', step: 'Ready', at: Date.now(), ready, can_upload: 'no' }) }; } });
+  file = path.join(tmp, 'cutjob.json'); fs.writeFileSync(file, JSON.stringify(cutJob));
+  fs.writeFileSync(path.join(tmp, 'cutjob-lessons.txt'), 'lesson text');
+  fs.writeFileSync(path.join(tmp, 'cutjob.pick'), 'download');
+  let t = 1e12; const r = await go(file, { env, fetchFn: w.fetch, now: () => t, wait: async (ms) => { t += ms; await new Promise((y) => setTimeout(y, 5)); }, kit: 'KIT' }); // lets the file checks run between ticks
+  const live = JSON.parse(fs.readFileSync(path.join(tmp, 'cutjob.live.json'), 'utf8')), log = fs.readFileSync(path.join(tmp, 'cutjob.log'), 'utf8');
+  const got = path.join(tmp, 'cutjob-files', 'Qwen3-30B-cut-Q4_K_M.gguf');
+  const secret = w.rented[0]?.env?.PICK_SECRET || '';
+  ok('the card gets a secret, and every post to it carries it', secret.length === 48 && w.posts.length && w.posts.every((p) => p.secret === secret));
+  ok('the lessons go to the card, then "ready"', w.posts[0]?.path === '/put/lessons.txt' && w.posts[0].body === 'lesson text' && w.posts[1]?.path === '/put/ready');
+  ok('the person\'s pick goes to the card', w.posts.some((p) => p.path === '/pick' && p.body === 'download'));
+  ok('the download breaks, resumes where it stopped, and matches the card\'s checksum', fs.existsSync(got) && sha(fs.readFileSync(got)) === ready[0].sha256 && /resuming/.test(log) && /matches/.test(log), log);
+  ok('"done" goes to the card only after the copy matches, then the card is deleted', w.posts.at(-1)?.body === 'done' && w.deleted.length === 1 && r.ok && live.state === 'done' && /on this PC/.test(live.step) && live.downloaded?.[0]?.path === got, JSON.stringify(live));
+  ok('the secret never reaches the log or the live file', !log.includes(secret) && !JSON.stringify(live).includes(secret)); }
+
+// ---- the Lab's routes for a cut: lessons written for the card, the pick, a downloaded file into Bob ----
+{ const { rentRoute, rentDir } = await import('../src/lab-rent.js');
+  const cfg = { dataDir: path.join(tmp, 'data'), bobModelsDir: path.join(tmp, 'models'), agentDir: tmp, labForgeStart: true, settingsFile: path.join(tmp, 'settings.json') };
+  const setDir = path.join(cfg.dataDir, 'lab', 'lessons', 'mine'); fs.mkdirSync(setDir, { recursive: true });
+  fs.writeFileSync(path.join(setDir, 'lessons.jsonl'), Array.from({ length: 60 }, (_, i) => JSON.stringify({ skill: 'code', messages: [{ role: 'user', content: `question ${i} ${'x'.repeat(400)}` }] })).join('\n'));
+  const lab = { cfg, now: () => Date.UTC(2026, 11, 6, 9) };
+  const call = async (p, b, method = 'POST') => { let out; const spawned = []; await rentRoute({ req: { method }, res: {}, p, isLocal: true, lab, body: async () => b, send: (_, s, j) => { out = j; }, keys: env, spawnFn: (...a) => { spawned.push(a); return { pid: 999999, unref() {} }; } }); return { out, spawned }; };
+  const st = await call('/api/lab/rent/start', { job: { ...cutJob, name: 'Cut' }, lessonSet: 'mine' });
+  const id = st.out.started, dir = rentDir(cfg);
+  ok('starting a cut writes the job with a download folder in the Lab\'s brains, and the lessons for the card', /^cut-\d{14}$/.test(id || '') && readJsonF(path.join(dir, `${id}.json`)).download_dir === path.join(cfg.bobModelsDir, 'lab', 'rented', id) && fs.readFileSync(path.join(dir, `${id}-lessons.txt`), 'utf8').includes('question 59') && st.spawned.length === 1, JSON.stringify(st.out));
+  const { out: tooSmall } = await call('/api/lab/rent/start', { job: { ...cutJob, name: 'Cut2' }, lessonSet: 'nope' });
+  ok('a cut on a lesson set that isn\'t there is refused in words', /Pick the lesson set/.test(tooSmall.error || ''));
+  fs.writeFileSync(path.join(dir, `${id}.live.json`), JSON.stringify({ state: 'running', pid: process.pid, phase: 'waiting', canUpload: false }));
+  const p1 = await call('/api/lab/rent/pick', { id, pick: 'upload' });
+  const p2 = await call('/api/lab/rent/pick', { id, pick: 'download' });
+  ok('Upload is refused with no repo; Download writes the pick for the watcher', /only download/.test(p1.out.error || '') && p2.out.picked === 'download' && fs.readFileSync(path.join(dir, `${id}.pick`), 'utf8') === 'download');
+  const gg = path.join(tmp, 'Cut-Q4_K_M.gguf'); fs.writeFileSync(gg, 'GGUF');
+  fs.writeFileSync(path.join(dir, `${id}.live.json`), JSON.stringify({ state: 'done', downloaded: [{ name: 'Cut-Q4_K_M.gguf', path: gg, bytes: 4 }] }));
+  const u = await call('/api/lab/rent/use', { id, file: 'Cut-Q4_K_M.gguf' });
+  const made = readJsonF(path.join(cfg.dataDir, 'lab', 'made.json'));
+  ok('Use in Bob puts the downloaded file with the brains made in the Lab', u.out.id === 'lab-cut-q4-k-m' && made.some((m) => m.gguf === gg && /rented card/.test(m.what)), JSON.stringify(u.out)); }
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

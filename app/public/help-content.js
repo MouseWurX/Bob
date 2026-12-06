@@ -2441,7 +2441,8 @@ ${set('Check in now', 'A button', 'Does a round straight away and shows the resu
 <li><strong>Experts from several brains</strong>: 2 to 8 relatives become the experts of one new brain, with a router that sends each word to the right ones.</li>
 <li><strong>Stack layers</strong> and <strong>No refusals</strong>: the same as on the Forge tab.</li>
 <li><strong>Add eyes</strong>: finds a picture reader (a multimodal projector) from the brain's own family, checks it lines up, and pairs them. <strong>Eyes off</strong> runs a brain without its reader to save memory; nothing is deleted.</li>
-<li><strong>Cut experts</strong>, <strong>Test it</strong> and <strong>Teach it</strong> open their own pages.</li></ul>
+<li><strong>Cut experts</strong>: here it opens Make a brain; on a rented card it cuts a big brain, then you pick download, upload or both. See ${go('faq-lab-rent-cut', 'How do I cut a big brain on a rented card?')}</li>
+<li><strong>Test it</strong> and <strong>Teach it</strong> open their own pages.</li></ul>
 <p>A tool that can't work on the brain in the middle is greyed, and says why when you press it. Everything here runs on Windows, Mac and Linux. A phone can watch the bar but doesn't start jobs. Renting is off until you tick <strong>Let the Lab rent cards</strong>.</p>` },
   { id: 'faq-lab-rent-quants', group: 'FAQ', title: 'How do I make small files on a rented card myself?', words: 'faq quants quantize rent rented card runpod hugging face upload make it smaller q4 q8 imatrix cap money stop delete how to myself workbench pc computer laptop mac linux device machine',
     html: `<p>On the Lab's <strong>Workbench</strong>, press <strong>Make it smaller</strong>, then <strong>On a rented card</strong>.</p>
@@ -2451,6 +2452,15 @@ ${set('Check in now', 'A button', 'Does a round straight away and shows the resu
 <li>Press <strong>Check everything</strong>. I check both keys, the brain's size, that I can really upload to your repo, the card's price, your RunPod balance, and my guess of time and cost against your cap. Nothing is rented yet.</li>
 <li>Tick <strong>Let the Lab rent cards</strong> once, then press <strong>Rent and run</strong>.</li></ol>
 <p>The bar at the bottom shows the step, the money spent, and how many files are up. The card stops itself at your cap, if the download crawls, or if nothing new is written for 30 minutes, and I delete it when it's done or stopped. <strong>Keep this PC on and Bob open while it runs</strong>: I'm the one watching it and deleting the card. If Bob closes, press <strong>Stop and delete the card</strong> when he's back.</p>` },
+  { id: 'faq-lab-rent-cut', group: 'FAQ', title: 'How do I cut a big brain on a rented card, then download it or upload it?', words: 'faq cut experts rented card runpod big brain moe mixture of experts keep experts download to this pc upload to hugging face both pick wait lesson set general text use in bob workbench pc computer laptop mac linux device machine',
+    html: `<p>On the Lab's <strong>Workbench</strong>, press <strong>Cut experts</strong>, then <strong>On a rented card</strong>. It's for a mixture-of-experts brain too big to cut on this PC.</p>
+<ol><li>Type the brain's Hugging Face name and how many experts to keep in each layer.</li>
+<li>Pick what to count on: general text, or one of your lesson sets (I keep the experts your lessons use most).</li>
+<li>Type a Hugging Face repo if you may want the files there, or leave it empty to only download. Tick the sizes, pick a card, type the most you'll spend and how long the card should wait for you.</li>
+<li><strong>Check everything</strong>, then <strong>Rent and run</strong>.</li>
+<li>When the cut is ready, the bar at the bottom shows <strong>Download to this PC</strong>, <strong>Upload to Hugging Face</strong> and <strong>Both</strong>. A download that breaks carries on where it stopped, and every file is checked against the card's copy before the card is deleted.</li>
+<li>Press <strong>Use in Bob</strong> beside a downloaded file to put it with the brains made in the Lab. Test it in Challenges: a cut brain is untested until you do.</li></ol>
+<p>The card costs money while it waits for your pick and while it sends, so pick soon. If nobody picks in time it uploads when there's a repo, otherwise it stops and the files go with the card. Keep this PC on and Bob open while it runs. How fast a download from the card goes is unproven in our lab, as we have yet to test.</p>` },
   { id: 'lab-recipes', group: 'Menu pages', title: 'Goals, the estimate and the usage map', words: 'lab pc computer laptop device start from a goal goals use this goal everything smaller coding helper everyday chat game master tiny and fast fold instead of drop just measure where it will run phone graphics card handheld estimate what it takes time cost cap dollars hours rented card teaching it back heal forge plan usage map experts used unused never used cold faint only for which experts peek-counts.json keep file keep list brain engine try without',
     html: `<p>These three are in the Computer Science Lab, above and below the five steps.</p>
 <p><strong>Start from a goal.</strong> A goal fills in the choices for you: how small, which skills to protect most, which running file, and what it would relearn when it's taught back. Pick <strong>Where it will run</strong> (this replicant matrix, a graphics card size, a 16 GB handheld or a phone) and press <strong>Use this goal</strong> on <strong>Everything, smaller</strong>, <strong>Coding helper</strong>, <strong>Everyday chat</strong>, <strong>Game master</strong> or <strong>Tiny and fast</strong>, and I fill in steps 2 to 5. The size comes from the device, so you don't need to know how many experts fit. You can still change every box, and nothing starts until you press Start. <strong>Fold instead of drop</strong> folds rarely used experts into the kept ones instead of dropping them; it needs a rented card and isn't built yet. <strong>Just measure</strong> takes you to the usage map.</p>
@@ -4113,7 +4123,7 @@ export const FOLD = {
   // The Lab
   'lab-playground': 'lab-challenges', 'lab-longer': 'lab-challenges', 'lab-faster': 'lab-challenges', 'lab-taste': 'lab-challenges',
   'lab-best': 'lab-teach', 'lab-diffusion': 'lab-learn', 'lab-lessons': 'lab-learn', 'faq-lab-lessons': 'lab-learn', 'faq-lab-lesson-sources': 'lab-learn', 'faq-lab-reviewer': 'lab-learn', 'lab-senses': 'lab-forge',
-  'lab-best-practice': 'lab', 'lab-bench': 'lab', 'faq-lab-rent-quants': 'lab', 'lab-extras': 'lab', 'lab-recipes': 'lab',
+  'lab-best-practice': 'lab', 'lab-bench': 'lab', 'faq-lab-rent-quants': 'lab', 'faq-lab-rent-cut': 'lab', 'lab-extras': 'lab', 'lab-recipes': 'lab',
   // Troubleshooting
   'engine-care': 'trouble', 'smart-app-control': 'trouble', 'help-bundle': 'trouble',
 

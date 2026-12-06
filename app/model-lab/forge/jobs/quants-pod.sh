@@ -1,5 +1,9 @@
 #!/bin/bash
-# Dec 6 2026 "Make quants" on a rented card, started from the Lab's Workbench (model-lab/forge/rent-job.mjs).
+# Dec 6 2026 "Make quants" and "Cut experts" on a rented card, started from the Lab's Workbench (model-lab/forge/rent-job.mjs).
+# A cut (job kind "cut") counts which experts get used (llama-imatrix on general text or the person's lessons, sent by the
+# PC), or takes a keep file from the PC, cuts with Bob's own cutter (cut-pod.mjs + lab-gguf.js), makes the running files,
+# then WAITS for the person: Download to the PC, Upload to Hugging Face, or both (POST /pick from the PC). If nobody
+# picks within the job's wait_min, it uploads when an upload repo was given, otherwise stops (the files go with the card).
 # Downloads a Hugging Face brain, makes a full-size GGUF, the running files picked (Q8_0 down to Q2_K), optionally with
 # an importance matrix, and uploads each one to the Hugging Face repo picked, checking each upload. Nothing comes back
 # to the PC but the log and the status: the brain files live on Hugging Face.
@@ -46,13 +50,49 @@ stop_job() { say "STOPPED: $1"; status phase=stopped why="$1"; exit 3; }
 
 # The PC reads $OUT over plain HTTP; the server writes when it was last asked (the PC watching) into $W, not $OUT, so
 # being watched never looks like progress to the stall watchdog.
-mkdir -p /workspace/pub
-( cd /workspace/pub && python3 -c "
-import http.server, time
+mkdir -p /workspace/pub "$W/in" "$W/ready"
+# The server: GET /out/... (status, logs; nothing secret) for anyone; with the job's secret (X-Pick-Secret, sent only by
+# the PC that rented the card): GET /files/<name> (the made files, with Range so a broken download resumes), POST
+# /put/<name> (lessons.txt, keep.json, ready from the PC) and POST /pick (download, upload, both, done).
+cat > "$W/serve.py" <<'PY'
+import http.server, os, re, sys, time
+W, PUB, SECRET = sys.argv[1], sys.argv[2], os.environ.get('PICK_SECRET', '')
 class H(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *a):
-        open('$W/.seen', 'w').write(str(int(time.time())))
-http.server.ThreadingHTTPServer(('0.0.0.0', 8765), H).serve_forever()" ) >/dev/null 2>&1 &
+    def __init__(self, *a, **k): super().__init__(*a, directory=PUB, **k)
+    def log_message(self, *a): open(W + '/.seen', 'w').write(str(int(time.time())))
+    def ok(self): return SECRET and self.headers.get('X-Pick-Secret') == SECRET
+    def do_GET(self):
+        if not self.path.startswith('/files/'): return super().do_GET()
+        name = self.path[7:]
+        if not self.ok() or not re.fullmatch(r'[\w.-]{1,200}', name) or not os.path.isfile(f'{W}/ready/{name}'): return self.send_error(404)
+        f = f'{W}/ready/{name}'; size = os.path.getsize(f); start = 0
+        m = re.fullmatch(r'bytes=(\d+)-', self.headers.get('Range', ''))
+        if m and int(m.group(1)) < size: start = int(m.group(1)); self.send_response(206); self.send_header('Content-Range', f'bytes {start}-{size - 1}/{size}')
+        else: self.send_response(200)
+        self.send_header('Content-Length', str(size - start)); self.send_header('Content-Type', 'application/octet-stream'); self.end_headers()
+        with open(f, 'rb') as fh:
+            fh.seek(start)
+            while True:
+                b = fh.read(8 << 20)
+                if not b: break
+                try: self.wfile.write(b)
+                except Exception: return
+    def do_POST(self):
+        if not self.ok(): return self.send_error(403)
+        n = int(self.headers.get('Content-Length', '0') or 0)
+        if n > 64 << 20: return self.send_error(413)
+        body = self.rfile.read(n)
+        if self.path == '/pick':
+            v = body.decode().strip()
+            if v not in ('download', 'upload', 'both', 'done'): return self.send_error(400)
+            open(W + '/pick.tmp', 'w').write(v); os.replace(W + '/pick.tmp', W + '/pick')
+        elif re.fullmatch(r'/put/(lessons\.txt|keep\.json|ready)', self.path):
+            open(f'{W}/in/{self.path[5:]}', 'wb').write(body)
+        else: return self.send_error(404)
+        self.send_response(200); self.send_header('Content-Length', '2'); self.end_headers(); self.wfile.write(b'ok')
+http.server.ThreadingHTTPServer(('0.0.0.0', int(os.environ.get('SERVE_PORT', '8765'))), H).serve_forever()
+PY
+python3 "$W/serve.py" "$W" /workspace/pub >/dev/null 2>&1 &
 
 source "$KC/safety.sh"
 kc_safety_start "$OUT" || { status phase=failed why="safety refused: CAP_USD missing"; exit 1; }
@@ -60,16 +100,20 @@ status phase=setup step="Getting ready" cap_usd="$CAP_USD" price_hr="${PRICE_HR:
 say "job: $(cat "$W/job.json" | tr -d '\n' | head -c 600)"
 
 REPO=$(J source.repo); REV=$(J source.revision); REV=${REV:-main}
-UP=$(J upload.repo); LEVELS=$(J levels); IMAT=$(J imatrix); KEEPBF=$(J keep_full); NAME=$(J name)
+UP=$(J upload.repo); LEVELS=$(J levels); IMAT=$(J imatrix); KEEPBF=$(J keep_full); NAME=$(J name); KIND=$(J kind); KIND=${KIND:-quants}
+CUTK=$(J cut.keep); CUTON=$(J cut.count_on); WAITMIN=$(J wait_min); WAITMIN=${WAITMIN:-60}
 LL_REF=$(J lamplight); LL_REF=${LL_REF:-lamplight}
-[ -n "$REPO" ] && [ -n "$UP" ] && [ -n "$LEVELS" ] || stop_job "the job is missing the brain, the upload repo or the sizes"
+[ -n "$REPO" ] && [ -n "$LEVELS" ] || stop_job "the job is missing the brain or the sizes"
+[ "$KIND" = cut ] || [ -n "$UP" ] || stop_job "the job is missing the upload repo"
 [ -n "${HF_TOKEN:-}" ] || stop_job "no Hugging Face key reached the card"
 export HF_TOKEN HF_HUB_ENABLE_HF_TRANSFER=1 HF_HUB_DISABLE_PROGRESS_BARS=1
 
-# 1. Upload check first, before anything costs time: write and read back one small file in the upload repo.
-status step="Checking the upload works"
+# 1. Upload check first, before anything costs time: write and read back one small file in the upload repo. (A cut with
+# no upload repo is download-only, so there's nothing to check.)
 pip install -q "huggingface_hub[hf_transfer]>=0.34,<1.0" 2>&1 | tail -1
-python3 - "$UP" <<'PY' || stop_job "the upload check failed on the card (see job.log)"
+[ -z "$UP" ] && say "no upload repo: the files can only come to the PC"
+[ -z "$UP" ] || status step="Checking the upload works"
+[ -z "$UP" ] || python3 - "$UP" <<'PY' || stop_job "the upload check failed on the card (see job.log)"
 import sys, time, huggingface_hub as h
 api = h.HfApi(); repo = sys.argv[1]
 api.create_repo(repo, repo_type='model', private=True, exist_ok=True)
@@ -79,7 +123,7 @@ got = open(h.hf_hub_download(repo, 'upload-check.txt', force_download=True)).rea
 assert got == stamp, 'read back a different file'
 print('upload check ok')
 PY
-say "upload check ok"; kc_job_saved "$OUT" upload-check
+[ -z "$UP" ] || { say "upload check ok"; kc_job_saved "$OUT" upload-check; }
 
 # 2. The tools (Lamplight's converter, llama-quantize, llama-imatrix, llama-gguf-split), built while the brain downloads.
 status step="Building the tools and downloading the brain"
@@ -93,6 +137,10 @@ status step="Building the tools and downloading the brain"
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF > tools-build.log 2>&1
   cmake --build ll/build --target llama-quantize llama-imatrix llama-gguf-split -j"$(nproc)" >> tools-build.log 2>&1
   pip install -q sentencepiece "protobuf>=4.21,<5" "transformers>=4.57" safetensors 2>&1 | tail -1
+  if [ "$KIND" = cut ]; then   # node for Bob's cutter
+    python3 -c "import urllib.request,shutil; shutil.copyfileobj(urllib.request.urlopen('${NODE_URL:-https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz}', timeout=300), open('node.txz','wb'))"
+    mkdir -p node && tar xJf node.txz -C node --strip-components=1 --no-same-owner
+  fi
   touch "$W/tools-ready"
 ) > "$W/tools.out" 2>&1 || touch "$W/tools-failed" &
 TOOLS=$!
@@ -137,6 +185,38 @@ python3 "$W/ll/convert_hf_to_gguf.py" "$W/src" --outtype bf16 --outfile "$FULL" 
 say "full-size file $(( $(stat -c %s "$FULL") / 1048576 )) MB"; kc_job_saved "$OUT" convert
 rm -rf "$W/src"   # room for the running files
 
+# 3b. The cut: count which experts get used (or take the PC's keep file), then cut with Bob's own cutter.
+if [ "$KIND" = cut ]; then
+  if [ "$CUTON" = lessons ] || [ "$CUTON" = file ]; then
+    status step="Waiting for your lessons from the PC"
+    for i in $(seq 1 120); do [ -f "$W/in/ready" ] && break; sleep 10; done
+    [ -f "$W/in/ready" ] || stop_job "the PC never sent the lessons or the keep file (20 minutes)"
+  fi
+  if [ "$CUTON" = file ]; then
+    [ -s "$W/in/keep.json" ] || stop_job "the keep file from the PC is empty"
+    FROM=$W/in/keep.json
+  else
+    TXT=$W/in/lessons.txt
+    if [ "$CUTON" != lessons ] || [ ! -s "$TXT" ]; then
+      TXT=$W/calib.txt
+      python3 -c "import urllib.request,shutil; shutil.copyfileobj(urllib.request.urlopen('${CALIB_URL:-https://gist.githubusercontent.com/bartowski1182/eb213dccb3571f863da82e99418f81e8/raw/calibration_datav3.txt}', timeout=120), open('$TXT','wb'))" \
+        || stop_job "couldn't get the general text to count the experts on"
+    fi
+    status step="Counting which experts get used"
+    "$B/llama-imatrix" -m "$FULL" -f "$TXT" -o "$W/counts.gguf" -c 4096 --chunks "${CUT_CHUNKS:-200}" --fit on > "$OUT/count.log" 2>&1 \
+      || "$B/llama-imatrix" -m "$FULL" -f "$TXT" -o "$W/counts.gguf" -c 4096 --chunks "${CUT_CHUNKS:-200}" -ngl 0 >> "$OUT/count.log" 2>&1 \
+      || stop_job "counting the experts failed: $(tail -c 300 "$OUT/count.log" | tr '\n' ' ')"
+    FROM=$W/counts.gguf
+  fi
+  kc_job_saved "$OUT" count
+  status step="Cutting the experts"
+  CUT=$W/$NAME-cut-BF16.gguf
+  "$W/node/bin/node" "$(dirname "$0")/cut-pod.mjs" "$FULL" "$CUT" "$CUTK" "$FROM" "$OUT/keep.json" > "$OUT/cut.log" 2>&1 \
+    || stop_job "the cut failed: $(tail -c 300 "$OUT/cut.log" | tr '\n' ' ')"
+  rm -f "$FULL"; FULL=$CUT
+  say "cut file $(( $(stat -c %s "$FULL") / 1048576 )) MB"; kc_job_saved "$OUT" cut
+fi
+
 # 4. The importance matrix (optional): Bartowski's public calibration text, on the card.
 IM=()
 if [ "$IMAT" = "on" ]; then
@@ -178,10 +258,68 @@ for q in $LEVELS; do
   n=$((n + 1)); f=$W/$NAME-$q.gguf
   status step="Making $q ($n of $total)" done=$((n - 1)) of=$total
   "$B/llama-quantize" "${IM[@]}" "$FULL" "$f" "$q" > "$OUT/quantize-$q.log" 2>&1 || stop_job "$q couldn't be made: $(tail -c 300 "$OUT/quantize-$q.log" | tr '\n' ' ')"
+  if [ "$KIND" = cut ]; then mv "$f" "$W/ready/"; say "$q made"; kc_job_saved "$OUT" "$q"; continue; fi
   status step="Uploading $q ($n of $total)"
   upload "$f" || stop_job "$q didn't upload after 3 tries (see job.log)"
   rm -f "$f" "${f%.gguf}"-*-of-*.gguf; say "$q uploaded and checked"; kc_job_saved "$OUT" "$q"
 done
+if [ "$KIND" = cut ]; then
+  [ "$KEEPBF" = "on" ] && mv "$FULL" "$W/ready/"
+  # Ask the person: every file with its size and checksum, then wait for the PC to say what to do.
+  status step="Checking the files"
+  python3 - <<'PY'
+import hashlib, json, os
+W = '/workspace/work'; out = []
+for n in sorted(os.listdir(W + '/ready')):
+    h = hashlib.sha256()
+    with open(f'{W}/ready/{n}', 'rb') as f:
+        for b in iter(lambda: f.read(16 << 20), b''): h.update(b)
+    out.append({'name': n, 'bytes': os.path.getsize(f'{W}/ready/{n}'), 'sha256': h.hexdigest()})
+json.dump(out, open(W + '/ready.json', 'w'))
+PY
+  python3 - <<'PY'
+import json, os, time
+p = '/workspace/pub/out/status.json'; s = json.load(open(p)); s['ready'] = json.load(open('/workspace/work/ready.json')); s['at'] = int(time.time())
+json.dump(s, open(p + '.tmp', 'w')); os.replace(p + '.tmp', p)
+PY
+  status phase=waiting step="Ready: pick Download to this PC or Upload to Hugging Face" can_upload="$([ -n "$UP" ] && echo yes || echo no)" wait_min="$WAITMIN"
+  say "the cut is ready; waiting up to $WAITMIN minutes for a pick"
+  T1=$(date +%s); PICK=""
+  while :; do
+    [ -f "$W/pick" ] && PICK=$(cat "$W/pick")
+    case "$PICK" in download|upload|both|done) break;; esac
+    [ $(( $(date +%s) - T1 )) -ge $((WAITMIN * 60)) ] && break
+    sleep 20; status waiting_s=$(( $(date +%s) - T1 ))
+  done
+  if [ -z "$PICK" ]; then
+    if [ -n "$UP" ]; then PICK=upload; say "nobody picked in $WAITMIN minutes: uploading, so the work isn't lost"
+    else stop_job "nobody picked Download in $WAITMIN minutes, and there's no upload repo, so the files go with the card"; fi
+  fi
+  say "picked: $PICK"
+  if [ "$PICK" = upload ] || [ "$PICK" = both ]; then
+    [ -n "$UP" ] || stop_job "Upload was picked but the job has no upload repo"
+    n=0; total=$(ls "$W/ready" | wc -l)
+    for f in "$W"/ready/*.gguf; do
+      n=$((n + 1)); status phase=uploading step="Uploading $(basename "$f") ($n of $total)" done=$((n - 1)) of=$total
+      upload "$f" || stop_job "$(basename "$f") didn't upload after 3 tries (see job.log)"; kc_job_saved "$OUT" "up-$n"
+    done
+  fi
+  if [ "$PICK" = download ] || [ "$PICK" = both ]; then
+    # The PC downloads /files/...; it posts "done" when its copies match the checksums.
+    status phase=sending step="Sending the files to the PC"
+    T2=$(date +%s)
+    while [ "$(cat "$W/pick" 2>/dev/null)" != done ]; do
+      sleep 20; status sending_s=$(( $(date +%s) - T2 ))
+      seen=$(cat "$W/.seen" 2>/dev/null || echo "$T2")
+      [ $(( $(date +%s) - seen )) -ge 1800 ] && stop_job "the PC stopped asking for the files for 30 minutes (Bob closed?). Files already on Hugging Face stay there"
+    done
+    say "the PC has its copies"
+  fi
+  [ -f "$W/imatrix.gguf" ] && [ -n "$UP" ] && { [ "$PICK" = upload ] || [ "$PICK" = both ]; } && { cp "$W/imatrix.gguf" "$W/$NAME-imatrix.gguf"; upload "$W/$NAME-imatrix.gguf" || true; }
+  status phase=done step="Done" pick="$PICK"
+  say "all done in $(( ($(date +%s) - T0) / 60 )) min"; kc_job_saved "$OUT" done
+  exit 0
+fi
 if [ "$KEEPBF" = "on" ]; then status step="Uploading the full-size file"; upload "$FULL" || stop_job "the full-size file didn't upload"; kc_job_saved "$OUT" full; fi
 [ -f "$W/imatrix.gguf" ] && { cp "$W/imatrix.gguf" "$W/$NAME-imatrix.gguf"; upload "$W/$NAME-imatrix.gguf" || say "the importance matrix didn't upload (the brain files did)"; }
 

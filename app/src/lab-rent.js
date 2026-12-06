@@ -3,21 +3,26 @@
 // run" starts rent-job.mjs --go in its own process, which rents one card, watches it, pulls its out folder and deletes
 // it. The page reads <job>.live.json. Keys go to that process in its environment only, never to the page or a file.
 //
-// Routes: GET /api/lab/rent, POST /api/lab/rent/check, /api/lab/rent/start, /api/lab/rent/stop, /api/lab/rent/forget.
+// A cut (kind "cut") also sends the person's lessons or keep file, and waits for their pick: /api/lab/rent/pick writes
+// <job>.pick (download, upload or both) and the watcher tells the card. Downloads land in the Lab's brains folder under
+// rented/<job>; /api/lab/rent/use puts one into Bob like any brain made in the Lab.
+// Routes: GET /api/lab/rent, POST /api/lab/rent/check, start, stop, forget, pick, use.
 // Starting needs the Lab's "Let the Lab rent cards" switch (labForgeStart, off by default) and this computer itself.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { forgeDir } from './lab-forge.js';
-import { labDir, slugOf, readJson, writeJson } from './lab-measure.js';
+import { labDir, labModelsDir, slugOf, readJson, writeJson, madeFile, mergeMadeBrains, round1, GB } from './lab-measure.js';
+import { lessonSets, lessonSkills } from './lab-plan.js';
+import { saveSettings } from './config.js';
 import { nodeCmd } from './selftools.js';
 import { keyValue } from './secret-box.js';
 import { alive } from './lab-forge.js';
 
 
 export const ID_RE = /^[a-z0-9-]{1,80}$/;
-const ROUTES = ['/api/lab/rent', '/api/lab/rent/check', '/api/lab/rent/start', '/api/lab/rent/stop', '/api/lab/rent/forget'];
+const ROUTES = ['/api/lab/rent', '/api/lab/rent/check', '/api/lab/rent/start', '/api/lab/rent/stop', '/api/lab/rent/forget', '/api/lab/rent/pick', '/api/lab/rent/use'];
 export const rentDir = (cfg) => path.join(labDir(cfg), 'rented-jobs');
 const ownForge = () => path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'model-lab');
 
@@ -43,7 +48,8 @@ export function rentView(lab, { keys = rentKeys() } = {}) {
       return { id, job, live, running: running && alive(live?.pid), lost: running && !alive(live?.pid), log: tail(path.join(dir, `${id}.log`), 30) };
     }).sort((a, b) => (b.live?.at || 0) - (a.live?.at || 0));
   } catch {}
-  return { allowed: lab.cfg.labForgeStart === true, hasRunpod: Boolean(keys.RUNPOD_API_KEY), hasHf: Boolean(keys.HF_TOKEN), found: Boolean(rentScript(lab.cfg)), jobs };
+  let sets = []; try { sets = lessonSets(lab.cfg).map(({ id, name, count }) => ({ id, name, count })); } catch {}
+  return { sets, allowed: lab.cfg.labForgeStart === true, hasRunpod: Boolean(keys.RUNPOD_API_KEY), hasHf: Boolean(keys.HF_TOKEN), found: Boolean(rentScript(lab.cfg)), jobs };
 }
 function tail(f, n) { try { return fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n').trim().split('\n').slice(-n); } catch { return []; } }
 
@@ -64,6 +70,21 @@ export async function rentRoute({ req, res, p, isLocal, lab, body, send, spawnFn
     if (!job.name) { send(res, 400, { error: 'Give the files a name.' }); return true; }
     if (rentView(lab, { keys: k }).jobs.some((j) => j.running)) { send(res, 400, { error: 'A rented job is already running. One at a time.' }); return true; }
     const id = `${slugOf(job.name).slice(0, 30)}-${new Date(lab.now ? lab.now() : Date.now()).toISOString().replace(/[^0-9]/g, '').slice(0, 14)}`;
+    if (job.kind === 'cut') {
+      job.download_dir = path.join(labModelsDir(lab.cfg), 'rented', id);
+      if (job.cut.count_on === 'lessons') {
+        const set = lessonSets(lab.cfg).find((x) => x.id === String(b.lessonSet || ''));
+        if (!set) { send(res, 400, { error: 'Pick the lesson set to count the experts on.' }); return true; }
+        const text = [...lessonSkills(lab.cfg, { kind: 'file', file: set.file }).values()].flat().join('\n');
+        if (text.length < 20000) { send(res, 400, { error: `${set.name} is too small to count experts on (it needs at least a few pages). Pick a bigger set, or general text.` }); return true; }
+        fs.writeFileSync(path.join(dir, `${id}-lessons.txt`), text);
+      }
+      if (job.cut.count_on === 'file') {
+        const k2 = readJson(String(b.keepFile || ''), null);
+        if (!Array.isArray(k2?.layers)) { send(res, 400, { error: 'That keep file has no list of experts in it.' }); return true; }
+        writeJson(path.join(dir, `${id}-keep.json`), { layers: k2.layers });
+      }
+    }
     const file = path.join(dir, `${id}.json`); writeJson(file, job);
     const fd = fs.openSync(path.join(dir, `${id}.out.txt`), 'a');
     const { file: node, env: nodeEnv } = nodeCmd();
@@ -86,8 +107,30 @@ export async function rentRoute({ req, res, p, isLocal, lab, body, send, spawnFn
     const id = String(b.id || ''); if (!ID_RE.test(id)) { send(res, 400, { error: 'no' }); return true; }
     const v = rentView(lab, { keys: k }).jobs.find((j) => j.id === id);
     if (v?.running) { send(res, 400, { error: 'Stop it first.' }); return true; }
-    for (const f of fs.readdirSync(dir)) if (f.startsWith(`${id}.`)) fs.rmSync(path.join(dir, f), { force: true });
+    for (const f of fs.readdirSync(dir)) if (f.startsWith(`${id}.`) || f === `${id}-lessons.txt` || f === `${id}-keep.json`) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
     send(res, 200, { forgot: id }); return true;
+  }
+  if (p === '/api/lab/rent/pick') {
+    const id = String(b.id || ''), pick = String(b.pick || '');
+    if (!ID_RE.test(id) || !['download', 'upload', 'both'].includes(pick)) { send(res, 400, { error: 'Pick Download, Upload or both.' }); return true; }
+    const v = rentView(lab, { keys: k }).jobs.find((j) => j.id === id);
+    if (!v?.running || v.live?.phase !== 'waiting') { send(res, 400, { error: 'That job isn\'t waiting for a pick.' }); return true; }
+    if (pick !== 'download' && !v.live.canUpload) { send(res, 400, { error: 'This job has no Hugging Face repo, so it can only download.' }); return true; }
+    fs.writeFileSync(path.join(dir, `${id}.pick`), pick);
+    send(res, 200, { picked: pick }); return true;
+  }
+  if (p === '/api/lab/rent/use') {
+    // Put a downloaded file into Bob, like a brain made in the Lab.
+    const id = String(b.id || ''); const v = ID_RE.test(id) ? rentView(lab, { keys: k }).jobs.find((j) => j.id === id) : null;
+    const f = (v?.live?.downloaded || []).find((x) => x.name === String(b.file || ''));
+    if (!f || !fs.existsSync(f.path)) { send(res, 400, { error: 'That file isn\'t on this PC.' }); return true; }
+    const bid = `lab-${slugOf(f.name.replace(/\.gguf$/i, '')).slice(0, 60)}`;
+    const list = readJson(madeFile(lab.cfg), []).filter((m) => m.id !== bid);
+    list.push({ id: bid, name: `${f.name.replace(/\.gguf$/i, '')} (made in the Lab)`, fromName: v.job?.source?.repo || '', family: 'Lab', category: 'chat', jobs: ['bob'], license: '', gguf: f.path, mmproj: null, sizeGB: round1(f.bytes / GB), what: `Cut in the Lab on a rented card from ${v.job?.source?.repo || 'a Hugging Face brain'}: ${v.job?.cut?.keep ? `${v.job.cut.keep} experts kept in each layer` : 'experts from your keep file'}. Untested; test it in Challenges.`, at: Date.now() });
+    writeJson(madeFile(lab.cfg), list);
+    saveSettings(lab.cfg, { llamacpp: { models: { [bid]: { gguf: f.path } } } });
+    if (lab.shop?.catalog) mergeMadeBrains(lab.shop.catalog, lab.cfg);
+    send(res, 200, { id: bid }); return true;
   }
   return false;
 }
