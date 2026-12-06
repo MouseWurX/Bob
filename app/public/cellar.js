@@ -54,6 +54,7 @@ import { createVoiceParts } from './cellar-voice.js';
 import { createEngineParts } from './cellar-engines.js';
 import { createHomeParts } from './cellar-home.js';
 import { createSettingsParts } from './cellar-pages.js';
+import { newRentPick, rentPickEvent, loadHave } from './rent-pick.js'; // Dec 6 Add a rental by picking
 
 const $ = (id) => document.getElementById(id);
 
@@ -106,13 +107,14 @@ export function createCellar({ popOut = null } = {}) {
     lookExtrasHtml, jobsHtml, dailyHtml, holdbackHtml, agentSectionHtml, chatAppHtml
   } = createSettingsParts(() => ({
     EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent,
-    rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine
+    rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick
   }));
   const dlg = $('cellar');
   const backup = makeBackupPanel({ api, redraw: () => { const y = dlg.scrollTop; draw(); dlg.scrollTop = y; } }); // Back up and move
   let speedModel = '';
   let speedRuns = [], speedLogData = null; // speedLogData: 96 Speed history (/api/speed-log)
   let rent = { services: [], rentals: [], caps: {}, running: [], leftover: [], recent: [] }; // 1.5.127 rented brains
+  let rch = null; const setPick = newRentPick({ spend: 0 }); // Dec 6: Add a rental's drop-downs (/api/lab/rent-choices)
   let rentPickOpen = false; // 1.5.137: Add a rental opens by itself when you come from the catalogue's "Rented brains" link
   // 1.5.137: fills Add a rental from the brain picked in "Pick a brain from Bob's list", for the service picked.
   // Never more than 1 card by itself: a brain that needs several says so, and the many-cards warning comes when you change it.
@@ -734,6 +736,7 @@ export function createCellar({ popOut = null } = {}) {
   }
   async function load() {
     [data, hw, settings, roles, cloud, caps, bctx, rent] = await Promise.all([api('/api/models'), api('/api/hardware'), api('/api/settings'), api('/api/roles'), api('/api/cloud'), api('/api/capabilities').catch(() => ({})), api('/api/brain-ctx').catch(() => ({ on: false, brains: [] })), api('/api/rent').catch(() => rent)]);
+    rch = await api('/api/lab/rent-choices').catch(() => rch);
     await placeLoad(); calWatch(); // 1.5.205 the Brains page: each brain's placement and calibration
     speedRuns = (await api('/api/speed-test').catch(() => ({}))).history || [];
     speedLogData = await api('/api/speed-log').catch(() => null); // 96
@@ -1152,6 +1155,17 @@ export function createCellar({ popOut = null } = {}) {
       // Several cards at once: the warning card's answer. Yes keeps the count; no puts it back to 1 card.
       if (b.dataset.rentmultiok) { const box = b.closest('.rent-add'); box.querySelector('.rent-multi-warn').hidden = true; box.querySelector('[data-rentadd="cards"]').dataset.ok = b.dataset.rentmultiok; return; }
       if ('rentmultino' in b.dataset) { const box = b.closest('.rent-add'); box.querySelector('.rent-multi-warn').hidden = true; const sel = box.querySelector('[data-rentadd="cards"]'); sel.value = '1'; delete sel.dataset.ok; return; }
+      if (b.dataset.rpp === 'set' && (b.dataset.rpcard || b.dataset.rpspend)) { rentPickEvent(setPick, rch, b); rentPickOpen = true; const y = dlg.scrollTop; draw(); dlg.scrollTop = y; return; }
+      if ('rentquickgo' in b.dataset) { // Dec 6: add the picked brain: no names to type
+        b.disabled = true; const note = b.closest('[data-rentquick]')?.querySelector('.rent-quick-note');
+        try {
+          const r = await api('/api/lab/rent-quick', { service: setPick.service, brain: setPick.brain, card: setPick.card, cards: setPick.cards });
+          [rent, rch] = await Promise.all([api('/api/rent'), api('/api/lab/rent-choices').catch(() => rch)]);
+          Object.assign(setPick, newRentPick({ spend: 0 })); rentPickOpen = false; const y = dlg.scrollTop; draw(); dlg.scrollTop = y;
+          flash(dlg.querySelector('#sub-adv-online .rent-list') || dlg, `Added ${r.name} (${r.price}). Use this one puts it in the Rented brain slot.`);
+        } catch (e) { b.disabled = false; if (note) { note.textContent = e.message; note.classList.add('error'); } else alertIn(b, e.message); }
+        return;
+      }
       if (b.dataset.rentremove) { rent = await api('/api/rent/remove', { id: b.dataset.rentremove }); draw(); return; }
       if (b.dataset.rentprice) { try { rent = await api('/api/rent/price', { id: b.dataset.rentprice }); flash(b, 'Price read.'); } catch (e) { alertIn(b, e.message); } draw(); return; }
       if ('rentstop' in b.dataset) { b.disabled = true; b.textContent = 'Stopping…'; rent = await api('/api/rent/stop', {}); draw(); return; }
@@ -1616,6 +1630,7 @@ export function createCellar({ popOut = null } = {}) {
         }
         rent = await api('/api/rent/settings', { enabled: { [id]: el.checked } }); flash(el.closest('.cloud'), el.checked ? 'On. Bob still asks before every hire.' : 'Off.'); draw(); return;
       }
+      else if (el.dataset.rp && el.dataset.rpp === 'set') { const r = rentPickEvent(setPick, rch, el); if (r === 'service') await loadHave(setPick, api); rentPickOpen = true; const y = dlg.scrollTop; draw(); dlg.scrollTop = y; return; }
       else if (el.dataset.rentcap) { const v = Number(String(el.value).replace(/[^0-9.]/g, '')) || 0; rent = await api('/api/rent/settings', { caps: { [el.dataset.rentcap]: v } }); el.value = String(rent.caps[el.dataset.rentcap]); flash(el, v ? 'Saved.' : 'Saved: 0 means nothing can be hired.'); return; }
       else if (el.dataset.rentadd === 'pick') { fillRentPick(el.closest('.rent-add')); return; } // 1.5.137
       else if (el.dataset.rentadd === 'service') { const s = (rent.services || []).find((x) => x.id === el.value); const box = el.closest('.rent-add'); fillRentPick(box); box.querySelector('.rent-card-pick').hidden = !s || s.kind === 'answer'; box.querySelector('.rent-cards-pick').hidden = !s || s.kind !== 'machine'; box.querySelector('.rent-multi-warn').hidden = true; const sel = box.querySelector('[data-rentadd="cards"]'); sel.value = '1'; delete sel.dataset.ok; for (const o of box.querySelectorAll('.rent-other')) o.hidden = el.value !== 'other'; return; }

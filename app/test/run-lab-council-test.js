@@ -140,11 +140,17 @@ const rep6 = await runCouncil(cleanPlan(base), runJobs, path.join(tmp, 'run6'), 
 ok('a child that isn\'t running is said in plain words', /isn't running at http:\/\/127\.0\.0\.1:8080\/v1/.test(rep6.stoppedWhy) && !/ECONNREFUSED/.test(rep6.stoppedWhy), rep6.stoppedWhy);
 
 // ---- the routes ----
-const cfg = { dataDir: path.join(tmp, 'data') };
+const cfg = { dataDir: path.join(tmp, 'data'), settingsFile: path.join(tmp, 'settings.json'), rentals: { enabled: { runpod: true }, caps: { month: 1, job: 0.5, minutes: 0 }, list: [{ id: 'abc123', service: 'runpod', model: 'Org/Big', name: 'Big on RunPod', card: '80' }] } };
 const lab = { cfg, brain: { cfg: { engine: 'llamacpp' }, engine: { url: 'http://127.0.0.1:8080', current: 'qwen4', child: { exitCode: null }, isBusy: () => false }, brainLabel: () => 'Qwen 4 35B' } };
-const call2 = async (p, b, { method = 'POST', isLocal = true, keys = { MINIMAX_API_KEY: 'k' }, spawnFn } = {}) => { let got; await councilRoute({ req: { method }, res: {}, p, isLocal, lab, body: async () => b, send: (_r, s, j) => { got = { s, j }; }, keys, spawnFn }); return got; };
+// Fake agents: Bob's own brain as the child and a rented machine as a parent. Their answers come from fakes(), so no
+// network and no real brain; the rented one charges 1 cent a reply and its machine 2 cents.
+const AGENTS = [{ id: 'own', name: 'Qwen 4 35B (the brain Bob is running now)', kind: 'own', ready: true, teachOk: true }, { id: 'rental:abc123', name: 'Big on RunPod (rented: RunPod)', kind: 'rental', ready: true, teachOk: true }];
+const fa = fakes(), asked = [], finished = [];
+const caller = (_lab, id) => { const f = async ({ messages, tools }) => { asked.push(id); const r = await fa.post(id === 'own' ? 'http://127.0.0.1:8080/v1/chat/completions' : 'agent://x', { messages, tools }); return { message: r.choices[0].message, usd: id === 'own' ? 0 : 0.01 }; }; f.done = () => finished.push(id); f.machineCost = () => (id === 'own' ? 0 : 0.02); return f; };
+const call2 = async (p, b, { method = 'POST', isLocal = true, keys = { MINIMAX_API_KEY: 'k' }, agents = AGENTS } = {}) => { let got; await councilRoute({ req: { method }, res: {}, p, isLocal, lab, body: async () => b, send: (_r, s, j) => { got = { s, j }; }, keys, agents, caller, wait: true }); return got; };
 const v = await call2('/api/lab/council', null, { method: 'GET' });
-ok('the page sees the brain Bob runs as the child', v.j.child.name === 'Qwen 4 35B' && v.j.child.url === 'http://127.0.0.1:8080/v1' && v.j.hasMinimax === true && v.j.allowed === false);
+ok('the page sees the brain Bob runs as the child', v.j.child.name === 'Qwen 4 35B' && v.j.hasMinimax === true && v.j.allowed === false);
+ok('the page gets every agent and the brains good at each job', v.j.agents.length === 2 && v.j.suggested.code.includes('glm-5.3'));
 ok('the page gets the kinds of job by name', v.j.groups.code === 'Code' && v.j.groups.lookup);
 const plan = { child: { url: 'http://127.0.0.1:8080/v1' }, groups: ['code', 'lookup'], cap_usd: 2, parents: [mm] };
 const c1 = await call2('/api/lab/council/check', { plan });
@@ -156,10 +162,20 @@ ok('another device can\'t start a run', (await call2('/api/lab/council/start', {
 const savedCfg = path.join(tmp, 'settings-saved');
 fs.mkdirSync(cfg.dataDir, { recursive: true });
 lab.cfg.labCouncil = true; // (the allow route saves settings to disk; the switch itself is set here)
-const spawned = [];
-const s1 = await call2('/api/lab/council/start', { plan }, { spawnFn: (file, args, o) => { spawned.push({ file, args, env: o.env }); return { pid: 999999, unref() {} }; } });
-ok('Start runs council.mjs with the plan', s1.s === 200 && spawned[0]?.args.some((a) => /council\.mjs$/.test(a)) && spawned[0].args.includes('--plan'), JSON.stringify(s1));
-ok('the key goes in the process environment only', spawned[0]?.env.MINIMAX_API_KEY === 'k' && !fs.readFileSync(path.join(s1.j.folder, 'plan.json'), 'utf8').includes('"k"') && !/MINIMAX_API_KEY/.test(fs.readFileSync(path.join(s1.j.folder, 'plan.json'), 'utf8')));
+const rplan = { child: { agent: 'own' }, groups: ['lookup'], answers: 3, limit: 2, cap_usd: 5, parents: [{ name: 'Big', where: 'agent', agent: 'rental:abc123', jobs: ['lookup'], role: 'judge' }] };
+const rc = await call2('/api/lab/council/check', { plan: rplan });
+ok('the check says Start fits the rental limits to the cap', rc.j.ok === true && rc.j.notes.some((x) => /Start also sets this month's limit to \$5\.00, the per-job limit to \$5\.00, the machine timer to \d+ minutes/.test(x)), JSON.stringify(rc.j));
+const bad = await call2('/api/lab/council/check', { plan: { ...rplan, parents: [{ ...rplan.parents[0], agent: 'rental:zzz999' }] } });
+ok('a rented brain that isn\'t there any more is a problem', bad.j.problems.some((x) => /isn't in the list/.test(x)));
+const closed = await call2('/api/lab/council/check', { plan: rplan }, { agents: [AGENTS[0], { ...AGENTS[1], teachOk: false, teachWhy: 'Claude can\'t teach.' }] });
+ok('a brain whose terms forbid teaching is refused', closed.j.problems.some((x) => /Claude can't teach/.test(x)));
+const s1 = await call2('/api/lab/council/start', { plan: rplan });
+const live1 = JSON.parse(fs.readFileSync(path.join(s1.j.folder, 'live.json'), 'utf8')), rep1 = JSON.parse(fs.readFileSync(path.join(s1.j.folder, 'report.json'), 'utf8'));
+ok('Start runs the council here, asking the child and the rented parent through Bob', s1.s === 200 && live1.state === 'done' && asked.includes('own') && asked.includes('rental:abc123'), JSON.stringify(live1));
+ok('the rented parent\'s replies and its machine time count in the cost', rep1.cost >= 0.02 + 0.01 && live1.cost === rep1.cost, JSON.stringify(rep1.cost));
+ok('every agent is told the run ended, so a machine stops', finished.includes('rental:abc123') && finished.includes('own'));
+ok('Start raised Settings\' rental limits to fit the cap, never lowered', lab.cfg.rentals.caps.month === 5 && lab.cfg.rentals.caps.job === 5 && lab.cfg.rentals.caps.minutes > 60);
+ok('no key in the saved plan', !/MINIMAX_API_KEY|"k"/.test(fs.readFileSync(path.join(s1.j.folder, 'plan.json'), 'utf8')));
 ok('the stop route asks the run to stop', (await call2('/api/lab/council/stop', { id: s1.j.started })).s === 200 && fs.existsSync(path.join(s1.j.folder, 'stop')));
 const v2 = await call2('/api/lab/council', null, { method: 'GET', isLocal: false });
 ok('another device sees runs without folder paths', v2.j.runs.length === 1 && !('folder' in v2.j.runs[0]));
@@ -171,12 +187,17 @@ ok('the Workbench has Teach with parents', TOOLS.some((t) => t.id === 'council' 
 const bench = createBench({ api: async (u) => (u === '/api/lab/council' ? { ...v.j, hasMinimax: false } : {}), view: () => ({ brains: [] }), reload: async () => {}, openPage: () => {} });
 await bench.click({ dataset: { benchtool: 'council' }, getAttribute: () => null }, () => {});
 const h = bench.html();
-ok('the tool shows the child, the jobs, the parent and the cap', /Teach with parents/.test(h) && /Qwen 4 35B/.test(h) && /data-bench="co-group"/.test(h) && /MiniMax M4/.test(h) && /data-bench="co-cap"/.test(h));
-ok('the tool says Claude and Gemini can\'t be parents', /Claude and Gemini can't be parents/.test(h));
+ok('the tool shows the child, the jobs, the parent and the spend buttons', /Teach with parents/.test(h) && /Qwen 4 35B/.test(h) && /data-bench="co-group"/.test(h) && /MiniMax M4/.test(h) && /data-cospend="5"/.test(h));
+ok('the parent list offers your rented brains and Rent a brain', /<optgroup label="Your rented brains"><option value="rental:abc123"/.test(h) && /value="rent"[^>]*>Rent a brain/.test(h));
+ok('the tool says closed brains can\'t be parents and open ones can', /Claude, Gemini, OpenAI's GPT and Grok can't/.test(h) && /Any open brain can be a parent/.test(h));
 ok('with no key it says to save one', /Save a MiniMax key first/.test(h));
 ok('Start stays off until Check everything passes', /data-costart disabled/.test(h));
 ok('Start pressed without a passing check does nothing but say so', (await bench.click({ dataset: { costart: '' }, getAttribute: () => null }, () => {})) === 'draw' && /Press Check everything first/.test(bench.html()));
+await bench.change({ dataset: { bench: 'co-childwho' }, value: 'address' });
 ok('typing in a box doesn\'t redraw, so the next click lands', (await bench.change({ dataset: { bench: 'co-child' }, value: 'http://127.0.0.1:1/v1' }, () => {})) === false);
+await bench.change({ dataset: { bench: 'co-where', i: '0' }, value: 'rent' });
+const hr = bench.html();
+ok('Rent a brain under a parent shows the picker, with Use this brain off until it\'s complete', /data-rp="service" data-rpp="p0"/.test(hr) && /data-corent="p0" disabled/.test(hr));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

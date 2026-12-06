@@ -4,6 +4,7 @@ import { esc } from './util.js';
 import { findTheme, DEFAULT_THEME, LAMPS, lampId } from './themes.js';
 import { LANGS, pickLang } from './i18n.js';
 import { dayWords, rentPicks, visibleModels } from './catalogue.js';
+import { rentPickHtml } from './rent-pick.js'; // Dec 6 Add a rental by picking
 import { appsDoorHtml } from './apps-door.js';
 import { claudeDoorHtml } from './claude-door.js';
 import { agentsSettingsHtml } from './coding-agents.js'; // Nov 13 Coding agents
@@ -17,8 +18,8 @@ import { TEXT_MIN, TEXT_MAX, TEXT_STEP } from './everyday.js';
 
 // now() hands over createCellar's own values as they are at the moment of each call; fresh() copies them in.
 export function createSettingsParts(now) {
-  let EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine;
-  const fresh = () => { ({ EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine } = now()); };
+  let EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick;
+  const fresh = () => { ({ EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick } = now()); };
   // "Work on repositories" (src/self-work.js): the switch, then (when on) the brain he uses, how much he keeps
   // in mind, and the list of repositories (his own first), each with its own code copy. Originals are never changed.
   const selfWorkHtml = () => {
@@ -216,7 +217,13 @@ export function createSettingsParts(now) {
       ${(r.services || []).map(svc).join('')}
       <h4 class="ssub">Rentals</h4>
       ${(r.rentals || []).length ? `<ul class="rent-list">${r.rentals.map(rentalRow).join('')}</ul>` : '<p class="muted">None yet.</p>'}
-      <details class="more rent-add"${rentPickOpen ? ' open' : ''}><summary>Add a rental</summary>
+      ${(() => { // Dec 6 (the owner: "a few drop down boxes ... a few buttons of radio buttons"): pick, don't type
+        const qs = (rch?.services || []).find((x) => x.id === setPick?.service);
+        const ready = setPick?.service && setPick.brain && (qs?.kind === 'answer' || setPick.card) && qs?.keyFound !== false;
+        return `<details class="more rent-quick-box"${rentPickOpen || !(r.rentals || []).length ? ' open' : ''}><summary>Add a rented brain</summary><div class="rent-quick" data-rentquick>${rentPickHtml(setPick || {}, rch, { prefix: 'set', spend: false })}
+          <p class="row"><button type="button" class="get" data-rentquickgo ${ready ? '' : 'disabled'}>Add this rental</button><span class="muted rent-quick-note">Picking a service switches it on. Nothing is hired until you use it.</span></p></div></details>`;
+      })()}
+      <details class="more rent-add"><summary>Or type it yourself (any model, or another service by its address)</summary>
         ${pickSel}
         <label class="pick"><strong>Service</strong><select data-rentadd="service" aria-label="Service">${svcOpts}</select></label>
         <label class="pick"><strong>Model</strong><input data-rentadd="model" placeholder="as the service lists it, e.g. qwen/qwen3.6-35b-a3b, or Owner/Repo/file.gguf" aria-label="Model name" style="width:24em"> <button type="button" class="mini" data-rentfind hidden>Find it on this service</button></label>
