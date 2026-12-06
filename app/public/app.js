@@ -869,6 +869,7 @@ function onEvent(ev) {
     case 'pair-done': window.dispatchEvent(new CustomEvent('bob-pair-done')); note(ev.by ? `${esc(ev.by)} introduced ${esc(ev.name)}: paired${ev.both ? ', both ways' : ', one way for now'}. ${esc(ev.name)} is under My other Bobs.` : ev.both ? `Paired with ${ev.name}. You're on each other's list under My other Bobs.` : ev.asker ? `Paired with ${ev.name}, one way: this Bob can use ${ev.name}, but not the other way round yet. Turn on "Bob-Net access" here, then pair again.` : `Paired with ${ev.name}, one way: ${ev.name} can use this Bob, but not the other way round yet. Turn on "Bob-Net access" on ${ev.name}, then pair again.`); return;
     case 'offer-setup': { // 1.5.91: something a job needs isn't set up (or is switched off). Nothing changes until a button is pressed.
       const el = add('setup-offer', setupOfferHtml(ev));
+      if (ev.kind === 'folder' || ev.kind === 'switch') { el.dataset.closesWith = ev.turnId || '-'; } // Dec 6: closed when its job ends
       const [yes, no] = el.querySelectorAll('button');
       const answer = async (ok) => {
         yes.disabled = no.disabled = true;
@@ -1169,6 +1170,8 @@ function onEvent(ev) {
     }
     case 'done': {
       endRuns(); // Dec 6: no Stop button outlives the job that ran it
+      // Dec 6 (the real-app check): a folder or switch card the job asked twice for stayed live after the job was done
+      for (const c of document.querySelectorAll(`.setup-offer[data-closes-with="${CSS.escape(ev.turnId || '-')}"]`)) { c.querySelectorAll('button').forEach((x) => { x.disabled = true; }); c.classList.add('ended'); c.insertAdjacentHTML('beforeend', '<span class="muted">This job is over, so this card is closed. Ask again if you still need it.</span>'); }
       correctedBubbles.delete(ev.turnId || '-'); // item 190: a correction with no second try stays as it is
       const rep = replies.get(ev.turnId || '-');
       const finished = rep?.text;

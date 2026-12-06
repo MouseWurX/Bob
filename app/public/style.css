@@ -3012,3 +3012,5 @@ body.still .phone-menu { animation: none; }
 .rent-quick button:disabled, .rent-pick button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
 .rent-quick select, .rent-pick select, .rent-add select, .rent-add input:not([type=checkbox]):not([type=radio]),
 #lab-page-forge input:not([type=checkbox]):not([type=radio]):not([type=range]) { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.setup-offer.ended { opacity: 0.6; filter: grayscale(0.6); } /* Dec 6: a folder or switch card whose job is over */
+.bench-canvas .pick-inline { display: block; max-width: 100%; min-width: 0; } .bench-canvas select, .bench-canvas input { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; } /* Dec 6 (the real-app check): the brain menu ran over into the settings panel */

@@ -120,6 +120,12 @@ const chat = () => [
   check('Delete it for good removes every file of the chat and its Topics links', r2.ok && !fs.existsSync(sess(cfg, 'c3')) && !fs.existsSync(path.join(cfg.dataDir, 'sessions', 'c3.pins.json')) && brain.dropped.some(([s, ids]) => s === 'c3' && ids === null) && !brain.sessions.has('c3') && clearedAt(cfg, 'c3') === 0);
   brain.turns.set('x', { sessionId: 'c4' });
   check('not while Bob is working in that chat', Boolean(clearChat(cfg, brain, 'c4').error));
+  // Dec 6 (the real-app check): a job that failed or was stopped left Clear chat refused for good
+  writeChat(cfg, 'c5', chat());
+  brain.queue = [{ sessionId: 'c5', state: 'failed' }, { sessionId: 'c5', state: 'cancelled' }];
+  check('a failed or stopped job doesn\'t block Clear chat', clearChat(cfg, brain, 'c5', { now: NOW }).ok === true);
+  brain.queue = [{ sessionId: 'c5', state: 'waiting' }];
+  check('a waiting job still does', Boolean(clearChat(cfg, brain, 'c5').error));
 }
 
 // ---------- Amnesia mode ----------
