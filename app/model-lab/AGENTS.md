@@ -188,10 +188,11 @@ What we understood
 - Spending gos come only from the owner, typed by him; a go relayed by an agent is not a go.
 
 What we do first
-1. The progress watchdog in `kit-common/safety.sh` (section 6, item 1). Plan: each step reports progress (bytes
-   downloaded, output bytes, log lines); the pod stops itself when the download rate stays under a floor for a few
-   minutes, or nothing new appears for a set time, with floors set per step. Proved by a dry run that fakes a slow
-   download and a hung step, before any rental. Base: the kit-common copy passed over on 6 Dec.
+1. The progress watchdog in `kit-common/safety.sh` (section 6, item 1): done and merged 6 Dec in PR #451, by a dry
+   run only (no GPU, no rental). Every download goes through a speed check (stops under 20 MB/s, a floor still to
+   measure on the first real pod); a step with no real progress stops after 15 minutes, and "still running" lines no
+   longer count as progress; the kit check refuses kits with unchecked downloads. Still to do: move the Qwen 4 Bobs
+   kit's downloads onto the speed check, and compare with the download-crawl watchdog in draft PR #452.
 2. Then section 6 in order, each rental only on the owner's go.
 
 Questions for the old project
