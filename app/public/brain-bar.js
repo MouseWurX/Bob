@@ -19,7 +19,9 @@ export function createBrainBar({ post, note }) {
     if (ramGB > 0) parts.push(`${a}${ramGB} GB in RAM`);
     return parts.join(' · ') || '0 GB';
   };
-  const list = () => st.models.map((m) => `${m.label || m.name} ${where(m.gb, m.ramGB, m.onCard, m.estimate)}`).join(', ');
+  // Dec 6 (the owner: it said all of Qwen 4 was on the card): the expert copy cache, and how the split was found out.
+  const extra = (m) => [m.cacheGB ? `${m.cacheGB} GB of it an expert copy cache on the card` : '', m.measuredCard ? 'measured from how much the card filled as it loaded' : m.estimate && m.ramGB != null ? 'a guess: Windows won\'t say' : ''].filter(Boolean).join('; ');
+  const list = () => st.models.map((m) => { const x = extra(m); return `${m.label || m.name} ${where(m.gb, m.ramGB, m.onCard, m.estimate)}${x ? ` (${x})` : ''}`; }).join(', ');
   // 1.5.26: this label counts Bob's brain only. The Memory meter in Now running counts the whole graphics card.
   const whole = ' This counts Bob\'s brain only. The Memory meter in Now running counts everything on the card: Windows, other apps and Bob\'s picture model.';
 

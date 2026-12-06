@@ -5,6 +5,7 @@ import { learnPer, promptChars, perFor } from './token-count.js';
 import { perWordFor, perWordWords, sendPerWord } from './experts-per-word.js'; // Brain Engine 0013
 import { replyStats } from './speed-stats.js';
 import fs from 'node:fs';
+import { IN_TEST } from './recycle.js'; // Dec 6: tests never read the real card (cardUsed)
 import { commandLineOf } from './util.js';
 import { saveNameOf, idFolderFile } from './models.js';
 import path from 'node:path';
@@ -441,12 +442,33 @@ export class LlamaCpp {
     // Dec 6 (the owner: the brain label said the whole Qwen 4 was on a 16 GB card): Windows often won't say what one process
     // holds, and then a brain bigger than the card was shown all on it. Now it's shown as about the card's worth on it
     // (less 1 GB for Windows) and the rest in RAM, marked as a guess.
+    const cache = this.currentCacheMiB > 0 && !this.currentCpu ? { cacheMiB: this.currentCacheMiB } : {};
+    // Dec 6: no per-program figure, but the card's change over the load was measured: that much is on the card (its
+    // working memory included), the rest of the file in RAM. Still "about", since another program could have moved too.
+    if (!vram && this.role !== BESIDE && !this.currentCpu && this.loadCard > 0) {
+      const on = Math.min(this.loadCard, size || this.loadCard);
+      return [{ name: this.current, own: Boolean(this.currentOwn), size, vram: on, split: true, estimate: true, measuredCard: true, usesCard: true, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX, ...cache }, ...side];
+    }
     const card = !vram && this.role !== BESIDE && !this.currentCpu ? cardGB(this.cfg) * 1024 ** 3 : 0;
     if (card > 0 && size > card - 1024 ** 3) {
       const on = Math.max(0, card - 1024 ** 3);
-      return [{ name: this.current, own: Boolean(this.currentOwn), size, vram: on, split: true, estimate: true, usesCard: true, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX }, ...side];
+      return [{ name: this.current, own: Boolean(this.currentOwn), size, vram: on, split: true, estimate: true, usesCard: true, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX, ...cache }, ...side];
     }
-    return [{ name: this.current, own: Boolean(this.currentOwn), size, vram, split: vram > 0, usesCard: this.role !== BESIDE && !this.currentCpu, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX }, ...side];
+    return [{ name: this.current, own: Boolean(this.currentOwn), size, vram, split: vram > 0, usesCard: this.role !== BESIDE && !this.currentCpu, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX, ...cache }, ...side];
+  }
+
+  // Dec 6: how much of the whole card is in use, in bytes, from nvidia-smi; null when unknown (no NVIDIA card or tool).
+  cardUsed() {
+    if (IN_TEST) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      try {
+        execFile('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits'], { timeout: 3000, windowsHide: true }, (err, out) => {
+          const first = String(out || '').split(/\r?\n/)[0].trim();
+          const n = Number(first);
+          resolve(err || !first || !(n >= 0) ? null : n * 1048576);
+        });
+      } catch { resolve(null); }
+    });
   }
 
   // Graphics memory llama-server holds, in bytes, from nvidia-smi (ships with the NVIDIA driver). 0 when unknown.
@@ -1712,6 +1734,11 @@ export class LlamaCpp {
     });
     this.child = child;
     this.loadedOk = false;
+    // Dec 6 (the owner: the label said all of Qwen 4 was on the card while its experts sat in RAM): the card's use just
+    // before this load, so the change after it is what this brain really took (Windows won't say per program).
+    this.loadCard = null; this.loadCardBefore = null;
+    this.currentCacheMiB = Number(args[args.indexOf('--moe-cache-mib') + 1]) || 0;
+    if (this.role !== BESIDE && !cpu) { try { this.loadCardBefore = await this.cardUsed(); } catch {} }
     this.perWordSent = null; this.perWordLive = false; // a new engine starts with the brain's own experts per word
     this.current = model;
     this.currentCtx = ctx || null;
@@ -1771,6 +1798,7 @@ export class LlamaCpp {
     started.catch(() => {}); // later exits are handled by isLoaded()
     this.loadedOk = true;
     this.lastLoadFull = full;
+    if (this.loadCardBefore != null) { try { const after = await this.cardUsed(); if (after != null && after > this.loadCardBefore) this.loadCard = after - this.loadCardBefore; } catch {} }
     // Nov 16: hot experts. The engine's own words about the cache go in the logbook, a refused ranking loudly.
     if (args.includes('--moe-cache-mib')) { const c = parseCacheLog(full); this.hotLoad = c;
       if (c.refused) this.log?.('engine', `${model}: WARNING: the engine refused the hot-expert profile (${c.refused}), so the cache fills as words come. Calibrate again.`);
