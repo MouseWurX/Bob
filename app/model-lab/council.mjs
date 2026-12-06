@@ -76,7 +76,7 @@ export function planProblems(plan, { env = process.env } = {}) {
   for (const p of plan.parents) {
     if (p.where === 'local' && !/^https?:\/\//.test(p.url)) out.push(`${p.name}: give its address (for example http://127.0.0.1:8081).`);
     const closed = closedWhy(p.url); if (closed) out.push(closed);
-    if (PARENT_KINDS[p.where].key && !env[PARENT_KINDS[p.where].key]) out.push(`${p.name}: save a MiniMax key first (Settings, Agents).`);
+    if (PARENT_KINDS[p.where].key && !env[PARENT_KINDS[p.where].key]) out.push(`${p.name}: save a MiniMax key first (Settings, Online services, MiniMax).`);
     if (p.role === 'judge') for (const g of p.jobs) { if (owner[g]) out.push(`${GROUPS[g].label} has two parents (${owner[g]} and ${p.name}). Give each job to one parent, so they don't pull against each other.`); else owner[g] = p.name; }
   }
   for (const g of plan.groups) if (!owner[g]) out.push(`No parent grades ${GROUPS[g].label}. Give it to one, or answers are only checked, not ranked.`);

@@ -240,7 +240,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
       ${parents}
       <div class="row"><button type="button" class="link" data-coadd>Add a parent</button></div>
       <p class="muted">Claude and Gemini can't be parents: their terms forbid training other models with them. MiniMax allows it, but may use what it's sent to improve its own service, so only these test jobs go to it.</p>
-      ${paid ? `<label class="forge-num">Most I'll spend, in dollars <input data-bench="co-cap" type="number" min="0.5" max="100" step="0.5" value="${esc(String(co.cap_usd))}" placeholder="3"></label>${!c.hasMinimax ? '<p class="error">Save a MiniMax key first (Settings, This replicant matrix, Locked secrets: MINIMAX_API_KEY).</p>' : ''}` : ''}
+      ${paid ? `<label class="forge-num">Most I'll spend, in dollars <input data-bench="co-cap" type="number" min="0.5" max="100" step="0.5" value="${esc(String(co.cap_usd))}" placeholder="3"></label>${!c.hasMinimax ? '<p class="error">Save a MiniMax key first (Settings, Online services, MiniMax).</p>' : ''}` : ''}
       <div class="row"><button type="button" class="link" data-cocheck ${checking ? 'disabled' : ''}>${checking ? 'Checking...' : 'Check everything'}</button></div>
       ${check(ccheck)}
       ${paid && !c.allowed ? '<label class="lab-opt"><input type="checkbox" data-bench="co-allow"> <span><strong>Let the Lab pay parent brains</strong><br><span class="muted">It spends money on your MiniMax account, up to the cap you type, each time you press Start.</span></span></label>' : ''}
