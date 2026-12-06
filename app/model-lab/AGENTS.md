@@ -216,12 +216,10 @@ What we do first
    kit's downloads onto the speed check, and compare with the download-crawl watchdog in draft PR #452.
 2. Then section 6 in order, each rental only on the owner's go.
 
-Questions for the old project
-1. Lesson counts: our notes say the heal set is 2,795 (440 clean from 16 Nov plus 2,355 from December). Section 5 says
-   3,145 passed (1,031 training, 2,114 heal). Which is current, and are the 440 inside the 3,145?
-2. kit-common: we hold an older copy from the 4 Dec kit builds and the one passed over today. Is today's the one the
-   laptop runs now, so the watchdog goes on top of it?
-3. Section 4, lever 8: a busy/rare expert split already exists as a draft (Lamplight 0172, off unless switched on,
-   passes its CPU tests; Bob `split_plan.py` plans it). Is that the patch meant, or is a different one needed?
-4. Spending gos: the laptop's safety check refuses relayed gos. Will it accept the owner's go typed in a Models
-   project thread, or must it still be typed in the old rentals thread until that retires?
+Answered by the handoff (no questions left open)
+- Lessons: the deterministic split in section 5 (3,145 passed; training third 1,031, heal two-thirds 2,114, plus about
+  180 not yet added) is current. Older notes giving a 2,795 heal set are out of date.
+- kit-common: the copy passed over with the private file on 6 Dec is the live one.
+- Spending gos: typed by the owner in the rentals thread; relayed gos are refused.
+- Section 4, lever 8: the busy/rare expert split exists as a draft, Lamplight 0172 (MouseWurX/Lamplight PR #46, off
+  unless switched on, CPU tests pass) with Bob's `split_plan.py` planning it. Not yet run on a card or a real MoE brain.
