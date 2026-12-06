@@ -41,6 +41,8 @@ export const CLOUD_PROVIDERS = [
   { id: 'anthropic', name: 'Claude (Anthropic)', type: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', apiKeyEnv: 'ANTHROPIC_API_KEY', defaultModel: 'claude-sonnet-5-5', models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'], keyPage: 'https://console.anthropic.com/settings/keys' },
   { id: 'openai', name: 'OpenAI', type: 'openai', baseUrl: 'https://api.openai.com/v1', apiKeyEnv: 'OPENAI_API_KEY', defaultModel: '', keyPage: 'https://platform.openai.com/api-keys' },
   { id: 'gemini', name: 'Gemini (Google)', type: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', apiKeyEnv: 'GEMINI_API_KEY', defaultModel: '', keyPage: 'https://aistudio.google.com/apikey' },
+  // Dec 6 2026: MiniMax, so its key can be pasted in Settings, Online services (the Lab's Teach with parents reads MINIMAX_API_KEY).
+  { id: 'minimax', name: 'MiniMax', type: 'openai', baseUrl: 'https://api.minimax.io/v1', apiKeyEnv: 'MINIMAX_API_KEY', defaultModel: 'MiniMax-M4', keyPage: 'https://platform.minimax.io' },
   { id: 'openrouter', name: 'OpenRouter (many models)', type: 'openai', baseUrl: 'https://openrouter.ai/api/v1', apiKeyEnv: 'OPENROUTER_API_KEY', defaultModel: '', keyPage: 'https://openrouter.ai/keys' }
 ];
 
