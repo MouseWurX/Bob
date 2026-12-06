@@ -49,9 +49,11 @@ export function createHandsSwitch({ note }) {
     if (banner) {
       const lines = free ? bannerLines(s, view) : [];
       const keys = lines.map((l) => l.key), hid = hiddenFor();
-      banner.hidden = !free || (hid !== null && keys.every((k) => hid.includes(k)));
+      // Dec 6 (the owner: "working without asking is redundant, get it out of the screen"): 🔓 Autonomy already says On,
+      // so the banner only shows for the bigger things he's let past (apps, his browser, the screen, a hard limit off)
+      banner.hidden = !free || !lines.length || (hid !== null && keys.every((k) => hid.includes(k)));
       banner.dataset.level = String(Math.min(3, lines.length)); // 0-3: bigger the more he's let past
-      if (bannerText) bannerText.innerHTML = `<strong>⚠ Bob is working without asking.</strong>${lines.length ? `<ul>${lines.map((l) => `<li>${l.text}</li>`).join('')}</ul>` : ''}<span class="free-banner-tail">${lines.some((l) => l.key.startsWith('limit:')) ? 'The other hard limits still apply.' : 'Hard limits still apply.'}</span>`;
+      if (bannerText) bannerText.innerHTML = `<strong>⚠ Working without asking, Bob can also:</strong>${lines.length ? `<ul>${lines.map((l) => `<li>${l.text}</li>`).join('')}</ul>` : ''}<span class="free-banner-tail">${lines.some((l) => l.key.startsWith('limit:')) ? 'The other hard limits still apply.' : 'Hard limits still apply.'}</span>`;
     }
     st.textContent = state === 'ready' ? 'On' : state === 'stopped' ? 'Stopped' : 'Off in Settings';
     btn.title = free ? 'Hands are on and Bob is working without asking. Click to stop him right away.'
