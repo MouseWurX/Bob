@@ -73,6 +73,8 @@ Haiku sorted every tool lesson, and then Opus read all 5,788 that were not held 
 
 *Table 2. Opus verdicts on the 5,788 tool lessons (ch08, 8.6.1; shares are our division). Against all 6,322 tool lessons, 189 is 3.0%.*
 
+![Figure 1: Opus verdicts on the 5,788 tool lessons](figures/clean-lessons/full-read-verdicts.svg)
+
 Opus changed 1,922 of Haiku's verdicts. Of Haiku's keeps, Opus moved 533 to fix or repair and 23 verdicts the other way (ch08, 8.6.2). Had the project stopped at the cheaper reviewer, it would have kept 582 lessons as written. The two figures are not an exact pair (ch08, 8.7). A keep from the cheaper reviewer is weak evidence.
 
 The published dataset card gives a second view: in the other tool sets (2,846 lessons read), Opus kept 474 (17%), asked for a fix on 1,115, a repair on 1,226 and a drop on 31. As shares of those 2,846 lessons, the faults were: made-up tool results 40%, private details picked up from the prompt 28%, a wrong tool step 23%, claims the results do not back up 20%, writer notes leaking into the reasoning 17%, and looping reasoning 14%. These add to more than 100%, so a lesson can carry several faults.
@@ -159,6 +161,8 @@ The dissertation counted hand-offs in the lessons only, and called the habit an 
 
 *Table 4b. Turns where the model handed the job off unasked. Full, v1, v2 and Bill: our count from the misses lists in app/docs/forge-runs/benchmarks/, leaving out turns where the reference wanted `ask_specialist` together with another tool. Clean Riker: the 205/314 run cited in BOBS-OWN-MODELS.md, and two later runs at 208/314 (data/clean-lessons/README.md, section 3).*
 
+![Figure 2: unasked hand-offs per model, of 314 held-out turns](figures/clean-lessons/unasked-handoffs.svg)
+
 Riker v1 and v2 share a cut, a keep list and a base set; the main difference is the 717 coding lessons, and v2 hands off four times as often (12 against 3). Bill moves the same way (8 against 5). That fits the lesson count. **But the clean Riker hands off just as often as v2 (12).** Its coding lessons had the hand-offs removed, yet it still kept Bob's old base lessons, in which `ask_specialist` was the most-called tool (Section 3.2). So by this count, cleaning the coding lessons did not remove the habit. It also means that the clean Riker's coding gain did not come from handing off less in these conversations.
 
 These counts are weak evidence. They are small, each is one run, `ask_specialist` covers every specialist and not only coding, and v1 was only partly healed. The clean Riker's run was served from a rented card, and the scoring script was reorganised between the runs, so the scoring rule is not verified to be identical. The conversations, tool text and turn counts were the same for v1, v2 and the clean Riker (196 conversations, 123 tool turns, 191 no-tool turns, one tool-text file last changed before every run).
@@ -183,6 +187,8 @@ The project held out part of its lessons as a test. The rule was a fixed 5% of l
 The held-out items were also faulty. Haiku sorted 148 as keep, 381 as fix and 5 as discard, and Opus's spot-check of 27 items agreed with Haiku on 25 (ch09, 9.5).
 
 **Exposure per build (counted 6 December).** A per-build audit listed every copy, not only the first, inside the lesson folders each Riker build read (data/clean-lessons/README.md, section 1). Riker v1's folders held none of the 534 items, v2's held 14 and the clean Riker's held 164, all exact. Every one of those copies carries an idea id that the trainer's own 5% hash holds out, so if the builds trained through that split with unchanged ids, none of the copies reached training. The 196 tool-score conversations are a different case. None is copied in v1's or v2's folders. Six are copied in the clean Riker's folders (5 exact, 1 near) under ids the trainer does not hold out, so the clean Riker most likely trained on 6 of the 196 conversations it was scored on. Its tool score of 65% may be slightly flattered by that; v1's and v2's are not, by this check. The folders were read as they are today, not as they were on each build's date.
+
+![Figure 3: held-out test items with a copy in each build's lesson folders](figures/clean-lessons/leak-exposure.svg)
 
 **What this does not show.** The count shows copies in files. It does not show that any model trained on a copy, because the files do not say which model read which file. It also does not show how much any score was inflated, because no model has been re-scored. The coding race and the quick code test are not among the 534 items, and whether they leaked into lessons has not been checked (ch09, 9.7.1). Comparisons across different lesson sets, such as v2 against the clean Riker, do not cancel the exposure the way a same-lessons comparison would (ch09, 9.7.2). The tool-score differences of 1 point in Table 4 are inside the noise anyway.
 
@@ -238,6 +244,8 @@ Two notes. First, a project handoff note gives the heal file as 2,109 lines. The
 | **All** | **3,145** | **1,031** | **2,114** |
 
 *Table 6b. The split by skill (our count, from the job name in each manifest id).* Mail and Rust together are more than half of the set, and Python, JavaScript and Java together are 78 lessons.
+
+![Figure 4: the clean set by skill, training third and heal set](figures/clean-lessons/lessons-by-skill.svg)
 
 On top of the split, about 180 passed lessons from the 3 and 4 December speed tests are saved but not yet in it, which makes 3,325 in all (model-lab AGENTS.md, Data; project handoff, 6 December). The set is heavy on mail and Rust and light on Python, Java and JavaScript (model-lab AGENTS.md, Data). The notes turn those gaps into the next lesson priorities (model-lab AGENTS.md, Data).
 
@@ -353,6 +361,7 @@ All dissertation paths are under `app/docs/dissertation/`. Other paths are repo-
 | 440 clean ids match the published v4 set | Split manifest against `clean-2026-11-16/lessons.jsonl` of the dataset | Our check, added 6 Dec |
 | Split by skill (Table 6b) | Split manifest ids | Our count from the job name in each id, added 6 Dec |
 | APIGen, DEITA, LESS, model collapse figures | Each paper's abstract | Checked 6 Dec |
+| Every figure | Drawn by `app/docs/papers/data/clean-lessons/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 **Known error in another file (fixed in this pull request).** `app/docs/changelog/1.5.225-1.5.249.md` (line 77) and `app/docs/releases/v1.5.241.md` said "the cut brains kept 208 experts and the re-cut 176". This is the reverse of the truth. Riker v1 and v2 kept 176 and the re-cut clean Riker kept 208 (ch07, 7.4.1 and 7.7.2; BOBS-OWN-MODELS.md). This paper follows ch07 and BOBS-OWN-MODELS.md. Both lines are corrected in this pull request. The release note already published on GitHub for 1.5.241 still carries the old wording; changing it is left to the owner.
 

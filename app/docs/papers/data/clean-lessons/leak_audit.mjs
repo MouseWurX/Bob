@@ -1,12 +1,12 @@
 // Read-only leak exposure audit. Same matching rule as out/lesson-review-all/sample500/scripts/pool.mjs:
 // first user message, lowercased, whitespace collapsed; exact = equal text, near = same first 60 chars.
 // Lists ALL matching rows per held-out item (not only the first file).
-// Usage: node leak_audit.mjs <out dir for results> <folder holding "Agent 00/bob-model-lab">
+// Usage: node leak_audit.mjs <out dir for results> <the bob-model-lab folder>
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
 const isHoldout = id => parseInt(crypto.createHash('md5').update(String(id)).digest('hex').slice(0, 8), 16) / 0xFFFFFFFF < 0.05; // forge/pod/data.py rule
 const OUT = process.argv[2];
 const ROOT = (process.argv[3] || '.').replace(/\\/g, '/').replace(/\/?$/, '/');
-const LAB = ROOT + 'Agent 00/bob-model-lab/out/';
+const LAB = ROOT + 'out/';
 const H = LAB + 'lesson-review-all/heldout-534/';
 const norm = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const firstUser = l => { const m = (l?.messages || []).find(m => m.role === 'user'); return m ? norm(typeof m.content === 'string' ? m.content : JSON.stringify(m.content)) : ''; };

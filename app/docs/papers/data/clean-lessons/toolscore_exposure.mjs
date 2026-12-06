@@ -1,10 +1,10 @@
 // Read-only: exposure of the 196 tool-score conversations (tool-score.mjs rule: out/lessons/lessons.jsonl rows whose
 // idea is a 5% md5 hash-holdout and that have an assistant turn) inside each build's training-side lesson files.
 // Same matching rule as the leak check: first user message, normalised; exact text or same first 60 chars.
-// Usage: node toolscore_exposure.mjs <out dir for results> <folder holding "Agent 00/bob-model-lab">
+// Usage: node toolscore_exposure.mjs <out dir for results> <the bob-model-lab folder>
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
 const OUT = process.argv[2];
-const ROOT = (process.argv[3] || '.').replace(/\\/g, '/').replace(/\/?$/, '/'); const LAB = ROOT + 'Agent 00/bob-model-lab/out/';
+const ROOT = (process.argv[3] || '.').replace(/\\/g, '/').replace(/\/?$/, '/'); const LAB = ROOT + 'out/';
 const isHoldout = id => parseInt(crypto.createHash('md5').update(String(id)).digest('hex').slice(0, 8), 16) / 0xFFFFFFFF < 0.05;
 const norm = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const firstUser = l => { const m = (l?.messages || []).find(m => m.role === 'user'); return m ? norm(typeof m.content === 'string' ? m.content : JSON.stringify(m.content)) : ''; };
