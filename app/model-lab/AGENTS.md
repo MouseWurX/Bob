@@ -180,7 +180,10 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
   "Cut experts" (download, upload or both), a rental chat that makes lessons, 4 merge methods, MoE merge, Add eyes /
   Eyes off. None of the rental tools has run on a real card. **The PC running Bob is the watcher** that enforces the cap,
   idle and stale rules and deletes the card, so it must stay on during a rental (the pod never deletes itself).
-- **Parent council ("Teach" in the Lab Workbench), being built** (branch claude/project-thread-u7ale1, stacked on #450):
+- **Parent council ("Teach with parents" in the Lab Workbench)**, draft PR #454 (stacked on #450): `app/model-lab/council.mjs`
+  with 16 starter jobs in `council-jobs.jsonl`, routes `src/lab-council.js` (`/api/lab/council*`), setting `labCouncil`
+  (off; needed for paid parents), MiniMax key box in PR #453 (Settings, Online services). UI checked in a test copy;
+  still open: a real run with a loaded child, and live GRPO with parents (only the offline path is built). Design:
   pick a child model and parent models, each owning job types (tools, code/3D, tone, facts/safety). The child writes
   several answers per job; objective gates first (valid tool calls, build/test pass, thinking closed); only passing
   answers are graded by the owning parent (API or local). Output is make-pairs format for `heal.py --pref orpo|dpo|kto`,
