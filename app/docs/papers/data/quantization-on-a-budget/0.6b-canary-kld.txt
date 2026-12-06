@@ -1,0 +1,12 @@
+# name	mean_kld	kld_pm	same_top_pct	ppl_ratio
+STOCK-Q2_K	9.217571	0.071561	0.931	5546.539711
+STOCK-q2_0	14.982344	0.085620	0.000	1551669.781047
+GPTQ-q2_0	2.186813	0.052331	39.118	6.749316
+TRL2-LDLQ	1.157097	0.028809	50.588	2.824027
+TRL2-YAQA	1.443162	0.031227	45.588	3.387078
+STOCK-Q2_K: The capital of France is of of of of of of ca of ca of ca of  
+STOCK-q2_0: The capital of France is sexeassirieveếu级�� closedLINE�}//我只是ế  
+GPTQ-q2_0: The capital of France is the capital of France, the capital of France, the capital  
+TRL2-LDLQ: The capital of France is the capital of the country, and the capital of the country  
+TRL2-YAQA: The capital of France is the capital of the country of the country of the country of  
+TRL DONE

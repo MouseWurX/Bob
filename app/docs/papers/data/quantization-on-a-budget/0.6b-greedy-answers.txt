@@ -1,0 +1,23 @@
+GPTQ-q2_0: The capital of France is a country, and the country is a country, and the  
+LLAMA-IQ2_S-MIX: The capital of France is a country.  The capital of the country is a country  
+LLAMA-IQ2_S-PURE: The capital of France is 10000000000  
+LLAMA-IQ2_XS-MIX: The capital of France is a problem of mathematics problem. The problem is to solve the  
+LLAMA-IQ2_XS-PURE: The capital of France is 10000000000  
+LLAMA-IQ2_XXS-MIX: The capital of France is the 1999999999  
+LLAMA-IQ2_XXS-PURE: The capital of France is the C. C. C. C. C. C  
+LLAMA-Q2_K-MIX: The capital of France is the capital of the country. The country is the capital of  
+LLAMA-Q2_K-PURE: The capital of France is located in which of the following statements? The statements are given  
+STOCK-Q2_K: The capital of France is of of of of of of ca of ca of ca of  
+STOCK-q2_0: The capital of France is sexeassirieveếu级�� closedLINE�}//我只是ế  
+TRL2-LDLQ-S1: The capital of France is...?  Answer: 1999-01  
+TRL2-LDLQ: The capital of France is the country's capital's capital of France is the country's  
+TRL2-YAQA-D0.1: The capital of France is located in the 10th district of the 1  
+TRL2-YAQA-D0.3: The capital of France is located in the city of Paris. This is the only one  
+TRL2-YAQA-D1-S1: The capital of France is 10000000000  
+TRL2-YAQA-D10-S1: The capital of France is located in the city of the city of the city of the  
+TRL2-YAQA-D10: The capital of France is the country. The country is the country. The country is  
+TRL2-YAQA-D1: The capital of France is located in the...? A) A) A) A  
+TRL2-YAQA-D1: The capital of France is the capital of the country. The capital of the country is  
+TRL2-YAQA-D3-S1: The capital of France is located in the ...   A.  B.  C  
+TRL2-YAQA-D3: The capital of France is located at the latitude of 42 degrees and the longitude  
+TRL2-YAQA: The capital of France is in the country of France. The capital of France is in  

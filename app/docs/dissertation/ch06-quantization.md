@@ -17,7 +17,7 @@ Every method below was invented by others. We built our own tools from their pap
 - **QuIP#** (Tseng, Chee, Sun, Kuleshov and De Sa, 2024). Replaces QuIP's rotations with the faster randomized Hadamard transform and rounds groups of weights to points of the E8 lattice, which made 2-bit models usable. [arXiv:2402.04396](https://arxiv.org/abs/2402.04396)
 - **QTIP** (Tseng, Sun, Hou and De Sa, 2024). Codes long runs of weights with a trellis, a path through a small state machine, so a code can be much longer than a lattice point at the same bits and decode fast. These are the "trellis" codes of this chapter. [arXiv:2406.11235](https://arxiv.org/abs/2406.11235)
 - **YAQA** (Tseng et al., 2025), "Model-Preserving Adaptive Rounding". Rounds each layer to keep the whole model's output close, not only the layer's own output, using an estimate of the second-order effect on the model's final odds from both the input and the output side. [arXiv:2505.22988](https://arxiv.org/abs/2505.22988)
-- **NariQ** (Nari Labs, 2026). A recent system that combines trellis codes, Hadamard rotations and YAQA rounding with a different bit width per part, picked by measured loss, plus a "banded" output head. It publishes packed files and a llama.cpp fork, but not its quantizer. Its claim that 3 bits a weight matches the full brain on agent tasks is unproven in our lab, as we have yet to test. [arXiv:2611.26157](https://arxiv.org/abs/2611.26157)
+- **NariQ** (Kim, 2026). A recent system that combines trellis codes, Hadamard rotations and YAQA rounding with a different bit width per part, picked by measured loss, plus a "banded" output head. It publishes packed files and a llama.cpp fork, but not its quantizer. Its claim that 3 bits a weight matches the full brain on agent tasks is unproven in our lab, as we have yet to test. [arXiv:2611.26157](https://arxiv.org/abs/2611.26157)
 
 llama.cpp's own types (Q2_K to Q8_0, the IQ types, and Q2_0) are the baseline everything here is measured against, and Bob's published files use them.
 
@@ -107,10 +107,12 @@ Our trellis maker (draft PR #365) codes every linear layer with a QTIP-style tre
 
 Sources: `trellis-pilot__yaqa-sweep2-summary.txt` and `trellis-pilot__yaqa-sweep2-kld.tsv`; 128 chunks of 512 tokens for the second-order statistics.
 
-- **Rounding beats bits.** At fewer bits than stock Q2_K, the trellis files are 7 to 11 times closer to the full brain, and GPTQ alone is 5.6 times closer.
-- **YAQA against LDLQ.** In the first canary, with statistics from only 16 chunks, YAQA lost to LDLQ (KLD 1.44 against 1.16), while its own estimate of its drift was 2.4 times lower than LDLQ's. That pointed at noisy output-side statistics. With 8 times the tokens and damping of the output side, YAQA at damping 1 beat LDLQ by about a fifth (0.812 against 1.021). The ranking across dampings is not smooth (0.3 is worse than 0.1), so one run per damping is not enough to pick a value.
+- **Rounding beats bits, against a fair baseline.** The "stock Q2_K" row above was made without an importance matrix, so it understates llama.cpp. An earlier version of this section said the trellis files were "7 to 11 times closer" than it; that comparison was unfair and is withdrawn (corrected 6 December). A third sweep (28 November, $0.67) made llama.cpp's own 2-bit files with an importance matrix from the same 128 chunks: at the same size as the trellis files, IQ2_XXS with every linear at one type has KLD 3.65, so trellis (0.84 to 1.02 in that sweep) is about 4 times closer. Q2_K with every linear at one type and an importance matrix scores 1.26 at 2.625 bits; only llama.cpp's Q2_K mix (0.711 at 2.95 bits, 44% more bits in the linears) beats the trellis files. llama.cpp's "IQ2_S" setting uses IQ2_XS as its base type, so with every linear at one type it gives the very same file as IQ2_XS. Sources: `trellis-pilot__vs-stock-kld.tsv` and `trellis-pilot__vs-stock-summary.txt`.
+- **At 3 bits** (28 November, RTX 3090, $0.30), trellis rounded by YAQA at damping 1 has KLD 0.181 at 3.05 bits, against llama.cpp's IQ3_XXS mix 0.749 at 3.01 bits and Q3_K_M mix 0.216 at 3.87 bits (`trellis-pilot__3bit-kld.tsv`).
+- **GPTQ alone** writes into the very same Q2_0 type as stock and cuts its KLD from 14.98 to 1.65.
+- **YAQA against LDLQ.** In the first canary, with statistics from only 16 chunks, YAQA lost to LDLQ (KLD 1.44 against 1.16), while its own estimate of its drift was 2.4 times lower than LDLQ's. That pointed at noisy output-side statistics. With 8 times the tokens and damping of the output side, YAQA at damping 1 beat LDLQ by about a fifth (0.812 against 1.021). The ranking across dampings is not smooth (0.3 is worse than 0.1), so one run per damping is not enough to pick a value. Sweep 3 and the 3-bit run repeated damping 1: it gave 0.913 and 0.902 with the same seed and 0.841 with another, beating LDLQ by 10 to 13% each time, less than the about 30% the YAQA paper reports. The KLD of these 0.6B sweeps is scored on 8 chunks of 512 tokens.
 - **Still far from the full brain.** A 0.6B brain at 2 bits is badly hurt by every method: asked to finish "The capital of France is", none of the files said Paris; the best KLD file trailed off into "A) A) A)". These are screens of the method, not usable files.
-- **What comes next.** A comparison against llama.cpp's own IQ2 types is coming, then Inkling 2 Mini at about 7 GB for the Legion Go, and only after small brains work across several cards, the full Flash-Next. All of these are unproven in our lab, as we have yet to test.
+- **What comes next.** The comparison against llama.cpp's own types is above. Next are Inkling 2 Mini at about 7 GB for the Legion Go, and only after small brains work across several cards, the full Flash-Next. All of these are unproven in our lab, as we have yet to test.
 
 ## 6.7 Bits by part and bits by word (27 to 28 November)
 
@@ -219,7 +221,7 @@ Gates before any spending: on the home PC, fake-quant KLD no worse than 0.172; a
 
 - Stock 2-bit types did not fit Flash-Next's shapes; Q2_0 for the 640-wide experts and mixed bits for the mixers fixed the sizes and the screens (section 6.4).
 - Better rounding is free in size and is the biggest lever measured: GPTQ gives Bill at 51.93 GB what stock rounding needs 58.68 GB for (section 6.5).
-- Trellis codes at about 2 bits are 7 to 11 times closer to the full 0.6B brain than stock Q2_K; YAQA beat LDLQ once it had enough tokens and damping (section 6.6).
+- Trellis codes at about 2 bits are about 4 times closer to the full 0.6B brain than llama.cpp's IQ2_XXS of the same size with an importance matrix (an earlier "7 to 11 times" used a baseline without one); at 3 bits they beat llama.cpp's Q3_K_M mix with 0.8 fewer bits; YAQA beat LDLQ once it had enough tokens and damping (section 6.6).
 - Bits by part made a Qwen3-4B file 38% closer at the same size, but that did not show up on Bob's jobs (section 6.7).
 - Healing helps most on what it practises; healed files scored a little higher on jobs, inside the noise (section 6.8).
 - NariQ's files now load in Lamplight on every back end (section 6.9).
@@ -232,7 +234,7 @@ Gates before any spending: on the home PC, fake-quant KLD no worse than 0.172; a
 - Chee, J., Cai, Y., Kuleshov, V. and De Sa, C. (2023). QuIP: 2-Bit Quantization of Large Language Models With Guarantees. https://arxiv.org/abs/2307.13304
 - Frantar, E., Ashkboos, S., Hoefler, T. and Alistarh, D. (2022). GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. https://arxiv.org/abs/2210.17323
 - Lasby, M., Lazarevich, I., Sinnadurai, N., Lie, S., Ioannou, Y., and Thangarasa, V. (2025). REAP the Experts: Why Pruning Prevails for One-Shot MoE Compression. arXiv:2510.13999. https://arxiv.org/abs/2510.13999
-- Nari Labs (2026). NariQ. https://arxiv.org/abs/2611.26157
+- Kim, D. (2026). NariQ: Sub-3-Bit Quantization for Long-Horizon Agentic Tasks. https://arxiv.org/abs/2611.26157
 - Tseng, A., Chee, J., Sun, Q., Kuleshov, V. and De Sa, C. (2024). QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks. https://arxiv.org/abs/2402.04396
 - Tseng, A., Sun, Q., Hou, D. and De Sa, C. (2024). QTIP: Quantization with Trellises and Incoherence Processing. NeurIPS 2024. https://arxiv.org/abs/2406.11235
 - Tseng, A. et al. (2025). Model-Preserving Adaptive Rounding (YAQA). https://arxiv.org/abs/2505.22988
