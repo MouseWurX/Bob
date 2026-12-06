@@ -103,6 +103,8 @@ The cheap screens were not free of waste. Four canaries of the 4B WickTrim kit (
 
 *Table 3. Qwen3-0.6B at about 3 bits, KLD against BF16. Source: 3-bit run, `0.6b-3bit-kld.tsv` and `0.6b-sizes.txt`.*
 
+![Figure 1: mean KLD against bits a weight for Qwen3 0.6B; trellis is the closest file at two and at three bits](figures/quantization-on-a-budget/kld-vs-bits-0.6b.svg)
+
 At 3 bits the gap is wider in bits than in drift. Trellis with YAQA at 3.05 bits is 4.1 times closer than IQ3_XXS at the same size, and closer than llama.cpp's Q3_K_M mix, which spends 0.83 more bits a weight. On this brain, llama.cpp would need more than 3.87 bits to match 3.05 bits of trellis.
 
 ### 4.3 YAQA against LDLQ: the statistics decide
@@ -154,6 +156,8 @@ A trellis file can give each layer its own width. How those widths are chosen is
 
 *Table 5. Qwen3.5 4B Heretic, KLD against BF16 on wikitext and on held-back tool-work chats. Source: WickTrim small test, round 1 (`4b-wicktrim-kld.tsv`).*
 
+![Figure 2: mean KLD on text and on tool work for four planners at two file sizes, Qwen3.5 4B Heretic](figures/quantization-on-a-budget/planner-kld-4b.svg)
+
 The format is the same in the NARIQ and WICK rows, and so are the bytes. The planner alone moved median drift from 0.562 to 0.172, and mean drift from 1.044 to 0.336. Our NARIQ reimplementation was worse than llama.cpp's stock IQ2_XXS at the same size, so a strong format with a weak plan can lose to a plain format. At size 2, WICK halved stock's median drift (0.172 against 0.348).
 
 **Half the file is outside the plan.** In the WICK size-2 file, only 48% of the tensor bytes were planned. The attention gate of the linear-attention layers (405 MiB) and the token table (341 MiB) were left at a fixed 4-bit K type and together make up 51% of the file (`4b-wicktrim-bytes.md`). Any gain from planning them is still on the table.
@@ -172,6 +176,8 @@ The format is the same in the NARIQ and WICK rows, and so are the bytes. The pla
 | Healed on agent sessions | 0.0444 | 91.5% | 4 | 6 | 1 | 2 | 13 | 642 |
 
 *Table 6. The same four files scored on text and run on the held-out jobs, on one rented L40S, one run. Sources: `4b-bits-jobs-files-kld.tsv` (KLD of the very files that ran the jobs, with their sha256) and `4b-bits-jobs-results.md`. An earlier pilot of the same recipes gave 0.0473 for stock and 0.0295 for bits by part (dissertation 6.7).*
+
+![Figure 3: closeness on text against jobs passed for four Qwen3-4B files of the same size](figures/quantization-on-a-budget/closeness-vs-jobs-4b.svg)
 
 The bits-by-part file was 31% closer to the full brain on text and passed 2 fewer jobs, with the only harm of the four. The file healed on text was also closer than stock and passed 3 more, so on these four files the order on text and the order on jobs do not agree. It also read 21% slower. Both healed files passed 3 more jobs than stock, with no harm. All of these gaps are inside the noise of one run on 65 jobs. What the table does show is that a large gain in KLD did not buy a visible gain in jobs.
 
@@ -257,6 +263,7 @@ Files named `0.6b-*` and `4b-*` are copies in [data/quantization-on-a-budget/](d
 | Table 7 | `4b-wicktrim-jobs-vs-frame.md` | yes |
 | 5070 Ti speeds, I/K rule rows | dissertation 6.11 | **raw results file (`out\results.tsv` of the I/K kit) is on the home PC and was not reachable from here** |
 | Lamplight reads trellis files exactly | dissertation 6.6 | not re-measured for this paper |
+| Every figure | Drawn by `app/docs/papers/data/quantization-on-a-budget/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 ## References
 
