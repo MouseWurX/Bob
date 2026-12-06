@@ -224,7 +224,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
   function councilHtml() {
     const c = council || {}, G = c.groups || { code: 'Code', lookup: 'Looking things up' }, paid = co.parents.some((p) => p.where === 'minimax');
     const groupBoxes = (list, key, i = '') => Object.entries(G).map(([id, w]) => `<label class="lab-opt"><input type="checkbox" data-bench="${key}" data-i="${i}" value="${esc(id)}" ${list.includes(id) ? 'checked' : ''}> <span>${esc(w)}</span></label>`).join('');
-    const parents = co.parents.map((p, i) => `<fieldset class="bench-parent"><legend>Parent ${i + 1}</legend>
+    const parents = co.parents.map((p, i) => `<fieldset class="bench-parent"><legend>Parent ${i + 1}${p.where === 'local' && p.name ? ` (${esc(p.name)})` : ''}</legend>
       <label>Who <select data-bench="co-where" data-i="${i}"><option value="minimax" ${p.where === 'minimax' ? 'selected' : ''}>MiniMax M4 (paid, over the internet)</option><option value="local" ${p.where === 'local' ? 'selected' : ''}>A brain on your own engine</option></select></label>
       ${p.where === 'local' ? `<label>Its address <input data-bench="co-url" data-i="${i}" value="${esc(p.url)}" maxlength="200" placeholder="http://127.0.0.1:8081/v1"></label><label>Its name <input data-bench="co-name" data-i="${i}" value="${esc(p.name)}" maxlength="60"></label>` : ''}
       <div class="lab-mode" role="radiogroup" aria-label="What it does"><button type="button" class="lab-chip${p.role === 'judge' ? ' on' : ''}" role="radio" aria-checked="${p.role === 'judge'}" data-cofrole="judge" data-i="${i}">Grades answers</button><button type="button" class="lab-chip${p.role === 'check' ? ' on' : ''}" role="radio" aria-checked="${p.role === 'check'}" data-cofrole="check" data-i="${i}">Catches made-up facts</button></div>
@@ -245,7 +245,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
       ${check(ccheck)}
       ${paid && !c.allowed ? '<label class="lab-opt"><input type="checkbox" data-bench="co-allow"> <span><strong>Let the Lab pay parent brains</strong><br><span class="muted">It spends money on your MiniMax account, up to the cap you type, each time you press Start.</span></span></label>' : ''}
       <div class="row"><button type="button" class="get" data-costart ${ccheck?.ok && (!paid || c.allowed) && !r?.running ? '' : 'disabled'}>${r?.running ? 'A teaching run is going' : `Start${paid && co.cap_usd ? ` (stops at $${esc(String(co.cap_usd))})` : ''}`}</button></div>
-      ${last?.report && !r ? `<p><strong>Last run:</strong> ${last.report.pairs} pairs and ${last.report.marked} marked answers from ${last.report.done} jobs, $${last.report.cost}.${last.report.stoppedWhy ? ` ${esc(last.report.stoppedWhy)}` : ''}${last.folder ? ` Saved in <code>${esc(last.folder)}</code>. To teach with them, open the Forge and pick that folder as the preference lessons.` : ''}</p><div class="row"><button type="button" class="link" data-coforge>Open the Forge</button></div>` : ''}`;
+      ${last?.report && !r ? `<p><strong>Last run:</strong> ${last.report.pairs} pairs and ${last.report.marked} marked answers from ${last.report.done} jobs, $${last.report.cost}.${last.report.stoppedWhy ? ` ${esc(last.report.stoppedWhy)}` : ''}</p>${last.report.pairs || last.report.marked ? `${last.folder ? `<p class="bench-path">Saved in <code>${esc(last.folder)}</code>.</p>` : ''}<p>To teach with them, open the Forge and pick that folder as the preference lessons.</p><div class="row"><button type="button" class="link" data-coforge>Open the Forge</button></div>` : '<p class="muted">Nothing to teach from this run.</p>'}` : ''}`;
   }
   function options() {
     if (!tool) return '<p class="muted">Pick a tool on the left. Hover or focus one to see what it does.</p>';
@@ -305,7 +305,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
     if (k === 'co-pjob') { const p = co.parents[Number(el.dataset.i)]; if (p) p.jobs = el.checked ? [...new Set([...p.jobs, el.value])] : p.jobs.filter((x) => x !== el.value); ccheck = null; return 'draw'; }
     if (k === 'co-where') { const p = co.parents[Number(el.dataset.i)]; if (p) { p.where = el.value; p.name = el.value === 'minimax' ? 'MiniMax M4' : 'Local brain'; } ccheck = null; return 'draw'; }
     if (k === 'co-allow') { try { await api('/api/lab/council/allow', { on: el.checked }); await loadCouncil(); } catch (e) { msg = e.message; } return 'draw'; }
-    if (k && k.startsWith('co-')) { input(el); return 'draw'; }
+    if (k && k.startsWith('co-')) { input(el); return false; } // typed boxes: no redraw, so the next click still lands
     if (k === 'allow') { try { await api('/api/lab/forge/allow', { on: el.checked }); await loadRent(); } catch (e) { msg = e.message; } return 'draw'; }
     if (k && k.startsWith('rj-')) { input(el); return 'draw'; }
     return false;
@@ -345,7 +345,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
     if ('coadd' in d) { if (co.parents.length < 6) co.parents.push({ name: 'Local brain', where: 'local', url: '', jobs: [], role: 'judge' }); ccheck = null; return 'draw'; }
     if (d.codel !== undefined) { co.parents.splice(Number(d.codel), 1); ccheck = null; return 'draw'; }
     if ('cocheck' in d) { checking = true; draw(); try { ccheck = await api('/api/lab/council/check', { plan: councilPlan() }); } catch (e) { ccheck = { problems: [e.message] }; } checking = false; return 'draw'; }
-    if ('costart' in d) { try { await api('/api/lab/council/start', { plan: councilPlan() }); ccheck = null; await loadCouncil(); watchCouncil(draw); } catch (e) { msg = e.message; } return 'draw'; }
+    if ('costart' in d) { if (!ccheck?.ok) { msg = 'Press Check everything first.'; return 'draw'; } try { await api('/api/lab/council/start', { plan: councilPlan() }); ccheck = null; await loadCouncil(); watchCouncil(draw); } catch (e) { msg = e.message; } return 'draw'; }
     if (d.costop) { try { await api('/api/lab/council/stop', { id: d.costop }); note = 'Stopping after the job it\'s on, so what it graded is kept.'; } catch (e) { msg = e.message; } return 'draw'; }
     if ('coforge' in d) { openPage('forge'); return 'done'; }
     if (d.benchwhere) { rj.where = d.benchwhere; if (rj.where === 'rented') await loadRent(); return 'draw'; }

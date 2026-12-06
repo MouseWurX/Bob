@@ -28,7 +28,7 @@ ok('a full plan with a key has no problems', planProblems(cleanPlan(base), { env
 ok('MiniMax with no key is a problem', planProblems(cleanPlan(base), { env: {} }).some((p) => /MiniMax key/.test(p)));
 ok('a paid parent needs a cap', planProblems(cleanPlan({ ...base, cap_usd: 0 }), { env: { MINIMAX_API_KEY: 'x' } }).some((p) => /most you'll spend/.test(p)));
 const two = cleanPlan({ ...base, parents: [mm, { name: 'Qwen 4', where: 'local', url: 'http://127.0.0.1:8081/v1', jobs: ['code'], role: 'judge' }] });
-ok('two parents grading the same jobs is refused', planProblems(two, { env: { MINIMAX_API_KEY: 'x' } }).some((p) => /two parents/.test(p)));
+ok('two parents grading the same jobs is refused, naming which parents', planProblems(two, { env: { MINIMAX_API_KEY: 'x' } }).some((p) => /two parents \(Parent 1 \(MiniMax M4\) and Parent 2 \(Qwen 4\)\)/.test(p)));
 const claude = cleanPlan({ ...base, parents: [{ name: 'Claude', where: 'local', url: 'https://api.anthropic.com/v1', jobs: ['code', 'lookup'] }] });
 ok('Claude is refused as a parent (its terms)', planProblems(claude).some((p) => /Anthropic/.test(p)));
 ok('Gemini, OpenAI and OpenRouter are refused', ['https://generativelanguage.googleapis.com/v1beta/openai', 'https://api.openai.com/v1', 'https://openrouter.ai/api/v1'].every((u) => closedWhy(u)));
@@ -136,6 +136,8 @@ let n = 0; const rep4 = await runCouncil(cleanPlan(base), runJobs, path.join(tmp
 ok('Stop ends the run after the job it\'s on, and keeps what it made', rep4.stoppedWhy === 'You stopped it.' && rep4.done === 2 && fs.existsSync(path.join(tmp, 'run4', 'pairs.jsonl')));
 const rep5 = await runCouncil(cleanPlan(base), runJobs, path.join(tmp, 'run5'), { post: async () => { throw new Error('connection refused'); } });
 ok('a child that stops answering ends the run with the reason', /child stopped answering: connection refused/.test(rep5.stoppedWhy));
+const rep6 = await runCouncil(cleanPlan(base), runJobs, path.join(tmp, 'run6'), { post: async () => { const e = new Error('connect ECONNREFUSED 127.0.0.1:8080'); e.code = 'ECONNREFUSED'; throw e; } });
+ok('a child that isn\'t running is said in plain words', /isn't running at http:\/\/127\.0\.0\.1:8080\/v1/.test(rep6.stoppedWhy) && !/ECONNREFUSED/.test(rep6.stoppedWhy), rep6.stoppedWhy);
 
 // ---- the routes ----
 const cfg = { dataDir: path.join(tmp, 'data') };
@@ -147,6 +149,7 @@ ok('the page gets the kinds of job by name', v.j.groups.code === 'Code' && v.j.g
 const plan = { child: { url: 'http://127.0.0.1:8080/v1' }, groups: ['code', 'lookup'], cap_usd: 2, parents: [mm] };
 const c1 = await call2('/api/lab/council/check', { plan });
 ok('a paid run needs the pay switch first', c1.j.ok === false && c1.j.problems.some((p) => /Let the Lab pay parent brains/.test(p)));
+ok('the check sends no hours estimate for the shared box to draw (it showed NaN hours)', !('est' in c1.j) && c1.j.cost.usd > 0);
 ok('the check shows the guessed cost and the cap', c1.j.notes.some((x) => /about \$[\d.]+.*\$2 cap/.test(x)));
 ok('the check says MiniMax may keep what it is sent', c1.j.notes.some((x) => /improve its own service/.test(x)));
 ok('another device can\'t start a run', (await call2('/api/lab/council/start', { plan }, { isLocal: false })).s === 403);
@@ -172,6 +175,8 @@ ok('the tool shows the child, the jobs, the parent and the cap', /Teach with par
 ok('the tool says Claude and Gemini can\'t be parents', /Claude and Gemini can't be parents/.test(h));
 ok('with no key it says to save one', /Save a MiniMax key first/.test(h));
 ok('Start stays off until Check everything passes', /data-costart disabled/.test(h));
+ok('Start pressed without a passing check does nothing but say so', (await bench.click({ dataset: { costart: '' }, getAttribute: () => null }, () => {})) === 'draw' && /Press Check everything first/.test(bench.html()));
+ok('typing in a box doesn\'t redraw, so the next click lands', (await bench.change({ dataset: { bench: 'co-child' }, value: 'http://127.0.0.1:1/v1' }, () => {})) === false);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

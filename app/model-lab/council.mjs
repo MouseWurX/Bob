@@ -73,11 +73,12 @@ export function planProblems(plan, { env = process.env } = {}) {
   if (!/^https?:\/\//.test(plan.child.url)) out.push('Pick the child: the brain being taught needs to be running.');
   if (!plan.groups.length) out.push('Pick at least one kind of job.');
   const owner = {};
+  const label = (p) => `Parent ${plan.parents.indexOf(p) + 1} (${p.name})`;
   for (const p of plan.parents) {
-    if (p.where === 'local' && !/^https?:\/\//.test(p.url)) out.push(`${p.name}: give its address (for example http://127.0.0.1:8081).`);
+    if (p.where === 'local' && !/^https?:\/\//.test(p.url)) out.push(`${label(p)}: give its address (for example http://127.0.0.1:8081/v1).`);
     const closed = closedWhy(p.url); if (closed) out.push(closed);
-    if (PARENT_KINDS[p.where].key && !env[PARENT_KINDS[p.where].key]) out.push(`${p.name}: save a MiniMax key first (Settings, Online services, MiniMax).`);
-    if (p.role === 'judge') for (const g of p.jobs) { if (owner[g]) out.push(`${GROUPS[g].label} has two parents (${owner[g]} and ${p.name}). Give each job to one parent, so they don't pull against each other.`); else owner[g] = p.name; }
+    if (PARENT_KINDS[p.where].key && !env[PARENT_KINDS[p.where].key]) out.push(`${label(p)}: save a MiniMax key first (Settings, Online services, MiniMax).`);
+    if (p.role === 'judge') for (const g of p.jobs) { if (owner[g]) out.push(`${GROUPS[g].label} has two parents (${owner[g]} and ${label(p)}). Give each job to one parent, so they don't pull against each other.`); else owner[g] = label(p); }
   }
   for (const g of plan.groups) if (!owner[g]) out.push(`No parent grades ${GROUPS[g].label}. Give it to one, or answers are only checked, not ranked.`);
   if (plan.parents.some((p) => PARENT_KINDS[p.where].paid) && !(plan.cap_usd > 0)) out.push('Type the most you\'ll spend on paid parents.');
@@ -187,6 +188,14 @@ export async function askParent(parent, messages, { env = process.env, post = po
   return { verdict: readVerdict(r.choices?.[0]?.message?.content), cost };
 }
 
+// Why the child stopped, in plain words.
+export function plainWhy(e, url) {
+  const m = `${e?.code || ''} ${e?.message || e}`;
+  if (/ECONNREFUSED/.test(m)) return `The child isn't running at ${url}. Load a brain in Bob (or start that engine) and try again.`;
+  if (/ENOTFOUND|EAI_AGAIN/.test(m)) return `There's no computer at ${url}. Check the address.`;
+  return `The child stopped answering: ${String(e?.message || e).slice(0, 160)}`;
+}
+
 // A guess at what the paid parents cost, before anything runs.
 export function estimate(plan, jobs) {
   const per = {};
@@ -219,7 +228,7 @@ export async function runCouncil(plan, jobs, out, { env = process.env, post = po
     const g = rep.byGroup[job.group] ||= { jobs: 0, answers: 0, passed: 0, pairs: 0 };
     live({ step: `Job ${rep.done + 1} of ${jobs.length}: the child answers (${GROUPS[job.group].label})`, done: rep.done, of: jobs.length, cost: rep.cost });
     let answers;
-    try { answers = await childAnswers(plan, job, plan.answers, { post }); } catch (e) { rep.stoppedWhy = `The child stopped answering: ${e.message}`; break; }
+    try { answers = await childAnswers(plan, job, plan.answers, { post }); } catch (e) { rep.stoppedWhy = plainWhy(e, plan.child.url); break; }
     const graded = answers.map((a) => ({ a, ...gate(job, a, { run }) }));
     if (graded.some((x) => x.ok === null)) { rep.done++; g.jobs++; continue; }
     // the check parent: a flag on an answer turns it into a fail

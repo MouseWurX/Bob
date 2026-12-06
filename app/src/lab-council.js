@@ -60,7 +60,7 @@ export async function councilRoute({ req, res, p, isLocal, lab, body, send, spaw
   const est = C.estimate(plan, jobs);
   const notes = [`${jobs.length} jobs, ${plan.answers} answers each from the child.`, paid ? `Paid parents, guessed: about $${est.usd}. It stops at your $${plan.cap_usd} cap, whatever the guess.` : 'Every parent runs on your own engines: nothing to pay.'];
   if (paid) notes.push('MiniMax may use what it is sent to improve its own service, so only these test jobs go to it, never your files.');
-  if (p === '/api/lab/council/check') { send(res, 200, { ok: !problems.length, problems, notes, est }); return true; }
+  if (p === '/api/lab/council/check') { send(res, 200, { ok: !problems.length, problems, notes, cost: est }); return true; } // cost, not est: the shared check box draws est as hours
   // start
   if (problems.length) { send(res, 400, { error: problems[0] }); return true; }
   if (councilView(lab, { keys: k }).runs.some((r) => r.running)) { send(res, 400, { error: 'A teaching run is already going. One at a time.' }); return true; }
