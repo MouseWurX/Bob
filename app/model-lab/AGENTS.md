@@ -12,7 +12,7 @@ public file.
 | Step | Who | What | Done |
 |---|---|---|---|
 | 1 | Old project | Wrote this file and the private file | yes, 2026-12-06 |
-| 2 | Owner | Gave both files to the Models project | |
+| 2 | Owner | Gave both files to the Models project | yes, 2026-12-06 |
 | 3 | Models project | Read both; wrote its confirmation or questions in section 9 below (a commit to this file) | |
 | 4 | Old project + its coordinator | Answered any questions in section 9 and ticked this row | |
 
