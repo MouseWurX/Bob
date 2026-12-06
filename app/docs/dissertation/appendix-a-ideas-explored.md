@@ -1,0 +1,61 @@
+# Appendix A. Concepts and ideas we explored
+
+This appendix lists the ideas tried or designed while building Bob, Lamplight and Lightsmith, in plain words, with where each one stands on 6 December 2026. "Tested" means measured in our lab; "built" means the code exists but has not yet shown a gain; "designed" means planned only. Every result here is in the chapter named; nothing new is claimed. Ideas still unproven are unproven in our lab, as we have yet to test.
+
+## A.1 Running brains fast
+
+| Idea | In plain words | Where it stands | Section |
+|---|---|---|---|
+| Settings before engine | Tune the reading step, flash attention, fit margin and chat-memory type first | Tested: most of the gain over stock | 5.3 |
+| Expert copy cache | Keep the hottest experts of a MoE brain on the card | Tested: +25 to 45% writing on Qwen 4 35B; reading drops | 5.4, 5.11 |
+| Borrowing (lending experts to long reads) | Use the copy cache to speed up reading long prompts | Tested: helps reading, failed Gate 1 on 22 November | 5.4.3 |
+| Stand-ins | Use a cheaper expert when the right one is not on the card | Tested: 16 to 23% faster, words change; Turbo only | 5.4.1 |
+| 3-bit chat memory | Store the chat memory in 3 bits | Tested: allowed for long chats | 5.4.1 |
+| Progressive chat memory | Mixed 3/4/8 bits by age | Tested: failed on speed | 5.4.1 |
+| Look-ahead | Load the next experts early | Tested: opt-in for long contexts | 5.4.1 |
+| FP4 experts | 4-bit float experts on new cards | Tested: failed the quality gate | 5.4.4 |
+| GUPPI per-PC fitting | Measure each PC and fit the brain to it | Tested; one-try rule for small brains | 5.5 |
+| Whole on the card | Load every layer on the card when it fits, not `--fit` | Built and merged (PR #416); proven on a rented card only | 5.9 |
+| GUPPI inside the engine (live guard) | The engine steps down on heat or low memory by itself | Built (0175, off); tied Bob's GUPPI on the laptop | – |
+| Gears (start gentle, work up) | Raise the reading step in tiles of 128 while memory allows | Built (off); laptop run had no room to climb | – |
+| Live dials | Change context, step, cache and guesser without reloading | Built (0171) | – |
+| RAM guard ladder | Free memory step by step, then pause and ask, never kill | Built (Lamplight 0200, 0201, 0278; Lightsmith ladder, off) | – |
+| Engine decides word-table placement | The engine, not Windows, decides RAM or drive for Qwen 4's word-pair table | Asked for 4 December; designed only | – |
+| Keep the prompt start stable | Same opening bytes each message so chat memory is reused | Tested: keeps 97 to 99.8% | 5.6 |
+| Guessing ahead (MTP, DSpark, DFlash2) | A small head or drafter guesses words, the brain checks | Tested: pays on dense brains whole on the card; loses on Qwen 4 with experts in RAM | 5.7, 5.10, 5.11 |
+| Guess depth as a dial | Guess deeper as confidence rises, shallower as it falls | Engine side built (off); wiring to the conductor asked | 5.10 |
+| 1-bit "sign" draft head | A tiny copy of the output head for drafting | Tested: +7%; default with an MTP head | 5.10 |
+| Guess trees | Check several guesses at once | Tested: slower than a chain on the 27B | 5.10 |
+| Suffix guesses | Guess from earlier chats' text | Built (0153, off); replay 1.99 to 2.61 words a step | – |
+| FLYX's loop on the card | One graph a round, no host syncs | Measured as the main gap (40 to 50%); not yet ported | 5.10 |
+| Kernel fusion | Fewer, bigger kernels | Measured: about 75% of the smaller plain gap | 5.10 |
+| Vulkan for everything | Every feature on AMD and Intel too | Tested on NVIDIA through Vulkan and software Vulkan | 5.8, 5.10 |
+
+## A.2 Squeezing brains
+
+| Idea | In plain words | Where it stands | Section |
+|---|---|---|---|
+| Better rounding (GPTQ, GSQ) | Round weights with the error spread out | Tested: biggest lever at the same size | 6.5 |
+| Trellis codes (LDLQ, YAQA) | Code runs of weights as a path | Tested: 7 to 11 times closer than Q2_K at 0.6B; 40% closer than IQ2_XXS at 4B | 6.6, 6.11 |
+| Bits by part and by word | More bits where drift is high | Tested: closer, but not better on jobs | 6.7 |
+| Healing | Short training after squeezing | Tested: small gains, inside the noise | 6.8 |
+| WickTrim | Cut experts and pick bits under one budget | Built; 4B test half the drift of stock | 6.10, 6.11 |
+| A cut is a 0-bit squeeze | One solver gives experts 0, 2, 3 or 4 bits | Built in the planner | 6.10 |
+| One file, many sizes | A 2-bit base plus layers GUPPI adds or drops | Designed only | – |
+| Training while squeezed (QAT) | What Ternary Bonsai likely does | Designed only | 6.10 |
+| MouseWurX's I/K rule | I-quants for sensitive parts, K-quants for speed | Tested on a dense 4B: lost to trellis; MoE untested | 6.11 |
+| WickBook | Our own code-book format | Designed; paused | 6.12 |
+
+## A.3 Making and teaching brains
+
+| Idea | In plain words | Where it stands | Section |
+|---|---|---|---|
+| Clean lessons over more lessons | Read every lesson, keep only clean ones | The thesis claim; decisive retrain not run | 1, 13 |
+| Held-out jobs never taught | Test jobs never become lessons | Rule, enforced | 4 |
+| Heal on the brain's own passing jobs | Heal data is its own successful work in its own tool shape | Rule from 30 November | 6.10 |
+| REAP expert cuts | Remove the least-used experts | Tested at every keep level | 13.7.8 |
+| The brake, not an evil neuron | Unwanted habits are a direction held back by a group of experts | Studied | 12 |
+| Looping brains | Run some layers more than once, with per-pass adapters | Built (0176, off); rehearsal waits for a card | 15.7 |
+| Self-drafting loops | One pass guesses, the full loop checks | Designed only | – |
+| Hexalisk | Our own small brain, smaller than Ternary Bonsai at 57 of 65 or better | Waits for Qwen 4 27B | 6.10 |
+| Lightsmith | Bob's brain rewritten in Rust | Under way | – |

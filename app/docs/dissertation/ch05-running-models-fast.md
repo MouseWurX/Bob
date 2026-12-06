@@ -12,11 +12,11 @@ Three rules from chapter 4 frame every result here:
 - **Whole jobs, not only speeds.** A change is judged on a whole job as well as on reading and writing speed.
 - **No claim that the engine beats llama.cpp.** Most of the gains below come from settings any llama.cpp user can pass. Where Lamplight and stock llama.cpp are both measured, both numbers are given, with their settings.
 
-The chapter runs from the settings anyone can pass (section 5.3), through the engine's own features (5.4), fitting the brain to the machine (5.5), chat memory (5.6), guessing ahead and thread counts (5.7), and the graphics back ends (5.8), to every speed result in one table (5.9).
+The chapter runs from the settings anyone can pass (section 5.3), through the engine's own features (5.4), fitting the brain to the machine (5.5), chat memory (5.6), guessing ahead and thread counts (5.7), and the graphics back ends (5.8), a dense 27B on a 16 GB card (5.9), the race against the FLYX engine (5.10) and Qwen 4 35B (5.11), to every speed result in one table (5.12).
 
 ## 5.2 What is settled and what is provisional
 
-Before any setting that changes how the brain is served becomes a default, it is timed on MouseWurX's consumer PC against the default. **For every speed result in one table, see section 5.9.** This section gathers every speed result from 4 to 18 November in one place, oldest first, with later tests in sections 5.4.1 to 5.4.5. Section 2.10.1 turns the results into advice for a home machine. Section 3.4.3 covers the cost of the fNRI trace.
+Before any setting that changes how the brain is served becomes a default, it is timed on MouseWurX's consumer PC against the default. **For every speed result in one table, see section 5.12.** This section gathers every speed result from 4 to 18 November in one place, oldest first, with later tests in sections 5.4.1 to 5.4.5. Section 2.10.1 turns the results into advice for a home machine. Section 3.4.3 covers the cost of the fNRI trace.
 
 All speeds are tokens a second. "Read" is prompt reading speed and "write" is writing speed. "First word" is the wait before the first word appears, in seconds. Unless a row says otherwise, the brain is stock Qwen3.6 35B A3B at Q4 (unsloth UD-Q4_K_XL) on a 16 GB card with 32 GB of RAM and an 8-core processor.
 
@@ -915,9 +915,105 @@ Bob must run on NVIDIA, AMD and Intel graphics, so every feature has to work on 
   On CUDA, trellis now matches the stock types for one token and beats them for long reads, after an 8-bit integer path and sorting the experts on the card (both on by default on NVIDIA since 28 November). Experts in trellis codes are still about 3 times slower than stock for one token (16 against 5 to 7 µs) and faster from 128 tokens. On Vulkan, trellis is still 2 to 5 times slower than stock for short replies. These are single-layer timings, not whole jobs; whole-brain speed with trellis files is unproven in our lab, as we have yet to test.
 - **Processor work for experts in RAM (patch 0152).** Rounding several tokens' inputs at once for experts that sit in RAM gave the same bits and 1.2 to 1.7 times the speed of that step on a cloud processor with AVX-512. It stays off until it is measured on the home PC.
 
+## 5.9 A dense 27B on a 16 GB card (27 to 29 November)
+
+MouseWurX asked on 27 November to make Qwen3.6 27B fast on a 16 GB card "using all of our tricks", because it read photos of spreadsheets best of the brains tried (53 of 56 values at Q4_K_M). A dense brain is the hard case for a 16 GB card: every weight is used for every word, so any layer left in RAM costs speed at once, and the MoE tricks of section 5.4 (expert copy cache, stand-ins, experts per word) do not apply. The Q4_K_M file (17.1 GB) does not fit; the 3-bit and IQ4_XS files do, just.
+
+The runs used an RTX 4090 with 8 GB of its memory held back so that it behaved as a 16 GB card, at 32K context unless stated (Lamplight b12359 with Bob's patches, runs v5 to v9, about $3.25 in all). Write speed in tokens a second; "first / long / edit / code" are the four test prompts. MTP3 is guessing three words ahead with the brain's own MTP head; "copy" is copy guesses (n-gram), which mainly help edits.
+
+| File | How loaded | first / long / edit / code (t/s) | Card memory |
+|---|---|---|---|
+| IQ3_XXS | Whole on the card, plain | 61 | – |
+| IQ3_XXS + MTP3 + copy | Whole | 102 / 87 / 430 / 134 | – |
+| Q3_K_M | Bob's `--fit 512` with MTP (spills) | 25 to 50 | – |
+| Q3_K_M + MTP3 + copy, q4 chat memory | Forced whole (`-ngl 99`, fit off) | 85 / 98 / 657 / 135 | 14,894 MiB |
+| Q3_K_M + MTP3 + copy, q8 chat memory | Forced whole | 91 / 85 / 683 / 134 | 15,406 MiB |
+| IQ3_XXS + MTP3 + copy | Forced whole | 107 / 91 / 676 / 139 | – |
+| IQ3_XXS + MTP3 + copy, 64K, q4 | Forced whole | 106 / 92 / 680 / 141 | 14,224 MiB |
+| Q3_K_XL + MTP3 + copy, 16K, q4 | Forced whole | 78 / 88 / 671 / 130 | 15,218 MiB |
+| Q3_K_M + MTP3, 48K, q4 (v9) | Forced whole | 84.4 / 97.7 / 645.9 / 134.1 | 15,342 MiB |
+| IQ3_XXS + MTP3, 96K, q4 (v9) | Forced whole | 103.4 / 91.4 / 648.0 / 138.5 | 15,120 MiB |
+| Q3_K_XL / IQ4_XS / Q4_K_M | Spilled | 15 / 10 / 5.5 | – |
+
+On the 65 held-out jobs, one round each: IQ3_XXS 42, IQ4_XS 48, Q3_K_M 48, Q3_K_XL 48, Q4_K_M 47. On the photo test (of 56 values): Q3_K_XL 54, IQ4_XS 52 to 53, Q3_K_M 48, IQ3_XXS 33. So the fastest file is not the best: IQ3_XXS is the fastest and fits the longest chats (192K with q3 chat memory), but it scored lowest on jobs and photos.
+
+**What it showed.** Two of Bob's own rules were costing a dense brain half its speed. llama.cpp's `--fit` plans card memory with a wide margin, so a file that only just fits kept layers in RAM (25 to 55 t/s against 85 to 135 whole). And GUPPI turned guessing ahead off on every card, a rule made on 23 November for the 35B's copy cache. The fix, "whole on the card" (Bob PR #416, merged 4 December, in 1.5.257), has GUPPI try each file both ways on the PC itself and keep "whole" when it is safe (no trip, at least 512 MB free) and at least 5% faster; a failed whole load falls back to `--fit` at once. MTP stays on under GUPPI only when the file is whole and no copy cache is used. It is proven only on the rented card held to 16 GB; on the home PC it is unproven in our lab, as we have yet to test.
+
+**Recommended at the time:** Q3_K_M with MTP3, copy guesses and q4 chat memory at 32K for general use (48K is the most that fits); Q3_K_XL with the same at 16K for photo work, with the picture reader on the processor (photo read 4 s against 0.3 s on the card, same writing speed).
+
+## 5.10 The FLYX race: another engine, and what it showed (2 to 4 December)
+
+FLYX (enwove/flyx, Apache 2.0) is a separate C++/CUDA engine, about 160,000 lines against Lamplight's 630,000, NVIDIA only, built for a few brain families including Qwen 3.5 dense, Qwen 4 (qwen4exp) and Inkling. It cannot load qwen35moe, the family of Bob's 35B brains. MouseWurX asked on 2 December whether a new engine would be faster. It was, so the question became why.
+
+**The first head-to-head (home PC, 2 December).** Both engines on the same file, Qwen3.8 27B UD-IQ3_XXS, 4K context, 512 words written, three prompts (code / explain / summary). Write speed in tokens a second, with the share of guesses kept:
+
+| Engine | Plain | Guessing ahead (MTP) | Guesses kept |
+|---|---|---|---|
+| Lamplight (installed build) | 58.8 / 58.2 / 57.5 | 127.2 / 93.0 / 110.0 | 88 / 58 / 74% |
+| FLYX 0.2.3 | 69.6 / 69.3 / 68.7 | 218.1 / 149.7 / 174.2 | – |
+
+FLYX was 1.2 times faster plain and 1.6 to 1.7 times with guessing ahead, past the 1.3 times MouseWurX set for porting. His decision: port FLYX's ideas into Lamplight, in six lanes, all off by default until a home-PC test shows a gain.
+
+**What each lane gave on the home PC (3 December).** Same file and prompts unless stated.
+
+| Lane and change | Result | Kept? |
+|---|---|---|
+| Lane 2, FLYX's 1 to 16 row kernels (0232, `GGML_CUDA_FLYX_ROUNDS`) | Plain 60.8 to 64.3 (+6%); with MTP 164.1 / 88.6 / 144.5 (+11 to 18%); reading 1,792 to 1,484 (-17%); KLD mean 0.000000, top word 99.98% | Merged, off (reading loss) |
+| Lane 2, stage once (0233) | Staging kernels about 1,880 to 1,640 a word; +0.6% plain, +1.1% MTP | Kernel count is a small cause |
+| Lane 1, 1-bit "sign" draft head | Code 146.4 to 156.7 (+7%); draft time a round 8.26 to 5.77 ms (-30%) | Default when an MTP head is on the card (0230) |
+| Lane 1, fused MTP (0229) | Fixed the errors, but slower: 90 / 61 / 80 against 145 / 81 / 122 | Off |
+| Lane 1, on-card draft chain (0277) | Code 156.5 to 158.6 (noise), explain -2.9%, summary -3.7% | Off |
+| Lane 5, DFlash2 drafter, chain | 133.7 / 98.5 / 117.1 against about 59 plain (69% kept) | Off pending real jobs |
+| Lane 5, guess trees of 8 and 15 | First wrote junk on CUDA (fixed); then 79 / 66 / 73 and 71 / 63 / 70, slower than the chain | Off |
+| Lane 3, Vulkan on the same card | Plain 46 (CUDA about 60); MTP 59.3 / 54.7 / 62.4; exact rounds 80.7 / 61.4 / 70.9; 16-row rounds lost | Merged, off |
+| Lane 3, exact rounds, fixed | Same words plain and MTP; explain 47.4 to 60.2, summary 47.0 to 70.1 | Merged, off |
+| Sampling on the card (`--backend-sampling`) | +1.6% plain, +1.5% MTP, same words | Recommended default |
+| Lanes 1 and 2 together | **165.2 / 93.4 / 142.6** against FLYX's 226 / 143 / 174 | – |
+
+![Figure 5.6: writing speed with guessing ahead on the dense 27B, Lamplight before and after lanes 1 and 2, against FLYX](figures/flyx-race-27b.svg)
+
+*Figure 5.6. The FLYX race on the dense 27B, from the two tables above. The lanes lifted code and summary by about 30%; explain did not move, and FLYX stayed ahead on all three prompts.*
+
+So after a day of porting, Lamplight with MTP went from 127 / 93 / 110 to 165 / 93 / 143, still about three quarters of FLYX on code and summary and two thirds on explain.
+
+**Where FLYX's lead comes from (Nsight profile, 3 December).** One profile run per engine and mode, speeds from three repeats:
+
+- **Plain, per word:** Lamplight 15.75 ms (63.5 t/s), FLYX 14.29 ms (70.0 t/s). Lamplight runs about 1,900 kernels a word, FLYX about 600. A follow-up run that counted every sync put about 75% of the plain gap on kernel count (extra busy time plus gaps between the small kernels) and about 25% on host work between words.
+- **Guessing ahead, code:** Lamplight 5.93 ms a word, FLYX 4.42. Lamplight's draft and check loop made about 190 syncs and 117 memory copies a round; FLYX made 11 syncs in the whole run. The split: the syncing loop about 40 to 50% of the gap, shallower drafts (5.38 kept a round against FLYX's 5.94) about 37%, kernel count 10 to 20%.
+- **Ruled out:** the graph scheduler (2 pieces a word), and Lamplight's kernel lane adding syncs (same counts with it off).
+
+The lesson is the same as section 5.3's, one level down: FLYX is not faster because of one clever kernel, but because its loop stays on the card. That is the part not yet ported. MouseWurX's rule from 3 December stands: no new patches in a lane until it beats the old home-PC best.
+
+## 5.11 Qwen 4 35B on the home PC (3 to 4 December)
+
+Qwen 4 35B-A3B came out on 3 December: a mixture of experts with 3B active, a built-in MTP head, and an 11.5 GB word-pair table in each file's second part that Lamplight already reads (it is the same qwen4exp design as Qwen3.8 Flash-Next). The table is kept off the card, mapped from the drive.
+
+**Against Qwen3.6 35B, same settings (4 December).** Medians, read / write tokens a second, UD-Q4_K_XL files. "Tricks" is Bob's lossless settings, "off" is Lamplight with them off, "stock" is plain llama.cpp b12359 with `--fit`.
+
+| Setting | Context | Qwen 4 35B | Qwen3.6 35B |
+|---|---|---|---|
+| Tricks | 32K | 1,320 / 76.8 | 1,603 / 97.7 |
+| Off | 32K | 1,086 / 61.7 | 1,342 / 79.7 |
+| Stock | 32K | 1,046 / 69.1 | 1,732 / 84.1 |
+| Tricks | 128K | 1,111 / 49.6 | 1,197 / 60.6 |
+| Off | 128K | 906 / 42.8 | 1,037 / 51.4 |
+| Stock | 128K | 829 / 57.5 | 1,247 / 64.6 |
+
+![Figure 5.7: writing speed of Qwen 4 35B against Qwen3.6 35B at 32K and 128K, three settings](figures/qwen4-vs-qwen36.svg)
+
+*Figure 5.7. Writing speeds from the table above. Qwen 4 was slower in every row; at 128K stock llama.cpp with `--fit` wrote faster than Bob's tricks for both brains.*
+
+Qwen 4 is about a fifth slower on the same settings. The likely cause is size: its body is 24.7 GB against 22.4 GB, so more experts sit in RAM, and reading is bound by the card's link while writing is bound by the processor, plus page faults on the table. The first cold read from the drive ran at about 500. Bob's tricks beat stock writing at 32K but not at 128K on either brain.
+
+**The expert copy cache.** Keeping 6,000 or 8,000 MiB of hot experts on the card (`--moe-cache-mib`) gave 25 to 45% more writing at 64K: code / explain / summary 81 to 90 / 96 to 101 / 77 to 94 against 71 / 67 / 71 without, but reading dropped (summary 870 to between 370 and 570).
+
+**Guessing ahead lost.** With experts in RAM, every guessed word must be checked by the processor too. MTP 1 was about level with plain, MTP 3 and 7 were slower, the automatic width stayed near 1, and MTP with the copy cache was the worst row (the cache thrashed). Plain MTP alone could not be tested fairly: it crashes at load, a known Lamplight bug also seen on the 27B (only the n-gram plus MTP mix loads).
+
+**Best on the home PC:** `--fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0`, q8_0 chat memory, no MTP: about 90 to 100 tokens a second writing at 64K. Bob runs Qwen 4 with these settings at about 90 tokens a second; the catalog preset should do the same (copy cache on, MTP off when the brain spills). The FLYX race on Qwen 4 and a fair MTP test were put on hold until 6 December and have not run yet.
+
 <a id="speed-table"></a>
 
-## 5.9 Speed results in one table (updated 25 November)
+## 5.12 Speed results in one table (updated 6 December)
 
 This is every main speed result on the home PC in one place, oldest first, with what it decided. The full runs, with their sources and limits, are in the sections named in the last column. "Same words" compares the words written against plain settings at the same step; "n/a" means the row changes nothing the words depend on, or was not checked.
 
@@ -957,24 +1053,36 @@ This is every main speed result on the home PC in one place, oldest first, with 
 | 23 Nov | LL44 | GUPPI on the 6 GB laptop | 25.2 against 27.3 s; peak 5,607 of 5,632 MiB; no spill | n/a | PASS after the spill fix | 5.5.1 |
 | 23 Nov | 1.5.251 engine | Legion Go, `--load-mode mmap` (PR #315) | Shared graphics memory 3.49 to 1.22 GB; gemma4-e2b 17.5 to 28.7 t/s; 42 to 46 fully on graphics | yes | Default for built-in graphics | 5.4.5 |
 | 25 Nov | LL45 and stock b12359 | Reusing chat memory, laptop, 20K chat | Follow-up 0.4 s (LL45) and 1.1 s (stock); Bob with its cache off 14.7 s | n/a | Bob's prompt start changed between messages; fix PR #356 (off), cache on by default PR #355 | 5.6.1 |
+| 26 to 27 Nov | Lamplight (113 patches), RTX 4090 held to 16 GB, Qwen3.6 35B | Turbo matrix, Office jobs only (rescue run) | Of 14: lossless 13, all Turbo on 11 (2 tool faults), keep guesses 13, experts 4 12, smallest chat memory 14 | n/a | No Turbo row passes the absolute gate; the other job families and the speed stage still to be added | – |
+| 28 to 29 Nov | Rented 4090 held to 16 GB | Dense Qwen3.6 27B, whole on card against `--fit` | Whole 85 to 141 t/s with MTP3 + copy; `--fit` 25 to 55; jobs of 65: IQ3_XXS 42, Q3_K_M 48 | n/a | GUPPI "whole on the card" (PR #416); home PC unproven | 5.9 |
+| 2 Dec | Lamplight installed, FLYX 0.2.3 | Lamplight against FLYX, 27B IQ3_XXS | Plain 58.8 against 69.6; MTP 127 / 93 / 110 against 218 / 150 / 174 | n/a | Port FLYX's ideas in six lanes | 5.10 |
+| 3 Dec | Lamplight lanes 1 and 2 | Sign draft head + FLYX row kernels | 165.2 / 93.4 / 142.6 against FLYX 226 / 143 / 174 | KLD ~0, words drift | Sign head default with MTP; gap is the draft loop's syncs | 5.10 |
+| 3 Dec | Lamplight lane 3 | Vulkan exact rounds on the 5070 Ti | MTP explain 47.4 to 60.2, summary 47.0 to 70.1 | yes | Merged, off | 5.10 |
+| 4 Dec | Lamplight | Qwen 4 35B against Qwen3.6 35B, 32K tricks | 1,320 / 76.8 against 1,603 / 97.7 read / write | n/a | Qwen 4 about a fifth slower; more experts in RAM | 5.11 |
+| 4 Dec | Lamplight | Qwen 4 35B, copy cache 8,000 MiB, MTP off | About 90 to 100 t/s writing at 64K; MTP 1 level, 3 and 7 slower | n/a | Bob's Qwen 4 settings | 5.11 |
 
 **What it adds up to.** On this PC the settings matter more than the engine: the reading step, flash attention, the fit margin and the chat-memory type give most of the gain over stock defaults. The engine's own tricks so far give a few percent each, and the biggest single find of 22 November was a slowdown the engine had caused (patch 0040). Borrowing, the Avalon idea, has not yet passed Gate 1. Flash-Next runs on the home PC only slowly, and only reading gains from borrowing so far.
 
-## 5.10 Threats to validity and limits
+## 5.13 Threats to validity and limits
 
 - **One home PC.** Most settings were tuned on one 16 GB card, one processor and one driver. Other machines may pick differently, which is why GUPPI now measures each PC (section 5.5.2).
 - **Rented cards are not the home PC.** Rows from rented cards show what a setting can do. Only home-PC rows count for Bob's defaults.
 - **Single runs.** Many rows rest on one to three runs, and they say so. Heat matters: speed tests log temperature and clocks and cool down first (section 4.3.3.1).
 - **Word checks.** Before 23 November, word-for-word checks made through Bob's own chat path did not run at temperature 0 (section 5.5.1), so only the engine-side checks from before then count.
 - **Microbenchmarks.** The trellis timings in section 5.8 are per layer, not whole jobs.
+- **One profile run.** The FLYX gap split in section 5.10 rests on one Nsight run per engine and mode; busy and idle shares are safer than per-kernel sums.
+- **Rented 16 GB.** The dense 27B results in section 5.9 come from a 24 GB card with 8 GB held back, not the home PC.
 
-## 5.11 Summary
+## 5.14 Summary
 
 - **Settings matter more than the engine.** The reading step, flash attention, the fit margin and the chat-memory type give most of the gain over stock defaults, and any llama.cpp user can pass them (section 5.3).
 - **The engine's own tricks give a few percent each** on the home PC, and some only pay on bigger cards (section 5.4).
 - **Fitting beats guessing.** GUPPI pays where the brain stays loaded and the chat is cheap to save, and small brains try once and stay (section 5.5).
 - **Keep the prompt start stable.** Bob's changing prompt start threw away most of the chat memory; the fix keeps 97% to 99.8% of it (section 5.6).
 - **Guessing ahead pays only with the right thread count:** DSpark is about 1.5 times plain on a whole card and 1.22 times inside 16 GB, with 8 threads (section 5.7).
+- **A dense brain must be whole on the card.** The 27B ran 85 to 141 tokens a second whole and 25 to 55 when `--fit` left layers in RAM (section 5.9).
+- **The loop matters more than the kernels.** FLYX's lead over Lamplight is mostly host syncs in the guess-and-check loop and kernel count, not faster maths; porting kernels and the sign head took MTP from 127 / 93 / 110 to 165 / 93 / 143 against FLYX's 226 / 143 / 174 (section 5.10).
+- **Qwen 4 35B wants the copy cache, not guessing ahead,** on a 16 GB card: about 90 to 100 tokens a second writing at 64K with 8,000 MiB of experts cached and MTP off (section 5.11).
 - **Every feature must work on every back end.** Vulkan now carries Lamplight's own types; trellis is fast on CUDA and still slow on Vulkan for short replies (section 5.8).
 
 
