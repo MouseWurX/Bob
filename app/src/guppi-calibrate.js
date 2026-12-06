@@ -305,8 +305,9 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
         if (!trip && !e.skip) row.failed = 'Didn\'t start: too much for this PC this way.';
       } finally { if (timer) clearInterval(timer); try { srvMem = srv?.memLog?.() || ''; } catch {} try { await srv?.stop(); } catch {} }
       // Dec 6 (the speed thread: at 1M a big step kept only 30 of 42 layers on the card): every try says how many layers
-      // stayed on the card, and a try that lost some doesn't count as a winner
-      { const k = layersKept(srvMem); if (k) { row.layers = `${k.kept}/${k.total}`; if (k.kept < k.total && !row.failed && !trip) row.failed = `Only ${k.kept} of ${k.total} layers stayed on the card at this step.`; } }
+      // stayed on the card, and a try that lost some doesn't count as a winner (not the engine's fit, whose job is to
+      // move layers off the card when they don't all fit)
+      { const k = layersKept(srvMem); if (k) { row.layers = `${k.kept}/${k.total}`; if (k.kept < k.total && t.kind !== 'fit' && !row.failed && !trip) row.failed = `Only ${k.kept} of ${k.total} layers stayed on the card at this step.`; } }
       if (t.kind === 'fit') row.whole = placedWhole(srvMem); // the fit put every layer on the card (no layers or tensors left in RAM)
       if (t.kind) { row.kind = t.kind; row.ctx = t.ctx; if (Number.isFinite(base0) && Number.isFinite(heatOf(samples).minFreeMiB)) row.peakMiB = Math.round(base0 - heatOf(samples).minFreeMiB); }
       if (trip) row.trip = trip;
