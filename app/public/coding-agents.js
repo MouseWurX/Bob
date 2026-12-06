@@ -117,7 +117,10 @@ export async function mountAgentsSettings(box) {
   if (!box) return;
   if (box.length !== undefined) { for (const b of box) mountAgentsSettings(b); return; } // every box on the page
   const only = box.dataset.kind || ''; // '' = Settings, Other apps
-  let v, msg = '', folder = '';
+  let v, msg = '', folder = '', adding = false;
+  // Dec 6 2026 (real-app check): what you typed in the Add boxes survives a redraw (Pick a folder… redraws the box).
+  const draft = { name: '', account: '', owner: '', edits: false };
+  const keepDraft = () => { const q = (s) => box.querySelector(s); if (!q('[data-ag-name]')) return; draft.name = q('[data-ag-name]').value; draft.account = q('[data-ag-account-new]').value; draft.owner = q('[data-ag-owner]').value; draft.edits = q('[data-ag-edits-new]').checked; };
   const agentLine = (a) => `<li><strong>${esc(a.name)}</strong> <span class="muted">${esc(a.kindName)} in ${esc(a.folder)}${a.account ? `, account "${esc(a.account)}"${a.owner ? ` (${esc(a.owner)})` : ''}` : ', your usual sign-in'}</span>
       <label class="switch"><input type="checkbox" data-ag-edits="${esc(a.id)}" ${a.edits ? 'checked' : ''}><span><strong>May change files</strong></span></label>
       <label class="pick"><strong>When done, pass to</strong> <select data-ag-then="${esc(a.id)}"><option value="">Nobody</option>${v.agents.filter((x) => x.id !== a.id).map((x) => `<option value="${esc(x.id)}" ${a.then === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
@@ -126,11 +129,11 @@ export async function mountAgentsSettings(box) {
       <button type="button" class="mini" data-ag-remove="${esc(a.id)}">Remove</button></li>`;
   const addHtml = (kindPick) => `
       <div class="row">${kindPick}
-        <label class="pick"><strong>Name</strong> <input type="text" maxlength="32" data-ag-name placeholder="like reviewer" autocomplete="off" spellcheck="false"></label></div>
+        <label class="pick"><strong>Name</strong> <input type="text" maxlength="32" data-ag-name placeholder="like reviewer" autocomplete="off" spellcheck="false" value="${esc(draft.name)}"></label></div>
       <div class="row"><strong>Folder</strong> <span class="muted">${esc(folder || 'none picked')}</span> <button type="button" data-ag-pick>Pick a folder…</button></div>
-      <div class="row"><label class="pick"><strong>Account</strong> <input type="text" maxlength="30" data-ag-account-new placeholder="blank: your usual sign-in" autocomplete="off" spellcheck="false"></label>
-        <label class="pick"><strong>Whose</strong> <input type="text" maxlength="30" data-ag-owner placeholder="like Sam" autocomplete="off"></label></div>
-      <label class="switch"><input type="checkbox" data-ag-edits-new><span><strong>May change files</strong><br><span class="muted">Off to start with: it only reads and answers. On: it may edit files in its own folder, through its program's own "edit" mode. Bob never turns off a program's own checks.</span></span></label>
+      <div class="row"><label class="pick"><strong>Account</strong> <input type="text" maxlength="30" data-ag-account-new placeholder="blank: your usual sign-in" value="${esc(draft.account)}" autocomplete="off" spellcheck="false"></label>
+        <label class="pick"><strong>Whose</strong> <input type="text" maxlength="30" data-ag-owner placeholder="like Sam" value="${esc(draft.owner)}" autocomplete="off"></label></div>
+      <label class="switch"><input type="checkbox" data-ag-edits-new ${draft.edits ? 'checked' : ''}><span><strong>May change files</strong><br><span class="muted">Off to start with: it only reads and answers. On: it may edit files in its own folder, through its program's own "edit" mode. Bob never turns off a program's own checks.</span></span></label>
       <button type="button" class="get" data-ag-add>Add this agent</button>`;
   // 1.5.228 one company's part (Settings, Agents): the same controls, only for its own program.
   const drawCompany = () => {
@@ -164,7 +167,7 @@ export async function mountAgentsSettings(box) {
       <details class="more"><summary>More</summary><p class="muted">Each run starts the program in its "answer once" mode in the agent's folder. Claude Code carries on its own session when you answer it; the others get a short note of what they said last. Stopping, or turning this off, stops every run. Not on the Android app: these programs run on a computer. Bob's own brain never sees any of this.</p></details>`;
   };
   const load = async () => { v = await api('/api/coding-agents'); draw(); };
-  const change = async (url, patch, done) => { try { v = await api(url, patch); msg = done || ''; } catch (e) { msg = e.message; } draw(); dispatchEvent(new CustomEvent('bob-coding-agents-changed', { detail: box })); };
+  const change = async (url, patch, done) => { keepDraft(); try { const r = await api(url, patch); if (Array.isArray(r?.agents)) v = r; msg = done || ''; } catch (e) { msg = e.message; } draw(); dispatchEvent(new CustomEvent('bob-coding-agents-changed', { detail: box })); };
   box.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('[data-ag-on]')) change('/api/coding-agents', { on: t.checked });
@@ -176,8 +179,8 @@ export async function mountAgentsSettings(box) {
   box.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const q = (s) => box.querySelector(s);
-    if ('agPick' in b.dataset) { try { const r = await api('/api/coding-agents', { pick: true }); if (r.folder) folder = r.folder; } catch (err) { msg = err.message; } draw(); }
-    else if ('agAdd' in b.dataset) change('/api/coding-agents', { add: { kind: q('[data-ag-kind]').value, name: q('[data-ag-name]').value, folder, account: q('[data-ag-account-new]').value, owner: q('[data-ag-owner]').value, edits: q('[data-ag-edits-new]').checked } }, 'Added. It shows in Now running, under Coding agents.').then(() => { folder = ''; draw(); });
+    if ('agPick' in b.dataset) { keepDraft(); try { const r = await api('/api/coding-agents', { pick: true }); if (r.folder) folder = r.folder; } catch (err) { msg = err.message; } draw(); }
+    else if ('agAdd' in b.dataset) { if (adding) return; adding = true; b.disabled = true; change('/api/coding-agents', { add: { kind: q('[data-ag-kind]').value, name: q('[data-ag-name]').value, folder, account: q('[data-ag-account-new]').value, owner: q('[data-ag-owner]').value, edits: q('[data-ag-edits-new]').checked } }, 'Added. It shows in Now running, under Coding agents.').then(() => { adding = false; if (/^Added/.test(msg)) { folder = ''; Object.assign(draft, { name: '', account: '', owner: '', edits: false }); } draw(); }); }
     else if (b.dataset.agRemove) change(`/api/coding-agents/${b.dataset.agRemove}/remove`, {});
     else if (b.dataset.agClear) change(`/api/coding-agents/${b.dataset.agClear}/change`, { clear: true }, 'It starts fresh next time.');
     else if (b.dataset.agSignin) change('/api/coding-agents', { signIn: { kind: b.dataset.agSignin, account: b.dataset.agAccount } }, 'A window opened for the sign-in. Close it when it says you\'re signed in.');

@@ -120,5 +120,12 @@ check('Coding agents: adding one turns them on; Sign in works without an account
 // ownPick, which hid the real picker there ("Cannot access 'ownPick' before initialization", swallowed by async).
 check('the file picker for a brain is not hidden by a same-named helper', (cellar.match(/\bownPick\b\s*=/g) || []).length === 0 && /async function ownPick\(kind\)/.test(cellar) && /const ownKey = \(v\) =>/.test(cellar));
 
+// Dec 6 2026 real-app check findings
+const pc = read('public/privacy-card.js'), ca = read('public/coding-agents.js'), br = read('public/brains.js');
+check('a chat head switched off stays off (the setting is replaced, not merged)', /replaceSettings\(cfg, \{ chatHeads: cleanChatHeads/.test(server));
+check('one privacy card per service at a time: a second press is not stacked or sent twice', /Answer the privacy card first\./.test(pc) && /open\.has\(id\)/.test(pc));
+check('coding agents: Add is pressed once, Sign in keeps the list, the typed name survives Pick a folder', /if \(adding\) return;/.test(ca) && /if \(Array\.isArray\(r\?\.agents\)\) v = r;/.test(ca) && /value="\$\{esc\(draft\.name\)\}"/.test(ca));
+check('a Bob with no main brain still has Add a brain from a file on the Brains page', /: `<div class="add-file">\$\{ownFormHtml\(ctx\) \|\| OWN_BUTTONS\}<\/div>`/.test(br));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
