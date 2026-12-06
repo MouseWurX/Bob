@@ -2987,3 +2987,4 @@ body.still .phone-menu { animation: none; }
 .rent-quick button:disabled, .rent-pick button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
 .rent-quick select, .rent-pick select, .rent-add select, .rent-add input:not([type=checkbox]):not([type=radio]),
 #lab-page-forge input:not([type=checkbox]):not([type=radio]):not([type=range]) { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.bench-canvas .pick-inline { display: block; max-width: 100%; } .bench-canvas select { width: 100%; max-width: 100%; box-sizing: border-box; } /* the brain menu stays inside its card */

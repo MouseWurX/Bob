@@ -114,6 +114,8 @@ export function createCellar({ popOut = null } = {}) {
   let speedModel = '';
   let speedRuns = [], speedLogData = null; // speedLogData: 96 Speed history (/api/speed-log)
   let rent = { services: [], rentals: [], caps: {}, running: [], leftover: [], recent: [] }; // 1.5.127 rented brains
+  // Redraws only the Add a rented brain box, so the sections around it keep their place and stay open.
+  const swapQuick = () => { const old = dlg.querySelector('.rent-quick-box'); const t = document.createElement('div'); t.innerHTML = rentHtml(); const nu = t.querySelector('.rent-quick-box'); if (old && nu) old.replaceWith(nu); else { const y = dlg.scrollTop; draw(); dlg.scrollTop = y; } };
   let rch = null; const setPick = newRentPick({ spend: 0 }); // Dec 6: Add a rental's drop-downs (/api/lab/rent-choices)
   let rentPickOpen = false; // 1.5.137: Add a rental opens by itself when you come from the catalogue's "Rented brains" link
   // 1.5.137: fills Add a rental from the brain picked in "Pick a brain from Bob's list", for the service picked.
@@ -1155,7 +1157,7 @@ export function createCellar({ popOut = null } = {}) {
       // Several cards at once: the warning card's answer. Yes keeps the count; no puts it back to 1 card.
       if (b.dataset.rentmultiok) { const box = b.closest('.rent-add'); box.querySelector('.rent-multi-warn').hidden = true; box.querySelector('[data-rentadd="cards"]').dataset.ok = b.dataset.rentmultiok; return; }
       if ('rentmultino' in b.dataset) { const box = b.closest('.rent-add'); box.querySelector('.rent-multi-warn').hidden = true; const sel = box.querySelector('[data-rentadd="cards"]'); sel.value = '1'; delete sel.dataset.ok; return; }
-      if (b.dataset.rpp === 'set' && (b.dataset.rpcard || b.dataset.rpspend)) { rentPickEvent(setPick, rch, b); rentPickOpen = true; const y = dlg.scrollTop; draw(); dlg.scrollTop = y; return; }
+      if (b.dataset.rpp === 'set' && (b.dataset.rpcard || b.dataset.rpspend)) { rentPickEvent(setPick, rch, b); rentPickOpen = true; swapQuick(); return; }
       if ('rentquickgo' in b.dataset) { // Dec 6: add the picked brain: no names to type
         b.disabled = true; const note = b.closest('[data-rentquick]')?.querySelector('.rent-quick-note');
         try {
@@ -1630,7 +1632,7 @@ export function createCellar({ popOut = null } = {}) {
         }
         rent = await api('/api/rent/settings', { enabled: { [id]: el.checked } }); flash(el.closest('.cloud'), el.checked ? 'On. Bob still asks before every hire.' : 'Off.'); draw(); return;
       }
-      else if (el.dataset.rp && el.dataset.rpp === 'set') { const r = rentPickEvent(setPick, rch, el); if (r === 'service') await loadHave(setPick, api); rentPickOpen = true; const y = dlg.scrollTop; draw(); dlg.scrollTop = y; return; }
+      else if (el.dataset.rp && el.dataset.rpp === 'set') { const r = rentPickEvent(setPick, rch, el); if (r === 'service') await loadHave(setPick, api); rentPickOpen = true; swapQuick(); return; }
       else if (el.dataset.rentcap) { const v = Number(String(el.value).replace(/[^0-9.]/g, '')) || 0; rent = await api('/api/rent/settings', { caps: { [el.dataset.rentcap]: v } }); el.value = String(rent.caps[el.dataset.rentcap]); flash(el, v ? 'Saved.' : 'Saved: 0 means nothing can be hired.'); return; }
       else if (el.dataset.rentadd === 'pick') { fillRentPick(el.closest('.rent-add')); return; } // 1.5.137
       else if (el.dataset.rentadd === 'service') { const s = (rent.services || []).find((x) => x.id === el.value); const box = el.closest('.rent-add'); fillRentPick(box); box.querySelector('.rent-card-pick').hidden = !s || s.kind === 'answer'; box.querySelector('.rent-cards-pick').hidden = !s || s.kind !== 'machine'; box.querySelector('.rent-multi-warn').hidden = true; const sel = box.querySelector('[data-rentadd="cards"]'); sel.value = '1'; delete sel.dataset.ok; for (const o of box.querySelectorAll('.rent-other')) o.hidden = el.value !== 'other'; return; }
