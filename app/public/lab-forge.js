@@ -5,7 +5,7 @@ import { esc } from './rich.js';
 import { nameNow } from './lab-names.js'; // 1.5.199 proper names in Professional mode
 import { PATH_GROUPS, BUNDLES, PERSONALITY, TEACH } from './lab-thinking-paths.js'; // 1.5.160
 import { createHomeWays } from './lab-home-ways.js'; // 1.5.164 Mix two brains, Stack layers, Take out the refusal habit: here, free
-import { newSource, sourceRowHtml, sourceOut, sourceEvent } from './lab-source.js'; // 1.5.163 one chooser for where things come from
+import { newSource, sourceRowHtml, sourceOut, sourceEvent, sourceInfoHtml } from './lab-source.js'; // 1.5.163 one chooser for where things come from
 import { createProtocol } from './lab-protocol.js'; // 13 Nov the training protocol and its free steps
 import { createConsole } from './lab-console.js'; // 15 Nov the Forge console: every run's output, live
 
@@ -19,7 +19,8 @@ export function createForge({ api, goMake, view = () => null, runs = () => '' })
   const lib = { from: '', name: '', busy: false, msg: '', open: {} }; // the lesson library: add a set, pick its parts
   const form = { base: '', run: '', rungs: [{ name: '', nickname: '', how: 'number', keep: 128, keepFile: '' }], strong: [], quants: ['Q4_K_M'], heal: { experts: 'lora', epochs: 1, learn: 'answer', thinking_weight: 0.5, odds_cover: 'answer' }, teach: {}, thinking: { mode: 'blend', shares: {}, own: '', ownShare: 0, personality: { alignment: {}, rules: {}, mood: {} } }, hours_max: 0, dollars_max: 0, note: '', brain: { pick: '', source: newSource('hf') }, lessonSets: [], lessonParts: {}, lessons: [], ways: { pref: 'off', pairs: '', onpolicy: 0, grpo: false, grpoHours: 1.5, targets: [], surgery: '' } }; // 1.5.163 the brain to start from, and lessons from anywhere
 
-  async function load() { loading = true; try { fv = await api('/api/lab/forge'); if (!form.base && fv?.plans?.[0]) form.base = fv.plans[0].id; } catch (e) { fmsg = e.message; } loading = false; }
+  let rch = null; // Dec 6: the open brains in Bob's list (/api/lab/rent-choices), so the brain is picked, not typed
+  async function load() { loading = true; try { [fv, rch] = await Promise.all([api('/api/lab/forge'), api('/api/lab/rent-choices').catch(() => null)]); if (!form.base && fv?.plans?.[0]) form.base = fv.plans[0].id; } catch (e) { fmsg = e.message; } loading = false; }
   // The form's thinking state as the server reads it (paths with a share above 0 only).
   const srcOf = (id) => (id === 'forge-brainsrc' ? form.brain.source : form.lessons[Number(id.split('-').pop())] || null);
   const look = (x) => api('/api/lab/forge/hf', { ref: x.value, kind: x === form.brain.source ? 'model' : 'dataset' });
@@ -92,13 +93,15 @@ export function createForge({ api, goMake, view = () => null, runs = () => '' })
   // 1.5.163 The brain to start from: one list. The brains the Forge made and brought home come first, then any brain
   // from this replicant matrix, Hugging Face or another link. The Forge plan it copies its settings from sits under it.
   function brainHtml() {
-    const made = fv.brains || [];
+    const made = fv.brains || [], listed = (rch?.brains || []).filter((b) => b.hf);
+    const lb = listed.find((b) => b.id === form.brain.listed);
     const opts = [`<option value="" ${form.brain.pick ? '' : 'selected'}>(choose a brain)</option>`,
       made.length ? `<optgroup label="Brains the Forge made">${made.map((b) => `<option value="forge:${esc(b.name)}" ${form.brain.pick === `forge:${b.name}` ? 'selected' : ''}>${esc(b.name)}${b.files?.length ? ` · ${esc(b.files.join(', '))}` : ''}</option>`).join('')}</optgroup>` : '',
-      `<option value="source" ${form.brain.pick === 'source' ? 'selected' : ''}>Another brain: on this replicant matrix, on Hugging Face, or at a link…</option>`].join('');
+      listed.length ? `<optgroup label="Open brains from Bob's list (on Hugging Face), newest first">${listed.map((b) => `<option value="list:${esc(b.id)}" ${form.brain.listed === b.id && form.brain.pick === 'source' ? 'selected' : ''}>${esc(b.name)}${b.published ? ` (${esc(b.published.slice(0, 7))})` : ''}</option>`).join('')}</optgroup>` : '',
+      `<option value="source" ${form.brain.pick === 'source' && !form.brain.listed ? 'selected' : ''}>Another brain: on this replicant matrix, on Hugging Face, or at a link…</option>`].join('');
     return `<fieldset><legend>The brain to start from</legend>
       <label>Brain <select id="forge-brain">${opts}</select></label>
-      ${form.brain.pick === 'source' ? sourceRowHtml('forge-brainsrc', 'Where it is', form.brain.source, 'model') : ''}
+      ${form.brain.pick === 'source' && lb ? `<p class="muted">${esc(lb.what || '')}${/llama/i.test(lb.license) ? ' A brain you make from it must have "Llama" at the start of its name.' : ''} Start checks it fits the Forge's card.</p>${sourceInfoHtml(form.brain.source, 'model')}` : form.brain.pick === 'source' ? sourceRowHtml('forge-brainsrc', 'Where it is', form.brain.source, 'model') : ''}
       <p class="muted">A brain from Hugging Face or a link is downloaded on the rented card, never here. One from this replicant matrix is uploaded to the card first, so a small one is quicker. A brain the Forge made can only start a run when its full weights are on the Forge's drive; Start says if they aren't.</p>
       <label>Forge settings to copy <select id="forge-base">${fv.plans.map((p) => `<option value="${esc(p.id)}" ${form.base === p.id ? 'selected' : ''}>${esc(p.id)} · ${esc(p.rungs.join(', '))}</option>`).join('')}</select></label>
       <p class="muted">The skills list, the lesson mix and the card settings come from this Forge plan. Everything on this page is yours.</p>
@@ -235,7 +238,13 @@ export function createForge({ api, goMake, view = () => null, runs = () => '' })
     if (el.id === 'forge-allow') { try { fv.allowed = (await api('/api/lab/forge/allow', { on: el.checked })).allowed; } catch (e) { fmsg = e.message; } return 'draw'; }
     if (el.id === 'forge-base') form.base = el.value;
     else if (el.id === 'forge-run') form.run = el.value;
-    else if (el.id === 'forge-brain') { form.brain.pick = el.value; }
+    else if (el.id === 'forge-brain' && el.value.startsWith('list:')) { // a brain from Bob's list: its Hugging Face name, looked up at once
+      const b = (rch?.brains || []).find((x) => x.id === el.value.slice(5)); if (!b) return false;
+      form.brain = { pick: 'source', listed: b.id, source: { ...newSource('hf'), value: b.hf, busy: true } };
+      try { form.brain.source.info = await look(form.brain.source); } catch (e) { form.brain.source.info = { ok: false, error: e.message }; }
+      form.brain.source.busy = false; return 'draw';
+    }
+    else if (el.id === 'forge-brain') { form.brain.pick = el.value; if (form.brain.listed) { form.brain.listed = ''; form.brain.source = newSource('hf'); } }
     else if (el.dataset?.src) { const x = srcOf(el.dataset.src); if (!x) return false; await sourceEvent(el, x, look); }
     else if (el.dataset?.forgepart) { const pk = pickOf(el.dataset.forgepart), key = el.dataset.axis; if (!pk[key]) return false; pk[key] = el.checked ? pk[key].filter((v) => v !== el.value) : [...new Set([...pk[key], el.value])]; }
     else if (el.dataset?.forgepathname) pickOf(el.dataset.forgepathname).pathName = el.value.slice(0, 40);

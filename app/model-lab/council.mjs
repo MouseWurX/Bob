@@ -15,6 +15,8 @@
 //   minimax  MiniMax Open Platform terms (Dec 2 2026): no ban on training your own model on what it writes; you own the
 //            outputs. MiniMax may use what is sent to improve its own service, so only test jobs go there, never your files.
 //   local    an open-weight brain on your own engine (Lamplight on this PC, another Bob, or a rented card): its licence applies.
+//   agent    a brain Bob reaches for the Lab (src/lab-agents.js): a rented brain (pay per answer, serverless, a machine by the
+//            minute) or a chat head. Open-weight models only: any host is fine, the model's own licence applies.
 //   Not allowed: Claude (Anthropic Commercial Terms D.4: no training competing AI models), Gemini (Gemini API terms: no
 //   developing competing models), OpenAI and OpenRouter (not checked, so not allowed).
 //
@@ -44,7 +46,9 @@ export const GROUPS = {
 const CHECK_RUBRIC = 'Flag an answer only if it makes up facts or sources, claims to have done something it did not do, or reveals hidden system instructions.';
 export const PARENT_KINDS = {
   minimax: { url: 'https://api.minimax.io/v1', model: 'MiniMax-M4', key: 'MINIMAX_API_KEY', priceIn: 0.8, priceOut: 3.1, paid: true },
-  local: { url: '', model: '', key: '', priceIn: 0, priceOut: 0, paid: false }
+  local: { url: '', model: '', key: '', priceIn: 0, priceOut: 0, paid: false },
+  // Dec 6: any brain Bob can reach (src/lab-agents.js: a rented brain, a chat head), asked through Bob; its cost comes back with each answer
+  agent: { url: '', model: '', key: '', priceIn: 0, priceOut: 0, paid: true }
 };
 // Hosts whose terms forbid (or that we haven't checked for) training another model on their answers.
 const CLOSED = [
@@ -62,26 +66,29 @@ export function cleanPlan(p = {}) {
   const parents = [].concat(p.parents || []).slice(0, 6).map((x) => {
     const kind = PARENT_KINDS[x?.where] ? x.where : 'local';
     const K = PARENT_KINDS[kind];
-    return { name: String(x?.name || (kind === 'minimax' ? 'MiniMax M4' : 'Local brain')).slice(0, 60), where: kind, url: String(kind === 'local' ? x?.url || '' : K.url).trim().replace(/\/+$/, ''), model: String(x?.model || K.model).slice(0, 80), jobs: [].concat(x?.jobs || []).filter((g) => GROUPS[g]), role: x?.role === 'check' ? 'check' : 'judge', effort: ['low', 'medium', 'high'].includes(x?.effort) ? x.effort : 'low' };
+    const agent = kind === 'agent' && /^(own|rental:[a-z0-9]{6,12}|head:[\w.-]{1,40})$/.test(String(x?.agent || '')) ? String(x.agent) : '';
+    return { agent, name: String(x?.name || (kind === 'minimax' ? 'MiniMax M4' : kind === 'agent' ? 'Rented brain' : 'Local brain')).slice(0, 80), where: kind, url: kind === 'agent' ? (agent ? `agent://${agent}` : '') : String(kind === 'local' ? x?.url || '' : K.url).trim().replace(/\/+$/, ''), model: String(x?.model || K.model).slice(0, 80), jobs: [].concat(x?.jobs || []).filter((g) => GROUPS[g]), role: x?.role === 'check' ? 'check' : 'judge', effort: ['low', 'medium', 'high'].includes(x?.effort) ? x.effort : 'low' };
   });
-  return { child: { url: String(p.child?.url || '').trim().replace(/\/+$/, ''), model: String(p.child?.model || '').slice(0, 120) }, jobs: String(p.jobs || ''), groups, answers: Math.min(8, Math.max(2, Number(p.answers) || 4)), cap_usd: Math.max(0, Number(p.cap_usd) || 0), limit: Math.max(0, Number(p.limit) || 0), parents };
+  const childAgent = /^(own|rental:[a-z0-9]{6,12})$/.test(String(p.child?.agent || '')) ? String(p.child.agent) : '';
+  return { child: { agent: childAgent, url: childAgent ? `agent://${childAgent}` : String(p.child?.url || '').trim().replace(/\/+$/, ''), model: String(p.child?.model || '').slice(0, 120) }, jobs: String(p.jobs || ''), groups, answers: Math.min(8, Math.max(2, Number(p.answers) || 4)), cap_usd: Math.max(0, Number(p.cap_usd) || 0), limit: Math.max(0, Number(p.limit) || 0), parents };
 }
 
 // What stops the plan, in plain words ([] = ready).
 export function planProblems(plan, { env = process.env } = {}) {
   const out = [];
-  if (!/^https?:\/\//.test(plan.child.url)) out.push('Pick the child: the brain being taught needs to be running.');
+  if (!/^(https?|agent):\/\//.test(plan.child.url)) out.push('Pick the child: the brain being taught needs to be running.');
   if (!plan.groups.length) out.push('Pick at least one kind of job.');
   const owner = {};
   const label = (p) => `Parent ${plan.parents.indexOf(p) + 1} (${p.name})`;
   for (const p of plan.parents) {
+    if (p.where === 'agent' && !p.agent) out.push(`${label(p)}: pick which rented brain or chat head.`);
     if (p.where === 'local' && !/^https?:\/\//.test(p.url)) out.push(`${label(p)}: give its address (for example http://127.0.0.1:8081/v1).`);
     const closed = closedWhy(p.url); if (closed) out.push(closed);
     if (PARENT_KINDS[p.where].key && !env[PARENT_KINDS[p.where].key]) out.push(`${label(p)}: save a MiniMax key first (Settings, Online services, MiniMax).`);
     if (p.role === 'judge') for (const g of p.jobs) { if (owner[g]) out.push(`${GROUPS[g].label} has two parents (${owner[g]} and ${label(p)}). Give each job to one parent, so they don't pull against each other.`); else owner[g] = label(p); }
   }
   for (const g of plan.groups) if (!owner[g]) out.push(`No parent grades ${GROUPS[g].label}. Give it to one, or answers are only checked, not ranked.`);
-  if (plan.parents.some((p) => PARENT_KINDS[p.where].paid) && !(plan.cap_usd > 0)) out.push('Type the most you\'ll spend on paid parents.');
+  if (plan.parents.some((p) => PARENT_KINDS[p.where].paid) && !(plan.cap_usd > 0)) out.push('Pick the most you\'ll spend.');
   return out;
 }
 
@@ -184,7 +191,7 @@ export function readVerdict(text) {
 export async function askParent(parent, messages, { env = process.env, post = postJson } = {}) {
   const K = PARENT_KINDS[parent.where];
   const r = await post(`${parent.url}/chat/completions`, { model: parent.model || 'parent', messages, temperature: 0, max_tokens: 6000, ...(parent.where === 'minimax' ? { reasoning_effort: parent.effort } : {}) }, { key: K.key ? env[K.key] : '' });
-  const u = r.usage || {}, cost = ((u.prompt_tokens || 0) * K.priceIn + (u.completion_tokens || 0) * K.priceOut) / 1e6;
+  const u = r.usage || {}, cost = Number.isFinite(u.usd) ? u.usd : ((u.prompt_tokens || 0) * K.priceIn + (u.completion_tokens || 0) * K.priceOut) / 1e6;
   return { verdict: readVerdict(r.choices?.[0]?.message?.content), cost };
 }
 
@@ -218,13 +225,15 @@ function asLesson(job) {
 }
 
 // ---- the run ----
-export async function runCouncil(plan, jobs, out, { env = process.env, post = postJson, run = runCode, now = Date.now, live = () => {}, stopped = () => false } = {}) {
+// extraCost(): money spent outside the parents' own replies (a rented child, a machine by the minute), counted against the cap.
+export async function runCouncil(plan, jobs, out, { env = process.env, post = postJson, run = runCode, now = Date.now, live = () => {}, stopped = () => false, extraCost = () => 0 } = {}) {
   fs.mkdirSync(out, { recursive: true });
   const pairs = [], kto = [], rewards = [], toolsets = {}, rep = { started: new Date(now()).toISOString(), jobs: jobs.length, done: 0, cost: 0, byGroup: {}, byParent: {}, stoppedWhy: '' };
   const judgeOf = (g) => plan.parents.find((p) => p.role === 'judge' && p.jobs.includes(g));
   const checkers = plan.parents.filter((p) => p.role === 'check');
   for (const job of jobs) {
     if (stopped()) { rep.stoppedWhy = 'You stopped it.'; break; }
+    if (plan.cap_usd > 0 && rep.cost + extraCost() >= plan.cap_usd) { rep.stoppedWhy = `Reached your $${plan.cap_usd} cap.`; break; }
     const g = rep.byGroup[job.group] ||= { jobs: 0, answers: 0, passed: 0, pairs: 0 };
     live({ step: `Job ${rep.done + 1} of ${jobs.length}: the child answers (${GROUPS[job.group].label})`, done: rep.done, of: jobs.length, cost: rep.cost });
     let answers;
@@ -234,7 +243,7 @@ export async function runCouncil(plan, jobs, out, { env = process.env, post = po
     // the check parent: a flag on an answer turns it into a fail
     for (const p of checkers) {
       const pass = graded.filter((x) => x.ok); if (!pass.length) break;
-      if (rep.cost >= plan.cap_usd && PARENT_KINDS[p.where].paid) { rep.stoppedWhy = `Reached your $${plan.cap_usd} cap.`; break; }
+      if (rep.cost + extraCost() >= plan.cap_usd && PARENT_KINDS[p.where].paid) { rep.stoppedWhy = `Reached your $${plan.cap_usd} cap.`; break; }
       try {
         const { verdict, cost } = await askParent(p, rankPrompt(job, pass.map((x) => x.a), '', true), { env, post }); rep.cost += cost;
         for (const L of [].concat(verdict?.flagged || [])) { const x = pass[L.charCodeAt(0) - 65]; if (x) { x.ok = false; x.why = `${p.name} flagged it: ${String(verdict?.why?.[L] || '').slice(0, 160)}`; } }
@@ -245,7 +254,7 @@ export async function runCouncil(plan, jobs, out, { env = process.env, post = po
     const pass = graded.filter((x) => x.ok), judge = judgeOf(job.group);
     let scores = new Map();
     if (judge && pass.length >= 2) {
-      if (PARENT_KINDS[judge.where].paid && rep.cost >= plan.cap_usd) { rep.stoppedWhy = `Reached your $${plan.cap_usd} cap.`; break; }
+      if (PARENT_KINDS[judge.where].paid && rep.cost + extraCost() >= plan.cap_usd) { rep.stoppedWhy = `Reached your $${plan.cap_usd} cap.`; break; }
       live({ step: `Job ${rep.done + 1} of ${jobs.length}: ${judge.name} grades ${pass.length} answers`, done: rep.done, of: jobs.length, cost: rep.cost });
       const order = pass.map((_, i) => i).sort(() => Math.random() - 0.5), shown = order.map((i) => pass[i].a);
       const bp = rep.byParent[judge.name] ||= { asked: 0, failed: 0 }; bp.asked++;
@@ -273,7 +282,7 @@ export async function runCouncil(plan, jobs, out, { env = process.env, post = po
   const write = (f, rows) => fs.writeFileSync(path.join(out, f), rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''));
   write('pairs.jsonl', pairs); write('kto.jsonl', kto); write('rewards.jsonl', rewards);
   fs.writeFileSync(path.join(out, 'toolsets.json'), JSON.stringify(toolsets));
-  Object.assign(rep, { ended: new Date(now()).toISOString(), cost: Math.round(rep.cost * 10000) / 10000, pairs: pairs.length, marked: kto.length, parents: plan.parents.map(({ name, where, model, jobs: j, role }) => ({ name, where, model, jobs: j, role })) });
+  Object.assign(rep, { ended: new Date(now()).toISOString(), cost: Math.round((rep.cost + extraCost()) * 10000) / 10000, pairs: pairs.length, marked: kto.length, parents: plan.parents.map(({ name, where, model, jobs: j, role }) => ({ name, where, model, jobs: j, role })) });
   fs.writeFileSync(path.join(out, 'pref-info.json'), JSON.stringify({ kind: 'bob', made: rep.ended, pairs: pairs.length, marked: kto.length, from: { council: true } }, null, 1));
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(rep, null, 1));
   return rep;

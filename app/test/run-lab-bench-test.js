@@ -9,9 +9,14 @@ const view = { runs: [], brains: [
   { id: 'q', name: 'Plain', facts: { arch: 'qwen3', layers: 36, sizeGB: 16, fullSize: true, fileType: 'BF16', experts: 0, sight: false } },
   { id: 'v', name: 'Seer', facts: { arch: 'gemma3', layers: 30, sizeGB: 5, fileType: 'Q4_K_M', experts: 0, sight: true } }] };
 const calls = [];
+// what /api/lab/rent-choices answers: one big brain (full-size on Hugging Face) and one running file from Bob's list
+const CHOICES = { spend: [2, 5, 20, 50], goodAt: { code: ['big-1'] }, services: [], cards: [], brains: [
+  { id: 'big-1', name: 'Big One', big: true, hf: 'Org/Big-One', needGB: 1128, answerOnly: false, published: '2026-11-01', license: 'MIT', what: 'Huge.' },
+  { id: 'mid-1', name: 'Mid', big: false, gguf: 'Org/Mid-GGUF/Mid-Q4_K_M.gguf', ggufRepo: 'Org/Mid-GGUF', ggufFile: 'Mid-Q4_K_M.gguf', ggufBytes: 30e9, needGB: 34, published: '2026-10-01', license: 'Llama 4 licence', what: 'Middling.' }] };
 let allowed = false, rentJobs = [];
 const api = async (u, d) => {
   calls.push([u, d]);
+  if (u === '/api/lab/rent-choices') return CHOICES;
   if (u === '/api/lab/rent') return { allowed, hasRunpod: true, hasHf: true, jobs: rentJobs, sets: [] };
   if (u === '/api/lab/rent/check' && d.job.kind === 'chat') return { ok: true, problems: [], steps: [], files: [{ name: 'B-Q8_0.gguf', bytes: 9e9 }, { name: 'B-Q4_K_M.gguf', bytes: 5e9 }], est: { startMin: 14, startUsd: 0.2, perHour: 0.86, chatHours: 5.5 } };
   if (u === '/api/lab/rent/mark') return { saved: d.kind, count: 3, set: 'rental-chat' };
@@ -47,17 +52,23 @@ ok('Make them sends a Make recipe with the ticked sizes and no cut', last()[0] =
 await bn.click(btn({ benchwhere: 'rented' }), () => {});
 h = bn.html();
 ok('rented: the Let the Lab rent cards switch shows, and Rent stays off until checked', /Let the Lab rent cards/.test(h) && /data-benchrent="go" disabled/.test(h));
+ok('rented: the brain is a drop-down of Bob\'s list, with spend buttons', /data-rp="brain" data-rpp="rj"/.test(h) && /Big One/.test(h) && /data-rpspend="20"/.test(h) && !/data-bench="rj-source"/.test(h));
+await bn.change({ dataset: { rp: 'brain', rpp: 'rj' }, value: 'big-1' });
+h = bn.html();
+ok('picking a big brain fills its Hugging Face name and the cheapest card (the job needs no fit)', /aria-checked="true" data-rpcard="NVIDIA RTX A5000"/.test(h) && /cheapest card is fine/.test(h));
+await bn.change({ dataset: { rp: 'brain', rpp: 'rj' }, value: 'other' });
+ok('Another brain shows the Hugging Face box', /data-bench="rj-source"/.test(bn.html()));
 bn.input({ dataset: { bench: 'rj-source' }, value: 'Org/Brain-8B' });
 bn.input({ dataset: { bench: 'rj-upload' }, value: 'Me/Brain-8B-GGUF' });
-bn.input({ dataset: { bench: 'rj-cap' }, value: '10' });
+await bn.click(btn({ rpspend: '50', rpp: 'rj' }), () => {});
 await bn.click(btn({ benchrent: 'check' }), () => {});
-ok('Check everything sends the job with source, upload, sizes, card and cap', last()[0] === '/api/lab/rent/check' && last()[1].job.source.repo === 'Org/Brain-8B' && last()[1].job.upload.repo === 'Me/Brain-8B-GGUF' && last()[1].job.cap_usd === 10 && last()[1].job.name === 'Brain-8B' && last()[1].job.levels.length === 2);
+ok('Check everything sends the job with source, upload, sizes, card and cap', last()[0] === '/api/lab/rent/check' && last()[1].job.source.repo === 'Org/Brain-8B' && last()[1].job.upload.repo === 'Me/Brain-8B-GGUF' && last()[1].job.cap_usd === 50 && last()[1].job.cards[0] === 'NVIDIA RTX A5000' && last()[1].job.name === 'Brain-8B' && last()[1].job.levels.length === 2);
 h = bn.html();
 ok('the estimate shows in minutes and dollars', /about 36 minutes, about \$0\.52/.test(h));
 ok('Rent stays off while renting is not allowed', /data-benchrent="go" disabled/.test(h));
 allowed = true; await bn.loadRent(); h = bn.html();
-ok('once allowed and checked, Rent and run names the cap', /data-benchrent="go" >Rent and run \(stops at \$10\)/.test(h));
-bn.input({ dataset: { bench: 'rj-cap' }, value: '12' });
+ok('once allowed and checked, Rent and run names the cap', /data-benchrent="go" >Rent and run \(stops at \$50\)/.test(h));
+await bn.click(btn({ rpspend: '20', rpp: 'rj' }), () => {});
 ok('changing anything asks for a new check', /data-benchrent="go" disabled/.test(bn.html()));
 await bn.click(btn({ benchwhere: 'here' }), () => {});
 await bn.click(btn({ benchtool: 'cut' }), () => {});
@@ -103,6 +114,13 @@ ok('the bottom bar shows the running job with a Stop button', /Plain small/.test
 // ---- the rental chat ----
 rentJobs = []; await bn.loadRent();
 await bn.click(btn({ benchtool: 'chat' }), () => {});
+h = bn.html();
+ok('the chat tool offers running files from Bob\'s list, not the big full-size ones', /data-rp="brain" data-rpp="chat"/.test(h) && /Mid/.test(h) && !/Big One/.test(h));
+await bn.change({ dataset: { rp: 'brain', rpp: 'chat' }, value: 'mid-1' });
+h = bn.html();
+ok('a brain picks the cheapest card that holds it with its chat memory, and greys the small ones', /aria-checked="true" data-rpcard="NVIDIA RTX A6000"/.test(h) && /data-rpcard="NVIDIA RTX A5000"[^>]*disabled/.test(h) && /too small: it needs about 35 GB on one card/.test(h));
+ok('a Llama brain says its name rule', /must have "Llama" at the start of its name/.test(h));
+await bn.change({ dataset: { rp: 'brain', rpp: 'chat' }, value: 'other' });
 h = bn.html();
 ok('the chat tool asks for the repo, the chat memory, the idle minutes and the lesson set', /data-bench="chat-repo"/.test(h) && /data-bench="chat-ctx"/.test(h) && /data-bench="chat-idle"/.test(h) && /data-bench="chat-set"/.test(h) && /words don't change/.test(h));
 bn.input({ dataset: { bench: 'chat-repo' }, value: 'Org/B-GGUF' });
