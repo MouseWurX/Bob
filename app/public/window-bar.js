@@ -28,15 +28,10 @@ export function barColours(doc = document, view = window) {
   return { color, symbolColor, height: barHeight(doc, view) };
 }
 
-// How tall the buttons should be: as tall as Lamplight's top bar on a wide window, so they line up with the tabs;
-// a thin strip (36 px) everywhere else.
-export const STRIP = 36;
-export function barHeight(doc = document, view = window) {
-  const wide = doc.body.classList.contains('look-lamplight') && !view.matchMedia?.('(max-width: 640px)').matches;
-  const side = wide && doc.querySelector('.side');
-  const h = side ? Math.round(side.getBoundingClientRect().height) : 0;
-  return h >= 28 && h <= 96 ? h : STRIP;
-}
+// How tall the buttons should be: Windows' own size (32 px), on every look. Dec 6 (the owner: "why are the three buttons
+// so large?"): they used to match Lamplight's tall top bar, and Windows widens them with their height.
+export const STRIP = 32;
+export function barHeight() { return STRIP; }
 
 export function startWindowBar({ doc = document, view = window, send } = {}) {
   const wco = view.navigator?.windowControlsOverlay;
