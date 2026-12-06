@@ -27,6 +27,9 @@ export function stretchPlan(info) {
   if (!info) return null;
   const arch = String(info.arch || '').toLowerCase();
   if (/^qwen35/.test(arch)) return info.ctxTrain === 262144 ? { native: 262144, most: 1048576 } : null;
+  // Dec 6 (the owner: "YaRN could push to 4 million"): Qwen 4 is 1M native, so the family's 4x stretch reaches 4M. Not in
+  // Qwen's card yet and untested in our lab (its sparse attention may not take it); only past 1M, only when picked.
+  if (/^qwen4/.test(arch)) return info.ctxTrain === 1048576 ? { native: 1048576, most: 4194304 } : null;
   if (arch === 'qwen3' || arch === 'qwen3moe') {
     if (info.ctxTrain === 262144 && /coder/i.test(String(info.name || ''))) return { native: 262144, most: 1048576 };
     if (info.ctxTrain === 32768 || info.ctxTrain === 40960) return { native: 32768, most: 131072 };
