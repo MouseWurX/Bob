@@ -2407,11 +2407,11 @@ body.left-folded .nav-head:has(+ #labBtn[hidden]) { display: none; }
 .think-caret { flex: none; transition: transform .15s; }
 .think.open .think-caret { transform: rotate(90deg); }
 .think-body { padding: 0 10px 8px; }
-.think-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.think-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; } /* Dec 6 (the owner): the bubble grows to the size of the thoughts, no fixed height and no scroll box inside it */
 .think-row { display: flex; gap: 8px; align-items: baseline; color: var(--text); }
 .think-row.note { color: var(--muted); }
 .think-row .think-dot { position: relative; top: -1px; }
-.think-draft { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; max-height: 9em; overflow-y: auto; }
+.think-draft { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; }
 .think-foot { margin-top: 6px; }
 .think-empty { margin: 0; }
 body.still .think *, .think.finished * { animation: none !important; }
@@ -2962,11 +2962,11 @@ body.still .phone-menu { animation: none; }
 
 /* Dec 6 2026 (the owner): the right pane is gone. Now running, its resize grip and its buttons never show. */
 #now, #grab, #foldRight, #hideRight { display: none !important; }
-.think-thought { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-style: italic; border-left: 2px solid var(--line); padding-left: 8px; max-height: 12em; overflow-y: auto; }
+.think-thought { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-style: italic; border-left: 2px solid var(--line); padding-left: 8px; }
 /* Dec 6 2026 (the owner: opening the report bubble didn't make it any bigger to read): opened, it takes the chat's whole
    width, its list grows to most of the window, and each draft or thought shows in full instead of in a small box. */
 .think.open { align-self: stretch; max-width: 100%; font-size: 1em; }
-.think.open .think-steps { max-height: 75vh; }
+/* (Dec 6: no height caps, open or not) */
 .think.open .think-draft, .think.open .think-thought { max-height: none; overflow-y: visible; }
 .think.open .think-line { white-space: normal; }
 
