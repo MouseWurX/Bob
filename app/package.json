@@ -31,6 +31,7 @@
     "test/run-syntax-test.js",
     "test/run-chat-places-test.js",
     "test/run-harness-test.js",
+    "test/run-head-chat-test.js",
     "test/run-context-no-reload-test.js",
     "test/run-quick-follow-ups-test.js",
     "test/run-fade-chat-test.js",

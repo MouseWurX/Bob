@@ -1,4 +1,5 @@
 // Bob's local server: serves the panel and a small API. Only listens on this PC.
+import { headOfSession, headsView, cleanHeadLimits, HEADS } from './head-chat.js'; // Dec 6 2026 chat heads on your own key
 import { caseFor, saveTest } from './my-tests.js';
 import { lessonFor, saveChatLesson, isChatLesson, CHAT_SET_NAME } from './chat-lessons.js'; // Dec 6: Save as a lesson
 import { labDir as labDirOf } from './lab-measure.js';
@@ -224,6 +225,11 @@ function broadcast(ev) {
 }
 
 const brain = new Brain(cfg, broadcast);
+// Dec 6 2026 (head-chat.js): the Cloud helpers, each with its chat head's limit and this month's spending.
+function cloudWithHeads() {
+  const heads = headsView(cfg, { env: rentKeyEnv(), rows: brain.rentals.ledger.load() });
+  return cloudStatus(cfg).map((c) => { const h = heads.find((x) => HEADS[x.id].cloud === c.id); return h ? { ...c, head: { id: h.id, limit: h.limit, spent: h.spent } } : c; });
+}
 brain.netLog = installNetLog(new NetLog({ dir: cfg.dataDir, cfg, agents: () => brain.codingAgents?.summary?.().total || 0 })); // Nov 23 2026: Where Bob connected (net-log.js)
 // Nov 27 2026: No internet's gate for the desktop app's browser windows (electron/net-gate.cjs), which use Chromium's own
 // network, not Node's. Same rules, and each stop goes in Where Bob connected, tool 'Bob\'s browser'.
@@ -713,7 +719,8 @@ const server = http.createServer(async (req, res) => {
       if (!text || !String(text).trim()) return send(res, 400, { error: 'empty' });
       const attach = [].concat(refs).map(String).filter((id) => /^[0-9a-f]{8}$/.test(id) && brain.refs.list().some((r) => r.id === id));
       // redo: after /api/chat/redo, the message is already in the chat (Try again and Edit, redo.js): it isn't added twice.
-      const extra = { ...(rent === true ? { rent: true } : {}), ...(redoOn(cfg) && (again === 'again' || again === 'edit') ? { redo: again } : {}) };
+      const head = headOfSession(sessionId); // Dec 6 2026: a Claude, OpenAI or Gemini chat head's own chat (head-chat.js)
+      const extra = { ...(head ? { head } : {}), ...(rent === true && !head ? { rent: true } : {}), ...(redoOn(cfg) && (again === 'again' || again === 'edit') ? { redo: again } : {}) };
       return send(res, 200, brain.enqueue(String(sessionId), String(text), // Nov 24: no 20,000-character cut (the owner's no-caps rule; a 16K-token paste was cut to 5.5K)
          extra.redo ? [] : attach, String(effort), extra));
     }
@@ -784,7 +791,7 @@ const server = http.createServer(async (req, res) => {
       const { models, removed } = splitRemoved(all.models || [], cfg.catalogRemoved, inUseIds());
       return send(res, 200, { ...all, models, removed, bobNet: bobNetRooms(brain.lenders) });
     }
-    if (req.method === 'GET' && p === '/api/cloud') return send(res, 200, cloudStatus(cfg));
+    if (req.method === 'GET' && p === '/api/cloud') return send(res, 200, cloudWithHeads());
     // 1.5.137: the newest brain list: how it stands, and Check now (only from this replicant matrix).
     if (req.method === 'GET' && p === '/api/catalog/latest') return send(res, 200, listUpdates.status(shop.shipped));
     if (req.method === 'POST' && p === '/api/catalog/latest') {
@@ -1069,7 +1076,7 @@ const server = http.createServer(async (req, res) => {
       const rooms = [];
       if (brain.discord?.settings?.().enabled) rooms.push({ id: 'discord', name: 'Discord', waiting: brain.discord.gate?.waiting?.().length || 0 });
       if (brain.telegram?.settings?.().enabled) rooms.push({ id: 'telegram', name: 'Telegram', chat: 'telegram' });
-      return send(res, 200, await overlayView(cfg, { bobs, seen: (b) => brain.lenders.state.get(b.address), mood: (b) => readCube(brain.lenders, b), agents, rooms,
+      return send(res, 200, await overlayView(cfg, { env: rentKeyEnv(), bobs, seen: (b) => brain.lenders.state.get(b.address), mood: (b) => readCube(brain.lenders, b), agents, rooms,
         lentToMe: (b) => (brain.engine?.spread?.using || []).some((u) => u?.bob?.address === b.address),
         busyHere: ['thinking', 'busy'].includes(brain.state?.state) }));
     }
@@ -1263,8 +1270,10 @@ const server = http.createServer(async (req, res) => {
           if (b.cloudKey && typeof b.cloudKey === 'object') {
             const r = saveCloudKey(cfg, String(b.cloudKey.id || ''), String(b.cloudKey.key ?? ''));
             if (r.error) out.error = r.error; else brain.log('settings', `${r.name}: API key ${r.saved ? 'saved (locked)' : 'removed'}`);
-            out.cloud = cloudStatus(cfg);
+            out.cloud = cloudWithHeads();
           }
+          // Dec 6 2026 (head-chat.js): a chat head's monthly limit, beside its key in Settings, Agents.
+          if (b.headLimits && typeof b.headLimits === 'object') { saveSettings(cfg, { headLimits: { ...(cfg.headLimits || {}), ...cleanHeadLimits(b.headLimits) } }); out.cloud = cloudWithHeads(); }
           if (typeof b.look === 'string' && LOOK_ID_RE.test(b.look)) {
             const from = cfg.look || 'sysop';
             saveSettings(cfg, { look: b.look, ...(from !== b.look ? { lookChange: { from, to: b.look, at: Date.now() } } : {}) });

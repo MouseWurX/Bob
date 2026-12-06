@@ -9,7 +9,8 @@ import { claudeDoorHtml } from './claude-door.js';
 import { agentsSettingsHtml } from './coding-agents.js'; // Nov 13 Coding agents
 import { telegramHtml } from './telegram.js';
 import { discordHtml } from './discord.js';
-import { COMPANIES, COMPANY_CLOUDS } from './agent-companies.js'; // 1.5.228 Settings, Agents
+import { COMPANIES, COMPANY_CLOUDS } from './agent-companies.js';
+const KIND_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen Code', opencode: 'OpenCode' }; // Dec 6 2026 // 1.5.228 Settings, Agents
 import { phoneAccessHtml } from './phone-access.js';
 import { shareBrainsHtml } from './share-brains.js';
 import { netFilesHtml } from './net-files.js'; // Nov 14 Files and brains
@@ -169,13 +170,17 @@ export function createSettingsParts(now) {
     if (!co) return '';
     const heads = settings.chatHeads || {};
     const helper = co.cloud ? cloud.find((c) => c.id === co.cloud) : null;
-    return `<p class="muted">Everything I do with ${esc(co.name)} (${esc(co.maker)}), in one place. Each part is off unless you turn it on.</p>
-      <h4 class="ssub">Chat head</h4>
-      ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s cube under mine`, `${co.name}'s own cube sits under my picture, with a dot for working, needs you or done. Click it to open its agents.`)}
-      ${helper ? `<h4 class="ssub">${esc(co.name)}'s brain for jobs</h4>
-      ${more(`A Cloud helper: I hand ${co.name} one job at a time, with an API key you pay per use. I ask every time, with the rough cost and exactly what text would leave this replicant matrix. Paste the key below: it's kept locked on this computer and only ever sent to ${co.name}. (A key you set as an environment variable works too.)`)}
-      ${cloudRow(helper)}` : ''}
-      <h4 class="ssub">Coding agent</h4>
+    // Dec 6 2026 (the owner: "options hidden behind options behind options"): the thing people come here for is first.
+    // Paste the key, turn the head on, click it to chat. One spending guard: the monthly limit (src/head-chat.js).
+    const h = helper?.head;
+    const chat = helper ? `<h4 class="ssub">Chat with ${esc(co.name)}</h4>
+      <p class="muted">Paste your ${esc(co.maker)} API key, turn on the chat head, then click ${esc(co.name)}'s cube under my picture to chat. ${esc(co.name)} answers with your key; my tools still run here.</p>
+      ${cloudRow(helper)}
+      ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s chat head`, `${co.name}'s cube sits under my picture. Click it to chat with ${co.name}.`)}
+      ${h ? `<label class="pick"><strong>Monthly limit</strong> $<input data-headlimit="${esc(h.id)}" inputmode="decimal" value="${esc(String(h.limit))}" aria-label="${esc(co.name)} monthly limit in dollars" style="width:6em"> <span class="muted">Spent this month: $${Number(h.spent || 0).toFixed(2)}. I stop and tell you when it's reached. Resets on the 1st.</span></label>` : ''}` : `<h4 class="ssub">Chat head</h4>
+      ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s cube under mine`, `${co.name}'s own cube sits under my picture, with a dot for working, needs you or done. Click it to open its agents.`)}`;
+    return `${chat}
+      <h4 class="ssub">${esc(KIND_NAMES[co.kind] || co.name)} (the program)</h4>
       ${agentsSettingsHtml(co.kind)}
       ${co.id === 'claude' ? `<h4 class="ssub">Let Claude use my hands</h4>${claudeDoorHtml()}` : ''}`;
   }
@@ -186,9 +191,10 @@ export function createSettingsParts(now) {
     const r = rent || {};
     const caps = r.caps || {};
     const svc = (s) => {
-      const keyLine = s.id === 'other' ? 'You name the variable that holds each key when you add a rental.' : s.keyFound ? `Key found (${esc(s.keyEnv)})` : settings.platform === 'win32' ? `No key yet. Add a user variable named ${esc(s.keyEnv)}.` : `No key yet. Put a line ${esc(s.keyEnv)}=… in ~/.config/bob/env.`;
+      const keyLine = s.id === 'other' ? 'You name the variable that holds each key when you add a rental.' : s.keyFound ? 'Key saved.' : 'No key yet. Paste it below.';
       return `<div class="cloud row rent-service${s.keyFound === false ? ' dim' : ''}" data-rentsvc="${esc(s.id)}">
         <label class="switch"><input type="checkbox" data-rentenable="${esc(s.id)}" ${s.enabled ? 'checked' : ''} ${s.keyFound === false ? 'disabled' : ''}><span><strong>Let Bob hire from ${esc(s.name)}</strong><br><span class="muted">${esc(s.what)} ${keyLine}${s.keyPage ? ` <a href="${esc(s.keyPage)}" target="_blank" rel="noopener">Get a key</a>` : ''}</span></span></label>
+        ${s.id === 'other' ? '' : `<div class="key-paste row"><input type="password" data-keyval autocomplete="off" spellcheck="false" aria-label="${esc(s.name)} key" placeholder="${s.keyFound ? 'Paste a new key to replace it' : 'Paste your key here'}"><button type="button" class="mini" data-keysave="${esc(s.keyEnv)}">Save key</button></div>`}
         <div class="confirm rent-warn" hidden></div></div>`;
     };
     const rentalRow = (x) => `<li class="rent-row${x.id === r.current ? ' worn' : ''}"><strong>${esc(x.name)}</strong> <span class="muted">${esc(x.model)} on ${esc(x.serviceName)}${x.kind === 'answer' ? '' : `, ${esc(x.cardsText || `${x.card} GB card`)}`} · ${esc(x.price || '')}</span>${(x.cards || 1) > 1 ? '<span class="tag warn">Several cards: costs more</span>' : ''}${x.id === r.current ? '<span class="tag good">in the slot</span>' : ''}${x.ready?.ok ? '' : `<span class="tag warn">${esc(x.ready?.why || '')}</span>`}${x.running ? '<span class="tag">Running</span>' : ''}

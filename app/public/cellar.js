@@ -340,7 +340,9 @@ export function createCellar({ popOut = null } = {}) {
   // 1.5.117: a long table folds, with what's set now on its one summary line (open it to change).
   const fold = (title, now, body, open = false) => `<details class="fold" ${open ? 'open' : ''}><summary><strong>${esc(title)}</strong> <span class="muted">· ${esc(now)}</span></summary>${body}</details>`;
   // Two views of the same panels, Simple (cards) and Advanced (a side list), and one toggle.
-  let view = (() => { try { return startView(localStorage.getItem(VIEW_KEY), localStorage.getItem('bob-settings-advanced')); } catch { return 'simple'; } })();
+  // Dec 6 2026 (the owner: "options hidden behind options behind options"): one Settings layout. Every section is one
+  // click away in the list down the side (a wrapped row of buttons on a phone), and opens whole. No Simple cards.
+  let view = 'advanced';
   let curTopic = (() => { try { return topicFor(localStorage.getItem('bob-settings-topic') || '') || 'ev-bob'; } catch { return 'ev-bob'; } })(); // Advanced: the section showing
   let curCard = ''; // Simple: '' is the cards, else the card that's open
   let lastTab = 'catalogue'; // the page to stay on when Settings opens in its own window
@@ -504,8 +506,7 @@ export function createCellar({ popOut = null } = {}) {
   const TOP_PANELS = '.set-page > .everyday > .spanel, .set-page > .advanced > .adv-sec';
   const topPanels = () => [...dlg.querySelectorAll(TOP_PANELS)];
   function settingsHtml() {
-    const seg = (v, label) => `<button type="button" role="radio" aria-checked="${view === v}" data-sview="${v}">${label}</button>`;
-    const top = `<div class="set-top"><span class="ttabs set-view" role="radiogroup" aria-label="How Settings is laid out">${seg('simple', 'Simple')}${seg('advanced', 'Advanced')}</span>${tip('Simple shows eight cards. Advanced lists every section down the side. Both hold the same settings.', 'Simple or Advanced')}
+    const top = `<div class="set-top">
       <input type="search" data-ssearch placeholder="Search settings" aria-label="Search settings" value="${esc(settingsQuery)}">${helpLink('settings-everyday', 'Settings', '? Help with these settings')}</div>`;
     const nav = view === 'advanced' ? `<nav class="set-nav" aria-label="Settings sections">${SET_GROUPS.map(([g, ids]) => `<h4>${esc(g)}</h4>${ids.map((id) => `<button type="button" data-topic="${id}">${esc(topicName(id))}</button>`).join('')}`).join('')}</nav>` : '';
     // Nov 15 (the owner, phone): at phone width the cards read as a list with the app's line icons, under a short
@@ -888,6 +889,17 @@ export function createCellar({ popOut = null } = {}) {
       if (b.dataset.sampleEngine) { sampler.play(b); return; }
       // Dec 6 2026 (the owner: "i got the chat head to work but i cant add the fucking api"): the Claude, Gemini and
       // OpenAI sections only said to add an environment variable. Now the key is pasted here and kept locked.
+      // Dec 6 2026: a key pasted beside a rental service (Settings, Online services), saved locked under its own name.
+      if (b.dataset.keysave) {
+        const input = b.closest('.key-paste')?.querySelector('[data-keyval]');
+        const value = (input?.value || '').trim();
+        if (!value) { flash(b, 'Paste the key first.'); return; }
+        const r = await api('/api/secrets', { addKey: { name: b.dataset.keysave, value } }).catch((e) => ({ error: e.message }));
+        if (input) input.value = '';
+        if (r.error) { flash(b, r.error); return; }
+        rent = await api('/api/rent').catch(() => rent); draw();
+        return;
+      }
       if (b.dataset.cloudkeysave || b.dataset.cloudkeyforget) {
         const id = b.dataset.cloudkeysave || b.dataset.cloudkeyforget;
         const input = b.closest('.cloud-key')?.querySelector('[data-cloudkey]');
@@ -1026,12 +1038,12 @@ export function createCellar({ popOut = null } = {}) {
       if (b.dataset.howtoedit) { howtoEditing = b.dataset.howtoedit; ownAsk = ownPurgeAsk = null; draw(); return; }
       if ('howtocancel' in b.dataset) { howtoEditing = null; draw(); return; }
       if ('owncancel' in b.dataset) { ownAsk = ownPurgeAsk = null; draw(); return; }
-      const ownPick = (v) => { const i = v.indexOf(':'); return { kind: v.slice(0, i), id: v.slice(i + 1) }; };
-      if (b.dataset.ownask) { ownAsk = ownPick(b.dataset.ownask); ownPurgeAsk = null; howtoEditing = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-owndel]')?.focus(); return; }
-      if (b.dataset.ownpurgeask) { ownPurgeAsk = ownPick(b.dataset.ownpurgeask); ownAsk = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-ownpurge]')?.focus(); return; }
+      const ownKey = (v) => { const i = v.indexOf(':'); return { kind: v.slice(0, i), id: v.slice(i + 1) }; };
+      if (b.dataset.ownask) { ownAsk = ownKey(b.dataset.ownask); ownPurgeAsk = null; howtoEditing = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-owndel]')?.focus(); return; }
+      if (b.dataset.ownpurgeask) { ownPurgeAsk = ownKey(b.dataset.ownpurgeask); ownAsk = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-ownpurge]')?.focus(); return; }
       if (b.dataset.owndel || b.dataset.ownundo || b.dataset.ownput || b.dataset.ownpurge) {
         const act = b.dataset.owndel ? 'delete' : b.dataset.ownpurge ? 'purge' : 'restore';
-        const pick = ownPick(b.dataset.owndel || b.dataset.ownundo || b.dataset.ownput || b.dataset.ownpurge);
+        const pick = ownKey(b.dataset.owndel || b.dataset.ownundo || b.dataset.ownput || b.dataset.ownpurge);
         ownAsk = ownPurgeAsk = null; ownError = '';
         try {
           const r = await api(`/api/own-kit/${act}`, pick);
@@ -1645,6 +1657,7 @@ export function createCellar({ popOut = null } = {}) {
         return;
       }
       else if (el.dataset.cloud) { const r = await api('/api/settings', { cloudHelpers: { [el.dataset.cloud]: { enabled: el.checked } } }); cloud = r.cloud || cloud; flash(el.closest('.cloud'), el.checked ? 'On. Bob still asks every time.' : 'Off.'); }
+      else if (el.dataset.headlimit) { const r = await api('/api/settings', { headLimits: { [el.dataset.headlimit]: Number(el.value) || 0 } }); cloud = r.cloud || cloud; flash(el, 'Saved.'); } // Dec 6 2026 chat head monthly limit
       else if (el.dataset.cloudmodel) { const r = await api('/api/settings', { cloudHelpers: { [el.dataset.cloudmodel]: { model: el.value.trim() } } }); cloud = r.cloud || cloud; flash(el, 'Saved.'); }
       else if (el.dataset.set === 'engine') { await api('/api/settings', { engine: el.value }); settings.engine = el.value; }
       else if ('brainsengine' in el.dataset) { const r = await api('/api/settings', { brainsEngine: el.value }); data.engineChoices = r.engineChoices || data.engineChoices; settings.engine = el.value === 'ollama' ? 'ollama' : 'llamacpp'; draw(); flashNote('Saved. Takes effect next time Bob starts.'); }

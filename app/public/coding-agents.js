@@ -121,7 +121,7 @@ export async function mountAgentsSettings(box) {
   const agentLine = (a) => `<li><strong>${esc(a.name)}</strong> <span class="muted">${esc(a.kindName)} in ${esc(a.folder)}${a.account ? `, account "${esc(a.account)}"${a.owner ? ` (${esc(a.owner)})` : ''}` : ', your usual sign-in'}</span>
       <label class="switch"><input type="checkbox" data-ag-edits="${esc(a.id)}" ${a.edits ? 'checked' : ''}><span><strong>May change files</strong></span></label>
       <label class="pick"><strong>When done, pass to</strong> <select data-ag-then="${esc(a.id)}"><option value="">Nobody</option>${v.agents.filter((x) => x.id !== a.id).map((x) => `<option value="${esc(x.id)}" ${a.then === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-      ${a.account ? `<button type="button" class="mini" data-ag-signin="${esc(a.kind)}" data-ag-account="${esc(a.account)}">Sign in to "${esc(a.account)}"</button>` : ''}
+      ${a.kind === 'custom' ? '' : `<button type="button" class="mini" data-ag-signin="${esc(a.kind)}" data-ag-account="${esc(a.account || '')}">${a.account ? `Sign in to "${esc(a.account)}"` : 'Sign in'}</button>`}
       <button type="button" class="mini" data-ag-clear="${esc(a.id)}">Start fresh</button>
       <button type="button" class="mini" data-ag-remove="${esc(a.id)}">Remove</button></li>`;
   const addHtml = (kindPick) => `
@@ -138,7 +138,6 @@ export async function mountAgentsSettings(box) {
     const mine = v.agents.filter((a) => a.kind === only);
     box.innerHTML = `<strong>${esc(k.name)}</strong> <span class="tag">Windows, Mac and Linux</span>
       <p class="muted">Runs the ${esc(k.name)} program on this replicant matrix, in a project folder you pick, with your own ${esc(k.maker || k.name)} sign-in (not an API key). ${v.found[only] ? `${esc(k.name)} is on this replicant matrix.` : `${esc(k.name)} isn't on this replicant matrix yet; install it first.`}</p>
-      <p class="muted">${v.on ? 'Coding agents are on.' : 'Needs <strong>Run coding agents</strong> (Settings, Other apps) to run. You can add agents now.'}</p>
       ${only === 'claude' ? `<label class="switch"><input type="checkbox" data-ag-claude ${v.claudeStatus ? 'checked' : ''}><span><strong>Claude Code status in Bob</strong><br><span class="muted">Claude Code chats you run yourself show in Now running too: working, needs you, done. This writes three small hooks into Claude Code's settings (a copy is saved first). ${v.hooks ? 'Connected.' : 'Not connected.'} Needs curl, which Windows 10 and later, macOS and Linux have.</span></span></label>` : ''}
       <p class="muted"><strong>Add a ${esc(k.name)} agent</strong></p>
       ${addHtml(`<input type="hidden" data-ag-kind value="${esc(only)}">`)}
