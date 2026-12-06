@@ -18,13 +18,16 @@ import { HAND_TOOLS } from './brain.js';
 export const NOW_IN_NOTE = 'given in the note just before the latest message';
 export const CUT_NOTE = (n) => `\n(${n} more characters were cut here so the chat fits in the brain's memory. Answer from what is here if you can.)`;
 // per: characters per token for this brain (item 3, Nov 11: learned from the engine's own counts; 3 is the old guess).
-export function fitContext(messages, ctx, tools, share = 0.75, per = 3) {
+// dropShare (Dec 6): when set, and cutting tool results isn't enough, the oldest messages are left out until the chat fits
+// in that share of the memory (dropOld below). Only after the engine itself said the chat was too long (brain-asking.js).
+export function fitContext(messages, ctx, tools, share = 0.75, per = 3, { dropShare = 0 } = {}) {
   if (!(Number(ctx) > 0) || !Array.isArray(messages)) return messages;
   if (!(Number(per) > 0)) per = 3;
   const size = (m) => Math.ceil(String(m.content ?? '').length / per) + (m.images?.length || 0) * 800 + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / per) : 0) + 8;
   const budget = Math.floor(ctx * share) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0);
   let total = messages.reduce((a, m) => a + size(m), 0);
-  if (total <= budget) return messages;
+  const dropBudget = dropShare > 0 ? Math.floor(ctx * dropShare) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0) : 0;
+  if (total <= budget) return dropBudget && total > dropBudget ? dropOld(messages, dropBudget, size) : messages;
   const out = messages.slice();
   const tool = out.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);
   const lastAsk = [...messages].reverse().find((m) => m.role === 'user');
@@ -39,6 +42,36 @@ export function fitContext(messages, ctx, tools, share = 0.75, per = 3) {
       total += size(out[i]);
     }
   }
+  return dropBudget && total > dropBudget ? dropOld(out, dropBudget, size) : out;
+}
+// Dec 6 2026 (the owner: Qwen 4 stopped with "more than this brain can hold" instead of trimming old chat itself):
+// when cutting tool results isn't enough, the oldest messages are left out of what is sent, oldest first, so the
+// chat goes on. Kept: the instructions, the latest ask, and the newest steps of this job. A step's tool call and its
+// results go together, so the brain never sees a result without the call that asked for it. The saved chat keeps all.
+export const LEFT_OUT_NOTE = (n) => `\n\n(${n} older message${n === 1 ? ' was' : 's were'} left out of this chat so it fits in your memory. If something from earlier is needed and isn't here, say so or look it up again.)`;
+export function dropOld(messages, budget, size) {
+  const out = messages.slice();
+  let total = out.reduce((a, m) => a + size(m), 0);
+  const sys = out[0]?.role === 'system' ? 1 : 0;
+  let lastAsk = -1;
+  for (let i = out.length - 1; i >= 0; i--) if (out[i].role === 'user') { lastAsk = i; break; }
+  let dropped = 0;
+  // A group = one message, or an assistant message with tool calls plus the tool results right after it.
+  const groupEnd = (i) => { let j = i + 1; if (out[i].role === 'assistant' && out[i].tool_calls?.length) while (j < out.length && out[j].role === 'tool') j++; return j; };
+  const drop = (i) => { const j = groupEnd(i); for (let k = i; k < j; k++) total -= size(out[k]); dropped += j - i; out.splice(i, j - i); };
+  // First, everything before the latest ask (older turns), then the oldest steps of this job, keeping the last 4 messages.
+  while (total > budget && sys < out.length) {
+    const ask = out.findLastIndex ? out.findLastIndex((m) => m.role === 'user') : lastAsk;
+    if (ask > sys) { if (out[sys].role === 'tool') { total -= size(out[sys]); out.splice(sys, 1); dropped++; continue; } drop(sys); continue; }
+    const from = ask + 1;
+    if (out.length - from <= 4) break;
+    if (out[from].role === 'tool') { total -= size(out[from]); out.splice(from, 1); dropped++; continue; }
+    drop(from);
+  }
+  if (!dropped) return out;
+  // Start on one of the person's messages (some chat formats need that): a reply left at the front goes too.
+  while (out.length > sys + 1 && out[sys].role !== 'user' && out.slice(sys + 1).some((m) => m.role === 'user')) { total -= size(out[sys]); out.splice(sys, 1); dropped++; }
+  if (sys) out[0] = { ...out[0], content: String(out[0].content ?? '') + LEFT_OUT_NOTE(dropped) };
   return out;
 }
 // Nov 11 (item 7): a long tool result used to keep only its top, so an answer near the bottom (the error at the end of a

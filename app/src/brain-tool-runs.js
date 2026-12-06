@@ -33,6 +33,10 @@ import { afterTool, afterTurn, verifyOutput } from './verify.js';
 import { groupsFor } from './toolbox.js';
 import { linkKey, APPROVAL_TIMEOUT_MS, NO_ANSWER_NOTE, fileBefore, traceStep } from './brain-words.js';
 import { houseGroupOfTool } from './brain.js';
+// Dec 6 2026 (the owner's saved debug: one No pressed by mistake on reading brain.js, and Bob took it as "never again
+// in this chat" even after he said it was a slip). A No covers that one step, this time. If the person asks again, or
+// says yes, Bob goes ahead.
+export const NO_THIS_TIME = 'The user said no to this on the card, this time. Do not run it again now; say in one line what it was for and ask what to do instead. This No covers only this one step: if the user says yes, says it was a mistake, or asks for it again later, go ahead.';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const toolRunParts = {
@@ -132,7 +136,10 @@ export const toolRunParts = {
       const mailGo = (ctx.mailRead ||= mailInChat(ctx.msgs)) ? mailGate(name, riskOf(name, tool)) : null;
       if (mailGo?.refuse) { this.log('approval', `not run: ${name} in a chat that holds e-mail`); return { text: mailGo.refuse, hinted: true }; }
       // Item 9 (outside-text.js): after a web page or file was read this turn, anything that acts shows its card.
-      const afterOutside = (Boolean(ctx.outsideRead) && !this.plainLoop) || Boolean(mailGo?.card);
+      // Dec 6 2026 (the owner: "make Bob's autonomy actually autonomous"): not with Autonomy on. Coding reads a file
+      // first, so every write and command after it asked anyway. The hard limits in check() still hold, and the
+      // outside text is still marked as information. The mail lock below is the one card that stays.
+      const afterOutside = (Boolean(ctx.outsideRead) && !this.plainLoop && !freeOn(this.cfg)) || Boolean(mailGo?.card);
       if (tool.check || (afterOutside && KEEPS_FOR_LATER.has(name)) || (mailGo?.card && !tool.ownCard?.(args))) {
         let need = tool.check ? await tool.check(args, ctx) : null;
         if (mailGo?.card && !tool.ownCard?.(args)) { const sum = tool.summary ? tool.summary(args) : name; need = !need ? `${sum}${MAIL_CARD_NOTE}` : typeof need === 'string' ? need + MAIL_CARD_NOTE : { ...need, text: String(need.text || '') + MAIL_CARD_NOTE }; this.log('approval', `asking first: ${name} in a chat that holds e-mail`); }
@@ -160,7 +167,7 @@ export const toolRunParts = {
         } else if (need && !(group && ctx.allowAll.has(group) && !afterOutside)) {
           // 1.5.42: already answered on the card with all of this job's OKs (together.js)?
           const earlier = (ctx.preOk || ctx.preNo) && !mailGo?.card ? takeEarlier(ctx, name, args, need) : null;
-          if (earlier?.no) { ctx.ledger?.action(name, args, true, 'declined'); this.log('approval', `denied on the combined card: ${typeof need === 'string' ? need : need.text}`); return { text: 'The user said no to this on the card. Do not try again; say it is fine and ask what to do instead.' }; }
+          if (earlier?.no) { ctx.ledger?.action(name, args, true, 'declined'); this.log('approval', `denied on the combined card: ${typeof need === 'string' ? need : need.text}`); return { text: NO_THIS_TIME }; }
           if (earlier?.ok) {
             this.log('approval', `allowed on the combined card: ${typeof need === 'string' ? need : need.text}${need.command ? ` [${need.command}]` : ''}`);
             ctx.emit({ type: 'allowed-earlier', text: typeof need === 'string' ? need : need.text });
@@ -173,7 +180,7 @@ export const toolRunParts = {
           const answer = await this.approve(unlisted ? (typeof need === 'string' ? need + unlisted : { ...need, text: need.text + unlisted }) : need, ctx.emit, ctx.signal, group, { hand, out });
           // Item 196: nobody answered the card in time. That isn't a no: the job is parked, waiting for the OK.
           if (!answer && out.timedOut) { ctx.ledger?.action(name, args, true, 'no answer'); if (ctx.job) ctx.job.waitingOk = true; this.log('approval', `no answer in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes; the job waits for the OK`); ctx.noTools = true; return { text: NO_ANSWER_NOTE(this.cfg.userName || 'the user'), hinted: true, declined: true }; }
-          if (!answer) { ctx.ledger?.action(name, args, true, 'declined'); return { text: 'The user said no. Do not try again; say it is fine and ask what to do instead.' }; }
+          if (!answer) { ctx.ledger?.action(name, args, true, 'declined'); return { text: NO_THIS_TIME }; }
           if (answer === 'all' && group) ctx.allowAll.add(group);
           if (answer === 'today' && need.command) (this.todayOk ||= new Map()).set(todayKey(need.command, need.cwd), endOfDay()); // item 12
           if (Array.isArray(need.plan)) ctx.picked = out.picked ?? null;

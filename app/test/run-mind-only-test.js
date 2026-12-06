@@ -9,7 +9,8 @@ const layout = read('public/layout.js'), panels = read('public/panels.js'), css 
 check('the bubble\'s Open Bob\'s thinking goes through the 💭 button to showMind', /data-mind>Open Bob\\'s thinking/.test(bubble) && /openMind: \(\) => \$\('mindBtn'\)\?\.click\(\)/.test(app) && /if \(layout\.mindDocked\(\)\) return layout\.showMind\(\);/.test(app));
 check('showMind opens Now running with only the thinking (and doesn\'t remember it as open)', /showMind\(\) \{[\s\S]{0,400}setRight\(false, false\); setMindOnly\(true\);/.test(layout));
 check('a thinking module in a panel shows there instead (a collapsed panel opens)', /panels\.open\?\.\('mind'\)/.test(layout) && /if \(!panels\?\.visible\('mind'\)\)/.test(layout) && /function open\(id\)[\s\S]{0,300}'collapsed'\) save\(setState\(p, side, 'expanded'\)/.test(panels));
-check('every other way of opening Now running shows it all', /function setRight\(hidden, remember = true\) \{\n    setMindOnly\(false\);/.test(layout));
+// Dec 6 2026: the right pane is gone, so nothing opens Now running at all
+check('Now running never opens (the right pane is gone)', /function setRight\(hidden, remember = true\) \{\n    hidden = true; remember = false;\n    setMindOnly\(false\);/.test(layout));
 check('the status line brings the rest back instead of closing', /\$\('foldRight'\)\.onclick = \(\) => setRight\(!mindOnly && !body\.classList\.contains\('right-hidden'\)\);/.test(layout));
 check('the title says Bob\'s thinking while only it shows', /id="nowTitle">Now running</.test(html) && /t\.textContent = on \? 'Bob\\'s thinking' : 'Now running'/.test(layout));
 check('the other sections, the panels row and the section\'s title line step aside', /body\.now-mind-only #panelRow,\nbody\.now-mind-only #nowSections > section:not\(\[data-sec="mind"\]\),\nbody\.now-mind-only #nowMind > \.now-sec \{ display: none; \}/.test(css));

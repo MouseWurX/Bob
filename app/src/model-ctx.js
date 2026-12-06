@@ -14,7 +14,7 @@ export const ctxOn = (cfg) => cfg?.brainCtxOn === true;
 // and below nothing changes. The stretch is the size picked over what the brain was made for (512K is 2x, 1M is 4x).
 export const stretchOn = (cfg) => cfg?.brainCtxStretch === true;
 export const STRETCH_CHOICES = [524288, 1048576];
-export const ALL_CTX = [...CTX_CHOICES, ...STRETCH_CHOICES];
+export const ALL_CTX = [...new Set([...CTX_CHOICES, ...STRETCH_CHOICES])];
 export const STRETCH_MOST = 4; // the guide's own example goes to 4x (about 1M); never further
 // Which brains can stretch, and from what, from Qwen's own model cards (the owner's ask, 2026-11-09: Qwen3 and
 // Qwen3 Coder too). { native, most } or null:

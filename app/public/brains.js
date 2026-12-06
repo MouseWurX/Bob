@@ -429,7 +429,7 @@ export function brainsHtml(ctx) {
     <section class="brains-panel"><div class="panel-head"><h3>My brains</h3>${calAllHtml(ctx)}</div>
       ${specHtml(ctx)}${calStatusHtml(ctx)}
       ${main ? `<ul class="brain-list">${mainRowHtml(main, ctx)}${shownOthers.map((b) => otherRowHtml(b, ctx)).join('')}</ul>` : noMain}
-      ${kept}${main ? addRowHtml(ctx, main) : ''}
+      ${kept}${main ? addRowHtml(ctx, main) : `<div class="add-file">${ownFormHtml(ctx) || OWN_BUTTONS}</div>`}
       <p class="get-more"><button type="button" class="get-more-btn" data-tab="catalogue">📚 Brain catalogue</button> <span class="muted">Another Bob has it? <strong>Brain Copying</strong> sends it over Bob-Net instead: Settings, Bob-Net. <button type="button" class="mini help-link" data-help="net-files" aria-label="Help: Files and brains">? Help</button></span></p></section>
     ${budgetHtml(ctx)}
     <section class="brains-panel"><h3>Senses and tools</h3>

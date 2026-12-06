@@ -163,6 +163,11 @@ body.still .msg-more { transition: none; }
 .approval button { padding: 6px 14px; }
 .approval .yes { background: var(--good-bg); border-color: var(--good); }
 .approval .done { color: var(--muted); font-size: 13px; }
+/* Dec 6 (the owner: "approved items stay red, never turn gray"): a card that has been answered, here or anywhere, goes
+   plain grey, so only the cards still waiting on you are red. */
+.approval:has(> .done), .approval.answered { background: var(--card); border-color: var(--line); opacity: 0.75; }
+.approval:has(> .done) .yes, .approval.answered .yes { background: transparent; border-color: var(--line); }
+.hands-run.ended { opacity: 0.8; }
 
 .composer { display: flex; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); }
 textarea {
@@ -2954,3 +2959,23 @@ body.still .phone-menu { animation: none; }
   .net-log-box table.net-log td { border: 0; padding: 1px 8px; }
   .net-log-box table.net-log td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; font-weight: bold; }
 }
+
+/* Dec 6 2026 (the owner): the right pane is gone. Now running, its resize grip and its buttons never show. */
+#now, #grab, #foldRight, #hideRight { display: none !important; }
+.think-thought { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-style: italic; border-left: 2px solid var(--line); padding-left: 8px; max-height: 12em; overflow-y: auto; }
+/* Dec 6 2026 (the owner: opening the report bubble didn't make it any bigger to read): opened, it takes the chat's whole
+   width, its list grows to most of the window, and each draft or thought shows in full instead of in a small box. */
+.think.open { align-self: stretch; max-width: 100%; font-size: 1em; }
+.think.open .think-steps { max-height: 75vh; }
+.think.open .think-draft, .think.open .think-thought { max-height: none; overflow-y: visible; }
+.think.open .think-line { white-space: normal; }
+
+/* Dec 6 2026 (the real-app check: the Size menu hid with the meter on a new chat, and was a white box on the dark theme):
+   always shown next to the chat meter, in the theme's colours. */
+.chat-mem-size { display: inline-flex; align-items: center; margin-left: 6px; }
+.chat-mem-select { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.chat-mem-select option { background: var(--panel); color: var(--text); }
+
+/* Dec 6 2026: the API key box in the dark theme */
+.cloud-key { gap: 6px; align-items: center; margin: 4px 0 8px; }
+.cloud-key input[type="password"] { font: inherit; padding: 5px 8px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); min-width: 18em; }

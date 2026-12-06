@@ -304,6 +304,11 @@ export function togetherApproval(ev, { add, answer }) {
 
 // ---- Live output, Stop, files done ----
 const runs = new Map(); // runId -> card
+// Dec 6 (the owner: "the chat is full of red stop buttons"): when the job ends, any run whose end never came is
+// shown as ended, grey, with no Stop button left on it.
+export function endRuns() {
+  for (const [id, card] of runs) { card.querySelector('.stop')?.remove(); const st = card.querySelector('.state'); if (st && /Running/.test(st.textContent)) st.textContent = 'Ended.'; card.classList.add('ended'); runs.delete(id); }
+}
 export function onHandsEvent(ev, { add, scrollDown, note }) {
   if (ev.type === 'run-start') {
     const card = add('hands-run', `<div class="head"><strong>${ev.recipe ? `Recipe: ${esc(ev.recipe)}` : 'Running'}</strong> <code>${esc(ev.line)}</code></div>

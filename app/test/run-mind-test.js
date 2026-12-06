@@ -93,7 +93,8 @@ const realFetch = globalThis.fetch;
 // ---- the server sends thinking only to the thinking window ----
 {
   const s = read('src/server.js');
-  check('server: thinking goes only to windows that asked (?mind=1)', /ev\?\.type === 'think' \|\| ev\?\.type === 'think-start' \? mindClients : clients/.test(s) && /searchParams\.get\('mind'\) === '1'/.test(s));
+  // Dec 6 2026: with the thinking bubble on (the default) the chat windows get it too, for the bubble; off, only ?mind=1 windows
+  check('server: thinking goes to ?mind=1 windows, and to the chat only with the thinking bubble on', /thinkEv \? \(cfg\.thinkBubble !== false \? new Set\(\[\.\.\.mindClients, \.\.\.clients\]\) : mindClients\) : clients/.test(s) && /searchParams\.get\('mind'\) === '1'/.test(s));
   check('server: a closed window is forgotten', /mindClients\.delete\(res\)/.test(s));
   check('server: Bob knows whether a window is open', /brain\.mindWatchers = \(\) => mindClients\.size/.test(s));
 }
@@ -128,7 +129,8 @@ const realFetch = globalThis.fetch;
   check('the section has the same parts as the window: a status line, the log, Follow along, Clear, plus Pop out', ['mindDockNow', 'mindDockLog', 'mindDockFollow', 'mindDockClear', 'mindDockPop'].every((x) => idx.includes(`id="${x}"`)) && idx.includes('<link rel="stylesheet" href="/mind.css">'));
   check('the dock and the window draw with one shared view', /createMindView\(\{ log: \$\('mindDockLog'\)/.test(lay) && /createMindView\(\{ log: \$\('mindLog'\)/.test(js) && /export function createMindView/.test(view));
   check('Bob listens only while Show here is on, the panel is in view and the window is visible (costs nothing otherwise)', /const on = docked && seen\('mind'\) && !document\.hidden;\s*if \(on\) mindView\.connect\(\); else mindView\.disconnect\(\);/.test(lay) && /function disconnect\(\) \{ if \(es\) \{ es\.close\(\); es = null; \} \}/.test(view) && /document\.addEventListener\('visibilitychange', mindListen\)/.test(lay));
-  check('the choice is remembered in this window (bob-mind-dock), not in settings.json', /store\.get\('bob-mind-dock', '1'\) === '1'/.test(lay) && /store\.set\('bob-mind-dock'/.test(lay) && !/mindDock|mind-dock/.test(read('src/server.js')) && !/mindDock/.test(read('src/config.js')));
+  // Dec 6 2026: Now running is gone, so the thinking is never docked there (it's in the chat's bubble)
+  check('the thinking is never docked (no right pane), and nothing about it goes in settings.json', /docked = false; \/\/ Dec 6/.test(lay) && !/mindDock|mind-dock/.test(read('src/server.js')) && !/mindDock/.test(read('src/config.js')));
   check('with Show here on, the chat-bar button goes to the section (and says In Now running); off, it opens the window', /if \(layout\.mindDocked\(\)\) return layout\.showMind\(\);/.test(app) && app.includes("window.open('/mind.html', 'bob-mind'") && /id="mindBtnSt" hidden>In Now running</.test(idx) && /st\.hidden = !docked/.test(lay));
   check('Pop out still opens the window from the section', /\$\('mindDockPop'\)\.onclick = \(\) => \{ const w = window\.open\('\/mind\.html', 'bob-mind'/.test(lay));
   check('the log is a focusable, labelled, resizable box', /id="mindDockLog" class="mind-log" aria-live="off" tabindex="0" aria-label="Bob's thinking, newest at the bottom"/.test(idx) && /#mindDockLog \{ height: \d+px; min-height: \d+px; max-height: 70vh; resize: vertical; overflow: auto;/.test(css));

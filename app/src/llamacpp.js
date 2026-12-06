@@ -66,6 +66,16 @@ export function textCalls(content, names) {
   // gpt-oss (Harmony)
   for (const m of text.matchAll(/to=functions\.([\w.-]+)[^<]*?(?:<\|constrain\|>\s*\w+\s*)?<\|message\|>([\s\S]*?)(?:<\|call\|>|<\|end\|>|$)/g)) add(m[1], m[2].trim());
   if (calls.length) return { calls, text: '' };
+  // Dec 6 2026 (the owner's saved debug: Bob's last reply on Qwen 4 ended in a raw "<tool_call><function=run_command>"
+  // block shown as text, so the command never ran). Qwen 4 and Qwen3-Coder write calls as XML:
+  // <tool_call><function=NAME><parameter=KEY>VALUE</parameter>...</function></tool_call>. Words before it stay the reply.
+  const xml = [...text.matchAll(/(?:<tool_call>\s*)?<function=([\w.-]+)>([\s\S]*?)(?:<\/function>|$)\s*(?:<\/tool_call>)?/g)];
+  for (const m of xml) {
+    const a = {};
+    for (const p of m[2].matchAll(/<parameter=([\w.-]+)>\n?([\s\S]*?)\n?(?:<\/parameter>|(?=<parameter=)|$)/g)) { const v = p[2]; const j = /^\s*[[{]/.test(v) || /^(true|false|null|-?\d+(\.\d+)?)$/.test(v.trim()) ? parseJson(v.trim()) : undefined; a[p[1]] = j === undefined ? v : j; }
+    add(m[1], a);
+  }
+  if (calls.length) return { calls, text: text.slice(0, xml[0].index).replace(/<tool_call>\s*$/, '').trim() };
   // <tool_call>{...}</tool_call>, possibly several
   for (const m of text.matchAll(/<tool_call>\s*([\s\S]*?)\s*(?:<\/tool_call>|$)/g)) { const o = parseJson(m[1]); if (o?.name) add(o.name, o.arguments ?? o.parameters ?? {}); }
   if (calls.length) return { calls, text: '' };
@@ -172,6 +182,7 @@ export function besideThreads(cpus = os.cpus()) {
 // 1.5.52 / 1.5.61: the mid-chat system note fold lives in system-notes.js, so Ollama uses it too.
 import { MID_SYSTEM_REFUSED, foldSystem } from './system-notes.js';
 import { stepFitOn, copyPerPassEnv, stepFitPlan, fitPlanEarly, growCap, ubOf, withStep, stepFitLine } from './step-fit.js'; // Nov 27: a smaller step when the working memory doesn't fit the card
+export const noRpcBuild = (out = '') => /RPC not supported in this build|unknown argument: --rpc|invalid argument: --rpc/i.test(String(out));
 export { MID_SYSTEM_REFUSED, foldSystem };
 
 // 1.5.35 (a function since 1.5.72, so the housekeeper can find the embedding file too): see catalogFile below.
@@ -427,6 +438,14 @@ export class LlamaCpp {
     // Without a per-process figure from nvidia-smi, how the model splits between card and RAM is unknown.
     // usesCard: it was started on the card. Windows' nvidia-smi often can't say how much one process holds (0), so the
     // Lab's "unload first" checks can't go by vram alone.
+    // Dec 6 (the owner: the brain label said the whole Qwen 4 was on a 16 GB card): Windows often won't say what one process
+    // holds, and then a brain bigger than the card was shown all on it. Now it's shown as about the card's worth on it
+    // (less 1 GB for Windows) and the rest in RAM, marked as a guess.
+    const card = !vram && this.role !== BESIDE && !this.currentCpu ? cardGB(this.cfg) * 1024 ** 3 : 0;
+    if (card > 0 && size > card - 1024 ** 3) {
+      const on = Math.max(0, card - 1024 ** 3);
+      return [{ name: this.current, own: Boolean(this.currentOwn), size, vram: on, split: true, estimate: true, usesCard: true, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX }, ...side];
+    }
     return [{ name: this.current, own: Boolean(this.currentOwn), size, vram, split: vram > 0, usesCard: this.role !== BESIDE && !this.currentCpu, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX }, ...side];
   }
 
@@ -1572,7 +1591,12 @@ export class LlamaCpp {
     let helpers = [];
     let sizeGB = 0;
     if (this.role !== BESIDE) this.spreadNow = false;
-    if (this.spread && !noSpread && this.role !== BESIDE && !cpu && card !== 'none') {
+    // Dec 6 2026 (the owner's saved debug: every Qwen 4 load first tried the spread and failed with "RPC not supported
+    // in this build", 12 times, costing each load its time): an engine built without card sharing is remembered, and
+    // the spread isn't tried again on it until the engine changes.
+    let noRpcExe = '';
+    try { noRpcExe = this.exePath(); } catch {}
+    if (this.spread && !noSpread && this.role !== BESIDE && !cpu && card !== 'none' && !(this.noRpc && this.noRpc === noRpcExe)) {
       let file = '';
       try { file = this.resolve(model).gguf; sizeGB = fs.statSync(file).size / 1e9; } catch {}
       helpers = await this.spread.open({ sizeGB, file }).catch(() => []);
@@ -1730,6 +1754,7 @@ export class LlamaCpp {
       if (this.stepFitStop && !signal?.aborted) { const plan = this.stepFitStop; this.stepFitStop = null; throw Object.assign(new Error(`${model}: the fit's plan: ${plan.why}`), { stepFit: plan }); }
       // 1.5.189: a spread that failed loads here like always, instead of leaving no brain.
       if (helpers.length && !signal?.aborted) {
+        if (noRpcBuild(full)) { this.noRpc = noRpcExe; try { this.log?.('engine', `${model}: this engine can't share cards (it was built without it), so I won't try spreading on it again`); } catch {} }
         try { this.log?.('engine', `${model}: spreading over Bob-Net didn't work, so I'm loading it here instead`); } catch {}
         return this.startEngine(model, signal, { ctx, cpu, beside, reserveMB, place, noSpread: true, args: fixedArgs, roomChecked });
       }

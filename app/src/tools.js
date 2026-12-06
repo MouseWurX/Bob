@@ -12,6 +12,7 @@ import { HATS } from './persona.js';
 import { cloudHelpers, askCloud } from './cloud.js';
 import { copyName } from './clan.js';
 import { limitOn, readOnlyRoots, handOn, handsSettings } from './hands-settings.js';
+import { readableRoots } from './read-roots.js';
 import { listWorkflows, workshopDir } from './workshop.js';
 import { bobHelp } from './self-help.js';
 import { recallOn, tagLine } from './recall.js';
@@ -41,13 +42,8 @@ import { saveAs } from './save-as.js';
 const MAX_READ = 20000;
 // Runnable file types Bob won't write outside a project, on every platform (Windows, Mac and Linux kinds together).
 const BLOCKED_EXT = new Set(['.exe', '.msi', '.bat', '.cmd', '.ps1', '.psm1', '.vbs', '.js', '.mjs', '.cjs', '.jse', '.wsf', '.hta', '.scr', '.lnk', '.reg', '.dll', '.com', '.jar', '.sh', '.bash', '.zsh', '.py', '.pyw', '.command', '.desktop', '.app']);
-// 1.5.239 (reliability, on by default): the folders ticked for Hands count as readable for list_folder, read_file and
-// search while the Files or Sort Hand is on. Before, a Hands folder that wasn't also a read folder was refused
-// ("I'm not allowed to look in ...\\work") even though Bob could move and rename files there.
-export function readableRoots(cfg) {
-  const hands = handOn(cfg, 'files') || handOn(cfg, 'sort') ? handsSettings(cfg).folders || [] : [];
-  return [...new Set([...(cfg.readRoots || []), ...hands])];
-}
+// 1.5.239: the Hands folders count as readable; Dec 6: with Autonomy on, the whole computer does (read-roots.js).
+export { readableRoots };
 
 // read_file refuses files over this many bytes: a multi-GB file would otherwise be read whole into memory.
 const MAX_READ_BYTES = 20 * 1024 * 1024;
@@ -154,14 +150,47 @@ export function editList({ find, replace, more } = {}) {
   return list.map((e) => ({ find: String(e?.find ?? ''), replace: String(e?.replace ?? '') }));
 }
 // Each change in turn, on the text as the earlier ones left it. Throws, naming the change, when one doesn't fit.
+// Dec 6 2026 (the owner's saved debug: "The find text isn't in the file" 12 times in one afternoon, on Windows files):
+// a brain copies text with plain line breaks (\n) from a file that has Windows ones (\r\n), or drops spaces at line
+// ends, so the exact text never matched however often he re-read it. When the exact text isn't there, the same lines
+// with the file's own line breaks, and then ignoring spaces and tabs at line ends, count too, as long as that finds
+// exactly one place. The new text gets the file's own line breaks. And a miss now says where the first line is.
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function looseFind(out, find) {
+  const crlf = out.includes('\r\n');
+  const eol = crlf ? '\r\n' : '\n';
+  if (crlf) {
+    const f = find.replace(/\r?\n/g, '\r\n');
+    const n = out.split(f).length - 1;
+    if (n) return { n, at: f, eol };
+  }
+  const lines = find.replace(/\r/g, '').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  if (lines.length < 2 && !/[ \t]$/.test(find)) return { n: 0 };
+  const re = new RegExp(lines.map(escRe).join('[ \\t]*\\r?\\n'), 'g');
+  const hits = [...out.matchAll(re)];
+  return hits.length ? { n: hits.length, at: hits[0][0], eol } : { n: 0 };
+}
+function missHint(out, find) {
+  const first = find.replace(/\r/g, '').split('\n').map((l) => l.trim()).find(Boolean);
+  if (!first) return '';
+  const lines = out.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim() === first);
+  if (at < 0) return ' Its first line isn\'t in the file either: read the file again (use find to jump to it) and copy the text exactly.';
+  return ` Its first line is at line ${at + 1}, but the lines after it are different: read lines ${at + 1} to ${at + find.split('\n').length + 2} again and copy them exactly.`;
+}
 export function applyEdits(body, edits) {
   let out = String(body);
   edits.forEach((e, i) => {
     const which = edits.length > 1 ? ` (change ${i + 1} of ${edits.length}; nothing was changed)` : '';
-    const count = e.find ? out.split(e.find).length - 1 : 0;
-    if (!count) throw new Error(`The find text isn't in the file${which}. Read the file again and copy the text exactly.`);
+    let find = e.find, replace = e.replace;
+    let count = find ? out.split(find).length - 1 : 0;
+    if (!count && find) {
+      const l = looseFind(out, find);
+      if (l.n) { count = l.n; find = l.at; replace = String(replace).replace(/\r?\n/g, l.eol); }
+    }
+    if (!count) throw new Error(`The find text isn't in the file${which}.${e.find ? missHint(out, e.find) : ' Read the file again and copy the text exactly.'}`);
     if (count > 1) throw new Error(`The find text appears ${count} times${which}. Include more surrounding lines so it is unique.`);
-    out = out.replace(e.find, () => e.replace);
+    out = out.replace(find, () => replace);
   });
   return out;
 }
@@ -630,7 +659,7 @@ export function buildTools(cfg) {
       if (project && !all[project]) throw new Error(`Unknown project. I know: ${Object.keys(all).join(', ') || 'none yet'}`);
       const root = folder ? resolveUserPath(folder) : all[project] || all[cfg.defaultProject] || Object.values(all)[0];
       if (!root) throw new Error('No project is set up yet. Name a folder.');
-      if (!insideAny(cfg.readRoots, root)) throw new Error(`I'm not allowed to look in ${root}.`);
+      if (!insideAny(readableRoots(cfg), root)) throw new Error(`I'm not allowed to look in ${root}.`);
       if (isSensitive(cfg, root) || (file && isSensitive(cfg, path.resolve(root, String(file))))) throw new Error(SECRET_MSG);
       return gitAnswer(what, await (ctx.runGit || runGit)(gitArgs(what, file), root));
     },
@@ -647,7 +676,7 @@ export function buildTools(cfg) {
       if (project && !all[project]) throw new Error(`Unknown project. I know: ${Object.keys(all).join(', ') || 'none yet'}`);
       const root = folder ? resolveUserPath(folder) : all[project] || all[cfg.defaultProject] || Object.values(all)[0];
       if (!root) throw new Error('No projects are set up yet. Give me a full folder path to map.');
-      if (!insideAny(cfg.readRoots, root) && !Object.values(all).some((r) => isInside(r, root))) throw new Error(`I'm not allowed to read ${root}.`);
+      if (!insideAny(readableRoots(cfg), root) && !Object.values(all).some((r) => isInside(r, root))) throw new Error(`I'm not allowed to read ${root}.`);
       if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`There's no folder at ${root}.`);
       return codeMap(root, { skip: (f) => isSensitive(cfg, f) });
     },
