@@ -29,7 +29,7 @@ const last = () => calls.at(-1);
 const lastTo = (u) => calls.filter((c) => c[0] === u).at(-1) || [];
 
 let h = bn.html();
-ok('eleven tools down the left, nothing running', TOOLS.length === 11 && (h.match(/data-benchtool=/g) || []).length === 11 && /Nothing running/.test(h));
+ok('twelve tools down the left, nothing running', TOOLS.length === 12 && (h.match(/data-benchtool=/g) || []).length === 12 && /Nothing running/.test(h));
 ok('every tool says what it does in one line', TOOLS.every((t) => t.what.length > 20 && t.what.length < 140));
 await bn.change({ dataset: { bench: 'brain' }, value: 'v' });
 h = bn.html();
