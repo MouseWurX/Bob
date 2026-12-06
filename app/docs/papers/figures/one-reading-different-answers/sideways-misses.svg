@@ -1,0 +1,57 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='575' viewBox='0 0 760 575' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='The reader changed which brains saved the table sideways'>
+<rect width='760' height='575' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>The reader changed which brains saved the table sideways</text>
+<text x='24.0' y='58.0' font-size='14' fill='#52514e' text-anchor='start'>Private-photo misses saved with four or more lines instead of the asked two (of 14 runs</text>
+<text x='24.0' y='77.0' font-size='14' fill='#52514e' text-anchor='start'>each).</text>
+<rect x='24.0' y='92.0' width='12.0' height='12.0' rx='2' fill='#257de0'/>
+<text x='42.0' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Eyes alone</text>
+<rect x='140.8' y='92.0' width='12.0' height='12.0' rx='2' fill='#f47230'/>
+<text x='158.8' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>With the reader</text>
+<line x1='224.0' y1='124.0' x2='224.0' y2='512.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='224.0' y='530.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='465.0' y1='124.0' x2='465.0' y2='512.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='465.0' y='530.0' font-size='12' fill='#52514e' text-anchor='middle'>7</text>
+<line x1='706.0' y1='124.0' x2='706.0' y2='512.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='706.0' y='530.0' font-size='12' fill='#52514e' text-anchor='middle'>14</text>
+<text x='212.0' y='157.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Qwen3.8 27B</text>
+<rect x='224.0' y='135.0' width='68.9' height='16.0' rx='3' fill='#257de0'/>
+<text x='298.9' y='147.0' font-size='12' fill='#52514e' text-anchor='start'>2</text>
+<rect x='224.0' y='153.0' width='34.4' height='16.0' rx='3' fill='#f47230'/>
+<text x='264.4' y='165.0' font-size='12' fill='#52514e' text-anchor='start'>1</text>
+<text x='212.0' y='205.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Qwen3.8 27B, thinking on</text>
+<rect x='224.0' y='183.0' width='2.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='232.0' y='195.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<rect x='224.0' y='201.0' width='2.0' height='16.0' rx='3' fill='#f47230'/>
+<text x='232.0' y='213.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<text x='212.0' y='253.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Qwen3.8 27B "concept"</text>
+<rect x='224.0' y='231.0' width='413.1' height='16.0' rx='3' fill='#257de0'/>
+<text x='643.1' y='243.0' font-size='12' fill='#52514e' text-anchor='start'>12</text>
+<rect x='224.0' y='249.0' width='137.7' height='16.0' rx='3' fill='#f47230'/>
+<text x='367.7' y='261.0' font-size='12' fill='#52514e' text-anchor='start'>4</text>
+<text x='212.0' y='301.0' font-size='13' fill='#0b0b0b' text-anchor='end'>"Concept", thinking on</text>
+<rect x='224.0' y='279.0' width='2.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='232.0' y='291.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<rect x='224.0' y='297.0' width='2.0' height='16.0' rx='3' fill='#f47230'/>
+<text x='232.0' y='309.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<text x='212.0' y='349.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Qwen3.6 35B A3B</text>
+<rect x='224.0' y='327.0' width='2.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='232.0' y='339.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<rect x='224.0' y='345.0' width='68.9' height='16.0' rx='3' fill='#f47230'/>
+<text x='298.9' y='357.0' font-size='12' fill='#52514e' text-anchor='start'>2</text>
+<text x='212.0' y='397.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Qwen3.6 27B</text>
+<rect x='224.0' y='375.0' width='34.4' height='16.0' rx='3' fill='#257de0'/>
+<text x='264.4' y='387.0' font-size='12' fill='#52514e' text-anchor='start'>1</text>
+<rect x='224.0' y='393.0' width='309.9' height='16.0' rx='3' fill='#f47230'/>
+<text x='539.9' y='405.0' font-size='12' fill='#52514e' text-anchor='start'>9</text>
+<text x='212.0' y='445.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Gemma 4 12B</text>
+<rect x='224.0' y='423.0' width='2.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='232.0' y='435.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<rect x='224.0' y='441.0' width='2.0' height='16.0' rx='3' fill='#f47230'/>
+<text x='232.0' y='453.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<text x='212.0' y='493.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Qwen3.5 4B</text>
+<rect x='224.0' y='471.0' width='241.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='471.0' y='483.0' font-size='12' fill='#52514e' text-anchor='start'>7</text>
+<rect x='224.0' y='489.0' width='2.0' height='16.0' rx='3' fill='#f47230'/>
+<text x='232.0' y='501.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<text x='24.0' y='550.0' font-size='12' fill='#52514e' text-anchor='start'>Data: runs-redacted.jsonl (csv_lines of the last saved sheet on each missed private run).</text>
+</svg>

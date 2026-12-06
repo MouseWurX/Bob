@@ -61,6 +61,8 @@ We make three contributions.
 
 *Table 1. The full A/B, 30 November 2026. 20 runs per cell: 10 pictures × 2 seeds.*
 
+![Figure 1: runs fully right and values right per brain, eyes alone against eyes plus the shared reading](figures/one-reading-different-answers/eyes-vs-reader.svg)
+
 All three public jobs (invoice, receipt, timesheet) were easy with the reader: every brain setting got all six of its reader runs on them fully right, 48 of 48. Eyes alone, the same jobs were 41 of 48. So the brains separate on the seven private photos.
 
 The reader always costs time and tokens. Reading one private photo took 61 to 65 seconds on the processor; the three public pictures took 6 to 39 seconds. Every brain setting but the 4B wrote more tokens with the reader. With thinking on, the Qwen3.8 27B wrote about twice the tokens with the reader (1,990 against 4,015 a run; 4,170 against 10,200 characters of thinking).
@@ -110,6 +112,8 @@ The reader returns each table as CSV in the picture's own layout. On the private
 | "Concept", thinking on | 1 | 0 | 1 | 0 |
 
 *Table 3. Misses on the seven private photos (14 runs per cell), and how many were saved sideways.*
+
+![Figure 2: private-photo misses saved sideways, eyes alone against with the reader, per brain](figures/one-reading-different-answers/sideways-misses.svg)
 
 Three different stories sit in this table.
 
@@ -178,6 +182,7 @@ Run records: `ocr-full__runs-redacted.jsonl` (320 rows, one per run; private val
 | Full run $2.75; canary about $0.40 | dissertation 13.7.11 and project notes | **not in docs/COSTS.md yet** |
 | Reshape fix in the reader's reply | `app/src/picture-text.js` on main | yes; untested |
 | On by default only for Qwen3.8 27B | `app/src/more-tools.js` (`BRAIN_DEFAULT_ON`) on main | yes |
+| Every figure | Drawn by `app/docs/papers/data/one-reading/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 ## References
 

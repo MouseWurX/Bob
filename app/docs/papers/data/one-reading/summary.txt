@@ -1,0 +1,51 @@
+node v22.23.5
+Bob 6fcedb29f8a5de41313dac5d241b4af9511a12d5: 41 passed, 0 failed
+cmake 4.4.5, nvcc release 12.4
+patches applied: 105, CUDA arch 89
+llama-server: version: 1.0.0-dev (build 1, commit b1b770d)
+card: 2026/11/30 19:39:24.606, NVIDIA L40S, 29, 210 MHz, 405 MHz, 34.68 W, 0 MiB, 0x0000000000000001
+processor: 128 threads, 686 GB RAM free
+pictures: 10 jobs (invoice-rough, receipt-photo, timesheet, 1000008736, 1000008737, 1000008741, 1000008742, 1000008747, 1000008748, 1000008757)
+GLM-OCR: 39.9 s (start included), 868 characters, 1 table(s), 12 rows
+checks: Column 4 (Amount): the subtotal matches the rows above. Column 4 (Amount): the total row matches the rows above.
+qwen3.6-35b-a3b up: 0.03.595.428 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more to
+qwen3.6-35b-a3b eyes check (want Avery Lund, 23): Avery Lund, 23 
+reader (qwen3.6-35b-a3b): 10 new read(s) on the processor, seconds each: 39.1, 19.9, 6.3, 63.1, 64.6, 62, 61.1, 63.5, 61.7, 61.4; 10 shared reading(s) reused
+[qwen3.6-35b-a3b eyes] TOTAL: 16 of 20 runs fully right, 97 of 106 values right, 20 saved on the Desktop as asked, 312 tokens out a run
+[qwen3.6-35b-a3b ocr] TOTAL: 13 of 20 runs fully right, 93 of 106 values right, 20 saved on the Desktop as asked, 385 tokens out a run
+qwen3.8-27b up: 0.03.402.385 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more to
+qwen3.8-27b eyes check (want Avery Lund, 23): The first name in the Name column is Avery Lund, and Sam Holt's Total is 23. 
+reader (qwen3.8-27b): 0 new read(s) on the processor; 20 shared reading(s) reused
+[qwen3.8-27b eyes] TOTAL: 13 of 20 runs fully right, 93 of 106 values right, 20 saved on the Desktop as asked, 256 tokens out a run
+[qwen3.8-27b ocr] TOTAL: 18 of 20 runs fully right, 101 of 106 values right, 20 saved on the Desktop as asked, 444 tokens out a run
+qwen3.8-27b+think up: 0.03.296.384 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more to
+qwen3.8-27b+think eyes check (want Avery Lund, 23): The first name in the Name column is Avery Lund, and Sam Holt's Total is 23. 
+reader (qwen3.8-27b+think): 0 new read(s) on the processor; 20 shared reading(s) reused
+[qwen3.8-27b+think eyes] TOTAL: 19 of 20 runs fully right, 105 of 106 values right, 20 saved on the Desktop as asked, 1990 tokens out a run, thinking 0 tokens / 4170 characters a run
+[qwen3.8-27b+think ocr] TOTAL: 20 of 20 runs fully right, 106 of 106 values right, 20 saved on the Desktop as asked, 4015 tokens out a run, thinking 0 tokens / 10200 characters a run
+qwen3.8-27b-concept up: 0.03.279.873 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more to
+qwen3.8-27b-concept eyes check (want Avery Lund, 23): The first name in the Name column is Avery Lund, and Sam Holt's Total is 23. 
+reader (qwen3.8-27b-concept): 0 new read(s) on the processor; 20 shared reading(s) reused
+[qwen3.8-27b-concept eyes] TOTAL: 6 of 20 runs fully right, 56 of 106 values right, 20 saved on the Desktop as asked, 245 tokens out a run
+[qwen3.8-27b-concept ocr] TOTAL: 12 of 20 runs fully right, 86 of 106 values right, 20 saved on the Desktop as asked, 334 tokens out a run
+qwen3.8-27b-concept+think up: 0.03.295.689 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more to
+qwen3.8-27b-concept+think eyes check (want Avery Lund, 23): The first name in the Name column is Avery Lund, and Sam Holt's Total is 23. 
+reader (qwen3.8-27b-concept+think): 0 new read(s) on the processor; 20 shared reading(s) reused
+[qwen3.8-27b-concept+think eyes] TOTAL: 19 of 20 runs fully right, 105 of 106 values right, 20 saved on the Desktop as asked, 1803 tokens out a run, thinking 0 tokens / 3929 characters a run
+[qwen3.8-27b-concept+think ocr] TOTAL: 19 of 20 runs fully right, 105 of 106 values right, 20 saved on the Desktop as asked, 2869 tokens out a run, thinking 0 tokens / 7100 characters a run
+qwen3.6-27b up: 0.03.316.324 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more to
+qwen3.6-27b eyes check (want Avery Lund, 23): Avery Lund, 23 
+reader (qwen3.6-27b): 0 new read(s) on the processor; 19 shared reading(s) reused
+[qwen3.6-27b eyes] TOTAL: 13 of 20 runs fully right, 96 of 106 values right, 20 saved on the Desktop as asked, 237 tokens out a run
+[qwen3.6-27b ocr] TOTAL: 11 of 20 runs fully right, 71 of 106 values right, 20 saved on the Desktop as asked, 283 tokens out a run
+gemma4-12b up: 
+gemma4-12b eyes check (want Avery Lund, 23): The first name in the Name column is Avery Lund, and Sam Holt's Total is 23. 
+reader (gemma4-12b): 0 new read(s) on the processor; 20 shared reading(s) reused
+[gemma4-12b eyes] TOTAL: 8 of 20 runs fully right, 89 of 106 values right, 20 saved on the Desktop as asked, 186 tokens out a run
+[gemma4-12b ocr] TOTAL: 8 of 20 runs fully right, 94 of 106 values right, 20 saved on the Desktop as asked, 232 tokens out a run
+qwen3.5-4b up: 
+qwen3.5-4b eyes check (want Avery Lund, 23): Avery Lund, 23 
+reader (qwen3.5-4b): 0 new read(s) on the processor; 20 shared reading(s) reused
+[qwen3.5-4b eyes] TOTAL: 6 of 20 runs fully right, 58 of 106 values right, 20 saved on the Desktop as asked, 420 tokens out a run
+[qwen3.5-4b ocr] TOTAL: 6 of 20 runs fully right, 68 of 106 values right, 20 saved on the Desktop as asked, 343 tokens out a run
+OCR AB DONE
