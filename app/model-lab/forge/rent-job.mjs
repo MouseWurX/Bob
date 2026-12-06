@@ -1,0 +1,279 @@
+// Dec 6 2026: a rented card for one Workbench job, run start to end by this PC with nobody watching.
+//   node rent-job.mjs --job <job.json> --check            every check, nothing rented (prints and writes <job>.check.json)
+//   node rent-job.mjs --job <job.json> --go               the checks again, then rent, watch, pull, delete
+//   node rent-job.mjs --kill <podId>                      delete that pod now
+// Keys come from the environment only (the Lab passes them from Bob's locked secrets): RUNPOD_API_KEY, HF_TOKEN (a key
+// that can write). Neither is ever printed, logged or written to a file.
+//
+// the owner's rules, all enforced here or in the pod script (jobs/quants-pod.sh, which sources kit-common/safety.sh):
+//   - a dollar cap only, typed by the person; the PC deletes the pod at the cap whatever it is doing.
+//   - before anything is rented, the upload path is proved: a small file is written to the upload repo and read back.
+//   - progress watchdogs: the pod stops itself when a download crawls (under CRAWL_MB in CRAWL_MIN minutes) or nothing
+//     is written for 30 min (safety.sh); the PC deletes the pod when the pod never answers, or stops answering.
+//   - the pod never deletes itself; the PC deletes it after its copy of the pod's out folder matches out.done.
+//   - one job per card; a container that restarts never runs the job twice.
+// Everything the PC sees goes to <job>.live.json (what the Lab shows) and <job>.log, in plain words.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { V2, createPod, podV1 } from './runpod-v2.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const IMAGE = 'runpod/pytorch:2.8.0-py3.11-cuda12.8.1-cudnn-devel-ubuntu22.04';
+export const LEVELS = ['Q8_0', 'Q6_K', 'Q5_K_M', 'Q4_K_M', 'IQ4_XS', 'Q3_K_M', 'Q2_K'];
+// Cards offered, cheapest sensible first. Prices are a fallback only: the live price is read before renting.
+export const CARDS = [
+  { id: 'NVIDIA RTX A5000', label: 'RTX A5000 (24 GB)', price: 0.27 },
+  { id: 'NVIDIA L40S', label: 'L40S (48 GB)', price: 0.86 },
+  { id: 'NVIDIA RTX A6000', label: 'RTX A6000 (48 GB)', price: 0.49 },
+  { id: 'NVIDIA H100 80GB HBM3', label: 'H100 (80 GB)', price: 2.69 }
+];
+const GB = 1e9;
+export const STALE_MIN = 40, ANSWER_MIN = 25, TICK_S = 30;
+
+// ---- the job, cleaned ----
+const REPO_RE = /^[A-Za-z0-9][\w.-]{0,95}\/[\w.-]{1,96}$/;
+export function cleanJob(j = {}) {
+  const levels = [...new Set([].concat(j.levels || []).map(String))].filter((x) => LEVELS.includes(x));
+  return {
+    kind: 'quants',
+    name: String(j.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60),
+    source: { repo: String(j.source?.repo || '').trim(), revision: String(j.source?.revision || 'main').trim() || 'main' },
+    upload: { repo: String(j.upload?.repo || '').trim() },
+    levels, imatrix: j.imatrix !== false, keep_full: j.keep_full === true,
+    cards: [].concat(j.cards || []).map(String).filter((c) => CARDS.some((x) => x.id === c)),
+    cap_usd: Math.round(Number(j.cap_usd) * 100) / 100,
+    lamplight: /^[\w.-]{1,64}$/.test(String(j.lamplight || '')) ? String(j.lamplight) : 'lamplight',
+    crawl_mb: Math.max(100, Math.min(20000, Number(j.crawl_mb) || 1024)), crawl_min: Math.max(3, Math.min(60, Number(j.crawl_min) || 10))
+  };
+}
+
+// ---- the estimate: hours from sizes, on paper (unproven in our lab until a run measures it) ----
+export function estimate(job, srcBytes, price) {
+  const full = srcBytes * 1.02; // BF16 GGUF is about the size of the safetensors
+  const bits = { Q8_0: 8.5, Q6_K: 6.6, Q5_K_M: 5.7, Q4_K_M: 4.9, IQ4_XS: 4.3, Q3_K_M: 3.9, Q2_K: 3.0 };
+  const qBytes = job.levels.map((l) => (full * bits[l]) / 16);
+  const sec = 15 * 60 /* card start, tools */ + srcBytes / (150e6) /* download */ + full / (250e6) /* convert */
+    + (job.imatrix ? Math.max(10 * 60, (full / GB) * 40) : 0) + qBytes.reduce((s, b) => s + full / 200e6 + b / 60e6, 0) + (job.keep_full ? full / 60e6 : 0);
+  const hours = Math.round((sec / 3600) * 10) / 10;
+  const diskGB = Math.ceil((srcBytes + full + Math.max(0, ...qBytes)) / GB * 1.15 + 20);
+  return { hours, diskGB, usd: Math.round(hours * price * 100) / 100, qGB: qBytes.map((b) => Math.round((b / GB) * 10) / 10) };
+}
+
+// ---- Hugging Face, with the key only in the Authorization header, only to huggingface.co ----
+export function hf(token, fetchFn = fetch) {
+  const h = (extra = {}) => ({ ...extra, ...(token ? { authorization: `Bearer ${token}` } : {}), 'user-agent': 'bob-lab/1.0' });
+  const get = async (p) => { const r = await fetchFn(`https://huggingface.co${p}`, { headers: h() }); return { status: r.status, j: r.status === 200 ? await r.json().catch(() => null) : null, text: r.status === 200 ? '' : await r.text().catch(() => '') }; };
+  return {
+    whoami: () => get('/api/whoami-v2'),
+    model: (repo, rev = 'main') => get(`/api/models/${repo}/revision/${encodeURIComponent(rev)}?blobs=true`),
+    async createRepo(repo) {
+      const [owner, name] = repo.split('/');
+      const me = await get('/api/whoami-v2');
+      const body = { type: 'model', name, private: true, ...(me.j?.name && me.j.name !== owner ? { organization: owner } : {}) };
+      const r = await fetchFn('https://huggingface.co/api/repos/create', { method: 'POST', headers: h({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+      return r.status === 200 || r.status === 409 ? { ok: true } : { ok: false, status: r.status, text: (await r.text().catch(() => '')).slice(0, 200) };
+    },
+    async putFile(repo, file, text, summary) {
+      const lines = [{ key: 'header', value: { summary, description: '' } }, { key: 'file', value: { content: Buffer.from(text).toString('base64'), path: file, encoding: 'base64' } }].map((x) => JSON.stringify(x)).join('\n');
+      const r = await fetchFn(`https://huggingface.co/api/models/${repo}/commit/main`, { method: 'POST', headers: h({ 'content-type': 'application/x-ndjson' }), body: lines });
+      return { ok: r.status === 200, status: r.status, text: r.status === 200 ? '' : (await r.text().catch(() => '')).slice(0, 200) };
+    },
+    async readFile(repo, file) {
+      const r = await fetchFn(`https://huggingface.co/${repo}/resolve/main/${file}?t=${Date.now()}`, { headers: h() });
+      return r.status === 200 ? await r.text() : null;
+    }
+  };
+}
+
+// ---- the checks: every one before a card is rented. Problems stop it; notes don't. ----
+export async function check(jobIn, { env = process.env, fetchFn = fetch, now = Date.now } = {}) {
+  const job = cleanJob(jobIn), problems = [], notes = [], steps = [];
+  const ok = (what) => steps.push({ what, ok: true }), bad = (what, why) => { steps.push({ what, ok: false, why }); problems.push(why); };
+  if (!job.name) bad('Name', 'Give the files a name.');
+  if (!REPO_RE.test(job.source.repo)) bad('The brain', 'Type the brain\'s Hugging Face name, like Qwen/Qwen3-8B.');
+  if (!REPO_RE.test(job.upload.repo)) bad('Where the files go', 'Type where the files go on Hugging Face, like YourName/Qwen3-8B-GGUF.');
+  if (!job.levels.length) bad('Sizes', 'Pick at least one size.');
+  if (!job.cards.length) bad('Card', 'Pick at least one card.');
+  if (!(job.cap_usd > 0)) bad('Money cap', 'Type the most you want to spend, in dollars.');
+  const runpodKey = env.RUNPOD_API_KEY, hfKey = env.HF_TOKEN;
+  if (!runpodKey) bad('Rental key', 'There\'s no RunPod key. Save it as RUNPOD_API_KEY in Settings, This replicant matrix, Locked secrets.');
+  if (!hfKey) bad('Hugging Face key', 'There\'s no Hugging Face key. Save one that can write as HF_TOKEN in Settings, This replicant matrix, Locked secrets.');
+  const H = hf(hfKey, fetchFn);
+  let srcBytes = 0, price = 0;
+  if (hfKey && REPO_RE.test(job.source.repo)) {
+    const m = await H.model(job.source.repo, job.source.revision).catch((e) => ({ status: 0, text: e.message }));
+    if (m.status === 200 && m.j) {
+      const files = (m.j.siblings || []).filter((s) => /\.safetensors$/.test(s.rfilename));
+      srcBytes = files.reduce((s, x) => s + (Number(x.size) || Number(x.lfs?.size) || 0), 0);
+      if (!files.length) bad('The brain', `${job.source.repo} has no .safetensors files. This job starts from the original weights, not from GGUF files.`);
+      else ok(`The brain: ${job.source.repo}, ${Math.round((srcBytes / GB) * 10) / 10} GB`);
+      if (m.j.gated) notes.push(`${job.source.repo} is gated: your Hugging Face account must have accepted its terms on its page.`);
+    } else bad('The brain', m.status === 401 || m.status === 403 ? `Hugging Face won't open ${job.source.repo} with your key. If it's gated, accept its terms on its page first.` : m.status === 404 ? `There's no brain called ${job.source.repo} on Hugging Face (check the spelling and the capitals).` : `Couldn't reach Hugging Face (${m.status || m.text}).`);
+  }
+  // The upload check: write a small file to the upload repo and read it back, before any money is spent.
+  if (hfKey && REPO_RE.test(job.upload.repo)) {
+    const me = await H.whoami().catch(() => ({ status: 0 }));
+    const role = me.j?.auth?.accessToken?.role;
+    if (me.status !== 200) bad('Upload check', 'Hugging Face didn\'t accept your key. Make a new one at huggingface.co/settings/tokens and save it as HF_TOKEN.');
+    else if (role === 'read') bad('Upload check', 'Your Hugging Face key can only read. Make one with write access and save it as HF_TOKEN.');
+    else {
+      const made = await H.createRepo(job.upload.repo).catch((e) => ({ ok: false, text: e.message }));
+      const stamp = `upload check from Bob's Lab ${new Date(now()).toISOString()}\n`;
+      const put = made.ok ? await H.putFile(job.upload.repo, 'upload-check.txt', stamp, 'Upload check').catch((e) => ({ ok: false, text: e.message })) : made;
+      const back = put.ok ? await H.readFile(job.upload.repo, 'upload-check.txt').catch(() => null) : null;
+      if (back === stamp) ok(`Upload check: wrote and read back a file in ${job.upload.repo}`);
+      else bad('Upload check', !made.ok ? `Couldn't make ${job.upload.repo} on Hugging Face (${made.status || ''} ${made.text || ''}). Is the first part your Hugging Face name, or an organisation you can write to?` : !put.ok ? `Couldn't write to ${job.upload.repo} (${put.status || ''} ${put.text || ''}).` : 'Wrote a file but couldn\'t read it back. Try the check again in a minute.');
+    }
+  }
+  // The rental key and the live price.
+  if (runpodKey && job.cards.length) {
+    const r = await fetchFn(`https://api.runpod.io/graphql?api_key=${encodeURIComponent(runpodKey)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { gpuTypes { id securePrice } myself { clientBalance } }' }) }).catch(() => null);
+    const j = r && r.status === 200 ? await r.json().catch(() => null) : null;
+    if (!j?.data) bad('Rental key', r && (r.status === 401 || r.status === 403) ? 'RunPod didn\'t accept your key. Make a new one in RunPod, Settings, API keys.' : 'Couldn\'t reach RunPod. Try again in a minute.');
+    else {
+      const live = new Map((j.data.gpuTypes || []).map((g) => [g.id, Number(g.securePrice) || 0]));
+      price = Math.max(...job.cards.map((c) => live.get(c) || CARDS.find((x) => x.id === c).price));
+      const bal = Number(j.data.myself?.clientBalance);
+      ok(`Rental key works; the dearest card you picked is $${price.toFixed(2)} an hour`);
+      if (Number.isFinite(bal) && bal < job.cap_usd + 20) bad('RunPod balance', `Your RunPod balance is $${bal.toFixed(2)}. Keep the cap plus $20 free: top up, or lower the cap.`);
+    }
+  }
+  const est = srcBytes && price ? estimate(job, srcBytes, price) : null;
+  if (est) {
+    ok(`About ${est.hours} h, about $${est.usd} at that price, ${est.diskGB} GB of disk (a guess from the sizes; unproven in our lab until a run measures it)`);
+    if (est.usd > job.cap_usd) bad('Money cap', `The guess is about $${est.usd}, above your $${job.cap_usd} cap. Raise the cap to at least $${Math.ceil(est.usd * 1.3)}, pick fewer sizes or a cheaper card.`);
+    else if (est.usd * 1.3 > job.cap_usd) notes.push(`The cap is close to the guess ($${est.usd}). If it runs slow it stops at the cap; files already uploaded stay on Hugging Face.`);
+  }
+  return { job, ok: !problems.length, problems, notes, steps, est, price, srcBytes, at: now() };
+}
+
+// ---- the pod's command: the kit (pod script + safety.sh) and the job, gzipped and base64'd into the environment ----
+export function kitBlob(dir = here) {
+  const files = { 'quants-pod.sh': fs.readFileSync(path.join(dir, 'jobs', 'quants-pod.sh'), 'utf8').replace(/\r\n/g, '\n'), 'kit-common/safety.sh': fs.readFileSync(path.join(dir, 'kit-common', 'safety.sh'), 'utf8').replace(/\r\n/g, '\n') };
+  return zlib.gzipSync(Buffer.from(JSON.stringify(files))).toString('base64');
+}
+export const POD_CMD = 'mkdir -p /workspace/kit && python3 -c "import os,json,gzip,base64; f=json.loads(gzip.decompress(base64.b64decode(os.environ[\'JOB_KIT\']))); [ (os.makedirs(os.path.dirname(\'/workspace/kit/\'+k), exist_ok=True), open(\'/workspace/kit/\'+k,\'w\').write(v)) for k,v in f.items() ]" && bash /workspace/kit/quants-pod.sh; sleep infinity';
+export function podBody(job, { kit, hfToken, price, est }) {
+  return {
+    name: `bob-lab-quants-${job.name}`.slice(0, 60), imageName: IMAGE, cloudType: 'SECURE', gpuCount: 1, volumeMountPath: '/workspace',
+    volumeInGb: Math.max(60, est?.diskGB || 200), containerDiskInGb: 40, ports: ['8765/http'],
+    env: { JOB_KIT: kit, JOB_JSON: JSON.stringify(job), HF_TOKEN: hfToken, CAP_USD: String(job.cap_usd), PRICE_HR: String(price), CRAWL_MB: String(job.crawl_mb), CRAWL_MIN: String(job.crawl_min), KC: '/workspace/kit/kit-common' },
+    dockerEntrypoint: ['bash', '-c'], dockerStartCmd: [POD_CMD]
+  };
+}
+
+// ---- watching: one tick decides what to do. Pure, so the tests can walk every path. ----
+// s: the pod's status.json or null; done: the pod's out.done text or null. Returns { act: 'wait'|'finish'|'delete', why }
+export function decide({ startedAt, now, price, cap, status, done, lastAnswer, lastChange }) {
+  const cost = (price * (now - startedAt)) / 3.6e6;
+  if (cost >= cap) return { act: 'delete', why: `the $${cap} cap was reached ($${cost.toFixed(2)})`, cost };
+  if (!lastAnswer && now - startedAt > ANSWER_MIN * 60e3) return { act: 'delete', why: `the card never answered in ${ANSWER_MIN} minutes`, cost };
+  if (lastAnswer && now - lastAnswer > ANSWER_MIN * 60e3) return { act: 'delete', why: `the card stopped answering ${ANSWER_MIN} minutes ago`, cost };
+  if (status?.phase === 'done' && done) return { act: 'finish', why: 'done', cost };
+  if ((status?.phase === 'stopped' || status?.phase === 'failed') || (done && status?.phase !== 'done')) return { act: 'delete', why: status?.why || 'the card stopped the job (its stall watchdog: nothing new for 30 minutes)', cost, stopped: true };
+  if (lastChange && now - lastChange > STALE_MIN * 60e3) return { act: 'delete', why: `nothing new from the card for ${STALE_MIN} minutes`, cost };
+  return { act: 'wait', cost };
+}
+
+// ---- the run ----
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Date.now, wait = sleep, kit = kitBlob() } = {}) {
+  const base = jobFile.replace(/\.json$/, ''), liveFile = `${base}.live.json`, logFile = `${base}.log`, pullDir = `${base}-out`;
+  const say = (t) => { const line = `${new Date(now()).toISOString().slice(11, 19)} ${t}`; console.log(line); fs.appendFileSync(logFile, line + '\n'); };
+  const live = (x) => { const cur = (() => { try { return JSON.parse(fs.readFileSync(liveFile, 'utf8')); } catch { return {}; } })(); fs.writeFileSync(liveFile, JSON.stringify({ ...cur, ...x, at: now() }, null, 1)); };
+  const job = cleanJob(JSON.parse(fs.readFileSync(jobFile, 'utf8')));
+  live({ state: 'checking', step: 'Checking everything before renting' });
+  const c = await check(job, { env, fetchFn, now });
+  for (const s of c.steps) say(`${s.ok ? 'ok' : 'NO'}  ${s.ok ? s.what : s.why}`);
+  if (!c.ok) { live({ state: 'refused', problems: c.problems, step: 'Not rented' }); say('not rented: fix the line marked NO and press Check again'); return { rented: false, problems: c.problems }; }
+  const rp = async (method, p, body) => {
+    const r = await fetchFn(V2 + p, { method, headers: { authorization: `Bearer ${env.RUNPOD_API_KEY}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
+    if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${t.slice(0, 200)}`);
+    return j;
+  };
+  say(`renting one card for ${job.name}: ${job.cards.join(' or ')}, cap $${job.cap_usd}`);
+  let pod;
+  try { pod = await createPod(rp, podBody(job, { kit, hfToken: env.HF_TOKEN, price: c.price, est: c.est }), job.cards); }
+  catch (e) { live({ state: 'refused', step: 'No card was free', problems: [String(e.message).slice(0, 300)] }); say(`no card rented: ${String(e.message).slice(0, 300)}`); return { rented: false, problems: [e.message] }; }
+  const podId = pod.id, startedAt = now(), price = Number(pod.costPerHr) || c.price;
+  live({ state: 'running', podId, startedAt, price, cap: job.cap_usd, step: 'Starting the card', estHours: c.est?.hours || null });
+  say(`rented ${podId} on ${pod.machine?.gpuTypeId || 'a card'} at $${price.toFixed(2)}/h`);
+  const kill = async (why) => {
+    say(`deleting the card (${why})`);
+    for (let i = 0; i < 6; i++) { try { await rp('DELETE', `/pods/${podId}`); say('card deleted; nothing more is spent'); return true; } catch (e) { say(`delete failed (${String(e.message).slice(0, 120)}); trying again`); await wait(10e3); } }
+    say(`COULD NOT DELETE ${podId}: delete it by hand in RunPod now`); return false;
+  };
+  const url = (p) => `https://${podId}-8765.proxy.runpod.net/${p}`;
+  const fetchText = async (p) => { try { const r = await fetchFn(url(p), { headers: { 'user-agent': 'bob-lab/1.0' } }); return r.status === 200 ? await r.text() : null; } catch { return null; } };
+  // Pull the pod's out folder: every live delta (checked against the manifest) and out.done; true when they match.
+  const pull = async () => {
+    fs.mkdirSync(path.join(pullDir, 'out.live'), { recursive: true });
+    for (const f of ['out/status.json', 'out/job.log', 'out/safety.log', 'out/progress.log']) { const t = await fetchText(f); if (t !== null) fs.writeFileSync(path.join(pullDir, path.basename(f)), t); }
+    const man = await fetchText('out.live/manifest.txt'), doneSha = (await fetchText('out.done'))?.trim();
+    if (man === null) return false;
+    for (const row of man.split('\n').filter(Boolean)) {
+      const [name, sha] = row.split(/\s+/), dest = path.join(pullDir, 'out.live', name);
+      if (fs.existsSync(dest) && crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex') === sha) continue;
+      const r = await fetchFn(url(`out.live/${name}`)).catch(() => null);
+      if (!r || r.status !== 200) return false;
+      const b = Buffer.from(await r.arrayBuffer());
+      if (crypto.createHash('sha256').update(b).digest('hex') !== sha) return false;
+      fs.writeFileSync(dest, b);
+    }
+    fs.writeFileSync(path.join(pullDir, 'out.live', 'manifest.txt'), man);
+    return Boolean(doneSha) && crypto.createHash('sha256').update(man).digest('hex') === doneSha;
+  };
+  // "Something new" is any change in the pod's out folder (its live checksum moves with every log line), not only the
+  // status line: a long step (an importance matrix on a big brain) writes its log without changing its status.
+  let lastAnswer = 0, lastChange = 0, lastSeen = null, status = null;
+  for (;;) {
+    await wait(TICK_S * 1000);
+    const t = await fetchText('out/status.json');
+    if (t !== null) { lastAnswer = now(); try { status = JSON.parse(t); } catch {} }
+    const seen = `${status?.at || ''}|${(await fetchText('out.live.sha')) || ''}`;
+    if (t !== null && seen !== lastSeen) { lastSeen = seen; lastChange = now(); }
+    const done = await fetchText('out.done');
+    const d = decide({ startedAt, now: now(), price, cap: job.cap_usd, status, done, lastAnswer, lastChange });
+    live({ state: 'running', step: status?.step || 'Starting the card', phase: status?.phase || 'starting', cost: Math.round(d.cost * 100) / 100, files: status?.files || [], got: Number(status?.got_bytes) || 0, want: Number(status?.want_bytes) || 0, done: Number(status?.done) || 0, of: Number(status?.of) || job.levels.length });
+    if (d.act === 'wait') continue;
+    if (d.act === 'finish') {
+      // The files must be on Hugging Face at their sizes before the card goes.
+      const m = await hf(env.HF_TOKEN, fetchFn).model(job.upload.repo).catch(() => null);
+      const there = new Map((m?.j?.siblings || []).map((s) => [s.rfilename, Number(s.size) || Number(s.lfs?.size) || 0]));
+      const missing = (status.files || []).filter((f) => there.get(f.name) !== Number(f.bytes)).map((f) => f.name);
+      const pulled = await pull();
+      say(pulled ? 'the card\'s log and status are on this PC and match its checksum' : 'the card\'s log didn\'t fully come home (the files on Hugging Face are what count)');
+      await kill(missing.length ? `done, but ${missing.join(', ')} isn't on Hugging Face at its size` : 'done');
+      live({ state: missing.length ? 'failed' : 'done', step: missing.length ? `Done, but ${missing.length} file(s) are missing on Hugging Face` : 'Done: every file is on Hugging Face', missing, cost: Math.round(d.cost * 100) / 100, repo: job.upload.repo });
+      return { rented: true, ok: !missing.length, missing };
+    }
+    // delete: pull what can be pulled quickly (a stopped card has packed), then delete
+    if (d.stopped) { await pull(); if (!status?.why) { const st = ((await fetchText('out/safety.log')) || '').split('\n').reverse().find((l) => /STALL:/.test(l)); if (st) d.why = `the card's stall watchdog stopped it: ${st.replace(/^.*STALL:\s*/, '').replace(/; packing.*$/, '')}`; } }
+    say(`stopping: ${d.why}`);
+    await kill(d.why);
+    live({ state: d.stopped ? 'stopped' : 'failed', step: `Stopped: ${d.why}`, why: d.why, cost: Math.round(d.cost * 100) / 100, files: status?.files || [], repo: job.upload.repo });
+    return { rented: true, ok: false, why: d.why };
+  }
+}
+
+export async function killPod(podId, { env = process.env, fetchFn = fetch } = {}) {
+  if (!/^[a-z0-9]{6,32}$/i.test(String(podId))) throw new Error('That isn\'t a card id.');
+  const r = await fetchFn(`${V2}/pods/${podId}`, { method: 'DELETE', headers: { authorization: `Bearer ${env.RUNPOD_API_KEY}` } });
+  if (!r.ok && r.status !== 404) throw new Error(`RunPod said ${r.status}`);
+  return { deleted: podId };
+}
+
+// ---- command line ----
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const a = process.argv.slice(2), arg = (k) => { const i = a.indexOf(`--${k}`); return i >= 0 ? a[i + 1] : undefined; };
+  (async () => {
+    if (arg('kill')) { console.log(JSON.stringify(await killPod(arg('kill')))); return; }
+    const jobFile = arg('job'); if (!jobFile) { console.log('node rent-job.mjs --job <job.json> --check | --go,  or --kill <podId>'); process.exit(2); }
+    if (a.includes('--check')) { const c = await check(JSON.parse(fs.readFileSync(jobFile, 'utf8'))); fs.writeFileSync(jobFile.replace(/\.json$/, '.check.json'), JSON.stringify(c, null, 1)); for (const s of c.steps) console.log(`${s.ok ? 'ok' : 'NO'}  ${s.ok ? s.what : s.why}`); for (const n of c.notes) console.log(`note: ${n}`); console.log(c.ok ? 'CHECK OK: nothing rented' : 'CHECK REFUSED: nothing rented'); process.exit(c.ok ? 0 : 1); }
+    if (a.includes('--go')) { const r = await go(jobFile); process.exit(r.rented && r.ok ? 0 : 1); }
+  })().catch((e) => { console.error(`ERROR ${String(e.message).replace(/(hf_|rpa_)[A-Za-z0-9]+/g, '$1***')}`); process.exit(1); });
+}

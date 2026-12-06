@@ -216,7 +216,7 @@ export function createForge({ api, goMake, view = () => null, runs = () => '' })
       <p class="muted">The console shows everything the Forge and the Lab run, live. Below it: every way to make a new brain, your Forge runs, and the form that writes the next plan.</p>
       ${con.html()}
       <section aria-labelledby="forge-ways-h"><h3 id="forge-ways-h">Ways to make a brain</h3>${makeLine()}<ul class="forge-cards">${fv.methods.filter((m) => !(m.ready && m.use === 'make')).map(card).join('')}</ul>
-        ${hw.isOpen() || (view()?.runs || []).some((x) => ['mix', 'stack', 'refusals', 'refusals-try'].includes(x.kind)) ? runs() : ''}${hw.html()}
+        ${hw.isOpen() || (view()?.runs || []).some((x) => ['mix', 'stack', 'refusals', 'refusals-try', 'experts'].includes(x.kind)) ? runs() : ''}${hw.html()}
         <details><summary>Ideas left out, and why</summary><dl class="forge-left">${fv.leftOut.map(([t, w]) => `<dt>${esc(t)}</dt><dd>${esc(w)}</dd>`).join('')}</dl></details></section>
       ${extra}
       ${pr.html()}
