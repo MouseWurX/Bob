@@ -44,7 +44,7 @@ function byHtml() {
     heatOff(); fscale = null; floorsOn = false; view.setFloors(null); $('watchFloors').hidden = true; return;
   }
   const wOk = src && base.brain.kind !== 'heads'; // the weight maps read the brain's own file, so it has to be in this Bob's Lab
-  $('watchBy').innerHTML = `<option value="">The skills you asked about</option>${PATTERN_CHOICES.map((k) => `<option value="${k}">Patterns Bob found (${k} of them)</option>`).join('')}${wOk ? `<option value="w">${esc(w('How strong each expert\'s weights are'))}</option><option value="d">${esc(w('How much each expert differs from another brain'))}</option>` : ''}`;
+  $('watchBy').innerHTML = `<option value="">The skills you asked about</option>${PATTERN_CHOICES.map((k) => `<option value="${k}">Patterns Bob found (${k} of them)</option>`).join('')}${wOk ? `<option value="w">${esc(w('How strong each expert\'s weights are'))}</option><option value="d">${esc(w('How much each expert differs from another brain'))}</option><option value="b">${esc(w('How many bits each expert is packed in'))}</option>${base.brain.kind === 'experts' ? '<option value="h">How busy each expert is (hot experts)</option>' : ''}` : ''}`;
   heatOff();
   const f = hasFloors(base); fscale = f ? floorScale(base) : null; floorsOn = false; view.setFloors(null);
   $('watchFloors').hidden = !f; flipSw($('watchFloors'), false);
@@ -58,8 +58,20 @@ async function heatLoad(vs = '') {
   if (want === 'd' && !vs) { says.textContent = 'Pick the brain to compare with.'; return; }
   says.textContent = 'Reading the weights from the brain file…';
   try {
-    const r = await post('/api/lab/watch/weights', { brain: src.brain, vs, kind: base.brain.kind, experts: base.brain.experts, layers: base.brain.layers });
+    const r = await post('/api/lab/watch/weights', { brain: src.brain, vs, kind: base.brain.kind, experts: base.brain.experts, layers: base.brain.layers, what: { b: 'bits', h: 'busy' }[want] || '' });
     if (heatOn !== want) return;
+    if (r.kind === 'bits' || r.kind === 'busy') {
+      const fl = r.raw.map((row) => row.filter((x) => Number.isFinite(x)));
+      if (r.kind === 'bits') {
+        const per = fl.map((v) => (v.length ? v[0] : null)), ok = per.filter((x) => x != null);
+        view.set({ heat: { vals: r.vals, low: `Fewest bits (${Math.min(...ok)})`, high: `Most bits (${Math.max(...ok)})` } });
+        says.textContent = w(`Coloured by how many bits each expert's weights are packed in, read from the file's table of contents (nothing unpacked). All the experts of a floor share their packing, so it changes floor by floor: from ${Math.min(...ok)} to ${Math.max(...ok)} bits a weight.`);
+      } else {
+        view.set({ heat: { vals: r.vals, low: 'Picked least (for its floor)', high: 'Picked most' } });
+        says.textContent = w(`Coloured by how often each expert was picked in this brain's hot-experts profile (${r.vs || 'mixed'} work), against the rest of its floor. The busiest are the ones Bob fills the card's expert cache with first. Glow still shows what the brain used in this scan.`);
+      }
+      lastIdx = -1; need = true; return;
+    }
     const by = r.raw.map((fl) => { const v = fl.filter((x) => Number.isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; });
     const most = by.indexOf(Math.max(...by)) + 1;
     view.set(r.kind === 'change' ? { heat: { vals: r.vals, low: `Same as ${r.vs}`, high: 'Changed the most' } } : { heat: { vals: r.vals, low: 'Weaker (for its floor)', high: 'Stronger (for its floor)' } });
@@ -77,7 +89,7 @@ $('watchByVs').onchange = (ev) => { if (heatOn === 'd') heatLoad(ev.target.value
 $('watchBy').onchange = (ev) => {
   const v = ev.target.value;
   if (v.startsWith('map:')) { mapShow(Number(v.slice(4)) || 0); return; }
-  if (v === 'w' || v === 'd') {
+  if (v === 'w' || v === 'd' || v === 'b' || v === 'h') {
     if (patternsOn) { patternsOn = false; relook(); }
     heatOn = v; $('watchByVsBox').hidden = v !== 'd'; $('watchByVsHint').hidden = v !== 'd';
     if (v === 'd') { vsHtml(); $('watchBySays').textContent = 'Pick the brain to compare with.'; } else heatLoad();

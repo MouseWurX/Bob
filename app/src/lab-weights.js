@@ -6,7 +6,7 @@
 // handful of evenly spaced rows of each expert's matrices is unpacked instead: the same rows in both brains, so a
 // difference compares like with like. Strength = the root mean square of those numbers.
 import fs from 'node:fs';
-import { readGguf, f16ToF32 } from './lab-gguf.js';
+import { readGguf, f16ToF32, tensorBytes } from './lab-gguf.js';
 
 export const WEIGHTS_FORMAT = 'bob-weight-map';
 export const ROWS = 8;         // rows read from each matrix of each expert
@@ -219,8 +219,39 @@ export async function changeMap(file, base, shape, { keep = null, say = () => {}
 // change (so the floors that changed most stand out). The top and bottom 2% are clipped so one odd voxel can't wash
 // the rest out.
 export function shade(map) {
-  const per = map.kind === 'weights';
+  const per = map.kind === 'weights' || map.kind === 'busy'; // busy: against its own floor, as the weight map
   const clip = (vals) => { const v = vals.filter((x) => Number.isFinite(x)).sort((a, b) => a - b); if (!v.length) return [0, 1]; const lo = v[Math.floor(v.length * 0.02)], hi = v[Math.min(v.length - 1, Math.floor(v.length * 0.98))]; return [lo, hi > lo ? hi : lo + 1e-9]; };
   const all = per ? null : clip(map.layers.flat());
   return map.layers.map((fl) => { const [lo, hi] = per ? clip(fl) : all; return fl.map((x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, (x - lo) / (hi - lo))) : null)); });
+}
+
+// Dec 6: more of the brain's own numbers on the cube (the owner: "why else have a cool way to display data if we
+// aren't going to display the data?"). Both are instant: no weights are unpacked.
+// Bits: how many bits each block's weights are packed in, from the file's table of contents. All the experts of one
+// floor share their matrices' packing, so the colour changes floor by floor; a mixed quant shows which floors kept
+// more. { kind: 'bits', layers: [[bits per weight]] }
+export function bitsMap(g, { layers, experts, kind }) {
+  const { floors } = partsFor(g);
+  const out = Array.from({ length: layers }, () => new Array(experts).fill(null));
+  for (const [L, f] of floors) {
+    if (L >= layers) continue;
+    const ts = kind === 'experts' ? f.experts : f.dense;
+    let bytes = 0, n = 0;
+    for (const t of ts) { const b = tensorBytes(t); if (b == null) continue; bytes += b; n += t.dims.reduce((a, x) => a * Number(x), 1); }
+    if (n) out[L].fill(Math.round((bytes * 8 / n) * 100) / 100);
+  }
+  return { format: WEIGHTS_FORMAT, kind: 'bits', layers: out };
+}
+// Busy: how often each expert was picked in this brain's hot-experts profile (Settings, Speed & memory, Calibrate),
+// as a share of its floor's picks, and which ones the card's expert cache is filled with first. `profile` as
+// src/hot-experts.js saves it. The engine counts cache hits for the whole brain, not per expert, so this is the
+// placement plan, not a count of hits. { kind: 'busy', layers: [[share of the floor's picks]] }
+export function busyMap(profile, { layers, experts }) {
+  const out = Array.from({ length: layers }, () => new Array(experts).fill(null));
+  (profile?.layers || []).forEach((row, L) => {
+    if (L >= layers || !Array.isArray(row)) return;
+    const tot = row.reduce((a, x) => a + (Number(x) || 0), 0);
+    for (let e = 0; e < experts; e++) out[L][e] = tot ? (Number(row[e]) || 0) / tot : 0;
+  });
+  return { format: WEIGHTS_FORMAT, kind: 'busy', layers: out };
 }
