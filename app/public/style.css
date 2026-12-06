@@ -2966,7 +2966,12 @@ body.still .phone-menu { animation: none; }
 /* Dec 6 2026 (the owner: opening the report bubble didn't make it any bigger to read): opened, it takes the chat's whole
    width, its list grows to most of the window, and each draft or thought shows in full instead of in a small box. */
 .think.open { align-self: stretch; max-width: 100%; font-size: 1em; }
-.think.open .think-steps { max-height: 75vh; }
+/* Dec 6 2026 (real-app check on npc: opened, it was still only the 760px chat column): opened, it covers most of the window
+   like a reading pane, so the report is big enough to read. A click on its top line or Esc closes it. */
+.think.open { position: fixed; inset: 5vh 5vw; z-index: 60; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--bg) 70%, transparent); }
+.think.open .think-head { flex: none; }
+.think.open .think-body { flex: 1; min-height: 0; overflow-y: auto; }
+.think.open .think-steps { max-height: none; }
 .think.open .think-draft, .think.open .think-thought { max-height: none; overflow-y: visible; }
 .think.open .think-line { white-space: normal; }
 
