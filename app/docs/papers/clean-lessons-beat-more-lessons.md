@@ -12,7 +12,7 @@
 
 Bob's training lessons were written by a model playing the agent. We read them all. A full read of 5,788 tool lessons by a strong reviewer kept 189 as written (3%), while scripts had removed only 231 of 9,059 lessons. The faults were the kind that counting cannot see: tool results no real tool returns, calls that "succeed" with wrong arguments, and private details. A cheaper reviewer let most of them through.
 
-One fault was found by accident. In the first 717 coding lessons, 263 (37%) answered by handing the job to a coding tool with a pretend result. A full healing pass on those lessons left coding where it was (6 of 13 on a coding race, 3 of 6 on a quick code test). A later model healed on rewritten coding lessons scored 9 of 13 and 6 of 6. **This is not evidence that the lessons alone caused the lift.** The later model also kept more experts (208 against 176), and its lesson set was larger and trained for more tokens (63.4 million against 35.5 million). We cannot separate these changes. Each score is a single run on a small test.
+One fault was found by accident. In the first 717 coding lessons, 263 (37%) answered by handing the job to a coding tool with a pretend result. A full healing pass on those lessons left coding where it was (6 of 13 on a coding race, 3 of 6 on a quick code test). A later model healed on rewritten coding lessons scored 9 of 13 and 6 of 6. **This is not evidence that the lessons alone caused the lift.** The later model also kept more experts (208 against 176), and its lesson set was larger and trained for more tokens (63.4 million against 35.5 million). We cannot separate these changes. Each score is a single run on a small test. The habit does show in the models' own answers: on the same 314 held-out turns, the model healed on the hand-off lessons handed the job off unasked 12 times, against 3 for the same cut without them.
 
 A second finding makes older scores suspect. Of 534 held-out tool items, 519 appear word for word in training-side lesson files. We have counted the leak but not measured how much it inflated any score.
 
@@ -139,9 +139,21 @@ One alternative is that the cut, not the lessons, held coding back. At 176 exper
 
 This argument is supportive and not conclusive. It does not say that 32 more experts per layer gain nothing. We also note that the model-lab notes written at the time of the v2 result gave the cut as the likely limit, and a later section of the same file gave the lessons (BOBS-OWN-MODELS.md, "The three side by side" and "What went wrong with the first cut"). We follow the later section, which rests on the coverage count.
 
-### 4.5 The habit was not measured in the model
+### 4.5 The habit, where the files let us see it
 
-We counted hand-offs in the lessons. The files do not report how often v2 handed code off in its own answers. So "the lesson fault became a habit" is an inference from a failure to improve. It is not an observation of the habit (ch07, 7.7.2).
+The dissertation counted hand-offs in the lessons only, and called the habit an inference (ch07, 7.7.2). The saved tool-score reports let us look at the models' own choices. The tool score replays 196 held-out conversations (314 turns) and lists every turn where a model's tool choice differs from the reference. From those lists we counted the turns where a model called the hand-off tool `ask_specialist` although the reference turn did not call it (our count; app/docs/forge-runs/benchmarks/).
+
+| Model | Unasked hand-offs, of 314 turns | Lessons |
+|---|---|---|
+| Full Qwen3.6 35B | 4 | none (the teacher) |
+| Riker v1 (176 experts) | 3 | Bob's lessons |
+| Riker v2 (176 experts, same list) | 12 | Bob's lessons plus the 717 coding lessons |
+| Bill v1 | 5 | Bob's lessons |
+| Bill v2 | 8 | Bob's lessons plus the 717 coding lessons |
+
+*Table 4b. Turns where the model handed the job off unasked (our count from tool-score-full-riker-v1-coder30b-2026-11-05.md and tool-score-riker-v2-bill-v2-2026-11-06.md, Bill v1 from tool-score-18Bob-Bill-v1-2026-11-05.md). Two v2 and one full-model turns where the reference wanted `ask_specialist` together with another tool are not counted.*
+
+Riker v1 and v2 share a cut, a keep list and a base set. The main difference is the 717 coding lessons, and v2 hands off four times as often (12 against 3). Bill moves the same way (8 against 5). This is the first sign of the habit in the models' own answers, and it points the way the lesson count predicted. It is still weak. The counts are small, each is a single run, `ask_specialist` covers every specialist and not only coding, v1 was only partly healed (Table 1), and the held-out conversations may share text with training files (Section 5). The same report for the clean Riker is not in the repository, so the habit after cleaning is not counted here.
 
 ## 5. Leaks in the test
 
@@ -198,7 +210,24 @@ Lessons are divided by a hash of their source and id. The rule is `sha256(source
 
 *Table 6. The lesson split (lesson split manifest). Totals are our sums of the manifest's counts; the manifest gives 1,031 train ids, 2,114 heal ids and 3,145 in all.*
 
-Two notes. First, a project handoff note gives the heal file as 2,109 lines. The manifest's 2,114 includes the 5 lessons added at close. We report the manifest. Second, the "clean" source holds 440 lessons, the same count as the published 16 November set. We have not checked that they are the same files.
+Two notes. First, a project handoff note gives the heal file as 2,109 lines. The manifest's 2,114 includes the 5 lessons added at close. We report the manifest. Second, the "clean" source holds the published 16 November set: all 440 lesson ids in the manifest match the 440 ids of that set (our check).
+
+| Skill | Lessons | Train | Heal |
+|---|---|---|---|
+| Mail | 949 | 290 | 659 |
+| Rust | 731 | 236 | 495 |
+| Godot (scenes and API) | 474 | 160 | 314 |
+| Clean real jobs (mixed: clarify, recover, notes, formats, research, tools and more) | 440 | 155 | 285 |
+| Blender | 144 | 49 | 95 |
+| Office | 128 | 31 | 97 |
+| Repository jobs | 102 | 20 | 82 |
+| Code puzzles and fixes | 99 | 56 | 43 |
+| Python | 50 | 20 | 30 |
+| JavaScript | 15 | 7 | 8 |
+| Java | 13 | 7 | 6 |
+| **All** | **3,145** | **1,031** | **2,114** |
+
+*Table 6b. The split by skill (our count, from the job name in each manifest id).* Mail and Rust together are more than half of the set, and Python, JavaScript and Java together are 78 lessons.
 
 On top of the split, about 180 passed lessons from the 3 and 4 December speed tests are saved but not yet in it, which makes 3,325 in all (model-lab AGENTS.md, Data; project handoff, 6 December). The set is heavy on mail and Rust and light on Python, Java and JavaScript (model-lab AGENTS.md, Data). The notes turn those gaps into the next lesson priorities (model-lab AGENTS.md, Data).
 
@@ -218,7 +247,7 @@ The title claims that clean lessons beat more lessons. Nothing run so far tests 
 3. **The hand-off ablation.** Heal the old 717 coding lessons with the hand-offs removed, at 176 experts, and compare with v2. This separates the lessons from the cut. It was not run (ch07, 7.7.2).
 4. **A same-cut, same-token comparison.** Heal the clean coding lessons at 176 experts, and heal the old set at 208 experts. Match the training tokens across arms. This separates the lessons from the cut and from training length, which Table 4 confounds.
 5. **Re-scoring old models on leak-free items.** Build a leak-free item set and re-score the models that were scored on the leaked set. The gap is the measure of inflation that Section 5 lacks (ch15, 15.6.2). A free exposure audit comes first. For each past model, list the lesson files its plan used and intersect them with the leak list (ch09, 9.7.3).
-6. **Measuring the hand-off habit in model outputs.** Count how often v1, v2 and the clean Riker hand code off in their own answers. Without this, "habit" is an inference (ch07, 7.7.2).
+6. **Measuring the hand-off habit in model outputs.** Section 4.5 counts it for v1 and v2 from saved reports. The clean Riker's count, and a count on the coding race answers themselves, still need the saved answer files.
 7. **Repeats and error bars.** Run the coding race and the quick code test more than once per model. The project has no repeat of either. The race's noise is unknown, and the 97-question quiz's noise of 3 to 5 per run cannot be carried over to it (ch15, 15.2.2).
 8. **A human check of the reader.** Hand-read a sample of reviewed lessons and report the agreement between the reader and a person. The roadmap plans 100 (ch13, 13.6.1).
 
@@ -243,6 +272,10 @@ None of these has a measured cost in our files for the full design, so we give n
 **Synthetic data and its author.** Self-Instruct had a model write its own instruction data and filtered it (Wang et al., 2023). Gudibande et al. (2023) found that a student copies a stronger model's style faster than its facts. That is why a fault in the author's lessons matters: it is copied with the good parts.
 
 **Tool-use data.** Toolformer, Gorilla and ToolLLM build tool-calling data at scale and mostly check whether a call is well formed and the right API is chosen (Schick et al., 2023; Patil et al., 2023; Qin et al., 2023). Several of our faults sit in the gap between a well-formed call and a correct one.
+
+**Verified tool data and data selection.** APIGen builds function-calling data that must pass three checks in turn: format, a real execution of the call, and a semantic check that the result answers the request. Its 60,000 released entries trained a 7B model to the top of the Berkeley Function-Calling Benchmark, and a 1B model past GPT-3.5-Turbo (Liu et al., 2024a). Our keep filter (clean tool calls, a good job, a right answer) is the same idea arrived at from failure: our made-up tool results are exactly what an execution check catches. Selection work on instruction data points the same way. DEITA matched or beat strong open models with 6,000 selected training samples, over ten times fewer than its baselines (Liu et al., 2024b). LESS found that a selected 5% of the data can often beat the full set on targeted tasks (Xia et al., 2024). These are measured results on public benchmarks, which ours are not.
+
+**Training on model output.** Shumailov et al. (2024) showed that "indiscriminate use of model-generated content in training causes irreversible defects in the resulting models." Our old lessons were written by a model, reviewed by the same kind of model, and then taught to a cut of that model. That loop is a small case of what they warn against.
 
 **Duplicates, contamination and bad test items.** Deduplicating training data reduces memorisation and train-test overlap (Lee et al., 2022). Benchmark contamination is a known threat to evaluation (Xu et al., 2024). Test sets carry label errors that can change which model looks best (Northcutt et al., 2021). Our leak and the faults in our test items are a small, internal case of both.
 
@@ -303,8 +336,12 @@ All dissertation paths are under `app/docs/dissertation/`. Other paths are repo-
 | Decisive retrain; arms A, B, C; size-matched control | ch13, 13.10; ch15, 15.6.1 | Proposal, not run |
 | Re-scoring on leak-free items; hand-read sample of 100 | ch15, 15.6.2; ch13, 13.6.1 | |
 | Quiz noise 3 to 5 on 97 questions | ch07, 7.3; ch15, 15.3 | |
+| Unasked hand-offs: full 4, v1 3, v2 12, Bill v1 5, Bill v2 8, of 314 turns | app/docs/forge-runs/benchmarks/tool-score-*.md, misses lists | Our count, added 6 Dec; turns where the reference also wanted `ask_specialist` excluded |
+| 440 clean ids match the published v4 set | Split manifest against `clean-2026-11-16/lessons.jsonl` of the dataset | Our check, added 6 Dec |
+| Split by skill (Table 6b) | Split manifest ids | Our count from the job name in each id, added 6 Dec |
+| APIGen, DEITA, LESS, model collapse figures | Each paper's abstract | Checked 6 Dec |
 
-**Known error in another file.** `app/docs/changelog/1.5.225-1.5.249.md` (line 77) says "the cut brains kept 208 experts and the re-cut 176". This is the reverse of the truth. Riker v1 and v2 kept 176 and the re-cut clean Riker kept 208 (ch07, 7.4.1 and 7.7.2; BOBS-OWN-MODELS.md). This paper follows ch07 and BOBS-OWN-MODELS.md. The changelog line should be fixed.
+**Known error in another file (fixed in this pull request).** `app/docs/changelog/1.5.225-1.5.249.md` (line 77) and `app/docs/releases/v1.5.241.md` said "the cut brains kept 208 experts and the re-cut 176". This is the reverse of the truth. Riker v1 and v2 kept 176 and the re-cut clean Riker kept 208 (ch07, 7.4.1 and 7.7.2; BOBS-OWN-MODELS.md). This paper follows ch07 and BOBS-OWN-MODELS.md. Both lines are corrected in this pull request. The release note already published on GitHub for 1.5.241 still carries the old wording; changing it is left to the owner.
 
 **A misleading line in the model-lab notes.** `app/model-lab/AGENTS.md` (branch `claude/project-thread-5karcc`, line 196) lists "mail 96%" under "What fails most". The skills table it draws on gives 96% as mail's pass rate over 8,310 runs, not its failure rate. This paper does not use the figure.
 
@@ -312,18 +349,22 @@ All dissertation paths are under `app/docs/dissertation/`. Other paths are repo-
 
 ## References
 
-Only references already cited in the dissertation chapters are used.
+References are those the dissertation chapters cite, plus four published studies added on 6 December (Liu et al., 2024a and 2024b; Shumailov et al., 2024; Xia et al., 2024), each checked against its abstract.
 
 - Chen, L., Li, S., Yan, J., Wang, H., Gunaratna, K., Yadav, V., Tang, Z., Srinivasan, V., Zhou, T., Huang, H., Jin, H. (2023). AlpaGasus: Training A Better Alpaca with Fewer Data. arXiv:2307.08701. https://arxiv.org/abs/2307.08701
 - Gudibande, A., Wallace, E., Snell, C., Geng, X., Liu, H., Abbeel, P., Levine, S., Song, D. (2023). The False Promise of Imitating Proprietary LLMs. arXiv:2305.15717. https://arxiv.org/abs/2305.15717
 - Gunasekar, S., Zhang, Y., Aneja, J., et al. (2023). Textbooks Are All You Need. arXiv:2306.11644. https://arxiv.org/abs/2306.11644
 - Lee, K., Ippolito, D., Nystrom, A., Zhang, C., Eck, D., Callison-Burch, C., Carlini, N. (2022). Deduplicating Training Data Makes Language Models Better. ACL 2022; arXiv:2107.06499. https://arxiv.org/abs/2107.06499
+- Liu, Z., Hoang, T., Zhang, J., Zhu, M., Lan, T., Kokane, S., Tan, J., Yao, W., Liu, Z., Feng, Y., Murthy, R., Yang, L., Savarese, S., Niebles, J. C., Wang, H., Heinecke, S., Xiong, C. (2024a). APIGen: Automated Pipeline for Generating Verifiable and Diverse Function-Calling Datasets. NeurIPS 2024, Datasets and Benchmarks Track; arXiv:2406.18518. https://arxiv.org/abs/2406.18518
+- Liu, W., Zeng, W., He, K., Jiang, Y., He, J. (2024b). What Makes Good Data for Alignment? A Comprehensive Study of Automatic Data Selection in Instruction Tuning. ICLR 2024; arXiv:2312.15685. https://arxiv.org/abs/2312.15685
 - Northcutt, C. G., Athalye, A., Mueller, J. (2021). Pervasive Label Errors in Test Sets Destabilize Machine Learning Benchmarks. NeurIPS 2021, Datasets and Benchmarks Track; arXiv:2103.14749. https://arxiv.org/abs/2103.14749
 - Panickssery, A., Bowman, S. R., Feng, S. (2024). LLM Evaluators Recognize and Favor Their Own Generations. arXiv:2404.13076. https://arxiv.org/abs/2404.13076
 - Patil, S. G., Zhang, T., Wang, X., Gonzalez, J. E. (2023). Gorilla: Large Language Model Connected with Massive APIs. arXiv:2305.15334. https://arxiv.org/abs/2305.15334
 - Qin, Y., Liang, S., Ye, Y., et al. (2023). ToolLLM: Facilitating Large Language Models to Master 16000+ Real-world APIs. arXiv:2307.16789. https://arxiv.org/abs/2307.16789
 - Schick, T., Dwivedi-Yu, J., Dessì, R., Raileanu, R., Lomeli, M., Zettlemoyer, L., Cancedda, N., Scialom, T. (2023). Toolformer: Language Models Can Teach Themselves to Use Tools. arXiv:2302.04761. https://arxiv.org/abs/2302.04761
+- Shumailov, I., Shumaylov, Z., Zhao, Y., Papernot, N., Anderson, R., Gal, Y. (2024). AI models collapse when trained on recursively generated data. Nature 631, 755-759. https://doi.org/10.1038/s41586-024-07566-y
 - Wang, Y., Kordi, Y., Mishra, S., Liu, A., Smith, N. A., Khashabi, D., Hajishirzi, H. (2023). Self-Instruct: Aligning Language Models with Self-Generated Instructions. arXiv:2212.10560. https://arxiv.org/abs/2212.10560
+- Xia, M., Malladi, S., Gururangan, S., Arora, S., Chen, D. (2024). LESS: Selecting Influential Data for Targeted Instruction Tuning. ICML 2024; arXiv:2402.04333. https://arxiv.org/abs/2402.04333
 - Xu, C., Guan, S., Greene, D., and Kechadi, M.-T. (2024). Benchmark Data Contamination of Large Language Models: A Survey. arXiv:2406.04244. https://arxiv.org/abs/2406.04244
 - Zheng, L., Chiang, W.-L., Sheng, Y., Zhuang, S., Wu, Z., Zhuang, Y., Lin, Z., Li, Z., Li, D., Xing, E. P., Zhang, H., Gonzalez, J. E., Stoica, I. (2023). Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena. NeurIPS 2023, Datasets and Benchmarks Track; arXiv:2306.05685. https://arxiv.org/abs/2306.05685
 - Zhou, C., Liu, P., Xu, P., Iyer, S., Sun, J., Mao, Y., Ma, X., Efrat, A., Yu, P., Yu, L., Zhang, S., Ghosh, G., Lewis, M., Zettlemoyer, L., Levy, O. (2023). LIMA: Less Is More for Alignment. arXiv:2305.11206. https://arxiv.org/abs/2305.11206
