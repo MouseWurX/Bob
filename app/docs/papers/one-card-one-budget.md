@@ -14,7 +14,7 @@ We run 35B-parameter mixture-of-experts (MoE) models with 3B active parameters o
 
 On 6 December the same lesson showed up against a faster rival engine, FLYX. Our race harness had left the reading step at llama.cpp's default of 512. At step 2048, with nothing else changed, our engine read an 11.5K-token prompt at 2,394 tokens a second against FLYX's 1,920, and wrote at 90.5 to 106.5 against FLYX's 76.6 to 85.9, on Qwen 4 35B-A3B.
 
-The main point of this paper is that four things share one card budget: the model's layers, the expert copy cache, the attention mask of the reading step (context × step × 2 bytes) and the chat memory. We had seen the trade between them in November. On 6 December we measured it for Qwen 4 at long chat sizes. At 256K, an 8,000 MiB expert cache left 17 of 42 layers on the card and wrote 23.5 tokens a second. A 4,000 MiB cache kept all 42 and wrote 71.8. At 1M the mask alone is 4 GiB at step 2048. Step 2048 left only 3 to 4 of 42 layers on the card there. Step 512 made 1M usable, at 25.8 tokens a second. Our fitting layer, GUPPI, had no rule that sizes the cache by chat size. We also report what lost: automatic cache "fill", stream-ahead, guessing ahead on Qwen 4, and progressive chat-memory tiers, which never reached Qwen 4's attention layers.
+The main point of this paper is that four things share one card budget: the model's layers, the expert copy cache, the attention mask of the reading step (context × step × 2 bytes) and the chat memory. We had seen the trade between them in November. On 6 December we measured it for Qwen 4 at long chat sizes. At 256K, an 8,000 MiB expert cache left 17 of 42 layers on the card and wrote 23.5 tokens a second. A 4,000 MiB cache kept all 42 and wrote 71.8. At 1M the mask alone is 4 GiB at step 2048. Step 2048 left only 3 to 4 of 42 layers on the card there. Step 512 made 1M usable, at 25.8 tokens a second. When these runs were made, our fitting layer, GUPPI, had no rule that sized the cache by chat size. One was added later on 6 December, after these runs. We also report what lost: automatic cache "fill", stream-ahead, guessing ahead on Qwen 4, and progressive chat-memory tiers, which never reached Qwen 4's attention layers.
 
 ---
 
@@ -112,7 +112,7 @@ The trade was already on record for Qwen3.6 35B:
 - **The mask.** The attention mask is a table of context × step × 2 bytes. Its pinned host copy matched Windows' "shared GPU memory" rise to the MiB in every load from 32K to 256K. The card's own compute buffer grows with the same mask, from 1.3 GB at 32K to 3.3 GB at 256K (dissertation 5.3.4).
 - **Bigger steps push layers off the card.** At 256K with a 3.5 GB copy cache, writing fell from 42.5 at step 4096 to 33.6 at 7168, then to 20.6 at 8192, where only 30 of 41 layers stayed on the card (dissertation 5.3.1, 1 load per setting, Figure 5.1).
 - **Bigger fit margins push layers off too.** At 256K, a 4 GB margin left 33 of 41 layers on the card and wrote 21.1. One 6x3.5 row left 22 of 41 and wrote 15.0 (dissertation 5.3.2).
-- **The proposed fix was never built.** Section 5.3.6 listed "one shared card budget" as an improvement still to try: size the layers, the hot-experts cache and the step's work space together for the chosen context, with a smaller step as the context grows. It was marked unproven in our lab, as we have yet to test.
+- **The proposed fix was not built until 6 December.** Section 5.3.6 listed "one shared card budget" as an improvement still to try: size the layers, the hot-experts cache and the step's work space together for the chosen context, with a smaller step as the context grows. It was marked unproven in our lab, as we have yet to test.
 
 ### 5.2 What a real Bob saw (6 December)
 
@@ -154,7 +154,9 @@ We then held everything else fixed and varied the chat size and the expert cache
 
 ### 5.4 The rule that was missing
 
-On 6 December, GUPPI had no rule that sizes the expert cache by chat size. In Bob's code, when the cache is on, it starts at a fixed 4,096 MiB (`COND_CACHE_MIB`, app/src/conductor.js). The check that turns it on looks at the model's experts, file size and card size, but not at the context (app/src/llamacpp.js). On this PC the cache was 8,000 MiB, set by hand from the 64K result. Fit then planned the layers around a cache it treated as fixed. That is the November trade again, this time paid by the cache instead of the step or the margin.
+When these runs were made, GUPPI had no rule that sized the expert cache by chat size. In Bob's code on main, when the cache is on, it starts at a fixed 4,096 MiB (`COND_CACHE_MIB`, app/src/conductor.js). The check that turns it on looks at the model's experts, file size and card size, but not at the context (app/src/llamacpp.js). On this PC the cache was 8,000 MiB, set by hand from the 64K result. Fit then planned the layers around a cache it treated as fixed. That is the November trade again, this time paid by the cache instead of the step or the margin.
+
+**Added after these runs (6 December).** The Finish Bob thread then gave GUPPI a cache-by-chat-size rule (commit 01610115, on the home PC and not yet on main when this was written). It keeps the cache at 8,000 MiB up to 128K, uses 4,000 at 256K and 2,000 beyond that. The step shrinks along with it, through 4096, 2048, 1024 and 512. How well the rule works in Bob is unproven in our lab, as we have yet to test.
 
 The best measured picks for this PC, from Tables 3 and 4:
 
@@ -226,7 +228,7 @@ The fastest file was not the best one. IQ3_XXS was fastest, but scored lowest on
 
 ## 10. Conclusion
 
-On one 16 GB card, the biggest speed levers were settings, not kernels, and we had to find that twice. The deeper lesson is that the card is one budget. The step's mask grows with context × step, and the chat memory grows with context. A fixed expert cache holds its share no matter what, so at long chats the layers pay. At 256K that cost Qwen 4 two thirds of its writing speed. We knew the trade in November and wrote the fix down as an idea. It was never built into the part of Bob that fits models to the machine. The fix is to plan the card from the chat size down, give the expert cache only what is left, and shrink the step before the cache at very long chats.
+On one 16 GB card, the biggest speed levers were settings, not kernels, and we had to find that twice. The deeper lesson is that the card is one budget. The step's mask grows with context × step, and the chat memory grows with context. A fixed expert cache holds its share no matter what, so at long chats the layers pay. At 256K that cost Qwen 4 two thirds of its writing speed. We knew the trade in November and wrote the fix down as an idea. It was built into the part of Bob that fits models to the machine only on 6 December, after these runs. The fix is to plan the card from the chat size down, give the expert cache only what is left, and shrink the step before the cache at very long chats.
 
 ---
 
@@ -261,7 +263,8 @@ On one 16 GB card, the biggest speed levers were settings, not kernels, and we h
 | Progressive memory skips Qwen 4's 10 attention layers (log line) | Speed thread, 1:09 PM report | quoted from the report; **log not published** |
 | 10 of the layers hold chat memory, native context 1,048,576 | Finish Bob thread, relayed into the speed thread at 12:34 PM | relayed report |
 | 4 GiB and 1 GiB mask at 1M | Arithmetic from the formula in dissertation 5.3.4 | yes |
-| GUPPI cache start 4,096 MiB, no chat-size rule | app/src/conductor.js (`COND_CACHE_MIB`), app/src/llamacpp.js (`condCacheWanted` call), main at b903ca2 | yes |
+| GUPPI cache start 4,096 MiB, no chat-size rule before these runs | app/src/conductor.js (`COND_CACHE_MIB`), app/src/llamacpp.js (`condCacheWanted` call), main at b903ca2 | yes |
+| Chat-size rule added after the runs (8,000 / 4,000 / 2,000 MiB; step 4096 / 2048 / 1024 / 512) | Finish Bob thread, commit 01610115 on the home PC, as relayed 6 December | relayed; **commit not yet seen on GitHub** |
 
 ## References
 
