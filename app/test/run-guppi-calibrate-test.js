@@ -24,7 +24,7 @@ const GB = 2 ** 30;
   check('unknown values are null, and nothing read is null', parseHealth('Card, [N/A], [N/A], [N/A], [N/A], 900, 4096').tempC === null && parseHealth('Card, [N/A], [N/A], [N/A], [N/A], 900, 4096').freeMiB === 900 && parseHealth('') === null && parseHealth(null) === null);
   check('no copy cache: only Bob\'s pick is timed (GUPPI keeps Bob\'s step then)', guppiTries({ bobStep: 2048 }).map((t) => t.id).join() === 'bob');
   check('with the copy cache: Bob\'s pick first, then GUPPI\'s steps smallest first', guppiTries({ bobStep: 2048, cache: true }).map((t) => `${t.id}:${t.step}:${t.cache}`).join() === 'bob:2048:false,g2048:2048:true,g4096:4096:true,g6144:6144:true');
-  check('Bob\'s step 0 is llama-server\'s own 512; built-in graphics stop at 2048', guppiTries({ cache: true }).map((t) => t.step).join() === '512,512,4096,6144' && guppiTries({ bobStep: 512, cache: true, apu: true }).map((t) => t.step).join() === '512,512');
+  check('Bob\'s step 0 is llama-server\'s own 512; built-in graphics stop at 2048', guppiTries({ cache: true }).map((t) => t.step).join() === '512,2048,4096,6144' && guppiTries({ bobStep: 512, cache: true, apu: true }).map((t) => t.step).join() === '512,512');
   const a = tryArgs({ step: 4096, cache: true }, { beNo: 45 });
   check('GUPPI\'s try loads the way he does: the step, the copy cache, filled to the card around that step', a.extra.join(' ') === '-b 4096 -ub 4096 --moe-cache-mib 4096' && a.env.LLAMA_MOE_CACHE_FILL === '1' && a.env.LLAMA_MOE_CACHE_FILL_STEP === '4096');
   check('the copy cache fill leaves GUPPI\'s margin plus a little, or more when a try asked for more', a.env.LLAMA_MOE_CACHE_FILL_SPARE_MIB === String(FILL_SPARE_MIB) && FILL_SPARE_MIB > 512 && tryArgs({ step: 4096, cache: true }, { beNo: 45, spareMiB: 1500 }).env.LLAMA_MOE_CACHE_FILL_SPARE_MIB === '1500' && tryArgs({ step: 4096, cache: false }, { spareMiB: 1500 }).env === null);
@@ -115,12 +115,12 @@ const mkLab = ({ speeds = {}, cardFree = {}, fitHelps = false, throttle = () => 
   return lab;
 };
 const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new Promise((r) => setTimeout(r, 5)); };
-const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '512:true': { read: 1100, write: 70, text: 'bob words' }, '4096:true': { read: 3000, write: 72, text: 'other words' }, '6144:true': { read: 3500, write: 71 } };
+const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '2048:true': { read: 1100, write: 70, text: 'bob words' }, '4096:true': { read: 3000, write: 72, text: 'other words' }, '6144:true': { read: 3500, write: 71 } };
 
 {
   const lab = mkLab({ speeds: fast, cardFree: { '6144:true': 300 } });
   const r = await startGuppiCalibrate(lab, { model: 'big', name: 'Big Brain', osKey: 'windows' });
-  check('it starts as one job: measure, Bob\'s pick, GUPPI\'s three steps, save', r.started?.kind === 'guppi-calibrate' && r.started.steps.map((s) => s.id).join() === 'pc,bob,g512,g4096,g6144,save' && r.started.name === 'GUPPI calibrates this PC: Big Brain');
+  check('it starts as one job: measure, Bob\'s pick, GUPPI\'s three steps, save', r.started?.kind === 'guppi-calibrate' && r.started.steps.map((s) => s.id).join() === 'pc,bob,g2048,g4096,g6144,save' && r.started.name === 'GUPPI calibrates this PC: Big Brain');
   await wait(lab);
   const p = readProfile(lab.cfg), b = p?.brains?.big;
   check('the job ends done and says what it found', lab.runs[0].state === 'done' && /Big Brain: GUPPI at step 4096 beat Bob's pick/.test(lab.runs[0].report?.saw || ''), lab.runs[0].report?.saw || lab.runs[0].error);
@@ -129,10 +129,10 @@ const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '512:t
   check('every try cooled down first (35 s at least) and every trial engine was stopped', lab.slept.filter((ms) => ms === 35000).length === 7 && lab.served.stopped >= 7);
   const sp6 = lab.served.filter((o) => o.extra.includes('-ub') && o.extra[o.extra.indexOf('-ub') + 1] === '6144').map((o) => o.env?.LLAMA_MOE_CACHE_FILL_SPARE_MIB);
   check('a filled try that left the card short runs again with the cache leaving more, three times at most, then it is the edge', sp6.join() === `${FILL_SPARE_MIB},${FILL_SPARE_MIB + 468},${FILL_SPARE_MIB + 936},${FILL_SPARE_MIB + 1404}` && !lab.served.some((o) => o.place || o.extra.includes('--fit-target')), sp6.join());
-  check('three reads and writes per try, the median kept; the words checked against Bob\'s pick', b.rows.find((x) => x.id === 'g4096').readTps === 3000 && b.rows.find((x) => x.id === 'g512').sameWords === true && b.rows.find((x) => x.id === 'g4096').sameWords === false);
+  check('three reads and writes per try, the median kept; the words checked against Bob\'s pick', b.rows.find((x) => x.id === 'g4096').readTps === 3000 && b.rows.find((x) => x.id === 'g2048').sameWords === true && b.rows.find((x) => x.id === 'g4096').sameWords === false);
   check('temperature and clocks are logged with each try', b.rows.every((x) => x.peakC === 40) && b.rows.find((x) => x.id === 'g4096').smMedMHz === 2800 && p.pc.gpu === 'Test card' && p.pc.idleC === 40);
   const sp = JSON.parse(fs.readFileSync(speedsFile(lab.cfg), 'utf8'));
-  check('GUPPI\'s measured speeds are seeded for this engine build, and the engine reads them again', sp.be === 46 && sp.speeds.big.read[4096] === 3000 && sp.speeds.big.write[512] === 70 && lab.reloaded === 1);
+  check('GUPPI\'s measured speeds are seeded for this engine build, and the engine reads them again', sp.be === 46 && sp.speeds.big.read[4096] === 3000 && sp.speeds.big.write[2048] === 70 && lab.reloaded === 1);
   check('calibrating changes no setting', !fs.existsSync(lab.cfg.settingsFile));
   const view = guppiCalView(lab.cfg, lab, p.pc);
   check('Settings sees the result: the cap, the verdict and each try', view.brains[0].cap === 4096 && view.brains[0].beatsBob && view.brains[0].rows.length === 4 && view.stale === '' && view.run === null);
@@ -142,31 +142,31 @@ const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '512:t
 }
 
 {
-  const lab = mkLab({ speeds: { '512:false': { read: 1000, write: 60 }, '512:true': { read: 1010, write: 61 }, '4096:true': { read: 1020, write: 61 }, '6144:true': { read: 1030, write: 60 } } });
+  const lab = mkLab({ speeds: { '512:false': { read: 1000, write: 60 }, '2048:true': { read: 1010, write: 61 }, '4096:true': { read: 1020, write: 61 }, '6144:true': { read: 1030, write: 60 } } });
   await startGuppiCalibrate(lab, { model: 'close', osKey: 'linux' }); await wait(lab);
   const b = readProfile(lab.cfg).brains.close;
   check('when GUPPI doesn\'t beat Bob\'s pick by 5%, the profile keeps Bob\'s pick for that brain', b.keepBob === true && b.beatsBob === false && b.cap === 6144 && readProfile(lab.cfg).brains.big?.cap === 4096);
 }
 
 {
-  const lab = mkLab({ speeds: fast, temp: (cur) => (cur === '512:true' ? 91 : 40) });
+  const lab = mkLab({ speeds: fast, temp: (cur) => (cur === '2048:true' ? 91 : 40) });
   await startGuppiCalibrate(lab, { model: 'hot', osKey: 'windows' }); await wait(lab);
   const b = readProfile(lab.cfg).brains.hot;
-  check('too hot: the try stops at once and nothing after it runs', /^heat/.test(b.rows.find((x) => x.id === 'g512').trip) && /too hot/.test(b.rows.find((x) => x.id === 'g4096').failed) && lab.served.length === 2 && b.keepBob);
+  check('too hot: the try stops at once and nothing after it runs', /^heat/.test(b.rows.find((x) => x.id === 'g2048').trip) && /too hot/.test(b.rows.find((x) => x.id === 'g4096').failed) && lab.served.length === 2 && b.keepBob);
 }
 
 {
   const lab = mkLab({ speeds: fast, ram: (cur) => (cur === '4096:true' ? 400 : 12000) });
   await startGuppiCalibrate(lab, { model: 'tight', osKey: 'windows' }); await wait(lab);
   const b = readProfile(lab.cfg).brains.tight;
-  check('free RAM under the 512 MB floor stops the try and makes that step the edge', /^ram/.test(b.rows.find((x) => x.id === 'g4096').trip) && /past the edge/.test(b.rows.find((x) => x.id === 'g6144').failed) && b.cap === 512 && lab.served.length === 3);
+  check('free RAM under the 512 MB floor stops the try and makes that step the edge', /^ram/.test(b.rows.find((x) => x.id === 'g4096').trip) && /past the edge/.test(b.rows.find((x) => x.id === 'g6144').failed) && b.cap === 2048 && lab.served.length === 3);
 }
 
 {
   const lab = mkLab({ speeds: fast, shared: (cur) => (cur === '4096:true' ? 2000 : 100) });
   await startGuppiCalibrate(lab, { model: 'spill', osKey: 'windows' }); await wait(lab);
   const b = readProfile(lab.cfg).brains.spill;
-  check('a spill into shared memory makes that step the edge', /^spill/.test(b.rows.find((x) => x.id === 'g4096').trip) && b.cap === 512);
+  check('a spill into shared memory makes that step the edge', /^spill/.test(b.rows.find((x) => x.id === 'g4096').trip) && b.cap === 2048);
 }
 
 {
@@ -188,7 +188,7 @@ const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '512:t
 
 // ---------- the laptop, Nov 27: the fit's default left 266 MB free on the 6 GB card ----------
 {
-  const lab = mkLab({ speeds: fast, fitHelps: true, cardFree: { '512:false': 266, '512:true': 266, '4096:true': 266, '6144:true': 266 } });
+  const lab = mkLab({ speeds: fast, fitHelps: true, cardFree: { '512:false': 266, '2048:true': 266, '4096:true': 266, '6144:true': 266 } });
   await startGuppiCalibrate(lab, { model: 'tight', osKey: 'windows' }); await wait(lab);
   const b = readProfile(lab.cfg).brains.tight;
   check('the laptop: Bob\'s pick runs again with the fit leaving room, and every later try keeps it', b.rows.every((x) => !x.trip && x.readTps > 0) && b.fitTargetMiB === 1526 && lab.served.slice(1).every((o) => o.extra.join(' ').includes('--fit-target 1526')), JSON.stringify(b.rows.map((x) => x.trip || x.readTps)));

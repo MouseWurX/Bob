@@ -764,7 +764,10 @@ export class LlamaCpp {
     if (conductorOn(this.cfg) && (conductorPicked(this.cfg) || conductorDefaultFits({ beNo: this.beNo(), sharedGraphics: this.cfg.sharedGraphics === true })) && !cpu && this.role !== BESIDE && !tunedStep && !handFlags.some((a) => ['-b', '-ub', '--batch-size', '--ubatch-size'].includes(a))) {
       if (!args.includes('--slot-save-path')) args.push('--slot-save-path', path.join(this.cfg.dataDir, 'conductor'));
       const ub = args.lastIndexOf('-ub');
-      this.condChat = ub >= 0 ? Number(args[ub + 1]) || CHAT_STEP : 512; // llama-server's own step when none is given
+      // Dec 6 (the owner: "why were we stuck at 512?"; npc, Qwen 4: 2048 read 2,394 a second against 512's 710, writing the same):
+      // with no step of Bob's own, GUPPI chats at CHAT_STEP, not llama-server's 512. A calibrated cap (below) still wins.
+      if (ub < 0) args.push('-b', String(CHAT_STEP), '-ub', String(CHAT_STEP));
+      this.condChat = ub >= 0 ? Number(args[ub + 1]) || CHAT_STEP : CHAT_STEP;
       // Nov 24 (the owner: "he needs to make it faster"; Bob's real path on the test PC: the 35B had no copy cache, so
       // GUPPI had nothing to trade and was slower than Let Bob pick; with one, 1a read 3,366 against 2,194 tokens a
       // second with the same words): a brain made of experts that is bigger than the card gets the expert copy cache

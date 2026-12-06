@@ -88,8 +88,11 @@ export const spillLimitMiB = (step) => SPILL_MARGIN_MIB + Math.ceil(Math.max(512
 // 512). cache: GUPPI adds the copy cache for this brain (a brain of experts bigger than the card, Brain Engine 39+).
 // -> [{ id, step, cache, label }]: Bob's pick first, then GUPPI's steps, smallest first.
 export function guppiTries({ bobStep = 0, cache = false, apu = false } = {}) {
-  const chat = bobStep > 0 ? bobStep : 512;
-  const out = [{ id: 'bob', step: chat, cache: false, label: `Bob's pick: reading step ${chat}, no copy cache` }];
+  const own = bobStep > 0 ? bobStep : 512;
+  // Dec 6 (npc, Qwen 4: step 2048 read 2,394 a second against 512's 710, and wrote as fast): GUPPI's chat step is
+  // CHAT_STEP when Bob has none of his own, so it is timed too; Bob's pick stays the engine's own 512 as the yardstick.
+  const chat = bobStep > 0 ? bobStep : apu ? Math.min(CHAT_STEP, APU_MAX_STEP) : CHAT_STEP;
+  const out = [{ id: 'bob', step: own, cache: false, label: `Bob's pick: reading step ${own}, no copy cache` }];
   if (!cache) return out; // no copy cache: GUPPI keeps Bob's step and doesn't switch, so there is nothing else to time
   const steps = [...new Set([chat, READ_STEP, BIG_STEP])].filter((s) => s >= chat && !(apu && s > APU_MAX_STEP)).sort((a, b) => a - b);
   for (const s of steps) out.push({ id: `g${s}`, step: s, cache: true, label: `GUPPI: reading step ${s} with the copy cache filled to the card` });

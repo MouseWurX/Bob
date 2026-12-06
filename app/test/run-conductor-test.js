@@ -266,6 +266,7 @@ fs.rmSync(tmp, { recursive: true, force: true });
   const e = new LlamaCpp({ agentDir: d, dataDir: d, gpuVramGB: 1e-6, llamacpp: { models: { moe } } }); clearInterval(e.idleTimer); e.beNo = () => 45;
   const a = e.buildArgs('moe');
   check('GUPPI by default turns the copy cache on for a brain of experts bigger than the card (read from its file)', a.includes('--moe-cache-mib'), a.join(' '));
+  check("with no step of Bob's own, GUPPI chats at step 2048, not llama-server's 512 (Dec 6)", a[a.lastIndexOf('-ub') + 1] !== '512' && e.condChat === 2048, a.join(' '));
   fs.rmSync(d, { recursive: true, force: true }); }
 // Dec 6 (the owner: "why didn't GUPPI use those levers?"): his Bob ran a Lamplight side build (<tree>/build/bin) with no
 // marker, so GUPPI read "not Brain Engine" and stood back. The tree's lamplight/VERSION and BASE now say which it is.
