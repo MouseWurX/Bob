@@ -54,6 +54,7 @@ Data
 Publishing
 - Every in-between build stays **private** on Hugging Face. Only a finished one goes public, and only on his OK.
 - Ask first: releases, Hugging Face deletes, risky changes.
+- **The owner presses the first real rental button himself** (6 Dec). Never rent for him.
 - Publish gate on the pod, before any upload: size within 10% of the prediction, the file loads, and it answers
   "the capital of France" and "17 + 25" sensibly.
 - Names Bobert / Riker / Bill are for models built from **stock** bases only; uncensored builds get other names.
@@ -136,16 +137,30 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 - **WickTrim small test (Qwen3.5 4B):** round 1 done (results above). Kit: draft PR #428. Tree of every WQH size for
   the quant graph: draft PR #438.
 - **WickBook:** designed, paused, restarts on Qwen 4 35B (needs per-expert tiles and a rented card for statistics).
-- **WickTrim/WickBook method work (6 Dec), draft PR #452** (stacked on #443 and #428), all off by default, nothing run on
+- **WickTrim/WickBook method work (6 Dec), draft PR #452** (stacked on #443 and #428, which are each ~365 commits
+  behind main with 64 conflicts; update those two, then merge main into #452), all off by default, nothing run on
   a GPU yet: test arms R (reply-word spans), M (larger of masked and plain drift), W (attn_qkv_gate planned) and plan
   stability (half-text Hessians); a download-crawl watchdog; `wick_free.py` free checks; WickBook step-0 kit fixes from
   the outside review (frame from WICK-2 types, byte-equal arms, seeds, paired stats, two-sided gate). The arms rental
-  (about $10.5, cap $14) waits for the owner's go.
+  (1 L40S, about $10.5, cap $14, ROUNDS=0 because job rounds take ~18 h each on the 4B) waits for the owner's go.
+  Gate: at or below this run's WICK-2 on both wiki and tool text (0.337 / 0.782). Qwen3.5 4B facts: attn_qkv_gate is in
+  24 linear-attention layers; ~52% of the WICK-2 file is outside the planned set; its word table is tied, so
+  `--output-tensor-type` does nothing. The heal copies the full brain's odds on passed lessons only; preference
+  training (DPO/KTO/ORPO, GRPO) is not in the quant heal: GRPO later, as its own step judged on held-out jobs.
+  Say "draft table" for the n-gram guess table, never "memory".
 - **Lessons:** 3,145 passed lessons in the split (training third 1,031, heal two-thirds 2,114) plus about 180 more not
   yet added (3,325 in all). Heavy on mail and Rust, light on Python, Java and JS. Best lesson writing speed 226 passed
   an hour per pod (target 250). Kit: draft PR #439.
-- **Weight-diff maps (backdoor check) done:** Bobert, Heretic 27B and the 38B REAP cut are clean; Bill and Riker each
-  have 4 expert flags to review. Kit: draft PR #440.
+- **Weight-diff maps (backdoor check) done:** no sign of a planted edit in any of the 5 models. The "4 expert flags" on
+  Bill and Riker were a bug in our diff tool (it paired some experts, mostly layer 0, with the wrong Qwen 3.6 expert);
+  range reads match each to its real Qwen expert. Tool fixed in draft PR #440, which also draws diff maps on the cube
+  ("Open a recording file"; colour by bits per weight or by busy experts; empty spots draw nothing). Not in Bob's app yet.
+- **Bob's Lab (draft PR #450, checks green):** Lab Workbench (one page), rented "Make it smaller" (quants to HF), rented
+  "Cut experts" (download, upload or both), a rental chat that makes lessons, 4 merge methods, MoE merge, Add eyes /
+  Eyes off. None of the rental tools has run on a real card. **The PC running Bob is the watcher** that enforces the cap,
+  idle and stale rules and deletes the card, so it must stay on during a rental (the pod never deletes itself).
+- **What fails most** (about 19,000 graded runs, sets lesson priorities): mail 96%, Office 67%, Blender 61% (units and
+  scale), web 51%, repo jobs 16 to 59% by kind.
 
 ## 6. Open work, in priority order
 
@@ -157,7 +172,9 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 5. Check these datasets for lessons, through the filter: lambda/hermes-agent-reasoning-traces,
    Jackrong/GLM-5.1-Reasoning-1M-Cleaned, secemp9/instruction_solution_thought.
 6. Write more Python, Java, JS, Unreal and Office lessons (the set is thin there).
-7. Review the Bill and Riker diff-map flags.
+7. Rerun the diff map on Bill and Riker with the fixed tool, to fill in the blank experts. Also still to run: the Qwen 4
+   Bobs (after healing) and Qwen 4 uncensored against stock (add-on kit ready; the owner said run it on the same rental
+   as the Bobs).
 8. Hexalisk (our 27B, target 5.5 GB and at least 57/65): waits until Qwen 4 27B is out and scored.
 9. A model-making Lab the owner can run himself (he asked for this; today only agents can run these jobs). Started
    6 Dec in draft PR #450, not yet tried on a real card: Lab Workbench (one page), rented "Make it smaller" (quants to
@@ -180,10 +197,20 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 - Code: this folder (`app/model-lab/`), mostly `forge/pod/` (Python run on rented cards) and `forge/plans/`.
   Several kits live only on unmerged draft branches: #347 mixed bits, #365 GSQ/RCO, #428 WickTrim small,
   #438 WickTrim tree, #439 lesson writer, #440 diff maps, #445 Qwen 4 Bobs, #450 Lab Workbench, #452 WickTrim/WickBook arms and watchdog.
-- Shared rental safety code: `kit-common/` (safety.sh, safety_check.py, prelaunch.py, harness.sh, make-kit-zip.sh).
-  The owner passes a copy with the private file.
+- **Rental script library** (the owner asked where it is): `app/model-lab/forge/kit-common/` (safety.sh,
+  safety_check.py, kc_unpack.py) arrives with PR #450, with `forge/rent-job.mjs` (check, rent, watch, pull, delete),
+  `forge/jobs/quants-pod.sh`, `cut-pod.mjs`, `chat-pod.sh`, and dry runs `jobs/dry-run-quants.sh` and `dry-run-chat.sh`.
+  The older full kit-common (with prelaunch.py, harness.sh, make-kit-zip.sh) comes as a zip with the private file.
 - Rental scripts library, live job folders and dated handoffs: on the owner's laptop (path in the private file).
-- Method write-up: dissertation chapter 6 (above).
+- **Dissertation** (the Models project owns it): `app/docs/dissertation/`, newest in draft PR #446 on top of #330
+  (merge #330 first); 15 chapters plus Appendix A; paper split from chapter 3 at
+  `app/docs/papers/the-instrument-changed-the-answer.md`. Only real recorded numbers, each with its source; untested
+  claims read "unproven in our lab, as we have yet to test"; the owner is named "MouseWurX"; plain words. Speed goes in
+  chapter 5 (table 5.12), quantization in chapter 6, main results also in table 15.2.7. The owner reads ODT copies:
+  `pandoc chNN.md -o chNN.odt --resource-path=. --dpi=120` (README becomes 00-contents), zipped, and his local copy kept
+  matching GitHub. Still pending: GPU tier sweep, Turbo matrix speed stage, FLYX against Lamplight on Qwen 4 and a fair
+  MTP test, GUPPI whole-on-card, WickTrim Qwen 4 35B and WickBook step 0, held-out scores of the cuts and WickTrim
+  files, the retrain on reviewed lessons, harness compare, loop rehearsal and core-mix results.
 
 ## 8. Lessons learned (don't repeat these)
 
