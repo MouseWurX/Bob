@@ -2968,7 +2968,7 @@ body.still .phone-menu { animation: none; }
 .bench-opts label:not(.lab-opt) { display: block; margin: 6px 0; }
 .bench-opts input:not([type=checkbox]):not([type=radio]) { width: 100%; }
 .bench-opts input:not([type=checkbox]):not([type=radio]), .bench-opts select { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-weight: normal; box-sizing: border-box; } /* Dec 6: dark-theme boxes like the rest of the page */
-.bench-opts .forge-num input { width: 7em; height: auto; text-align: right; margin-left: 6px; }
+.bench-opts .forge-num input { width: 7em; height: auto; margin-left: 6px; border-radius: 6px !important; }
 .bench-opts button.get:disabled, .bench-opts button.link:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); } /* a greyed Start looks greyed */
 .bench-parent { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
 .bench-path { overflow-wrap: anywhere; word-break: break-all; }
