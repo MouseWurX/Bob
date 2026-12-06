@@ -3,8 +3,10 @@
 //   node rent-job.mjs --job <job.json> --go               the checks again, then rent, watch, pull, delete
 //   node rent-job.mjs --kill <podId>                      delete that pod now
 //   node rent-job.mjs --job <job.json> --pick download    a cut is ready: download | upload | both (the --go run acts on it)
-// Two kinds of job: "quants" (make running files, upload each) and "cut" (cut experts, make running files, then wait for
-// the person to pick Download to this PC, Upload to Hugging Face, or both). See jobs/quants-pod.sh.
+// Three kinds of job: "quants" (make running files, upload each), "cut" (cut experts, make running files, then wait for
+// the person to pick Download to this PC, Upload to Hugging Face, or both), both in jobs/quants-pod.sh; and "chat" (a
+// brain on a card that holds all of it, for the Lab's rental chat; jobs/chat-pod.sh). A chat ends when the person ends
+// it, when it sits unused for idle_min, or at the cap.
 // Keys come from the environment only (the Lab passes them from Bob's locked secrets): RUNPOD_API_KEY, HF_TOKEN (a key
 // that can write). Neither is ever printed, logged or written to a file.
 //
@@ -34,6 +36,9 @@ export const CARDS = [
   { id: 'NVIDIA H100 80GB HBM3', label: 'H100 (80 GB)', price: 2.69 }
 ];
 const GB = 1e9;
+export const CARD_GB = { 'NVIDIA RTX A5000': 24, 'NVIDIA L40S': 48, 'NVIDIA RTX A6000': 48, 'NVIDIA H100 80GB HBM3': 80 };
+// Card memory a chat needs: the file, the chat memory for the context (a rough 1 GB per 16K words, f16), and room.
+export const chatNeedGB = (fileBytes, ctx) => Math.round(((fileBytes / GB) * 1.04 + ctx / 16384 + 1.5) * 10) / 10;
 export const STALE_MIN = 40, ANSWER_MIN = 25, TICK_S = 30;
 
 // ---- the job, cleaned ----
@@ -41,7 +46,20 @@ const REPO_RE = /^[A-Za-z0-9][\w.-]{0,95}\/[\w.-]{1,96}$/;
 export const COUNT_ON = ['general', 'lessons', 'file'];
 export function cleanJob(j = {}) {
   const levels = [...new Set([].concat(j.levels || []).map(String))].filter((x) => LEVELS.includes(x));
-  const kind = j.kind === 'cut' ? 'cut' : 'quants';
+  const kind = j.kind === 'cut' ? 'cut' : j.kind === 'chat' ? 'chat' : 'quants';
+  if (kind === 'chat') {
+    const file = String(j.source?.file || '').trim();
+    return {
+      kind, name: String(j.name || file.replace(/\.gguf$/i, '').replace(/-00001-of-\d+$/, '')).replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60),
+      source: { repo: String(j.source?.repo || '').trim(), file: /^[\w./-]{1,200}\.gguf$/i.test(file) && !file.includes('..') ? file : '', revision: String(j.source?.revision || 'main').trim() || 'main' },
+      ctx: [4096, 8192, 16384, 32768, 65536, 131072, 262144].includes(Number(j.ctx)) ? Number(j.ctx) : 32768,
+      idle_min: Math.max(5, Math.min(120, Math.floor(Number(j.idle_min) || 15))), guess: j.guess !== false,
+      lesson_set: String(j.lesson_set || 'rental-chat').replace(/[^\w-]+/g, '-').slice(0, 40) || 'rental-chat',
+      cards: [].concat(j.cards || []).map(String).filter((c) => CARDS.some((x) => x.id === c)), cap_usd: Math.round(Number(j.cap_usd) * 100) / 100,
+      lamplight: /^[\w.-]{1,64}$/.test(String(j.lamplight || '')) ? String(j.lamplight) : 'lamplight',
+      crawl_mb: Math.max(100, Math.min(20000, Number(j.crawl_mb) || 1024)), crawl_min: Math.max(3, Math.min(60, Number(j.crawl_min) || 10))
+    };
+  }
   return {
     kind,
     ...(kind === 'cut' ? { cut: { keep: Math.floor(Number(j.cut?.keep) || 0), count_on: COUNT_ON.includes(j.cut?.count_on) ? j.cut.count_on : 'general' }, wait_min: Math.max(10, Math.min(240, Math.floor(Number(j.wait_min) || 60))), download_dir: typeof j.download_dir === 'string' ? j.download_dir : '' } : {}),
@@ -106,6 +124,7 @@ export function hf(token, fetchFn = fetch) {
 export async function check(jobIn, { env = process.env, fetchFn = fetch, now = Date.now } = {}) {
   const job = cleanJob(jobIn), problems = [], notes = [], steps = [];
   const ok = (what) => steps.push({ what, ok: true }), bad = (what, why) => { steps.push({ what, ok: false, why }); problems.push(why); };
+  if (job.kind === 'chat') return checkChat(job, { env, fetchFn, now, ok, bad, problems, notes, steps });
   if (!job.name) bad('Name', 'Give the files a name.');
   if (!REPO_RE.test(job.source.repo)) bad('The brain', 'Type the brain\'s Hugging Face name, like Qwen/Qwen3-8B.');
   if (job.kind === 'quants' ? !REPO_RE.test(job.upload.repo) : job.upload.repo && !REPO_RE.test(job.upload.repo)) bad('Where the files go', 'Type where the files go on Hugging Face, like YourName/Qwen3-8B-GGUF.');
@@ -175,19 +194,70 @@ export async function check(jobIn, { env = process.env, fetchFn = fetch, now = D
   return { job, ok: !problems.length, problems, notes, steps, est, price, srcBytes, experts, at: now() };
 }
 
+// A chat: the running file is there, a card picked holds all of it, the RunPod key works, and the cap covers the start.
+async function checkChat(job, { env, fetchFn, now, ok, bad, problems, notes, steps }) {
+  if (!REPO_RE.test(job.source.repo)) bad('The brain', 'Type the Hugging Face repo of the running file, like unsloth/Qwen3-30B-A3B-GGUF.');
+  if (!job.source.file) bad('The file', 'Pick which .gguf file in that repo to chat with.');
+  if (!job.cards.length) bad('Card', 'Pick at least one card.');
+  if (!(job.cap_usd > 0)) bad('Money cap', 'Type the most you want to spend, in dollars.');
+  if (!env.RUNPOD_API_KEY) bad('Rental key', 'There\'s no RunPod key. Save it as RUNPOD_API_KEY in Settings, This replicant matrix, Locked secrets.');
+  let bytes = 0, price = 0, files = [];
+  if (REPO_RE.test(job.source.repo)) {
+    const m = await hf(env.HF_TOKEN, fetchFn).model(job.source.repo, job.source.revision).catch((e) => ({ status: 0, text: e.message }));
+    if (m.status === 200 && m.j) {
+      const all = (m.j.siblings || []).map((x) => ({ name: x.rfilename, bytes: Number(x.size) || Number(x.lfs?.size) || 0 }));
+      files = all.filter((x) => /\.gguf$/i.test(x.name) && !/mmproj/i.test(x.name) && !/-0000[2-9]-of-|-000[1-9]\d-of-/.test(x.name));
+      const split = job.source.file.match(/^(.*)-00001-of-(\d+)\.gguf$/);
+      const parts = split ? all.filter((x) => x.name.startsWith(`${split[1]}-`) && x.name.endsWith(`-of-${split[2]}.gguf`)) : all.filter((x) => x.name === job.source.file);
+      bytes = parts.reduce((a, x) => a + x.bytes, 0);
+      if (job.source.file && !parts.length) bad('The file', `${job.source.repo} has no ${job.source.file}.`);
+      else if (bytes) ok(`The brain: ${job.source.file}, ${Math.round((bytes / GB) * 10) / 10} GB`);
+      if (m.j.gated) notes.push(`${job.source.repo} is gated: your Hugging Face account must have accepted its terms, and your key must be saved as HF_TOKEN.`);
+    } else bad('The brain', m.status === 404 ? `There's no repo called ${job.source.repo} on Hugging Face.` : m.status === 401 || m.status === 403 ? `Hugging Face won't open ${job.source.repo}${env.HF_TOKEN ? ' with your key' : ' without a key'}. If it's gated, accept its terms and save HF_TOKEN.` : `Couldn't reach Hugging Face (${m.status || m.text}).`);
+  }
+  const need = bytes ? chatNeedGB(bytes, job.ctx) : 0;
+  if (need) {
+    const fit = job.cards.filter((c) => CARD_GB[c] >= need);
+    if (!fit.length) bad('Card', `It needs about ${need} GB on the card for all of it plus ${job.ctx / 1024}K of chat memory. Pick a bigger card${job.ctx > 8192 ? ' or less chat memory' : ''}.`);
+    else { if (fit.length < job.cards.length) notes.push(`Left out ${job.cards.filter((c) => !fit.includes(c)).join(', ')}: too small to hold all of it.`); job.cards = fit; ok(`Fits all on the card: about ${need} GB of ${CARD_GB[fit[0]]} GB`); }
+  }
+  if (env.RUNPOD_API_KEY && job.cards.length) {
+    const r = await fetchFn(`https://api.runpod.io/graphql?api_key=${encodeURIComponent(env.RUNPOD_API_KEY)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { gpuTypes { id securePrice } myself { clientBalance } }' }) }).catch(() => null);
+    const j = r && r.status === 200 ? await r.json().catch(() => null) : null;
+    if (!j?.data) bad('Rental key', r && (r.status === 401 || r.status === 403) ? 'RunPod didn\'t accept your key. Make a new one in RunPod, Settings, API keys.' : 'Couldn\'t reach RunPod. Try again in a minute.');
+    else {
+      const live = new Map((j.data.gpuTypes || []).map((g) => [g.id, Number(g.securePrice) || 0]));
+      price = Math.max(...job.cards.map((c) => live.get(c) || CARDS.find((x) => x.id === c).price));
+      ok(`Rental key works: $${price.toFixed(2)} an hour while it's on`);
+      const bal = Number(j.data.myself?.clientBalance);
+      if (Number.isFinite(bal) && bal < job.cap_usd + 20) bad('RunPod balance', `Your RunPod balance is $${bal.toFixed(2)}. Keep the cap plus $20 free: top up, or lower the cap.`);
+    }
+  }
+  // Start: the card, Lamplight, the download (150 MB/s, unproven) and loading. The rest is chat time.
+  const startH = (12 * 60 + bytes / 150e6 + bytes / 1e9 * 2) / 3600;
+  const est = price ? { startMin: Math.round(startH * 60), startUsd: Math.round(startH * price * 100) / 100, perHour: price, chatHours: Math.max(0, Math.floor(((job.cap_usd / price) - startH) * 10) / 10), diskGB: Math.ceil((bytes / GB) * 1.2 + 30), usd: Math.round(startH * price * 100) / 100, hours: Math.round(startH * 10) / 10 } : null;
+  if (est) {
+    ok(`Ready in about ${est.startMin} minutes (about $${est.startUsd}); then $${price.toFixed(2)} an hour, so your cap gives about ${est.chatHours} hours of chat`);
+    if (est.chatHours < 0.5) bad('Money cap', `The cap leaves under half an hour of chat. Raise it to at least $${Math.ceil(est.startUsd + price)}.`);
+    notes.push(`It ends itself after ${job.idle_min} minutes with no message, so it doesn't spend while you're away.`);
+  }
+  return { job, ok: !problems.length, problems, notes, steps, est, price, srcBytes: bytes, needGB: need, files: files.slice(0, 80), at: now() };
+}
+
 // ---- the pod's command: the kit (pod script + safety.sh) and the job, gzipped and base64'd into the environment ----
 export function kitBlob(dir = here) {
   const read = (...p) => fs.readFileSync(path.join(dir, ...p), 'utf8').replace(/\r\n/g, '\n');
-  const files = { 'quants-pod.sh': read('jobs', 'quants-pod.sh'), 'cut-pod.mjs': read('jobs', 'cut-pod.mjs'), 'lab-gguf.js': read('..', '..', 'src', 'lab-gguf.js'), 'kit-common/safety.sh': read('kit-common', 'safety.sh') };
+  const files = { 'quants-pod.sh': read('jobs', 'quants-pod.sh'), 'chat-pod.sh': read('jobs', 'chat-pod.sh'), 'cut-pod.mjs': read('jobs', 'cut-pod.mjs'), 'lab-gguf.js': read('..', '..', 'src', 'lab-gguf.js'), 'kit-common/safety.sh': read('kit-common', 'safety.sh') };
   return zlib.gzipSync(Buffer.from(JSON.stringify(files))).toString('base64');
 }
-export const POD_CMD = 'mkdir -p /workspace/kit && python3 -c "import os,json,gzip,base64; f=json.loads(gzip.decompress(base64.b64decode(os.environ[\'JOB_KIT\']))); [ (os.makedirs(os.path.dirname(\'/workspace/kit/\'+k), exist_ok=True), open(\'/workspace/kit/\'+k,\'w\').write(v)) for k,v in f.items() ]" && bash /workspace/kit/quants-pod.sh; sleep infinity';
+export const podCmd = (script) => `mkdir -p /workspace/kit && python3 -c "import os,json,gzip,base64; f=json.loads(gzip.decompress(base64.b64decode(os.environ['JOB_KIT']))); [ (os.makedirs(os.path.dirname('/workspace/kit/'+k), exist_ok=True), open('/workspace/kit/'+k,'w').write(v)) for k,v in f.items() ]" && bash /workspace/kit/${script}; sleep infinity`;
+export const POD_CMD = podCmd('quants-pod.sh');
 export function podBody(job, { kit, hfToken, price, est, secret = '' }) {
   return {
     name: `bob-lab-${job.kind}-${job.name}`.slice(0, 60), imageName: IMAGE, cloudType: 'SECURE', gpuCount: 1, volumeMountPath: '/workspace',
-    volumeInGb: Math.max(60, est?.diskGB || 200), containerDiskInGb: 40, ports: ['8765/http'],
-    env: { JOB_KIT: kit, JOB_JSON: JSON.stringify(job), HF_TOKEN: hfToken, CAP_USD: String(job.cap_usd), PRICE_HR: String(price), CRAWL_MB: String(job.crawl_mb), CRAWL_MIN: String(job.crawl_min), KC: '/workspace/kit/kit-common', ...(secret ? { PICK_SECRET: secret } : {}) },
-    dockerEntrypoint: ['bash', '-c'], dockerStartCmd: [POD_CMD]
+    volumeInGb: Math.max(60, est?.diskGB || 200), containerDiskInGb: 40, ports: job.kind === 'chat' ? ['8765/http', '8766/http'] : ['8765/http'],
+    env: { JOB_KIT: kit, JOB_JSON: JSON.stringify(job), ...(hfToken ? { HF_TOKEN: hfToken } : {}), CAP_USD: String(job.cap_usd), PRICE_HR: String(price), CRAWL_MB: String(job.crawl_mb), CRAWL_MIN: String(job.crawl_min), KC: '/workspace/kit/kit-common', ...(secret ? { [job.kind === 'chat' ? 'CHAT_KEY' : 'PICK_SECRET']: secret } : {}) },
+    dockerEntrypoint: ['bash', '-c'], dockerStartCmd: [podCmd(job.kind === 'chat' ? 'chat-pod.sh' : 'quants-pod.sh')]
   };
 }
 
@@ -214,6 +284,7 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
   live({ state: 'checking', step: 'Checking everything before renting' });
   const c = await check(job, { env, fetchFn, now });
   for (const s of c.steps) say(`${s.ok ? 'ok' : 'NO'}  ${s.ok ? s.what : s.why}`);
+  job.cards = c.job.cards; // a chat leaves out cards too small to hold the brain
   if (!c.ok) { live({ state: 'refused', problems: c.problems, step: 'Not rented' }); say('not rented: fix the line marked NO and press Check again'); return { rented: false, problems: c.problems }; }
   const rp = async (method, p, body) => {
     const r = await fetchFn(V2 + p, { method, headers: { authorization: `Bearer ${env.RUNPOD_API_KEY}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -227,6 +298,11 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
   try { pod = await createPod(rp, podBody(job, { kit, hfToken: env.HF_TOKEN, price: c.price, est: c.est, secret }), job.cards); }
   catch (e) { live({ state: 'refused', step: 'No card was free', problems: [String(e.message).slice(0, 300)] }); say(`no card rented: ${String(e.message).slice(0, 300)}`); return { rented: false, problems: [e.message] }; }
   const podId = pod.id, startedAt = now(), price = Number(pod.costPerHr) || c.price;
+  // A chat: the Lab needs the card's key to pass messages; it sits next to the job, readable by this user only, and
+  // goes when the card goes.
+  const keyFile = `${base}.key`;
+  if (job.kind === 'chat') fs.writeFileSync(keyFile, secret, { mode: 0o600 });
+  const dropKey = () => { try { fs.rmSync(keyFile, { force: true }); } catch {} };
   live({ state: 'running', podId, startedAt, price, cap: job.cap_usd, step: 'Starting the card', estHours: c.est?.hours || null });
   say(`rented ${podId} on ${pod.machine?.gpuTypeId || 'a card'} at $${price.toFixed(2)}/h`);
   const kill = async (why) => {
@@ -287,7 +363,7 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
   };
   // "Something new" is any change in the pod's out folder (its live checksum moves with every log line), not only the
   // status line: a long step (an importance matrix on a big brain) writes its log without changing its status.
-  let lastAnswer = 0, lastChange = 0, lastSeen = null, status = null;
+  let lastAnswer = 0, lastChange = 0, lastSeen = null, status = null, readyAt = 0;
   for (;;) {
     await wait(TICK_S * 1000);
     const t = await fetchText('out/status.json');
@@ -310,7 +386,13 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
     }
     if (dl?.error) { status = { ...status, phase: 'failed', why: `the download to this PC failed: ${dl.error}` }; }
     const d = decide({ startedAt, now: now(), price, cap: job.cap_usd, status, done, lastAnswer, lastChange });
-    live({ ...(job.kind === 'cut' ? { ready: status?.ready || [], canUpload: status?.can_upload === 'yes', waitMin: job.wait_min, waitingS: Number(status?.waiting_s) || 0, picked, dlBytes: dl?.bytes || 0, dlOf: dl?.of || 0, downloaded: dl?.files || [] } : {}), state: 'running', step: status?.step || 'Starting the card', phase: status?.phase || 'starting', cost: Math.round(d.cost * 100) / 100, files: status?.files || [], got: Number(status?.got_bytes) || 0, want: Number(status?.want_bytes) || 0, done: Number(status?.done) || 0, of: Number(status?.of) || job.levels.length });
+    if (job.kind === 'chat' && d.act === 'wait' && status?.phase === 'ready') {
+      // Idle: no message through the Lab for idle_min (the Lab writes <job>.used on every message).
+      const used = Number((() => { try { return fs.readFileSync(`${base}.used`, 'utf8'); } catch { return 0; } })()) || 0;
+      if (!readyAt) readyAt = now();
+      if (now() - Math.max(readyAt, used) > job.idle_min * 60e3) { d.act = 'delete'; d.why = `no message for ${job.idle_min} minutes`; d.idle = true; }
+    }
+    live({ ...(job.kind === 'chat' ? { tps: Number(status?.tps) || 0, onCard: status?.on_card || '', idleMin: job.idle_min, chatReady: status?.phase === 'ready' } : {}), ...(job.kind === 'cut' ? { ready: status?.ready || [], canUpload: status?.can_upload === 'yes', waitMin: job.wait_min, waitingS: Number(status?.waiting_s) || 0, picked, dlBytes: dl?.bytes || 0, dlOf: dl?.of || 0, downloaded: dl?.files || [] } : {}), state: 'running', step: status?.step || 'Starting the card', phase: status?.phase || 'starting', cost: Math.round(d.cost * 100) / 100, files: status?.files || [], got: Number(status?.got_bytes) || 0, want: Number(status?.want_bytes) || 0, done: Number(status?.done) || 0, of: Number(status?.of) || (job.levels || []).length });
     if (d.act === 'wait') continue;
     if (d.act === 'finish') {
       // The files must be on Hugging Face at their sizes before the card goes.
@@ -328,8 +410,9 @@ export async function go(jobFile, { env = process.env, fetchFn = fetch, now = Da
     // delete: pull what can be pulled quickly (a stopped card has packed), then delete
     if (d.stopped) { await pull(); if (!status?.why) { const st = ((await fetchText('out/safety.log')) || '').split('\n').reverse().find((l) => /STALL:/.test(l)); if (st) d.why = `the card's stall watchdog stopped it: ${st.replace(/^.*STALL:\s*/, '').replace(/; packing.*$/, '')}`; } }
     say(`stopping: ${d.why}`);
-    await kill(d.why);
-    live({ state: d.stopped ? 'stopped' : 'failed', step: `Stopped: ${d.why}`, why: d.why, cost: Math.round(d.cost * 100) / 100, files: status?.files || [], repo: job.upload.repo });
+    await kill(d.why); dropKey();
+    if (d.idle) { live({ state: 'done', step: `Ended: ${d.why}`, why: d.why, cost: Math.round(d.cost * 100) / 100, chatReady: false }); return { rented: true, ok: true, why: d.why }; }
+    live({ state: d.stopped ? 'stopped' : 'failed', chatReady: false, step: `Stopped: ${d.why}`, why: d.why, cost: Math.round(d.cost * 100) / 100, files: status?.files || [], repo: job.upload.repo });
     return { rented: true, ok: false, why: d.why };
   }
 }

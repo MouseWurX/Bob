@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { cleanJob, estimate, check, decide, go, podBody, kitBlob, POD_CMD, LEVELS, ANSWER_MIN, STALE_MIN } from '../model-lab/forge/rent-job.mjs';
+import { cleanJob, estimate, check, decide, go, podBody, kitBlob, POD_CMD, LEVELS, ANSWER_MIN, STALE_MIN, chatNeedGB } from '../model-lab/forge/rent-job.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, more = '') => { if (cond) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name}${more ? ` ${more}` : ''}`); } };
@@ -26,6 +26,7 @@ function world({ role = 'write', srcGB = 16, balance = 100, gated = false, podFi
     const u = new URL(url); w.calls.push(`${o.method || 'GET'} ${u.host}${u.pathname}`);
     if (u.host === 'huggingface.co') {
       if (u.pathname === '/api/whoami-v2') return o.headers?.authorization ? res(200, { name: 'MouseWurX', auth: { accessToken: { role } } }) : res(401, 'no');
+      if (u.pathname.startsWith('/api/models/unsloth/')) return res(200, { siblings: [{ rfilename: 'B-Q4_K_M.gguf', size: 22e9 }, { rfilename: 'B-Q8_0-00001-of-00002.gguf', size: 20e9 }, { rfilename: 'B-Q8_0-00002-of-00002.gguf', size: 14e9 }, { rfilename: 'mmproj-F16.gguf', size: 1e9 }] });
       if (u.pathname.startsWith('/api/models/Qwen/')) return u.pathname.includes('Nope') ? res(404, 'no') : res(200, { gated, siblings: [{ rfilename: 'model-00001.safetensors', size: srcGB * 0.5e9 }, { rfilename: 'model-00002.safetensors', size: srcGB * 0.5e9 }, { rfilename: 'config.json', size: 1000 }] });
       if (u.pathname === '/api/repos/create') { w.created.push(JSON.parse(o.body)); return res(200, {}); }
       if (/\/commit\/main$/.test(u.pathname)) { const lines = o.body.split('\n').map((l) => JSON.parse(l)); const f = lines.find((l) => l.key === 'file').value; w.hfFiles.set(f.path, Buffer.from(f.content, 'base64').toString()); return res(200, {}); }
@@ -36,6 +37,7 @@ function world({ role = 'write', srcGB = 16, balance = 100, gated = false, podFi
     if (u.host === 'api.runpod.io' && u.pathname === '/graphql') return res(200, { data: { gpuTypes: [{ id: 'NVIDIA L40S', securePrice: cardPrice }, { id: 'NVIDIA RTX A5000', securePrice: 0.27 }], myself: { clientBalance: balance } } });
     if (u.host === 'api.runpod.io' && u.pathname === '/v2/pods' && o.method === 'POST') { const b = JSON.parse(o.body); w.rented.push(b); return res(200, { id: 'pod123abc', cost: { perHour: cardPrice }, gpu: { id: b.gpu.id } }); }
     if (u.host === 'api.runpod.io' && u.pathname.startsWith('/v2/pods/') && o.method === 'DELETE') { w.deleted.push(u.pathname.split('/').pop()); return res(200, {}); }
+    if (u.host === 'pod123abc-8766.proxy.runpod.net') { w.chats = (w.chats || []).concat({ auth: o.headers?.authorization, body: JSON.parse(o.body) }); return res(200, 'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n', 'text'); }
     if (u.host === 'pod123abc-8765.proxy.runpod.net' && o.method === 'POST') { w.posts.push({ path: u.pathname, secret: o.headers?.['x-pick-secret'] || '', body: String(o.body) }); return res(200, 'ok', 'text'); }
     if (u.host === 'pod123abc-8765.proxy.runpod.net' && u.pathname.startsWith('/files/')) {
       const b = (w.ready || {})[u.pathname.slice(7)]; if (!b || !o.headers?.['x-pick-secret']) return res(404, 'no');
@@ -187,6 +189,49 @@ const cutJob = { ...job, kind: 'cut', name: 'Qwen3-30B-cut', source: { repo: 'Qw
   const u = await call('/api/lab/rent/use', { id, file: 'Cut-Q4_K_M.gguf' });
   const made = readJsonF(path.join(cfg.dataDir, 'lab', 'made.json'));
   ok('Use in Bob puts the downloaded file with the brains made in the Lab', u.out.id === 'lab-cut-q4-k-m' && made.some((m) => m.gguf === gg && /rented card/.test(m.what)), JSON.stringify(u.out)); }
+
+// ---- a chat on a rented card ----
+const chatJob = { kind: 'chat', source: { repo: 'unsloth/B-GGUF', file: 'B-Q4_K_M.gguf' }, ctx: 32768, cards: ['NVIDIA RTX A5000', 'NVIDIA L40S'], cap_usd: 6, idle_min: 15 };
+{ const j = cleanJob(chatJob);
+  ok('a chat job keeps the file, the memory, the idle minutes and a safe set name', j.kind === 'chat' && j.source.file === 'B-Q4_K_M.gguf' && j.ctx === 32768 && j.idle_min === 15 && j.guess === true && j.lesson_set === 'rental-chat' && j.name === 'B-Q4_K_M' && cleanJob({ kind: 'chat', source: { file: '../x.gguf' } }).source.file === '' && cleanJob({ kind: 'chat', ctx: 5 }).ctx === 32768); }
+{ const w = world(); const c = await check(chatJob, { env: { RUNPOD_API_KEY: 'rpa_test' }, fetchFn: w.fetch });
+  ok('a chat leaves out a card too small to hold it all, needs no Hugging Face key, and lists the files', c.ok && c.job.cards.join() === 'NVIDIA L40S' && c.notes.some((n) => /too small/.test(n)) && c.files.map((f) => f.name).join() === 'B-Q4_K_M.gguf,B-Q8_0-00001-of-00002.gguf' && chatNeedGB(22e9, 32768) > 24, JSON.stringify(c)); }
+{ const w = world(); const c = await check({ ...chatJob, source: { repo: 'unsloth/B-GGUF', file: 'B-Q8_0-00001-of-00002.gguf' }, cards: ['NVIDIA RTX A5000'] }, { env: { RUNPOD_API_KEY: 'rpa_test' }, fetchFn: w.fetch });
+  ok('a split file counts every part, and a card that can\'t hold it is refused in words', !c.ok && c.srcBytes === 34e9 && c.problems.some((p) => /Pick a bigger card/.test(p))); }
+{ const w = world(); const c = await check({ ...chatJob, cap_usd: 0.5 }, { env: { RUNPOD_API_KEY: 'rpa_test' }, fetchFn: w.fetch });
+  ok('a cap that leaves under half an hour of chat is refused', !c.ok && c.problems.some((p) => /half an hour/.test(p))); }
+{ const b = podBody(cleanJob(chatJob), { kit: 'K', hfToken: '', price: 0.86, est: { diskGB: 52 }, secret: 'abc' });
+  ok('a chat card opens the chat port, gets its key and runs chat-pod.sh, with no Hugging Face key when there is none', b.ports.join() === '8765/http,8766/http' && b.env.CHAT_KEY === 'abc' && !('HF_TOKEN' in b.env) && /chat-pod\.sh; sleep infinity$/.test(b.dockerStartCmd[0]));
+  const sh = fs.readFileSync(path.join(app, 'model-lab', 'forge', 'jobs', 'chat-pod.sh'), 'utf8');
+  ok('the chat script puts every layer on the card with lossless settings only, behind the key, and stops if it doesn\'t all fit', /-ngl 999 -fa on/.test(sh) && /--api-key "\$CHAT_KEY"/.test(sh) && /only \$a layers fit/.test(sh) && !/cache-type-k q|ctk q|--cache-type-k/.test(sh) && /kc_safety_start/.test(sh)); }
+{ const file = path.join(tmp, 'chatjob.json'); fs.writeFileSync(file, JSON.stringify(chatJob));
+  let tick = 0, keySeen = '';
+  const w = world({ podFiles: () => { tick++; if (fs.existsSync(path.join(tmp, 'chatjob.key'))) keySeen = fs.readFileSync(path.join(tmp, 'chatjob.key'), 'utf8'); return { 'out/status.json': JSON.stringify(tick < 3 ? { phase: 'loading', at: tick } : { phase: 'ready', tps: '151.2', on_card: 'offloaded 49/49 layers to GPU', at: tick }) }; } });
+  let t = 1e12; const r = await go(file, { env: { RUNPOD_API_KEY: 'rpa_test' }, fetchFn: w.fetch, now: () => t, wait: async (ms) => { t += ms; }, kit: 'KIT' });
+  const live = JSON.parse(fs.readFileSync(path.join(tmp, 'chatjob.live.json'), 'utf8'));
+  ok('a chat card is rented with the key in a file for the Lab, ends after the idle minutes, and the key goes with it', r.rented && r.ok && keySeen === w.rented[0].env.CHAT_KEY && keySeen.length === 48 && /no message for 15 minutes/.test(live.step) && live.state === 'done' && w.deleted.length === 1 && !fs.existsSync(path.join(tmp, 'chatjob.key')), JSON.stringify(live));
+  ok('the idle end comes about 15 minutes after the card was ready, not at the cap', live.cost < 0.5); }
+{ const { rentRoute, rentDir } = await import('../src/lab-rent.js');
+  const cfg = { dataDir: path.join(tmp, 'data2'), bobModelsDir: path.join(tmp, 'models2'), agentDir: tmp, labForgeStart: true, settingsFile: path.join(tmp, 'settings2.json') };
+  const lab = { cfg, now: () => Date.now() }, w = world(), dir = rentDir(cfg); fs.mkdirSync(dir, { recursive: true });
+  const id = 'b-q4-k-m-20261206090000';
+  fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(cleanJob(chatJob)));
+  fs.writeFileSync(path.join(dir, `${id}.live.json`), JSON.stringify({ state: 'running', pid: process.pid, podId: 'pod123abc', chatReady: true }));
+  fs.writeFileSync(path.join(dir, `${id}.key`), 'k'.repeat(48));
+  const chunks = []; let head = null, out = null;
+  const res = { writeHead: (s2, h2) => { head = [s2, h2]; }, write: (c) => chunks.push(String(c)), end: () => {} };
+  await rentRoute({ req: { method: 'POST' }, res, p: '/api/lab/rent/chat', isLocal: true, lab, body: async () => ({ id, messages: [{ role: 'user', content: 'Hi' }, { role: 'tool', content: 'x' }] }), send: (_, s2, j) => { out = j; }, keys: env, fetchFn: w.fetch });
+  ok('a chat message goes to the card with its key, tool lines dropped, and the answer streams back', head?.[0] === 200 && w.chats?.[0]?.auth === `Bearer ${'k'.repeat(48)}` && w.chats[0].body.stream === true && w.chats[0].body.messages.length === 1 && /Hi/.test(chunks.join('')) && fs.existsSync(path.join(dir, `${id}.used`)), JSON.stringify(out));
+  const mark = async (b2) => { let o; await rentRoute({ req: { method: 'POST' }, res: {}, p: '/api/lab/rent/mark', isLocal: true, lab, body: async () => ({ id, ...b2 }), send: (_, s2, j) => { o = j; }, keys: env, fetchFn: w.fetch }); return o; };
+  const ex = [{ role: 'user', content: 'What is 2+2?' }, { role: 'assistant', content: '4' }];
+  const l = await mark({ kind: 'lesson', messages: ex });
+  const lines = fs.readFileSync(path.join(cfg.dataDir, 'lab', 'lessons', 'rental-chat', 'lessons.jsonl'), 'utf8').trim().split('\n').map((x) => JSON.parse(x));
+  ok('👍 adds the exchange to the rental-chat lesson set, marked as judged good by a person', l.saved === 'lesson' && l.count === 1 && lines[0].messages.length === 2 && lines[0].judged === 'person: good' && /unsloth\/B-GGUF/.test(lines[0].model));
+  const t2 = await mark({ kind: 'test', messages: [{ role: 'user', content: 'Capital of France?' }, { role: 'assistant', content: 'Berlin' }] });
+  const tests = fs.readFileSync(path.join(cfg.dataDir, 'my-tests.jsonl'), 'utf8');
+  ok('👎 adds it to my tests (never taught), with the question and the wrong answer', t2.saved === 'test' && /Capital of France/.test(tests) && /Berlin/.test(tests) && /rental-chat/.test(tests));
+  const bad = await mark({ kind: 'lesson', messages: [{ role: 'user', content: 'Q' }] });
+  ok('a lesson without an answer is refused', /needs your question and the answer/.test(bad.error || '')); }
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

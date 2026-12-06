@@ -1,7 +1,7 @@
 // Dec 6 2026: the Lab's Workbench (public/lab-bench.js), the one-page Lab as simple as Paint. A fake api answers every
 // call: no server, no network, no real brain. Checks that each tool shows the right settings, greys out with a reason
 // where it can't work on the brain in the middle, and sends the job the server expects.
-import { createBench, TOOLS } from '../public/lab-bench.js';
+import { createBench, TOOLS, chatStream } from '../public/lab-bench.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, more = '') => { if (cond) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name}${more ? ` ${more}` : ''}`); } };
@@ -13,6 +13,8 @@ let allowed = false, rentJobs = [];
 const api = async (u, d) => {
   calls.push([u, d]);
   if (u === '/api/lab/rent') return { allowed, hasRunpod: true, hasHf: true, jobs: rentJobs, sets: [] };
+  if (u === '/api/lab/rent/check' && d.job.kind === 'chat') return { ok: true, problems: [], steps: [], files: [{ name: 'B-Q8_0.gguf', bytes: 9e9 }, { name: 'B-Q4_K_M.gguf', bytes: 5e9 }], est: { startMin: 14, startUsd: 0.2, perHour: 0.86, chatHours: 5.5 } };
+  if (u === '/api/lab/rent/mark') return { saved: d.kind, count: 3, set: 'rental-chat' };
   if (u === '/api/lab/rent/check') return { ok: true, problems: [], steps: [{ ok: true, what: 'The upload works' }], est: { hours: 0.6, usd: 0.52 }, price: 0.86 };
   if (u === '/api/lab/senses/match') return { here: [{ id: 'h1', name: 'Seer reader' }], catalog: [{ id: 'cat-1', name: 'Other reader', sizeGB: 0.8 }] };
   if (u === '/api/lab/senses') return { brains: [{ id: 'v', noEyes: false }] };
@@ -20,13 +22,14 @@ const api = async (u, d) => {
   return { problems: [], notes: [], steps: [] };
 };
 const opened = [];
-const bn = createBench({ api, view: () => view, reload: async () => {}, openPage: (...a) => opened.push(a) });
+let streamed = null;
+const bn = createBench({ api, view: () => view, reload: async () => {}, openPage: (...a) => opened.push(a), streamFn: async (body, onText) => { streamed = body; onText('Hel'); return { text: 'Hello there', tps: 142.5 }; } });
 const btn = (ds) => ({ dataset: ds, getAttribute: () => null, title: '' });
 const last = () => calls.at(-1);
 const lastTo = (u) => calls.filter((c) => c[0] === u).at(-1) || [];
 
 let h = bn.html();
-ok('ten tools down the left, nothing running', TOOLS.length === 10 && (h.match(/data-benchtool=/g) || []).length === 10 && /Nothing running/.test(h));
+ok('eleven tools down the left, nothing running', TOOLS.length === 11 && (h.match(/data-benchtool=/g) || []).length === 11 && /Nothing running/.test(h));
 ok('every tool says what it does in one line', TOOLS.every((t) => t.what.length > 20 && t.what.length < 140));
 await bn.change({ dataset: { bench: 'brain' }, value: 'v' });
 h = bn.html();
@@ -96,6 +99,32 @@ ok('Add these eyes sends the catalogue reader', last()[0] === '/api/lab/senses/a
 view.runs = [{ id: 'r1', name: 'Plain small', state: 'running', stepLabel: 'Making Q4', progress: 40 }];
 h = bn.html();
 ok('the bottom bar shows the running job with a Stop button', /Plain small/.test(h) && /value="40"/.test(h) && /data-benchstop="here"/.test(h));
+
+// ---- the rental chat ----
+rentJobs = []; await bn.loadRent();
+await bn.click(btn({ benchtool: 'chat' }), () => {});
+h = bn.html();
+ok('the chat tool asks for the repo, the chat memory, the idle minutes and the lesson set', /data-bench="chat-repo"/.test(h) && /data-bench="chat-ctx"/.test(h) && /data-bench="chat-idle"/.test(h) && /data-bench="chat-set"/.test(h) && /words don't change/.test(h));
+bn.input({ dataset: { bench: 'chat-repo' }, value: 'Org/B-GGUF' });
+await bn.click(btn({ benchfiles: '' }), () => {});
+h = bn.html();
+ok('List its files fills the file list and picks Q4_K_M', /B-Q8_0\.gguf \(9 GB\)/.test(h) && /value="B-Q4_K_M\.gguf" selected/.test(h));
+await bn.click(btn({ benchrent: 'check' }), () => {});
+ok('Check sends a chat job with the file, memory, idle minutes and set', lastTo('/api/lab/rent/check')[1].job.kind === 'chat' && lastTo('/api/lab/rent/check')[1].job.source.file === 'B-Q4_K_M.gguf' && lastTo('/api/lab/rent/check')[1].job.ctx === 32768 && lastTo('/api/lab/rent/check')[1].job.idle_min === 15);
+ok('the chat estimate is time to ready and hours of chat for the cap', /ready in about 14 minutes, then \$0\.86 an hour: about 5\.5 hours of chat/.test(bn.html()));
+rentJobs = [{ id: 'chat-1', running: true, job: { kind: 'chat', source: { file: 'B-Q4_K_M.gguf' }, idle_min: 15, cap_usd: 5 }, live: { chatReady: true, tps: 151.2, onCard: 'offloaded 49/49 layers to GPU', idleMin: 15, step: 'Ready to chat', cost: 0.4 } }];
+await bn.loadRent(); h = bn.html();
+ok('a ready chat shows the measured speed, the message box and End the chat', /Measured 151\.2 words a second/.test(h) && /data-bench="chat-typing"/.test(h) && /End the chat and delete the card/.test(h));
+bn.input({ dataset: { bench: 'chat-typing' }, value: 'Hi' });
+await bn.click(btn({ benchsend: '' }), () => {});
+h = bn.html();
+ok('Send streams the chat to that job and shows the answer with its words a second', streamed?.id === 'chat-1' && streamed.messages.at(-1).content === 'Hi' && /Hello there/.test(h) && /142\.5 words a second/.test(h));
+await bn.click(btn({ benchmark: 'lesson', i: '1' }), () => {});
+ok('👍 saves the question and that answer as a lesson', lastTo('/api/lab/rent/mark')[1].kind === 'lesson' && lastTo('/api/lab/rent/mark')[1].messages.length === 2 && /Saved as a lesson/.test(bn.html()));
+{ const sse = ['data: {"choices":[{"delta":{"content":"Hel"}}]}\n', 'data: {"choices":[{"delta":{"content":"lo"}}]}\n\ndata: {"choices":[{"delta":{}}],"timings":{"predicted_per_second":188.04}}\n', 'data: [DONE]\n'];
+  const enc = new TextEncoder(); let i = 0; const seen = [];
+  const out = await chatStream({ id: 'x', messages: [] }, (t) => seen.push(t), { fetchFn: async () => ({ ok: true, body: { getReader: () => ({ read: async () => (i < sse.length ? { value: enc.encode(sse[i++]), done: false } : { done: true }) }) } }) });
+  ok('the stream reader shows words as they come and takes the engine\'s own speed', out.text === 'Hello' && out.tps === 188 && seen.join('|') === 'Hel|Hello'); }
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

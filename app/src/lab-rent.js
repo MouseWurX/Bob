@@ -6,7 +6,10 @@
 // A cut (kind "cut") also sends the person's lessons or keep file, and waits for their pick: /api/lab/rent/pick writes
 // <job>.pick (download, upload or both) and the watcher tells the card. Downloads land in the Lab's brains folder under
 // rented/<job>; /api/lab/rent/use puts one into Bob like any brain made in the Lab.
-// Routes: GET /api/lab/rent, POST /api/lab/rent/check, start, stop, forget, pick, use.
+// A chat (kind "chat"): /api/lab/rent/chat passes the person's messages to the card (streamed back as the engine's own
+// events, with its timings for words a second) and marks the job used; /api/lab/rent/mark saves an exchange as a lesson
+// (thumbs up, into the job's lesson set) or a test (thumbs down, into my-tests.jsonl, never taught).
+// Routes: GET /api/lab/rent, POST /api/lab/rent/check, start, stop, forget, pick, use, chat, mark.
 // Starting needs the Lab's "Let the Lab rent cards" switch (labForgeStart, off by default) and this computer itself.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +17,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { forgeDir } from './lab-forge.js';
 import { labDir, labModelsDir, slugOf, readJson, writeJson, madeFile, mergeMadeBrains, round1, GB } from './lab-measure.js';
-import { lessonSets, lessonSkills } from './lab-plan.js';
+import { lessonSets, lessonSkills, lessonSetsDir } from './lab-plan.js';
+import { caseFor, saveTest } from './my-tests.js';
 import { saveSettings } from './config.js';
 import { nodeCmd } from './selftools.js';
 import { keyValue } from './secret-box.js';
@@ -22,7 +26,18 @@ import { alive } from './lab-forge.js';
 
 
 export const ID_RE = /^[a-z0-9-]{1,80}$/;
-const ROUTES = ['/api/lab/rent', '/api/lab/rent/check', '/api/lab/rent/start', '/api/lab/rent/stop', '/api/lab/rent/forget', '/api/lab/rent/pick', '/api/lab/rent/use'];
+const ROUTES = ['/api/lab/rent', '/api/lab/rent/check', '/api/lab/rent/start', '/api/lab/rent/stop', '/api/lab/rent/forget', '/api/lab/rent/pick', '/api/lab/rent/use', '/api/lab/rent/chat', '/api/lab/rent/mark'];
+// The messages a chat may send: user, assistant and system text only (no tool calls in a rental chat), bounded.
+export function chatMessages(list) {
+  return (Array.isArray(list) ? list : []).filter((m) => ['system', 'user', 'assistant'].includes(m?.role) && typeof m.content === 'string').slice(-200).map((m) => ({ role: m.role, content: m.content.slice(0, 200000) }));
+}
+// A thumbs-up exchange as a lesson line, through the usual filter: a person's question, an answer the person marked
+// good, no tool calls (a rental chat has none to be clean or not), and nothing marked bad.
+export function lessonLine(messages, { model = '', now = Date.now() } = {}) {
+  const m = chatMessages(messages);
+  if (m.length < 2 || m.at(-1).role !== 'assistant' || !m.some((x) => x.role === 'user') || !m.at(-1).content.trim()) return null;
+  return { messages: m, skill: 'chat', source: 'rental-chat', model, judged: 'person: good', at: new Date(now).toISOString() };
+}
 export const rentDir = (cfg) => path.join(labDir(cfg), 'rented-jobs');
 const ownForge = () => path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'model-lab');
 
@@ -100,6 +115,7 @@ export async function rentRoute({ req, res, p, isLocal, lab, body, send, spawnFn
     if (live.pid && alive(live.pid)) { try { process.kill(live.pid); } catch {} }
     let why = 'You stopped it.';
     if (live.podId) { try { await R.killPod(live.podId, { env: k, ...(fetchFn ? { fetchFn } : {}) }); why = 'You stopped it; the card is deleted.'; } catch (e) { why = `You stopped it, but deleting the card failed (${String(e.message).slice(0, 120)}). Delete it by hand in RunPod now.`; } }
+    try { fs.rmSync(path.join(dir, `${id}.key`), { force: true }); } catch {}
     writeJson(path.join(dir, `${id}.live.json`), { ...live, state: 'stopped', step: why, at: Date.now() });
     send(res, 200, { stopped: id, why }); return true;
   }
@@ -109,6 +125,41 @@ export async function rentRoute({ req, res, p, isLocal, lab, body, send, spawnFn
     if (v?.running) { send(res, 400, { error: 'Stop it first.' }); return true; }
     for (const f of fs.readdirSync(dir)) if (f.startsWith(`${id}.`) || f === `${id}-lessons.txt` || f === `${id}-keep.json`) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
     send(res, 200, { forgot: id }); return true;
+  }
+  if (p === '/api/lab/rent/chat') {
+    const id = String(b.id || ''); const v = ID_RE.test(id) ? rentView(lab, { keys: k }).jobs.find((j) => j.id === id) : null;
+    const key = (() => { try { return fs.readFileSync(path.join(dir, `${id}.key`), 'utf8').trim(); } catch { return ''; } })();
+    if (!v?.running || !v.live?.chatReady || !v.live.podId || !key) { send(res, 400, { error: 'That chat isn\'t ready (or it has ended).' }); return true; }
+    const messages = chatMessages(b.messages);
+    if (!messages.length) { send(res, 400, { error: 'Type a message.' }); return true; }
+    fs.writeFileSync(path.join(dir, `${id}.used`), String(Date.now()));
+    const r = await (fetchFn || fetch)(`https://${v.live.podId}-8766.proxy.runpod.net/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ messages, stream: true, ...(Number.isFinite(Number(b.temperature)) ? { temperature: Number(b.temperature) } : {}), timings_per_token: false }) }).catch((e) => ({ status: 0, text: async () => e.message }));
+    if (r.status !== 200 || !r.body) { send(res, 502, { error: `The card didn't answer (${r.status || ''} ${String(await r.text?.() || '').slice(0, 160)}).` }); return true; }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    try { for await (const chunk of r.body) res.write(chunk); } catch {}
+    fs.writeFileSync(path.join(dir, `${id}.used`), String(Date.now()));
+    res.end(); return true;
+  }
+  if (p === '/api/lab/rent/mark') {
+    const id = String(b.id || ''); const v = ID_RE.test(id) ? rentView(lab, { keys: k }).jobs.find((j) => j.id === id) : null;
+    if (!v || v.job?.kind !== 'chat') { send(res, 400, { error: 'There\'s no rental chat by that name.' }); return true; }
+    const model = `${v.job.source?.repo || ''}/${v.job.source?.file || ''}`;
+    if (b.kind === 'lesson') {
+      const line = lessonLine(b.messages, { model });
+      if (!line) { send(res, 400, { error: 'A lesson needs your question and the answer you liked.' }); return true; }
+      const setDir = path.join(lessonSetsDir(lab.cfg), v.job.lesson_set || 'rental-chat'); fs.mkdirSync(setDir, { recursive: true });
+      if (!fs.existsSync(path.join(setDir, 'write.json'))) writeJson(path.join(setDir, 'write.json'), { name: 'Lessons from rental chats', skills: ['chat'], note: 'Thumbs-up answers from chats with a brain on a rented card.' });
+      fs.appendFileSync(path.join(setDir, 'lessons.jsonl'), JSON.stringify(line) + '\n');
+      const count = fs.readFileSync(path.join(setDir, 'lessons.jsonl'), 'utf8').split('\n').filter((x) => x.trim()).length;
+      send(res, 200, { saved: 'lesson', set: v.job.lesson_set, count }); return true;
+    }
+    if (b.kind === 'test') {
+      const m = chatMessages(b.messages).map((x, i) => ({ ...x, id: `m${i}` }));
+      const c = caseFor(m, `m${m.length - 1}`, { why: String(b.why || 'marked bad in a rental chat') });
+      if (!c) { send(res, 400, { error: 'A test needs your question and the answer that went wrong.' }); return true; }
+      send(res, 200, { saved: 'test', count: saveTest(lab.cfg, { ...c, job: 'rental-chat', model }) }); return true;
+    }
+    send(res, 400, { error: 'Mark it a lesson or a test.' }); return true;
   }
   if (p === '/api/lab/rent/pick') {
     const id = String(b.id || ''), pick = String(b.pick || '');
