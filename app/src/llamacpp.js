@@ -6,6 +6,7 @@ import { perWordFor, perWordWords, sendPerWord } from './experts-per-word.js'; /
 import { replyStats } from './speed-stats.js';
 import fs from 'node:fs';
 import { IN_TEST } from './recycle.js'; // Dec 6: tests never read the real card (cardUsed)
+import { sideBuild } from './side-build.js'; // Dec 6: a Lamplight side build's number
 import { commandLineOf } from './util.js';
 import { saveNameOf, idFolderFile } from './models.js';
 import path from 'node:path';
@@ -572,7 +573,8 @@ export class LlamaCpp {
     catch (e) { if (this.markWarned !== f) { this.markWarned = f; this.log?.('engine', `WARNING: the Brain Engine marker ${f} can't be read (${e.message}), so the engine counts as plain llama.cpp`); } return null; }
   }
   beNo() {
-    return brainEngineBuild(this.engineMark()?.version)?.n || 0;
+    // Dec 6: no marker, but the exe sits in a Lamplight source tree (a side build): its lamplight/VERSION (side-build.js)
+    return brainEngineBuild(this.engineMark()?.version)?.n || (this.engineMark() ? 0 : sideBuild(this.lc.exe)?.n || 0);
   }
   checkBuild(buildInfo) {
     let mark = null;
@@ -591,6 +593,7 @@ export class LlamaCpp {
       // 1.5.169: Brain Engine's marker names the llama.cpp build it sits on (base).
       try { const n = Number(String(JSON.parse(fs.readFileSync(path.join(dir, 'bob-brainengine.json'), 'utf8').replace(/^\uFEFF/, '')).base).replace(/^b/, '')); if (n) return n; } catch {}
     }
+    { const sb = sideBuild(this.lc.exe); if (sb?.base) return sb.base; } // Dec 6: a Lamplight side build's lamplight/BASE
     return 0;
   }
   // 1.5.91: with no marker, ask the engine itself once (its --help) which load flag it knows. Only a real

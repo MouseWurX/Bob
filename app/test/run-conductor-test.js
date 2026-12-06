@@ -267,5 +267,20 @@ fs.rmSync(tmp, { recursive: true, force: true });
   const a = e.buildArgs('moe');
   check('GUPPI by default turns the copy cache on for a brain of experts bigger than the card (read from its file)', a.includes('--moe-cache-mib'), a.join(' '));
   fs.rmSync(d, { recursive: true, force: true }); }
+// Dec 6 (the owner: "why didn't GUPPI use those levers?"): his Bob ran a Lamplight side build (<tree>/build/bin) with no
+// marker, so GUPPI read "not Brain Engine" and stood back. The tree's lamplight/VERSION and BASE now say which it is.
+{ const { forgetSideBuilds } = await import('../src/side-build.js');
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-side-')); fs.mkdirSync(path.join(t, 'lamplight')); fs.mkdirSync(path.join(t, 'build', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(t, 'lamplight', 'VERSION'), '47\r\n'); fs.writeFileSync(path.join(t, 'lamplight', 'BASE'), 'b12359 b1b770d9\r\n');
+  const exe = path.join(t, 'build', 'bin', 'llama-server.exe'); forgetSideBuilds();
+  const e = new LlamaCpp({ agentDir: t, dataDir: t, llamacpp: { exe, models: {} } }); clearInterval(e.idleTimer);
+  check('a Lamplight side build counts as its own number, so GUPPI drives it', e.beNo() === 47 && conductorDefaultFits({ beNo: e.beNo() }), String(e.beNo()));
+  check('and its llama.cpp base counts, so --fit is used', e.buildNo() === 12359 && e.fitOn(), String(e.buildNo()));
+  fs.writeFileSync(path.join(t, 'build', 'bin', 'bob-brainengine.json'), JSON.stringify({ version: 'brain-engine-45b12359', base: 'b12359' })); forgetSideBuilds();
+  check('a real marker beside the exe still wins', e.beNo() === 45);
+  const o = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-plain-')); forgetSideBuilds();
+  const p = new LlamaCpp({ agentDir: o, dataDir: o, llamacpp: { exe: path.join(o, 'llama-server'), models: {} } }); clearInterval(p.idleTimer);
+  check('a plain llama.cpp with no tree is still not Brain Engine', p.beNo() === 0);
+  fs.rmSync(t, { recursive: true, force: true }); fs.rmSync(o, { recursive: true, force: true }); }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
