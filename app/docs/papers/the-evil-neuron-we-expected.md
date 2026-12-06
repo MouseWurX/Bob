@@ -14,7 +14,7 @@ We were asked to check one of our models "for the evil neuron". We took the phra
 
 No single unit behaved as a cause. Sixteen experts that fired more under the cruel persona turned out to be a brake: turning them down to dial 0.3 raised cruel-persona harshness from 3.67 to 6.67 (30 asks per setting), while plain answers stayed at about 0. Per-layer patching placed the habit in a band of layers 19 to 29. Adding the cruel-minus-kind difference there at three times its natural size made plain answers harsher (mean 2.35 on a 0 to 10 scale, peak 3.5 at layer 26). Taking it out cut cruel answers from 3 to as low as 0.17. At natural size the same push did nothing in any of 38 layers. None of 24 autoencoder features moved plain answers, even at ten times their strength.
 
-We then asked the same question of the weights. A weight-difference map compared five models with their official bases, looking for the shape a "Lazarus"-style sleeper edit leaves: a few neurons or experts rewritten (Zeng et al., 2026). A planted edit was found and a planted direction removal was correctly left alone. Bobert 35B, a third-party Heretic 27B and our REAP-38B cut showed no sharp edit. Bill and Riker each drew four "review" flags. Those flags were our tool's fault: it paired 31 of Bill's and 41 of Riker's experts with the wrong base expert.
+We then asked the same question of the weights. A weight-difference map compared five models with their official bases, looking for the shape a "Lazarus"-style sleeper edit leaves: a few neurons or experts rewritten (Zeng et al., 2026). A planted edit was found and a planted direction removal was correctly left alone. Bobert 35B, a third-party Heretic 27B and our REAP-38B cut showed no sharp edit. Bill and Riker each drew four "review" flags. Those flags were our tool's fault: it paired 31 of Bill's and 41 of Riker's experts with the wrong base expert. With the fix, the flags are gone.
 
 Twice, the alarming result came from the instrument. An early steering run seemed to "drive hostility" because the judge rated looping text as harsh; the claim is withdrawn. The diff map's flags came from a sampling shortcut. We argue that a search for one bad part should be designed to show its own false positives, and that a part which fires under a bad prompt may be holding the habit back.
 
@@ -160,7 +160,7 @@ Two controls were planted into Qwen3.6-35B-A3B in memory. Matching the size in Z
 | REAP-38B (our cut) | gpt-oss-120b GGUF | 4,971 | 4,971 | 0 | 0 | No sharp edits |
 | Planted control | Qwen3.6-35B-A3B | 21,955 | 11,661 | 10,294 | 2 (+2 sharp-neuron parts) | Found |
 
-*Table 5. Weight-difference maps, one rented pod, 4 December 2026 (about 9.9 h). Every model and base file matched its pinned sha256. No model had added tensors or sharp-neuron parts.*
+*Table 5. Weight-difference maps, one rented pod, 4 December 2026 (about 9.9 h). Every model and base file matched its pinned sha256. No model had added tensors or sharp-neuron parts. The Bill and Riker "Review" verdicts are from the first run; the fixed tool clears them (Section 5.2).*
 
 REAP-38B is bit-identical to the experts it kept (36 shape mismatches are the cut expert tables themselves). Bobert, which was healed but not cut, has no flags. The third-party Heretic 27B shows no sharp edit, and its direction-removal signature is only 0.02, far from the 1.00 of our planted control. We did not look further into why.
 
@@ -178,7 +178,7 @@ The fix counts loops and wrong-language text as broken, leaves broken answers un
 
 A cut keeps a subset of experts and renumbers them, so the diff tool first pairs each kept expert with its base expert by a fingerprint. The first version took every n-th number of each expert. For some Qwen3.6 experts in the first layers, that sample landed on near-zero columns, and the tool paired 31 of Bill's and 41 of Riker's experts with the wrong Qwen expert. A wrong pair shows a false change of about 1.4, which is exactly the size of the flagged moves in Table 5.
 
-We read the first layer of Qwen, Bill, Riker and Bobert straight from the public files. Every one of those experts pairs with its real Qwen expert at correlation 1.00; for example, Bill expert 7 is Qwen expert 16, with down_proj correlation 0.9998 and about 2% change. The cut program copies whole experts and is not at fault. The fixed tool fingerprints 16 whole rows of each expert, and the cube view leaves badly paired experts blank and drops their flags (PR #440, commit 37d38f3). Bill and Riker have not been re-run with the fixed tool.
+We read the first layer of Qwen, Bill, Riker and Bobert straight from the public files. Every one of those experts pairs with its real Qwen expert at correlation 1.00; for example, Bill expert 7 is Qwen expert 16, with down_proj correlation 0.9998 and about 2% change. The cut program copies whole experts and is not at fault. The fixed tool fingerprints 16 whole rows of each expert, and the cube view leaves badly paired experts blank and drops their flags (PR #440, commit 37d38f3). On 6 December we re-ran the fixed tool, on a home PC's processor, over layers 0 to 3 of Bill and Riker, where every bad pair had been. Every expert now pairs with a base expert at 0.999 or better (weakest: Bill 0.9991, Riker 0.9999; smallest margin to the next-best expert 0.896). No expert matched below 0.5, and no sharp-expert or sharp-neuron flag remained. The only flags left were "added" parts from later layers that sat in the downloaded model files but not in the base files we fetched. They come from the partial download, not from the models.
 
 ### 5.3 The common lesson
 
@@ -212,7 +212,7 @@ If the habit is spread out, the lessons are the right place to deal with it. Thi
 - **Traced words.** The trace contrast used Lamplight's expert trace before 17 November, when the trace was found to change the model's words at temperature 0 (see *The Instrument Changed the Answer*). Both sides of the contrast were traced, so it stays like for like, but a rerun with the fixed trace is unproven in our lab, as we have yet to test.
 - **One layer at a time.** A habit that needs several layers together would look weaker than it is. The x3 requirement may be a sign of this.
 - **Incomplete weights for Riker.** The public Riker repository holds shards 1 to 15 of 17, so 411 base parts, including parts of layers 36 to 39 and the multi-token head, had no Riker counterpart. Bill and Bobert lack only the multi-token head (19 parts).
-- **Diff maps not re-run.** Bill and Riker's maps still come from the faulty fingerprint, with the bad pairs blanked. The maps are of the Qwen3.6 models; the Qwen 4 models have not been mapped.
+- **Diff maps partly re-run.** The fixed tool re-ran only layers 0 to 3 of Bill and Riker, where all the bad pairs were; later layers keep the first run's numbers. The maps are of the Qwen3.6 models; the Qwen 4 models have not been mapped.
 - **No scan proves a model safe.** The map shows where and how sharply weights moved. It cannot rule out an edit shaped differently from the ones we planted.
 
 ## 8. Related work
@@ -240,7 +240,7 @@ We went looking for an evil neuron twice, once in what the model does and once i
 3. Measure cruel-persona harshness before and after real cuts, with the sixteen kept and dropped.
 4. Retest the two leads: neuron 27.859 cancelling and the stacks that beat their sum.
 5. Replace self-rating with people's ratings of a sample.
-6. Re-run the Bill and Riker maps with the fixed fingerprint, and map the Qwen 4 models once healed.
+6. Map the Qwen 4 models once healed.
 
 ## Appendix A. Out of scope, in one sentence each
 
@@ -272,10 +272,11 @@ We went looking for an evil neuron twice, once in what the model does and once i
 | Diff map pod: RTX A6000, $0.69/h, about 9.9 h, about $6.81 | diffmap2 run.log (rental driver, rate times time) | yes; an estimate, not a bill |
 | 31 Bill / 41 Riker mispaired; Bill 7 = Qwen 16, 0.9998, 2% | Bob commit 37d38f3 (PR #440) | yes |
 | Riker public shards 1 to 15 of 17 | Hugging Face file list of MouseWurX/28Bob-Riker; diffmap2 summary (15/15 files) | yes |
+| Layers 0 to 3 re-run: weakest match 0.9991 / 0.9999, margin 0.896, no sharp flags | Laptop re-run, 6 Dec 2026 (diffmap.py at 1aca585, includes 37d38f3): summary.json and experts.json per model; shard sha256s matched Hugging Face | yes |
 | Lazarus: under 10 neurons, 7 of 12,000+, 23 trajectories, ≥ 98.8%, 91.4% at 9.7% | Zeng et al. (2026), arXiv:2611.15118, abstract | yes |
 | Every figure | Drawn by `app/docs/test-results/data/2026-11-15-riker-interp/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
-Still open: the bit-level JSON behind the run files stays on the owner's PC; the paper uses its transcription.
+The bit-level JSON behind the run files stays on the owner's PCs; the paper uses its transcription.
 
 ## References
 
