@@ -2960,7 +2960,6 @@ body.still .phone-menu { animation: none; }
   .net-log-box table.net-log td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; font-weight: bold; }
 }
 
-<<<<<<< HEAD
 /* Dec 6 2026 (the owner): the right pane is gone. Now running, its resize grip and its buttons never show. */
 #now, #grab, #foldRight, #hideRight { display: none !important; }
 .think-thought { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-style: italic; border-left: 2px solid var(--line); padding-left: 8px; max-height: 12em; overflow-y: auto; }
@@ -2980,7 +2979,7 @@ body.still .phone-menu { animation: none; }
 /* Dec 6 2026: the API key box in the dark theme */
 .cloud-key { gap: 6px; align-items: center; margin: 4px 0 8px; }
 .cloud-key input[type="password"] { font: inherit; padding: 5px 8px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); min-width: 18em; }
-=======
+
 /* Dec 6 the Lab's Workbench (public/lab-bench.js): tools left, the brain in the middle, settings right, a status bar below */
 .bench { display: grid; grid-template-columns: 200px minmax(220px, 1fr) minmax(260px, 1.3fr); grid-template-areas: "tools canvas opts" "bar bar bar"; gap: 12px; align-items: start; }
 .bench-tools { grid-area: tools; display: flex; flex-direction: column; gap: 4px; }
@@ -3005,4 +3004,3 @@ body.still .phone-menu { animation: none; }
 .bench-job { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bench-job progress { width: 140px; }
 @media (max-width: 820px) { .bench { grid-template-columns: 1fr; grid-template-areas: "canvas" "tools" "opts" "bar"; } .bench-tools { flex-direction: row; flex-wrap: wrap; } }
->>>>>>> pr/454
