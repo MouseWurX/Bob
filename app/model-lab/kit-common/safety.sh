@@ -14,7 +14,8 @@
 #      delta $OUT.live/NNNNNN.tgz; $OUT.live.sha changes with each delta. See kc_live_pack.
 #   4. Final pack on any exit (done, error, cap stop, stall, kill signal), then $OUT.done with the final checksum.
 #   5. The pod never deletes itself; only the laptop deletes, after its copy matches .live.sha.
-#   6. Stall watchdog (below).
+#   6. Stall watchdog (below): stops the run within minutes when nothing real moves.
+#   7. Download floor (Dec 6): every download goes through kc_download, which stops the run when it crawls.
 kc_safety_start() {
   [ -n "${CAP_USD:-}" ] || { echo "SAFETY REFUSED: CAP_USD not set (the dollar cap is the only limit)"; return 1; }
   for v in JOB_TIMEOUT JOB_TIMEOUT_S RUN_TIMEOUT MAX_HOURS MAX_MINUTES; do
@@ -24,10 +25,13 @@ kc_safety_start() {
   local d; KC_ROOTS=()
   for d in "$@"; do mkdir -p "$d"; KC_ROOTS+=("$(cd "$d" && pwd)"); done
   KC_OUT=${KC_ROOTS[0]}; : > "$KC_OUT/.kc-start"; printf '%s\n' "${KC_ROOTS[@]}" > "$KC_OUT/.kc-roots"
-  echo "$(date -u +%FT%TZ) safety start cap=\$${CAP_USD} live=${KC_LIVE_SECS:-90}s roots=${KC_ROOTS[*]}" >> "$KC_OUT/safety.log"
+  # Dec 6: a stage run as a child script (or kc_download in one) finds the run to stop through these
+  KC_MAIN_PID=$BASHPID; export KC_OUT KC_MAIN_PID; echo "$KC_MAIN_PID" > "$KC_OUT/.kc-main-pid"
+  echo "$(date -u +%FT%TZ) safety start cap=\$${CAP_USD} live=${KC_LIVE_SECS:-90}s quiet-stop=${KC_STALL_SECS:-900}s download-floor=${KC_DL_MIN_MBS:-20}MB/s roots=${KC_ROOTS[*]}" >> "$KC_OUT/safety.log"
   ( while sleep "${KC_LIVE_SECS:-90}"; do kc_live_pack; done ) & KC_LIVE_PID=$!
   kc_watchdog & KC_WATCH_PID=$!
-  trap 'kc_live_pack; kill $KC_LIVE_PID $KC_WATCH_PID 2>/dev/null; { cat "$KC_OUT.live.sha" 2>/dev/null || echo none; } > "$KC_OUT.done"' EXIT
+  # Dec 6: stop the loops' own sleeps too, so nothing is left running after the run
+  trap 'kc_live_pack; pkill -TERM -P "$KC_LIVE_PID,$KC_WATCH_PID" 2>/dev/null; kill $KC_LIVE_PID $KC_WATCH_PID 2>/dev/null; { cat "$KC_OUT.live.sha" 2>/dev/null || echo none; } > "$KC_OUT.done"' EXIT
   trap 'kc_live_pack; exit 143' TERM INT HUP
 }
 # kc_add_output DIR: a later stage that makes a new output folder registers it (the sweep would catch it anyway).
@@ -102,28 +106,113 @@ kc_live_pack() {
     mv -f "$L/.mark.new" "$L/.mark"; rm -rf "$st" "$KC_OUT/stray-files.txt.use"
   ) 9> "$KC_OUT.live.lock"
 }
-# Stall watchdog (Dec 3; GLM and subagents2 ran to their caps making nothing).
-#   Dead stall, ON: nothing in any output folder changed (no log line, no answer, no saved run) for KC_STALL_SECS
-#   (default 1800 = 30 min). A slow job that is still writing its log never trips it, so this is not a job time limit.
+# Stall watchdog (Dec 3; GLM and subagents2 ran to their caps making nothing. Reworked Dec 6: the Qwen 4 Bobs rerun
+# passed every check, then its download crawled for 3 hours, 21 of 55 files, until the cap ran out. Its 5-minute
+# "still running" beat lines kept the old 30-minute "nothing written" check happy the whole time.)
+#   Quiet stop, ON: no real progress for KC_STALL_SECS (default 900 = 15 min). Real progress is a new or changed file in
+#   an output folder that is not a heartbeat (KC_STALL_IGNORE, colon-separated names, default safety.log,
+#   stray-files.txt*, *beat*, *heartbeat*), or the work folders (KC_WORK_DIRS, colon-separated, default $W) growing on
+#   disk by at least KC_WORK_MIN_MB (default 1) since the last tick. A slow job that writes log lines or files never
+#   trips it, so this is not a job time limit.
+#   Download floor, ON: see kc_download.
 #   No-saved-run stall, OFF unless KC_NORUN_SECS is set: no kc_job_saved for that long. It CAN stop a slow but
 #   working job, which the "never time-limit jobs" rule forbids, so it stays off until Squeak says otherwise.
-# On a stall: log why, pack, stop the run's children and the run; the exit trap writes .done for the laptop's pull.
+# On a stall: kc_stop logs why, packs, stops the run's children and the run; the exit trap writes .done for the laptop.
+kc_quiet_newest() {
+  local r args=() pat
+  IFS=: read -ra pat <<< "${KC_STALL_IGNORE:-safety.log:stray-files.txt*:*beat*:*heartbeat*}"
+  for r in "${pat[@]}"; do [ -n "$r" ] && args+=(! -name "$r"); done
+  find "${KC_ROOTS[@]}" -type f "${args[@]}" -printf '%T@\n' 2>/dev/null | sort -n | tail -1 | cut -d. -f1
+}
+# bytes the work folders really take on disk (allocated blocks, so a pre-sized empty file is not progress)
+kc_work_bytes() {
+  local d dirs=() x
+  IFS=: read -ra x <<< "${KC_WORK_DIRS-${W:-}}"
+  for d in "${x[@]}"; do [ -n "$d" ] && [ -d "$d" ] && dirs+=("$d"); done
+  [ ${#dirs[@]} -gt 0 ] || { echo 0; return; }
+  du -s -B1 -c "${dirs[@]}" 2>/dev/null | tail -1 | cut -f1
+}
 kc_watchdog() {
-  local me=$BASHPID stall=${KC_STALL_SECS:-1800} norun=${KC_NORUN_SECS:-} why now newest saved
+  local stall=${KC_STALL_SECS:-900} norun=${KC_NORUN_SECS:-} why now newest saved last wb prev_wb
+  last=$(date +%s); prev_wb=$(kc_work_bytes)
   while sleep "${KC_WATCH_TICK:-60}"; do
     now=$(date +%s); why=; kc_load_roots
-    newest=$(find "${KC_ROOTS[@]}" -type f ! -name safety.log ! -name 'stray-files.txt*' -printf '%T@\n' 2>/dev/null | sort -n | tail -1); newest=${newest%.*}
-    [ -n "$newest" ] && [ $((now - newest)) -ge "$stall" ] && why="nothing written in the output folders for $((now - newest)) s"
+    newest=$(kc_quiet_newest); [ -n "$newest" ] && [ "$newest" -gt "$last" ] && last=$newest
+    wb=$(kc_work_bytes); [ $((wb - prev_wb)) -ge $(( ${KC_WORK_MIN_MB:-1} * 1048576 )) ] && last=$now; prev_wb=$wb
+    [ $((now - last)) -ge "$stall" ] && why="no real progress for $((now - last)) s (no new output or log line apart from heartbeats, and the work folders did not grow)"
     if [ -z "$why" ] && [ -n "$norun" ]; then
       saved=$(stat -c %Y "$KC_OUT/jobs-saved.txt" 2>/dev/null || stat -c %Y "$KC_OUT/safety.log")
       [ $((now - saved)) -ge "$norun" ] && why="no run saved for $((now - saved)) s"
     fi
-    [ -n "$why" ] || continue
-    echo "$(date -u +%FT%TZ) STALL: $why; packing and stopping (laptop pulls on .done)" | tee -a "$KC_OUT/safety.log"
-    kc_live_pack
-    for c in $(pgrep -P $$); do [ "$c" = "$me" ] || [ "$c" = "$KC_LIVE_PID" ] || pkill -TERM -P "$c" 2>/dev/null; [ "$c" = "$me" ] || kill -TERM "$c" 2>/dev/null; done
-    kill -TERM $$; exit 0
+    [ -n "$why" ] && kc_stop "STALL: $why"
   done
+}
+# kc_stop WHY (Dec 6): the one way a safety check ends a run, from the watchdog or from any stage, also a child script.
+# Writes STOPPED.txt, packs, stops every process of the run except the live packer, then the run itself; the run's exit
+# trap packs once more and writes .done, so the laptop pulls and only then deletes the pod.
+kc_descendants() { local c; for c in $(ps -o pid= --ppid "$1" 2>/dev/null); do echo "$c"; kc_descendants "$c"; done; }
+kc_stop() {
+  local out=${KC_OUT:-${OUT:-}} main=${KC_MAIN_PID:-} me=$BASHPID p
+  [ -n "$out" ] && [ -d "$out" ] || { echo "kc_stop: no output folder ($*)" >&2; exit 1; }
+  echo "$(date -u +%FT%TZ) $*; packing and stopping (laptop pulls on .done)" | tee -a "$out/safety.log" >&2
+  echo "$(date -u +%FT%TZ) $*" >> "$out/STOPPED.txt"
+  [ -n "$main" ] || main=$(cat "$out/.kc-main-pid" 2>/dev/null)
+  [ -f "$out/.kc-roots" ] && ( KC_OUT=$out; kc_load_roots; kc_live_pack )
+  { [ -n "$main" ] && kill -0 "$main" 2>/dev/null; } || exit 1
+  # every process of the run, deepest first, but not this shell or the live packer (the exit trap stops that one)
+  for p in $(kc_descendants "$main" | tac); do
+    [ "$p" = "$me" ] || [ "$p" = "${KC_LIVE_PID:-}" ] || kill -TERM "$p" 2>/dev/null
+  done
+  [ "$main" = "$me" ] && exit 1
+  kill -TERM "$main" 2>/dev/null; exit 1
+}
+# kc_download DEST CMD [ARGS...] (Dec 6): runs a download and stops the whole run if it crawls. Every download in a kit
+# goes through it: safety_check.py refuses a raw hf download, huggingface-cli download, snapshot_download,
+# hf_hub_download, wget, aria2c or curl -o (a tiny one may carry the comment  # kc-small-download  on its line instead).
+# Every KC_DL_TICK s (15) it reads how many bytes DEST really takes on disk and how many the pod has received
+# (KC_NET_DEV, default /proc/net/dev; KC_DL_NET=0 skips it) and keeps the faster of the two. From KC_DL_GRACE_SECS (180)
+# after the start, if the rate over the last KC_DL_WINDOW_SECS (300, or since the start if shorter) is under
+# KC_DL_MIN_MBS (default 20 MB/s), it stops the download and calls kc_stop. A crawl like Dec 4's (about 2.5 MB/s) is
+# stopped about 3 minutes in. Rates go to $OUT/download-rate.log once a minute. Returns the download's exit code when
+# it ends by itself.
+kc_net_rx() {
+  [ "${KC_DL_NET:-1}" = 0 ] && { echo 0; return; }
+  awk 'NR > 2 { sub(/^ +/, ""); split($0, a, /[: ]+/); if (a[1] != "lo") s += a[2] } END { printf "%.0f\n", s }' \
+    "${KC_NET_DEV:-/proc/net/dev}" 2>/dev/null || echo 0
+}
+kc_dl_bytes() { du -s -B1 "$1" 2>/dev/null | cut -f1; }
+kc_download() {
+  [ $# -ge 2 ] || { echo "kc_download DEST CMD [ARGS...]" >&2; return 2; }
+  local dest=$1; shift
+  local out=${KC_OUT:-${OUT:?kc_download needs KC_OUT or OUT}} floor=${KC_DL_MIN_MBS:-20} win=${KC_DL_WINDOW_SECS:-300}
+  local grace=${KC_DL_GRACE_SECS:-180} tick=${KC_DL_TICK:-15} t0 now p i k rate drate nrate span lastlog=0 rc
+  local -a T D N
+  mkdir -p "$dest"
+  t0=$(date +%s); T=("$t0"); D=("$(kc_dl_bytes "$dest")"); N=("$(kc_net_rx)")
+  echo "$(date -u +%FT%TZ) download start into $dest (floor $floor MB/s): $*" >> "$out/download-rate.log"
+  "$@" & p=$!
+  while kill -0 "$p" 2>/dev/null; do
+    sleep "$tick"; kill -0 "$p" 2>/dev/null || break
+    now=$(date +%s); T+=("$now"); D+=("$(kc_dl_bytes "$dest")"); N+=("$(kc_net_rx)")
+    i=0; while [ $((now - T[i])) -gt "$win" ]; do i=$((i + 1)); done   # oldest sample inside the window
+    span=$((now - T[i])); [ "$span" -gt 0 ] || continue
+    drate=$(( (D[-1] - D[i]) / span )); nrate=$(( (N[-1] - N[i]) / span ))
+    rate=$(( drate > nrate ? drate : nrate ))
+    if [ $((now - lastlog)) -ge 60 ]; then
+      lastlog=$now
+      echo "$(date -u +%FT%TZ) $((rate / 1048576)) MB/s over $span s (disk $((drate / 1048576)), network $((nrate / 1048576))), $((D[-1] / 1048576)) MB in $dest" >> "$out/download-rate.log"
+    fi
+    if [ $((now - t0)) -ge "$grace" ] && [ "$rate" -lt $((floor * 1048576)) ]; then
+      # freeze the download first so it can't start a new process between the listing and the kill
+      kill -STOP "$p" 2>/dev/null; for k in $(kc_descendants "$p" | tac); do kill -TERM "$k" 2>/dev/null; done
+      kill -TERM "$p" 2>/dev/null; kill -CONT "$p" 2>/dev/null
+      echo "$(date -u +%FT%TZ) $((rate / 1048576)) MB/s over $span s, under the floor of $floor MB/s: $*" > "$out/DOWNLOAD-SLOW.txt"
+      kc_stop "DOWNLOAD TOO SLOW: $((rate / 1048576)) MB/s over the last $span s into $dest (floor $floor MB/s, KC_DL_MIN_MBS)"
+    fi
+  done
+  wait "$p"; rc=$?
+  echo "$(date -u +%FT%TZ) download ended (exit $rc), $(( $(kc_dl_bytes "$dest") / 1048576 )) MB in $dest after $(( $(date +%s) - t0 )) s" >> "$out/download-rate.log"
+  return $rc
 }
 kc_job_saved() {
   local out=$1 id=$2

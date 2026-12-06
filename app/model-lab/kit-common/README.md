@@ -52,3 +52,19 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   is never dropped. LAPTOP: pull new files from $OUT.live/ (plus $OUT.live.sha, $OUT.done), run
   python kc_unpack.py <pulled .live dir> <mirror dir>; delete the pod only when its printed manifest sha equals $OUT.done.
   Output under $W must be passed to kc_safety_start/kc_add_output (safety_check refuses otherwise).
+- Progress watchdog (Dec 6; the Qwen 4 Bobs rerun passed every check, then its download crawled for 3 hours, 21 of 55
+  files, until the cap ran out; its 5-minute "still running" beat lines kept the 30-minute check quiet). Squeak: every
+  rental must stop itself within minutes when any step stalls.
+  * kc_download DEST CMD...: every download goes through it. It reads DEST's real bytes on disk and the pod's received
+    bytes (/proc/net/dev), keeps the faster, and from 3 minutes in stops the run if the last 5 minutes ran under
+    KC_DL_MIN_MBS (default 20 MB/s). A Dec 4 style crawl (~2.5 MB/s) stops about 3 minutes in. Rates in
+    $OUT/download-rate.log; the stop writes DOWNLOAD-SLOW.txt and STOPPED.txt.
+  * Quiet stop: KC_STALL_SECS now 900 (15 min). Beat/heartbeat files and safety.log no longer count (KC_STALL_IGNORE);
+    a step that grows the work folder ($W, or KC_WORK_DIRS) on disk does, so a silent merge or convert is not stopped.
+  * kc_stop WHY: the one stop path (watchdog or any stage, also a child script): log, STOPPED.txt, pack, stop every
+    process of the run, exit trap writes .done. The loops' own sleeps are stopped too, so nothing is left running.
+  * safety_check.py now scans every .sh of the kit (not only the pod script) and refuses a raw hf download,
+    huggingface-cli download, snapshot_download, hf_hub_download, wget, aria2c or curl -o without kc_download (a tiny
+    fetch may carry "# kc-small-download"), KC_DL_MIN_MBS=0, and KC_STALL_SECS over 1800.
+  * Proof: bash kit-common/test-watchdog.sh (Linux, about 75 s, no GPU, no network): a crawl, a beat-only stuck step,
+    a fast download, a network-fast download, a slow logging job, a silent work-folder step, and the kit check.

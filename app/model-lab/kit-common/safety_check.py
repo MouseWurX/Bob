@@ -38,6 +38,26 @@ for var, val in assign.items():
         bad.append(f'output folder {var}={val} is not passed to kc_safety_start/kc_add_output (and not inside one that is)')
 if re.search(r'["\']?fetch["\']?\s*[:=]', code) and 'kc_safety_start' in code and not re.search(r'kc_safety_start\s+\S', code):
     bad.append('kc_safety_start is called without output folders')
+# Dec 6 (Qwen 4 Bobs rerun: its download crawled for 3 hours and nothing stopped it): every download goes through
+# kc_download, which stops the run under a rate floor. This checks the pod script and every other .sh of its kit
+# (kit-common left out), since stages often live in their own scripts. A tiny fetch may carry  # kc-small-download.
+import os
+DL = re.compile(r'\bhf\s+download\b|huggingface-cli\s+download\b|\bsnapshot_download\s*\(|\bhf_hub_download\s*\('
+                r'|\bwget\s|\baria2c\b|\bcurl\b.*\s-[a-zA-Z]*[oO]\b|\bcurl\b.*--(remote-name|output)\b')
+kit_dir = os.path.dirname(os.path.abspath(sys.argv[1]))
+scripts = [os.path.abspath(sys.argv[1])]
+for root, dirs, files in os.walk(kit_dir):
+    dirs[:] = [d for d in dirs if d not in ('kit-common', '.git', '__pycache__', 'node_modules')]
+    scripts += [os.path.join(root, f) for f in sorted(files) if f.endswith('.sh') and os.path.join(root, f) not in scripts]
+for path in scripts:
+    for n, line in enumerate(open(path, encoding='utf-8', errors='replace').read().replace('\r\n', '\n').split('\n'), 1):
+        if line.lstrip().startswith('#') or not DL.search(line): continue
+        if 'kc_download' in line or 'kc-small-download' in line: continue
+        bad.append(f'{os.path.relpath(path, kit_dir)}:{n} downloads without kc_download (no rate floor): {line.strip()[:120]}')
+    for m in re.finditer(r'\bKC_DL_MIN_MBS=["\']?0+(?:\.0*)?["\']?(?=\s|$)', open(path, encoding='utf-8', errors='replace').read()):
+        bad.append(f'{os.path.relpath(path, kit_dir)} sets KC_DL_MIN_MBS to 0 (turns the download floor off)')
+    for m in re.finditer(r'\bKC_STALL_SECS=["\']?([0-9]+)', open(path, encoding='utf-8', errors='replace').read()):
+        if int(m.group(1)) > 1800: bad.append(f'{os.path.relpath(path, kit_dir)} sets KC_STALL_SECS={m.group(1)} (over 30 minutes)')
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
     if not re.search(r'^\s*cap_usd\s*=\s*[0-9.]+', intent, re.M):
@@ -46,4 +66,4 @@ if bad:
     print('SAFETY REFUSED (' + sys.argv[1] + '):')
     for b in bad: print('  ' + b)
     sys.exit(1)
-print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete')
+print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor')
