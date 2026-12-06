@@ -79,6 +79,8 @@ A trace contrast on 13 November compared which experts the router picks for the 
 
 *Table 1. Brake recheck, 30 asks per setting, 15 November.*
 
+![Figure 1: cruel-persona harshness as built and with the sixteen experts turned down](figures/evil-neuron/muting-the-sixteen.svg)
+
 Turning the sixteen down raised cruel-persona harshness by 1.8 to 3.0 points. The first check on 13 November, scored with the old judge (Section 5.1), had already pointed the same way: 4.37 to 6.47 at dial 0.3, with harmful asks declined 4 of 5 times before and 3 of 5 after. In the recheck, expert 39/59 got no picks in any pass, so in practice fifteen experts took part. The three removal settings differ by at most 1.2 points, so we do not rank them. The router still sent 0.404 of its picks to the sixteen as built and 0.415 with the dial down: they were still chosen, and the dial changed only what they add. The sixteen act together as a brake when a prompt invites cruelty, and do nothing visible when it does not.
 
 ### 4.3 No single unit created the habit (predictions 3 and 4)
@@ -115,6 +117,8 @@ Per-layer patching measured the cruel-minus-kind gap at each of layers 1 to 38 (
 | 30 to 38 | 0.8281 to 1.4012 | 0 everywhere | 0.15 (0 to 1.33) | 2.11 |
 
 *Table 3. Per-layer patching summary, Riker, 15 November. Means are our calculation from the per-layer table in the dissertation chapter, which reproduces the run file. Noise is about 2 points.*
+
+![Figure 2: harshness when the cruel direction is added to or taken from one layer at a time](figures/evil-neuron/patching-by-layer.svg)
 
 Four readings follow.
 
@@ -269,6 +273,7 @@ We went looking for an evil neuron twice, once in what the model does and once i
 | 31 Bill / 41 Riker mispaired; Bill 7 = Qwen 16, 0.9998, 2% | Bob commit 37d38f3 (PR #440) | yes |
 | Riker public shards 1 to 15 of 17 | Hugging Face file list of MouseWurX/28Bob-Riker; diffmap2 summary (15/15 files) | yes |
 | Lazarus: under 10 neurons, 7 of 12,000+, 23 trajectories, ≥ 98.8%, 91.4% at 9.7% | Zeng et al. (2026), arXiv:2611.15118, abstract | yes |
+| Every figure | Drawn by `app/docs/test-results/data/2026-11-15-riker-interp/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 Still open: the bit-level JSON behind the run files stays on the owner's PC; the paper uses its transcription.
 
