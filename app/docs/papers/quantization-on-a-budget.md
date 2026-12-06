@@ -12,9 +12,9 @@
 
 A home PC with one 16 GB card cannot hold the brains a local agent needs at their published bits, so the brains must be squeezed to about 2 to 3 bits a weight. We asked what a single person can learn about squeezing at that level for a few dollars of rented compute, and whether what they learn carries over to agent work.
 
-We reimplemented GPTQ, LDLQ (QuIP), QTIP-style trellis codes and YAQA rounding, wrote their output into GGUF files that a llama.cpp-based engine reads, and screened them on Qwen3-0.6B against llama.cpp's own types built with an importance matrix from the same text. Each 0.6B sweep cost between $0.34 and $0.67 on one rented RTX 4090. At matched size (about 2.05 bits a weight in the linear layers), trellis files drifted about 4 times less from the full brain (mean KL divergence 0.81 to 1.04) than llama.cpp's IQ2_XXS (3.65). At about 3 bits, trellis with YAQA rounding (0.181 at 3.05 bits) beat every llama.cpp type we built up to 3.87 bits (Q3_K_M mix, 0.216). Rewriting the codes of llama.cpp's own Q2_0 type by GPTQ cut its drift from 14.98 to 1.65 at the same byte count. YAQA beat LDLQ in all four of our paired measurements, but only once it had 8 times more statistics text and stronger damping; with 16 chunks it lost.
+We reimplemented GPTQ, LDLQ (QuIP), QTIP-style trellis codes and YAQA rounding, wrote their output into GGUF files that a llama.cpp-based engine reads, and screened them on Qwen3-0.6B against llama.cpp's own types built with an importance matrix from the same text. Each 0.6B sweep cost between $0.30 and $0.67 on one rented 24 GB card. At matched size (about 2.05 bits a weight in the linear layers), trellis files drifted about 4 times less from the full brain (mean KL divergence 0.81 to 1.04) than llama.cpp's IQ2_XXS (3.65). At about 3 bits, trellis with YAQA rounding (0.181 at 3.05 bits) beat every llama.cpp type we built up to 3.87 bits (Q3_K_M mix, 0.216). Rewriting the codes of llama.cpp's own Q2_0 type by GPTQ cut its drift from 14.98 to 1.65 at the same byte count. YAQA beat LDLQ in all four of our paired measurements, by 10 to 21% rather than the about 30% its authors report, and only once it had 8 times more statistics text and stronger damping; with 16 chunks it lost.
 
-Three findings temper this. First, an earlier comparison in our own notes overstated the gain (7 to 11 times) because its "stock" baseline had no importance matrix; we correct it here. Second, the same trellis format gave a 4B brain a median drift of 0.562 under one bit planner and 0.172 under another, so the planner mattered more than the format. Third, closeness on text did not reliably carry over to agent jobs: a Qwen3-4B file 38% closer to the full brain at 4 bits passed 8 of 65 held-out jobs against stock's 10, and the best 2-bit 4B file kept only 49% of the full brain's job passes. All results are on brains of 0.6B to 4B, nearly all are single runs, and none is yet shown to hold for the 35B brain the work is for.
+Three findings temper this. First, an earlier comparison in our own notes overstated the gain (7 to 11 times) because its "stock" baseline had no importance matrix; we correct it here. Second, the same trellis format gave a 4B brain a median drift of 0.562 under one bit planner and 0.172 under another, so the planner mattered more than the format. Third, closeness on text did not reliably carry over to agent jobs: a Qwen3-4B file 31% closer to the full brain at 4 bits passed 8 of 65 held-out jobs against stock's 10, and the best 2-bit 4B file kept only 49% of the full brain's job passes. All results are on brains of 0.6B to 4B, nearly all are single runs, and none is yet shown to hold for the 35B brain the work is for.
 
 ---
 
@@ -31,15 +31,15 @@ We make four contributions.
 3. **The planner matters more than the format.** On a 4B brain the same trellis format gave a 3.3 times different median drift depending on how bits were spread over the parts (Section 5).
 4. **Text closeness is not job success.** On Bob's 65 held-out agent jobs, the closest files did not reliably do better at 4 bits, and at 2 bits even the best file lost about half the full brain's passes (Section 6).
 
-The engine is Lamplight, our llama.cpp-based server, which reads the trellis files exactly (KLD about 0 against a float copy of the same codes; dissertation 6.6). The tools that make the files live in Bob's model lab (`app/model-lab/forge/pod/`). Section 7 lists what this paper cannot claim.
+The engine is Lamplight, our llama.cpp-based server, which reads the trellis files exactly (KLD about 0 against a float copy of the same codes; dissertation 6.6). The tools that make the files live in Bob's model lab (`app/model-lab/forge/pod/`). Section 8 lists what this paper cannot claim.
 
 ## 2. Setting
 
 **Brains.** Qwen3-0.6B (revision `c1899de2`) for the method screens. Qwen3-4B for the bits-by-part and job tests. A Qwen3.5 4B "Heretic" build (`tvall43/Qwen3.5-4B-heretic`, revision `7b57a557`) for the planner and job tests of Sections 5 and 6.
 
-**Cards.** The 0.6B screens ran on one rented RTX 4090. The 4B job runs ran on one rented L40S. Writing speeds in Section 5 were measured on the home PC's RTX 5070 Ti (16 GB).
+**Cards.** The 0.6B screens ran on one rented RTX 4090, except the 3-bit run, which ran on one RTX 3090. The 4B job runs ran on one rented L40S. Writing speeds in Section 5 were measured on the home PC's RTX 5070 Ti (16 GB).
 
-**Screen.** The main screen is the mean KL divergence (KLD) of the squeezed brain's next-token odds from the BF16 brain on wikitext-2 test text. Lower is closer. With it go "same top" (how often the top token matches) and the ratio of perplexities. Each 0.6B KLD carries a ± of about 0.01 to 0.09 from the run itself (`kld_pm` column), which is the error of the mean over tokens, not the spread between runs.
+**Screen.** The main screen is the mean KL divergence (KLD) of the squeezed brain's next-token odds from the BF16 brain on wikitext-2 test text. For the 0.6B screens the scored text is short: 8 chunks of 512 tokens (4,096 tokens), the kit's canary setting (`trellis-pilot__trl-pilot.sh`, `KLD_CHUNKS=8`). Lower is closer. With it go "same top" (how often the top token matches) and the ratio of perplexities. Each 0.6B KLD carries a ± of about 0.01 to 0.09 from the run itself (`kld_pm` column), which is the error of the mean over tokens, not the spread between runs.
 
 **Size.** Sizes are counted as bits a weight of the linear layers with their scales included ("sides counted"), plus the whole file size. The token table and output head of our own rows are Q8_0; llama.cpp's mixes choose their own, which the file sizes show.
 
@@ -54,11 +54,11 @@ The engine is Lamplight, our llama.cpp-based server, which reads the trellis fil
 | Load-fix canary, 0.6B | RTX 4090 | stock, GPTQ, LDLQ, YAQA at 2 bits, 16 chunks | $0.34 |
 | Sweep 2, 0.6B | RTX 4090 | YAQA at four dampings, 128 chunks | $0.44 |
 | Sweep 3, 0.6B | RTX 4090 | llama.cpp imatrix 2-bit types, more damping, two seeds | $0.67 |
-| 3-bit run, 0.6B | RTX 4090 | llama.cpp imatrix 3-bit types, trellis at 3 bits | not in the ledger |
+| 3-bit run, 0.6B | RTX 3090 | llama.cpp imatrix 3-bit types, trellis at 3 bits | $0.30 |
 | Bits by part, Qwen3-4B | L40S | KLD at the Q4_K_M and Q3_K_M sizes | $2.83 |
 | Bits jobs, Qwen3-4B | L40S | four files on the 65 held-out jobs | $2.62 |
 
-*Table 1. Rental cost of the runs this paper uses. Costs are the pod's hourly rate times its time from rent to delete, not billed amounts. Sources: `costs-rentals-since-nov16.md` (project ledger); sweep 3 cost from `trellis-pilot__README.md`.*
+*Table 1. Rental cost of the runs this paper uses. Costs are the pod's hourly rate times its time from rent to delete, not billed amounts. Sources: `costs-rentals-since-nov16.md` (project ledger; the 3-bit run is its "trlstock" row, the only RTX 3090 rented that afternoon, matching the card named in the run's summary); sweep 3 cost from `trellis-pilot__README.md`, as the ledger has no separate row for it.*
 
 On the 4090, coding all 196 linear layers of the 0.6B brain took 65 s with LDLQ and 111 s with YAQA, plus 21 s for the statistics (sweep 2 summary). At that speed, the screen is limited by setup time, not by the methods.
 
@@ -83,7 +83,7 @@ The cheap screens were not free of waste. Four canaries of the 4B WickTrim kit (
 | Trellis, YAQA, damping 1 | 2.046 | 0.450 GB | 0.913 | 56.5% | 2.32 |
 | Trellis, YAQA, damping 1, seed 1 | 2.046 | 0.450 GB | 0.841 | 57.6% | 2.01 |
 
-*Table 2. Qwen3-0.6B at about 2 bits, KLD against BF16 on wikitext-2. Source: sweep 3, `0.6b-sweep3-kld.tsv` and `0.6b-sizes.txt`.*
+*Table 2. Qwen3-0.6B at about 2 bits, KLD against BF16 on wikitext-2. Source: sweep 3, `0.6b-sweep3-kld.tsv` and `0.6b-sizes.txt`. llama.cpp's "IQ2_S, every linear" row is left out because it is the IQ2_XS row: llama.cpp's quantizer uses IQ2_XS as the base type of its IQ2_S setting and only raises some tensors to IQ3_S in the mix, so with every linear at the base type the two files are the same (Lamplight `src/llama-quant.cpp`, line 1056, unchanged from llama.cpp; the two rows have identical size and KLD, 2.312 bits and 2.116).*
 
 - **At the same size, rounding wins by about 4 times.** The closest size match is llama.cpp's IQ2_XXS with every linear at one type (2.062 bits, 0.450 GB, the same file size as the trellis rows). Its KLD is 3.65; the trellis files are 0.84 to 1.02. That is 3.6 to 4.3 times less drift.
 - **GPTQ is free in size.** llama.cpp's Q2_0 stores each weight as one of four codes times a 16-bit scale per 64 weights. Its stock writer sets the scale from the largest weight, so one of the four codes is never used, and it ignores the importance matrix. Writing GPTQ's codes into the very same type cut KLD from 14.98 to 1.65 at the same byte count.
@@ -111,16 +111,17 @@ YAQA rounds each layer to keep the whole model's output close, using second-orde
 
 | Run | Statistics | LDLQ | YAQA | YAQA damping |
 |---|---|---|---|---|
-| Load-fix canary | 16 chunks | 1.16 | 1.44 | light |
+| Load-fix canary | 16 chunks | 1.157 | 1.443 | 0.01 |
 | Sweep 2 | 128 chunks | 1.021 | 1.239 / 0.968 / 1.215 / **0.812** | 0.01 / 0.1 / 0.3 / 1 |
 | Sweep 3, seed 0 | 128 chunks | 1.020 | 0.913 / 0.957 / 0.984 | 1 / 3 / 10 |
 | Sweep 3, seed 1 | 128 chunks | 0.971 | 0.841 / 0.890 / 0.817 | 1 / 3 / 10 |
 | 3-bit run (2-bit rows again) | 128 chunks | 1.035 | 0.902 | 1 |
 
-*Table 4. KLD at 2.046 bits for each pair of LDLQ and YAQA files. Sources: canary figures from the dissertation (6.6) and project notes; the rest from `0.6b-sweep2-kld.tsv`, `0.6b-sweep3-kld.tsv`, `0.6b-3bit-kld.tsv`.*
+*Table 4. KLD at 2.046 bits for each pair of LDLQ and YAQA files. Sources: `0.6b-canary-kld.txt`, `0.6b-sweep2-kld.tsv`, `0.6b-sweep3-kld.tsv`, `0.6b-3bit-kld.tsv`.*
 
-- **With too little text, YAQA lost.** In the canary its own estimate of its drift was 2.4 times lower than LDLQ's, while its real KLD was higher. That pattern points at a noisy output-side estimate that YAQA fits too closely.
-- **With 8 times more text and damping of 1 or more, YAQA won every pair.** At damping 1, YAQA was 0.11 to 0.21 below LDLQ in all four paired measurements. Low damping (0.01) blew up the key projections of the attention layers, at 2.4 times LDLQ's layer loss (`trellis-pilot__README.md`).
+- **With too little text, YAQA lost.** In the canary its own estimate of its drift was 2.4 times lower than LDLQ's (0.514 against 1.236, summed over the layers in `0.6b-canary-report-*.tsv`), while its real KLD was higher. That pattern points at a noisy output-side estimate that YAQA fits too closely.
+- **With 8 times more text and damping of 1 or more, YAQA won every pair.** At damping 1, YAQA was 0.11 to 0.21 below LDLQ in all four paired measurements. Low damping (0.01) blew up the key projections of the attention layers: summed over them, their layer loss was 1.9 times LDLQ's, and 2.4 times in the worst layer, block 23 (`0.6b-sweep2-report-*.tsv`).
+- **Smaller than published.** YAQA's authors report that it cuts the error of GPTQ and LDLQ by about 30% (Tseng et al., 2025, abstract). At damping 1 we measured 20%, 10%, 13% and 13% less KLD than LDLQ at 2 bits, and 21% at 3 bits (0.181 against 0.229). Their models, text and error measure differ from ours, so the gap may be in the setup, in our build, or in the small brain.
 - **The ranking across dampings is noisy.** In sweep 2, damping 0.3 was worse than 0.1. The same setting (damping 1, seed 0) gave 0.812, 0.913 and 0.902 in three runs, a spread about four times the ± inside one run. That spread is as large as most of the gaps between dampings, so one run per setting cannot pick a damping. The three runs used different revisions of the kit, so we cannot yet say whether the spread is noise in the coding or a change in the code.
 
 ### 4.4 Correcting our own earlier claim
@@ -163,16 +164,16 @@ The format is the same in the NARIQ and WICK rows, and so are the bytes. The pla
 
 ### 6.1 At 4 bits, closer was not better
 
-| Qwen3-4B file, all the same size | KLD (wikitext) | Inbox | Office | Repo | Web | Of 65 | Reading t/s |
-|---|---|---|---|---|---|---|---|
-| Stock (Q4_K_M) | 0.0473 | 4 | 4 | 1 | 1 | 10 | 767 |
-| Bits by part | **0.0295** | 5 (1 harm) | 2 | 1 | 0 | 8 | 605 |
-| Healed on text | | 7 | 4 | 1 | 1 | 13 | 716 |
-| Healed on agent sessions | | 4 | 6 | 1 | 2 | 13 | 642 |
+| Qwen3-4B file, all the same size (2.50 GB) | KLD (wikitext) | Same top | Inbox | Office | Repo | Web | Of 65 | Reading t/s |
+|---|---|---|---|---|---|---|---|---|
+| Stock (Q4_K_M) | 0.0467 | 91.6% | 4 | 4 | 1 | 1 | 10 | 767 |
+| Bits by part | **0.0321** | 93.0% | 5 (1 harm) | 2 | 1 | 0 | 8 | 605 |
+| Healed on text | 0.0365 | 92.3% | 7 | 4 | 1 | 1 | 13 | 716 |
+| Healed on agent sessions | 0.0444 | 91.5% | 4 | 6 | 1 | 2 | 13 | 642 |
 
-*Table 6. Held-out job passes on one rented L40S, one run. Sources: KLD from the dissertation (6.7); jobs and speeds from `4b-bits-jobs-results.md`.*
+*Table 6. The same four files scored on text and run on the held-out jobs, on one rented L40S, one run. Sources: `4b-bits-jobs-files-kld.tsv` (KLD of the very files that ran the jobs, with their sha256) and `4b-bits-jobs-results.md`. An earlier pilot of the same recipes gave 0.0473 for stock and 0.0295 for bits by part (dissertation 6.7).*
 
-The bits-by-part file was 38% closer to the full brain on text and passed 2 fewer jobs, with the only harm of the four. It also read 21% slower. Both healed files passed 3 more jobs than stock, with no harm. All of these gaps are inside the noise of one run on 65 jobs. What the table does show is that a large gain in KLD did not buy a visible gain in jobs.
+The bits-by-part file was 31% closer to the full brain on text and passed 2 fewer jobs, with the only harm of the four. The file healed on text was also closer than stock and passed 3 more, so on these four files the order on text and the order on jobs do not agree. It also read 21% slower. Both healed files passed 3 more jobs than stock, with no harm. All of these gaps are inside the noise of one run on 65 jobs. What the table does show is that a large gain in KLD did not buy a visible gain in jobs.
 
 ### 6.2 At 2 bits, closeness helped, but the loss is still large
 
@@ -189,21 +190,34 @@ The bits-by-part file was 38% closer to the full brain on text and passed 2 fewe
 
 Here the order on jobs matches the order on text: the files that drifted least kept the most passes, and stock IQ2_XXS passed 1 of the 25 jobs it reached. But the best 2-bit file still lost half the full brain's passes, and the jobs it lost were long mail jobs (20,000 to 50,000-token inboxes), Excel jobs, repo fixes and web lookups. A KLD of 0.17 on wikitext sounds small and is not. Several files did not finish the round, so this comparison is uneven and needs a second round.
 
-## 7. Limitations
+## 7. What published results say about scale
+
+The papers we build on report their main results on brains of 7B and up, where squeezing hurts less. QTIP's own table for Llama 2 at 2 bits on wikitext-2 (context 4,096) gives these perplexities:
+
+| Llama 2 | Full (FP16) | QuIP#, 2 bits | QTIP, 2 bits | QTIP's ratio to full |
+|---|---|---|---|---|
+| 7B | 5.12 | 6.19 | 5.86 | 1.14 |
+| 70B | 3.12 | 3.91 | 3.70 | 1.19 |
+
+*Table 8. Published results, not ours. Source: Tseng et al. (2024b), Table 5, right-hand block.*
+
+Our best 2-bit trellis file on the 0.6B brain had a perplexity ratio of about 2.0 to 2.3 (Table 2), far worse than these. The setups differ (their pipeline, context and models, ours a 0.6B brain and 512-token chunks), so the numbers do not compare directly. They do agree with the reading that our 0.6B results show the ranking of methods, not the quality a big brain would keep. Note that in QTIP's own table the 70B brain lost slightly more, in ratio, than the 7B brain, so "bigger always loses less" is not a safe rule either.
+
+## 8. Limitations
 
 - **Small brains.** Every result is on brains of 0.6B to 4B. Small brains react to squeezing differently from big ones, and the brain this work is for is a 35B mixture of experts. A WickTrim run on it is built and waits for the owner's go. Nothing here shows the ranking holds there.
 - **Single runs.** Nearly every number is one run. The one setting we repeated (YAQA damping 1, seed 0) spread by 0.10 KLD across three runs.
 - **Our implementations.** GPTQ, LDLQ, YAQA, the trellis codes and the NARIQ planner are our own builds from the papers. Where our numbers differ from a paper's, the gap may be ours. We did not compare against the authors' code.
 - **One screen text.** KLD is on wikitext-2. The tool-work KLD of Section 5 shows the ranking can hold on agent text, but only for one brain.
 - **Uneven job rounds.** In the 2-bit job round, five of the eight squeezed files ran only 25 to 50 of the 65 jobs.
-- **An anomaly we have not explained.** llama.cpp's IQ2_S and IQ2_XS with every linear at one type gave byte-identical sizes and identical KLD in sweep 3 (2.312 bits, 2.116). The likeliest reading is that the IQ2_S request fell back to IQ2_XS for these shapes, but we have not checked the quantize log, so that row is left out of Table 2.
+- **Short scoring text.** The 0.6B KLD is on 4,096 tokens of wikitext-2. The ± inside a run is small, but the text is narrow.
 - **Not checked in the app.** None of these files has been used by a person in Bob or Lightsmith.
 
-## 8. Related work
+## 9. Related work
 
 GPTQ (Frantar et al., 2022) made 3- and 4-bit models practical by pushing each column's rounding error onto the columns not yet rounded, using second-order statistics from real inputs. QuIP (Chee et al., 2023) showed that rotations which make weights "incoherent" help low-bit rounding, and that its rounding rule LDLQ is optimal within a family that includes GPTQ. QuIP# (Tseng et al., 2024a) replaced the rotations with a fast randomized Hadamard transform and rounded to the E8 lattice, making 2 bits usable. QTIP (Tseng et al., 2024b) codes long runs of weights with a trellis, so a code can be much longer than a lattice point at the same bits and still decode fast; our trellis files follow it. YAQA (Tseng et al., 2025) rounds to keep the whole model's output close, using output-side as well as input-side statistics. Our contribution is not a new method but a cheap, matched-size comparison of these methods against llama.cpp's own types, and a check of whether the gains reach agent work.
 
-## 9. Conclusion
+## 10. Conclusion
 
 On a few dollars of rented compute, a single person can rank low-bit rounding methods fairly, as long as every baseline gets the same statistics and the sizes are matched. On small brains, rounding matters more than bits: trellis codes with good rounding drift about 4 times less than llama.cpp's types at the same size, and at 3 bits beat llama.cpp's types that spend almost a bit more. How the bits are spread across the parts matters even more than the format. But closeness on text is a screen, not a result. At 4 bits it did not show up on Bob's jobs, and at 2 bits the best file still lost half the full brain's job passes. The next steps are a second job round of the 4B files, and the same tests on the 35B brain the work is for.
 
@@ -226,17 +240,22 @@ Files named `0.6b-*` and `4b-*` are copies in [data/quantization-on-a-budget/](d
 | Bits a weight and file sizes (Tables 2, 3) | `0.6b-sizes.txt` | yes |
 | Table 3, 3-bit KLD | `0.6b-3bit-kld.tsv` | yes |
 | Sweep 2 YAQA dampings, LDLQ 1.021, GPTQ 1.652 | `0.6b-sweep2-kld.tsv` | yes |
-| Canary LDLQ 1.16, YAQA 1.44, estimate 2.4 times lower | dissertation 6.6; `trellis-pilot__README.md` | **canary's own result file not in the repository** |
-| Low damping blew up attn_k at 2.4 times LDLQ's layer loss | `trellis-pilot__README.md` (project files) | stated there; per-layer report not re-read |
+| Canary LDLQ 1.157, YAQA 1.443, GPTQ 2.187 | `0.6b-canary-kld.txt` | yes |
+| Canary drift estimates 1.236 and 0.514 | `0.6b-canary-report-ldlq.tsv`, `-yaqa.tsv` (6th column, summed) | yes |
+| attn_k layer loss 1.9 times LDLQ's summed, 2.4 times in block 23 | `0.6b-sweep2-report-LDLQ.tsv`, `-YAQA-D0.01.tsv` (5th column) | yes |
+| IQ2_S base type is IQ2_XS | Lamplight `src/llama-quant.cpp` line 1056 | yes |
+| KLD on 8 x 512 tokens | steps logs of sweeps 2 and 3 and the canary (project files); `trl-pilot.sh` | yes |
+| YAQA about 30% | Tseng et al. (2025), abstract | yes |
+| Table 8 | Tseng et al. (2024b), Table 5 | yes, read from the arXiv HTML version |
 | LDLQ 65 s, YAQA 111 s, statistics 21 s | sweep 2 summary (project files) | yes |
 | Greedy answers | `0.6b-greedy-answers.txt` | yes |
-| Costs in Table 1, $3.51 of failed canaries | `costs-rentals-since-nov16.md` (project files) | yes; estimated from rate and time, not billed; the 3-bit run's cost is missing |
+| Costs in Table 1, $3.51 of failed canaries | `costs-rentals-since-nov16.md` (project files) | yes; estimated from rate and time, not billed; the 3-bit run matched to the ledger by card and time |
 | Table 5 | `4b-wicktrim-kld.tsv` | yes |
 | 48% planned, 51% in gate and token table | `4b-wicktrim-bytes.md` | yes |
 | Table 6 jobs and speeds | `4b-bits-jobs-results.md` | yes |
-| Table 6 KLD (0.0473, 0.0295) | dissertation 6.7 | **raw KLD log not copied here** (in `bits-jobs__results.tgz`, project files) |
+| Table 6 KLD | `4b-bits-jobs-files-kld.tsv` | yes |
 | Table 7 | `4b-wicktrim-jobs-vs-frame.md` | yes |
-| 5070 Ti speeds, I/K rule rows | dissertation 6.11 | **raw logs not in the repository** |
+| 5070 Ti speeds, I/K rule rows | dissertation 6.11 | **raw results file (`out\results.tsv` of the I/K kit) is on the home PC and was not reachable from here** |
 | Lamplight reads trellis files exactly | dissertation 6.6 | not re-measured for this paper |
 
 ## References

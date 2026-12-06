@@ -36,7 +36,7 @@ This appendix lists the ideas tried or designed while building Bob, Lamplight an
 | Idea | In plain words | Where it stands | Section |
 |---|---|---|---|
 | Better rounding (GPTQ, GSQ) | Round weights with the error spread out | Tested: biggest lever at the same size | 6.5 |
-| Trellis codes (LDLQ, YAQA) | Code runs of weights as a path | Tested: 7 to 11 times closer than Q2_K at 0.6B; 40% closer than IQ2_XXS at 4B | 6.6, 6.11 |
+| Trellis codes (LDLQ, YAQA) | Code runs of weights as a path | Tested: about 4 times closer than llama.cpp's IQ2_XXS (importance matrix, same size) at 0.6B; 40% closer than IQ2_XXS at 4B | 6.6, 6.11 |
 | Bits by part and by word | More bits where drift is high | Tested: closer, but not better on jobs | 6.7 |
 | Healing | Short training after squeezing | Tested: small gains, inside the noise | 6.8 |
 | WickTrim | Cut experts and pick bits under one budget | Built; 4B test half the drift of stock | 6.10, 6.11 |
