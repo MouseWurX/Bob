@@ -1,0 +1,27 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='278' viewBox='0 0 760 278' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='Test items found in each build&#39;s lesson folders'>
+<rect width='760' height='278' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>Test items found in each build&#39;s lesson folders</text>
+<text x='24.0' y='58.0' font-size='14' fill='#52514e' text-anchor='start'>Held-out test items (of 534) with a copy in the lesson folders each build drew on.</text>
+<line x1='254.0' y1='87.0' x2='254.0' y2='181.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='254.0' y='199.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='364.5' y1='87.0' x2='364.5' y2='181.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='364.5' y='199.0' font-size='12' fill='#52514e' text-anchor='middle'>50</text>
+<line x1='475.0' y1='87.0' x2='475.0' y2='181.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='475.0' y='199.0' font-size='12' fill='#52514e' text-anchor='middle'>100</text>
+<line x1='585.5' y1='87.0' x2='585.5' y2='181.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='585.5' y='199.0' font-size='12' fill='#52514e' text-anchor='middle'>150</text>
+<line x1='696.0' y1='87.0' x2='696.0' y2='181.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='696.0' y='199.0' font-size='12' fill='#52514e' text-anchor='middle'>200</text>
+<text x='242.0' y='111.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Riker v1</text>
+<rect x='254.0' y='98.0' width='2.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='262.0' y='110.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<text x='242.0' y='141.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Riker v2</text>
+<rect x='254.0' y='128.0' width='30.9' height='16.0' rx='3' fill='#f47230'/>
+<text x='290.9' y='140.0' font-size='12' fill='#52514e' text-anchor='start'>14</text>
+<text x='242.0' y='171.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Riker, clean lessons (28Bob)</text>
+<rect x='254.0' y='158.0' width='362.4' height='16.0' rx='3' fill='#f47230'/>
+<text x='622.4' y='170.0' font-size='12' fill='#52514e' text-anchor='start'>164</text>
+<text x='24.0' y='219.0' font-size='12' fill='#52514e' text-anchor='start'>Every copy carries an id that the trainer&#39;s 5% hash split holds out, so these copies may never have</text>
+<text x='24.0' y='236.0' font-size='12' fill='#52514e' text-anchor='start'>reached training. Folders were scanned as they are today. Source: data/clean-lessons/README.md, section</text>
+<text x='24.0' y='253.0' font-size='12' fill='#52514e' text-anchor='start'>1.</text>
+</svg>
