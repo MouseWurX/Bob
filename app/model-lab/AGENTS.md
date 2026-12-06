@@ -36,7 +36,8 @@ Money and rentals
 - **Progress watchdog (new, 6 Dec, the owner was angry):** every rental must stop itself within minutes when any
   step stalls: download rate under a floor, no new output, no new log lines. The 4 Dec Qwen 4 rerun passed every
   check, then its download crawled for 3 hours (21 of 55 files) and the cap ran out. The current stall check
-  (30 minutes with nothing written) is not enough. Fix this in `safety.sh` before the next rental.
+  (30 minutes with nothing written) is not enough. A download-crawl watchdog is in draft PR #452 (not yet run on a
+  GPU); finish it in `safety.sh` and prove it before the next rental.
 - Before any rental: prove the upload path works; build the pod's server program in the cloud with the pod's real
   cmake line; dry-run the whole kit with the real data type at real size; put new, unproven steps first;
   run a 10 to 15 minute canary rental for anything new on a GPU; only measured times and costs go in an ask.
@@ -135,6 +136,11 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 - **WickTrim small test (Qwen3.5 4B):** round 1 done (results above). Kit: draft PR #428. Tree of every WQH size for
   the quant graph: draft PR #438.
 - **WickBook:** designed, paused, restarts on Qwen 4 35B (needs per-expert tiles and a rented card for statistics).
+- **WickTrim/WickBook method work (6 Dec), draft PR #452** (stacked on #443 and #428), all off by default, nothing run on
+  a GPU yet: test arms R (reply-word spans), M (larger of masked and plain drift), W (attn_qkv_gate planned) and plan
+  stability (half-text Hessians); a download-crawl watchdog; `wick_free.py` free checks; WickBook step-0 kit fixes from
+  the outside review (frame from WICK-2 types, byte-equal arms, seeds, paired stats, two-sided gate). The arms rental
+  (about $10.5, cap $14) waits for the owner's go.
 - **Lessons:** 3,145 passed lessons in the split (training third 1,031, heal two-thirds 2,114) plus about 180 more not
   yet added (3,325 in all). Heavy on mail and Rust, light on Python, Java and JS. Best lesson writing speed 226 passed
   an hour per pod (target 250). Kit: draft PR #439.
@@ -143,7 +149,8 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 
 ## 6. Open work, in priority order
 
-1. Put the progress watchdog into `kit-common/safety.sh` (section 3) and prove it on a dry run that fakes a slow download.
+1. Put the progress watchdog into `kit-common/safety.sh` (section 3; start from PR #452's download-crawl watchdog) and
+   prove it on a dry run that fakes a slow download.
 2. Rerun the Qwen 4 Bobs with the fixes, on the owner's go.
 3. Qwen 4 35B WickTrim: fix the Hessian names and revision pin; get a measured cost; ask the owner.
 4. Upload the cleaned lessons (3,145 plus the split) to HF `bob-lessons` (last updated about 16 Nov).
@@ -152,13 +159,27 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 6. Write more Python, Java, JS, Unreal and Office lessons (the set is thin there).
 7. Review the Bill and Riker diff-map flags.
 8. Hexalisk (our 27B, target 5.5 GB and at least 57/65): waits until Qwen 4 27B is out and scored.
-9. A model-making Lab the owner can run himself (he asked for this; today only agents can run these jobs).
+9. A model-making Lab the owner can run himself (he asked for this; today only agents can run these jobs). Started
+   6 Dec in draft PR #450, not yet tried on a real card: Lab Workbench (one page), rented "Make it smaller" (quants to
+   HF), rented "Cut experts" (download, upload or both), 4 more merge methods (task arithmetic, DARE, DARE-TIES,
+   Breadcrumbs), MoE merge ("Experts from several brains"), Add eyes / Eyes off. Next there: a rental chat window that
+   also makes lessons.
+10. Promised but never built (list of 6 Dec):
+    - Forge ways marked not ready (`src/lab-forge.js`): heal a cut brain, teach a lesson set, teach a way of thinking,
+      blend two Bobs, fold experts on a card, teach it to need fewer experts.
+    - Lab Steps plan (`docs/LAB-STEPS-PLAN.md`) gaps: patching and sparse-autoencoder features (design only), lesson
+      doctoring from failures (#228, plan only), odds sorting for "look it up when unsure" lessons, HF staging as a step;
+      one run record across steps, lineage by hash, side-by-side run comparison, real cost per run, dataset ids by hash.
+    - Our model family rungs (`docs/PROPOSAL.md`): Homer 14Bob, Milo 10Bob, Luke 7Bob, Calvin 5Bob, Bender 2Bob, and
+      expert merging for the small rungs.
+    - Safety: older kits (coremix, loopfn, wicktrim) not yet on `safety.sh`; the no-saved-run stop (KC_NORUN_SECS)
+      stays off until the owner approves; the device leftover guard is not copied to each device.
 
 ## 7. Where things are
 
 - Code: this folder (`app/model-lab/`), mostly `forge/pod/` (Python run on rented cards) and `forge/plans/`.
   Several kits live only on unmerged draft branches: #347 mixed bits, #365 GSQ/RCO, #428 WickTrim small,
-  #438 WickTrim tree, #439 lesson writer, #440 diff maps, #445 Qwen 4 Bobs.
+  #438 WickTrim tree, #439 lesson writer, #440 diff maps, #445 Qwen 4 Bobs, #450 Lab Workbench, #452 WickTrim/WickBook arms and watchdog.
 - Shared rental safety code: `kit-common/` (safety.sh, safety_check.py, prelaunch.py, harness.sh, make-kit-zip.sh).
   The owner passes a copy with the private file.
 - Rental scripts library, live job folders and dated handoffs: on the owner's laptop (path in the private file).
