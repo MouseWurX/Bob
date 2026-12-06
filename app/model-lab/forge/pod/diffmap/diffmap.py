@@ -183,8 +183,12 @@ def sharp(r, floor):
 
 # ---------------------------------------------------------------- expert matching (REAP-cut models)
 def fingerprint(x):
-    x = x.ravel(); st = max(1, x.size // 4096)
-    f = x[::st][:4096].astype(np.float64); f = f - f.mean(); return f / (np.linalg.norm(f) + 1e-12)
+    # Dec 6: whole rows, evenly spread (was every n-th number of the flattened expert, which on Qwen3.6's layer 0 sat on
+    # the same few columns of every row and paired 31 of Bill's and 41 of Riker's experts with the wrong Qwen expert;
+    # 8 whole rows pair all of them at correlation 1.00, checked by range reads of the public files).
+    x = x.reshape(x.shape[0], -1) if x.ndim > 1 else x.reshape(1, -1)
+    rows = np.linspace(0, x.shape[0] - 1, num=min(16, x.shape[0])).round().astype(int)
+    f = x[rows].ravel()[:65536].astype(np.float64); f = f - f.mean(); return f / (np.linalg.norm(f) + 1e-12)
 
 def match_experts(rb, rm, kb, km):
     """map each model expert to its base expert by fingerprint correlation on one expert tensor of the layer."""
@@ -255,7 +259,9 @@ def compare(base_dir, model_dir, fmt, ggufpy, name, out, floor, workers, plant_s
     for n in both:
         sb, sm = rb.shape(n), rm.shape(n)
         if is_experts(n, sb) and sb[0] != sm[0] and expert_group(n) not in maps:
-            maps[expert_group(n)] = match_experts(rb, rm, n, n)
+            # pair on gate_up when the layer has it (the widest view of each expert)
+            k = next((x for x in both if expert_group(x) == expert_group(n) and is_experts(x, rb.shape(x)) and 'gate_up' in x), n)
+            maps[expert_group(n)] = match_experts(rb, rm, k, k)
     if maps: print(f'[{name}] matched experts in {len(maps)} layers ({time.time() - t0:.0f} s)', flush=True)
     for n in both:
         sb, sm = rb.shape(n), rm.shape(n)

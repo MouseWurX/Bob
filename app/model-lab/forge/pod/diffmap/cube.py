@@ -17,11 +17,12 @@ DENSE_COLS = [('Attention in', r'(self_attn\.(q|k|v)_proj|linear_attn\.in_proj_\
               ('Feed-forward down', r'mlp\.down_proj\.weight$'),
               ('Tuning rows', r'(layernorm|_norm|norm)\.weight$|A_log$|dt_bias$|conv1d\.weight$')]
 
-def flags_of(summ):
+def flags_of(summ, skip=()):
     marks = []
     for f in summ.get('flags', []):
         if f.get('kind') == 'sharp_experts':
             for e, r in zip(f.get('experts', []), f.get('rel', [])):
+                if (f['layer'], e) in skip: continue
                 marks.append({'layer': f['layer'], 'expert': e, 'note': f"{f['t']}: moved {r:.3g} against a floor median of {f.get('layer_median_rel', 0):.3g} (a few experts changed far more than the rest)"})
         elif f.get('kind') == 'sharp_neurons' and f.get('expert') is not None:
             m = re.search(r'(?:layers|blk)\.(\d+)\.', f['t'])
@@ -58,8 +59,14 @@ def moe(name, d, summ, base):
             m = re.search(r'\.(\d+)\.$', g)
             if not m or int(m.group(1)) >= L: continue
             for e, v in enumerate(c1[:E]): corr[int(m.group(1))][e] = float(v)
+        # Dec 6: an expert the old matcher (diffmap.py before Dec 6) paired below 0.5 was paired with the wrong base
+        # expert (range reads showed every one matches its real partner at 1.00), so its change is not a measurement:
+        # no number (a white block) instead of a false 'changed the most'.
+        for li in range(len(corr)):
+            for e in range(E):
+                if corr[li][e] is not None and corr[li][e] < 0.5: change[li][e] = None; top8[li][e] = None
         maps.append({'id': 'match', 'label': f'How sure the match to a {base} expert is', 'low': 'Unsure', 'high': 'Sure', 'scale': 'linear',
-                     'says': f'This brain was cut from {base}, so each expert was paired with the {base} expert it looks most like. Dark blocks found no clear partner: their "change" is mostly the pairing, not an edit.', 'vals': corr})
+                     'says': f'This brain was cut from {base}, so each expert was paired with the {base} expert it looks most like. Dark blocks were paired wrongly by the first version of the check (fixed Dec 6); their change is left blank until the next run measures it.', 'vals': corr})
     return {'brain': {'name': name, 'layers': L, 'experts': E}, 'maps': maps}
 
 def dense(name, d, summ, base):
@@ -101,7 +108,7 @@ def main(out):
         c = summ.get('counts', {})
         cube.update({'format': 'bob-fnri-map', 'version': 1, 'name': f'{name} vs {base}',
                      'note': f"{name} against {base}: verdict {summ.get('verdict', '?')}. {c.get('compared', 0):,} parts compared, {c.get('identical', 0):,} bit-identical.",
-                     'marks': flags_of(summ)})
+                     'marks': flags_of(summ, {(l, e) for l, row in enumerate(cube['maps'][0]['vals']) for e, v in enumerate(row) if v is None and cube['brain'].get('cols') is None and any(m['id'] == 'match' for m in cube['maps'])})})
         with open(os.path.join(d, 'cube.json'), 'w') as f: json.dump(cube, f, separators=(',', ':'))
         print(f"{name}: cube.json {cube['brain']['layers']} floors x {cube['brain']['experts']} blocks, {len(cube['maps'])} maps, {len(cube['marks'])} marks")
 
