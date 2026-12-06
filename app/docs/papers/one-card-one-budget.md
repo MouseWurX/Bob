@@ -97,6 +97,8 @@ On Qwen 4 35B, an earlier race had found FLYX reading prompts about 2.5 times fa
 
 *Table 2. Qwen 4 35B on the home PC, 6 December, third (warm) run of each row. All Lamplight rows kept 42 of 42 layers on the card, with an 8,000 MiB expert cache and q8_0 chat memory. Source: run 1 console log (Appendix B).*
 
+![Figure 1: reading and writing speed for each reading step against FLYX, Qwen 4 35B, 11.5K prompt](figures/one-card-one-budget/reading-step-vs-flyx.svg)
+
 - **On the long prompt, step 2048 alone beat FLYX:** 2,394 against 1,920 reading (1.25 times), and 90.5 against 76.6 writing.
 - **On the short prompt, FLYX still read faster than plain step 2048** (1,434 against 856). Stream-ahead with pinned upload read it at 1,653. Short-prompt reads were noisy in this run, so we trust the long-prompt column more.
 - **Lamplight wrote faster in every row from step 1024 up:** 85.7 to 106.5 against FLYX's 76.6 to 85.9.
@@ -140,6 +142,8 @@ We then held everything else fixed and varied the chat size and the expert cache
 
 *Table 3. Qwen 4 35B writing speed by chat size and expert cache, home PC, 6 December (runs 2 and 3). Layer counts are from each row's fit log line.*
 
+![Figure 2: layers on the card and writing speed as the chat grows and the expert cache shrinks](figures/one-card-one-budget/expert-cache-cliff.svg)
+
 - **A bigger step costs writing at 256K even with every layer on the card.** Step 4096 with a 4,000 MiB cache wrote 47.1 after the long prompt, against 63.3 at step 2048.
 - **At 256K the 8,000 MiB cache cost two thirds of writing.** Cutting it to 4,000 brought every layer back to the card and tripled writing, at the same chat size. The 6,000 cache was close behind.
 - **Squeezing the chat memory did not fix it.** q4_0 or 3-step progressive memory with the cache still at 8,000 kept only 24 to 26 layers on the card and wrote 29 to 35. The cache was the problem, not the chat memory. Section 6.3 gives a second reason.
@@ -173,6 +177,8 @@ The best measured picks for this PC, from Tables 3 and 4:
 | 1M | 512 | 1,000 MiB floor + fill | 26 |
 
 *Table 5. Best measured settings by chat size for Qwen 4 35B on the home PC, 6 December. Writing after a 1.4K prompt.*
+
+![Figure 3: writing speed against chat size, with the expert cache sized to the chat and fixed at 8,000 MiB](figures/one-card-one-budget/write-vs-chat-size.svg)
 
 The general rule these numbers support: **plan the card from the chat size down.** Reserve the step's mask and work space and the chat memory first, put every layer on the card, and give the expert cache only what is left. At very long chats, shrink the step before the cache, because the mask grows with context × step. This is the "one shared card budget" of dissertation 5.3.6, now with measurements behind it for one model on one PC. Built as a GUPPI rule, it is unproven in our lab, as we have yet to test.
 
@@ -272,6 +278,7 @@ On one 16 GB card, the biggest speed levers were settings, not kernels, and we h
 | 4 GiB and 1 GiB mask at 1M | Arithmetic from the formula in dissertation 5.3.4 | yes |
 | GUPPI cache start 4,096 MiB, no chat-size rule before these runs | app/src/conductor.js (`COND_CACHE_MIB`), app/src/llamacpp.js (`condCacheWanted` call), main at b903ca2 | yes |
 | Chat-size rule added after the runs (8,000 / 4,000 / 2,000 MiB; step 4096 / 2048 / 1024 / 512) | Finish Bob thread, commit 01610115 on the home PC, as relayed 6 December | relayed; **commit not yet seen on GitHub** |
+| Every figure | Drawn by `app/docs/test-results/data/2026-12-06-qwen4-speed/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 ## References
 
