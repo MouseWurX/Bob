@@ -157,7 +157,8 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
   a GPU yet: test arms R (reply-word spans), M (larger of masked and plain drift), W (attn_qkv_gate planned) and plan
   stability (half-text Hessians); a download-crawl watchdog; `wick_free.py` free checks; WickBook step-0 kit fixes from
   the outside review (frame from WICK-2 types, byte-equal arms, seeds, paired stats, two-sided gate). The arms rental
-  (1 L40S, about $10.5, cap $14, ROUNDS=0 because job rounds take ~18 h each on the 4B) waits for the owner's go.
+  (1 L40S, about $10.5, cap $14, ROUNDS=0 because job rounds take ~18 h each on the 4B) **belongs to the Models
+  project** (the owner, 6 Dec): it runs it, still on the owner's own go and button press.
   Gate: at or below this run's WICK-2 on both wiki and tool text (0.337 / 0.782). Qwen3.5 4B facts: attn_qkv_gate is in
   24 linear-attention layers; ~52% of the WICK-2 file is outside the planned set; its word table is tied, so
   `--output-tensor-type` does nothing. The heal copies the full brain's odds on passed lessons only; preference
@@ -202,7 +203,8 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 2. Rerun the Qwen 4 Bobs from the saved adapter, on the owner's go: add the llama-server build target to
    train-reap.sh; give the Bill cut more disk; the 193 lessons over ~4.4K tokens skipped for memory get trained by the
    heal. On the same rental (the owner said yes): the IQ4_XS/IQ3_M add-on and the diff map.
-3. Qwen 4 35B WickTrim: hess_hf saves 2 expert tensors per group but trl_run wants gate/up per layer; pin the revision
+3. Run the WickTrim test arms (PR #452, about $10.5, cap $14) on the owner's go; yours to run (owner, 6 Dec).
+   Then Qwen 4 35B WickTrim: hess_hf saves 2 expert tensors per group but trl_run wants gate/up per layer; pin the revision
    (the run used e347b9c6, the public one is 5b438b32); find a faster Hessian pass to fit the $150 cap; ask the owner.
    Also check whether the 4B WickTrim tree backup reached its private HF repo (never confirmed), and whether diffmap2
    covered bobert35b and reap38b.
