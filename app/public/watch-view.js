@@ -38,7 +38,7 @@ export function layoutOf(rec, parts) {
   const D = Math.ceil((E + core) / W) + ((Math.ceil((E + core) / W) - side) % 2 ? 1 : 0);
   // No grey core, and the experts don't fill the last rows (128 experts on a 12 by 12 floor leave 16 holes): the holes
   // move to a block dead centre instead (4 by 4 there, 2 by 2 for 60 or 32), so the outside stays a whole cube.
-  // Dec 6 (Squeak): "if there's nothing there there's nothing there": those spots draw nothing.
+  // Dec 6: those spots draw nothing (an empty spot holds nothing, so it shows nothing).
   let fw = side, fd = side, fill = false;
   const holes = W * D - E - core;
   if (!core && holes > 0) {
