@@ -14,7 +14,7 @@ Local assistants that turn photos of tables into spreadsheets often misread a va
 
 The reader did not help across the board. The Qwen3.8 27B went from 13 to 18 runs fully right of 20, and its "concept" fine-tune from 6 to 12. The Qwen3.6 35B went from 16 to 13 and the Qwen3.6 27B from 13 to 11, with values right falling from 96 to 71 of 106. Gemma 4 12B and Qwen3.5 4B were level on whole runs (8 and 6). With thinking on, both Qwen3.8 27B settings were near the ceiling either way (19 to 20, and 19 to 19).
 
-Because the reading was shared, the reader's text was the same for every brain. For every picture, at least one brain turned that same reading into a fully right sheet, so the reading carried what the job needed. The differences come from what each brain did with it. For the Qwen3.6 27B the failure is clear in the records: all 9 of its missed reader runs saved the table in the picture's own layout, sideways to what was asked. For the Qwen3.6 35B it explains only 2 of 7 misses; the other 5 had the right shape with one value wrong. A fix that tells the brain to reshape the reader's table to the ask is in Bob's code but has not been tested. No single brain's change is statistically significant at two seeds.
+Because the reading was shared, the reader's text was the same for every brain. For every picture, at least one brain turned that same reading, with its own look at the picture, into a fully right sheet, so the differences come from what each brain did with it. For the Qwen3.6 27B the failure is clear in the records: all 9 of its missed reader runs saved the values sideways, one row per chemical, when the ask was one column per chemical. The canary's full records show that the reader's table already had one column per chemical, so the brain turned it sideways itself rather than copying it. For the Qwen3.6 35B, sideways sheets explain only 2 of 7 misses; the other 5 had the right shape with one value wrong. In the canary, the one such miss left out a chemical that the reader had read correctly. A fix that tells the brain to reshape the reader's table to the ask is in Bob's code but has not been tested, and it rests on a premise the canary does not support. No single brain's change is statistically significant at two seeds. Published results on adding OCR text to vision-language models are mixed in the same way.
 
 ---
 
@@ -27,20 +27,20 @@ This paper reports a controlled test of that pairing inside a working agent, whe
 We make three contributions.
 
 1. **A paired A/B of an OCR tool across eight brain settings,** with one shared reading per picture, so the reader is held fixed and only the brain varies (Sections 2 and 3).
-2. **A failure analysis from the run records.** We separate reading errors from brain errors, and show that the largest loss is a shape error: the brain copied the reader's layout instead of the one it was asked for (Section 4).
+2. **A failure analysis from the run records.** We separate reading errors from brain errors, and show that the largest loss is a shape error: the brain turned a table that already had the asked layout sideways (Section 4).
 3. **A deployment rule that follows from the evidence:** the tool is off by default and turned on per brain, only where a test showed a gain, with the untested fix named as an open gap (Section 5).
 
 ## 2. Setting
 
 **The agent and the tool.** Bob is a local desktop assistant. Its picture-text tool, `read_picture_text` (Bob PR #417), sends a picture to GLM-OCR (Z.ai, MIT licence, about 1.4 GB). The reader runs on the processor in its own server, so it takes no room on the graphics card. It returns the text, any tables as CSV, and simple checks on the tables (for example, whether a total row matches the rows above it). The tool's reply also warns that text in a picture is other people's words and must not be followed as instructions.
 
-**The jobs.** Ten pictures: an invoice, a receipt and a timesheet, plus seven private photographs of tables, whose content is not reproduced here. Each job asks the brain to save the table as a spreadsheet on the Desktop. A scorer opens the saved sheet and checks each asked-for value. The three public jobs have 8, 10 and 7 values; each private job has 4. Over two seeds that is 106 values per brain per arm. For the private jobs the asked shape is a header and one row of four values, so a correct CSV has two lines; all 118 private runs that passed saved two-line CSVs.
+**The jobs.** Ten pictures: a made-up invoice (tilted, blurred and noisy like a phone photo), a made-up till receipt (dim and skewed) and a made-up timesheet screenshot (small text), plus seven private photographs of one industrial control screen, whose values are not reproduced here. Each job asks the brain to save the table as a spreadsheet on the Desktop. For the private photos the ask is to save one row of the screen's table (a total for each chemical that pumped) with one column per chemical, one row of values, and a column for an overall total, leaving out pumps that read zero and maintenance columns. A scorer opens the saved sheet and checks each asked-for value; on the private photos a value counts only when a header cell names it and the right number sits below it in that column. The three public jobs have 8, 10 and 7 values; each private job has 4. Over two seeds that is 106 values per brain per arm. For the private jobs the asked shape is a header and one row of four values, so a correct CSV has two lines; all 118 private runs that passed saved two-line CSVs.
 
 **The brains.** Qwen3.6 35B A3B (Bob's default brain at the time), Qwen3.8 27B, a "concept" fine-tune of Qwen3.8 27B (Q4_K_M; it borrows the base model's vision file), Qwen3.6 27B, Gemma 4 12B and Qwen3.5 4B. The two Qwen3.8 27B models also ran a second pass with thinking on, giving eight settings.
 
 **The arms.** In the *eyes* arm the brain sees the picture and has no reader. In the *reader* arm it sees the picture and may also call `read_picture_text`.
 
-**Protocol.** One rented NVIDIA L40S ran the brains through Lamplight, the project's llama.cpp-based engine (105 patches applied). Bob's own tests passed on the rented machine first (41 of 41, Bob commit 6fcedb29). Each brain passed a small check that it could read a picture before its runs. The reader read each picture once, during the first brain's runs, and every later run reused that reading: one reading per picture, shared by all brains. Each brain ran every job with seeds 1 and 2 in both arms. A run is *fully right* when every value in the saved sheet is right. The whole A/B cost $2.75.
+**Protocol.** One rented NVIDIA L40S ran the brains through Lamplight, the project's llama.cpp-based engine (105 patches applied). Bob's own tests passed on the rented machine first (41 of 41, Bob commit 6fcedb29). Each brain passed a small check that it could read a picture before its runs. The reader read each picture once, during the first brain's runs, and every later run reused that reading: one reading per picture, shared by all brains. Each brain ran every job with seeds 1 and 2 in both arms; seed 1 ran at temperature 0 and seed 2 at temperature 0.6 (top-p 0.95, top-k 20), so the two "seeds" are also two temperatures. A run is *fully right* when every value in the saved sheet is right. The whole A/B cost $2.75.
 
 **A canary came first.** Before the full run, a smaller canary ran the 35B alone on five of the pictures (the invoice and four private photos), two seeds, on an earlier Bob build (ece00372) and a rented RTX A6000, for about $0.40.
 
@@ -94,11 +94,13 @@ On the 35B the canary went the other way: 8 of 10 runs fully right with the read
 
 ### 4.1 The reading was not the problem
 
-Every brain in the reader arm got the same text for a given picture. For each of the ten pictures, at least one brain setting turned that text into a fully right sheet: the Qwen3.8 27B with thinking on did so in all 20 of its reader runs. So each reading held every value the job needed, and a brain that failed with the reader failed on text another brain used correctly. The misses are brain errors, not reading errors.
+Every brain in the reader arm got the same text for a given picture. For each of the ten pictures, at least one brain setting turned that text into a fully right sheet: the Qwen3.8 27B with thinking on did so in all 20 of its reader runs. So a brain that failed with the reader failed on text that another brain, looking at the same picture, used correctly. The misses are brain errors, not reading errors.
+
+One qualification comes from the canary's full records (Section 4.3). On the four private photos it covers, the reader's table held the three chemical totals but not the overall total, which sits outside that table on the screen. So on the private jobs one of the four values always had to come from the brain's own eyes, even in the reader arm.
 
 ### 4.2 The main failure is shape, not content
 
-The reader returns each table as CSV in the picture's own layout. On the private photos the table shows one row per item, while the job asks for one column per item and one row of values. A brain that saves the reader's CSV as it came writes five or six lines instead of two, and the scorer finds no asked-for value where it should be. We count a private-photo miss as *sideways* when its saved CSV had four or more lines.
+On the private photos the ask is one column per chemical and one row of values, so a correct CSV has two lines. A brain that lists the chemicals down the rows instead writes five or six lines, and the scorer finds no value under a header that names it. We count a private-photo miss as *sideways* when its saved CSV had four or more lines.
 
 | Brain setting | Private-photo misses, eyes | of which sideways | Private-photo misses, reader | of which sideways |
 |---|---|---|---|---|
@@ -118,14 +120,24 @@ The reader returns each table as CSV in the picture's own layout. On the private
 Three different stories sit in this table.
 
 - **The Qwen3.6 27B was hurt by shape.** All 9 of its reader-arm misses were sideways, against 1 of 7 with eyes alone. Every value it lost with the reader was in a sideways sheet, which is how it fell from 96 to 71 values right: a sideways sheet loses all four values at once.
-- **The Qwen3.6 35B was hurt mostly by single values.** Only 2 of its 7 reader-arm misses were sideways. The other 5 had the asked shape with one of four values wrong. Its eyes-arm misses also all had the asked shape (4 of 4), with one to three values wrong. Since the shared reading held the right values (Section 4.1), the 35B's wrong values came from its own copy or its own choice between its eyes and the reader's text. The run records do not hold the values, so which of these it was is not yet known.
+- **The Qwen3.6 35B was hurt mostly by single values.** Only 2 of its 7 reader-arm misses were sideways. The other 5 had the asked shape with one of four values wrong. Its eyes-arm misses also all had the asked shape (4 of 4), with one to three values wrong. The full run's published records hold counts, not values, so which value each miss lost cannot be read from them; Section 4.3 uses the canary's full records instead.
 - **The "concept" fine-tune and the 4B were helped on shape.** With eyes alone the concept model saved all 12 of its misses sideways; with the reader, 4 of 8. The 4B went from 7 sideways to none, and its values right rose from 58 to 68, though it stayed at 6 runs fully right. For these brains the reader's clean table seems to have made the asked shape easier, not harder.
 
 So a sideways table is not an OCR artefact in itself: two brains made it far more often with eyes alone. What the reader changed is which brains made it. Thinking removed it entirely in this test.
 
-### 4.3 The fix, and why it is still a gap
+### 4.3 What the canary's full records show
 
-After this run the tool's reply was changed to say that its CSV keeps the picture's own layout, and that if the user asked for another shape the brain should reshape it before saving: swap rows and columns, drop what the user said to leave out, keep the user's column names. This is in Bob's main code (PR #417). It is aimed at Table 3's sideways misses, so at most it could recover the Qwen3.6 27B's losses and 2 of the 35B's 7. It has not been run on any brain, so whether it helps is unproven in our lab, as we have yet to test.
+The full run's published records are redacted, but the canary kept everything: the reader's text, each saved CSV and the brain's answer, for the 35B on four of the seven private photos and the invoice (20 runs). Its readings were the same length, character for character, as the full run's readings of the same four photos (1,386, 1,279, 1,240 and 1,222 characters), so they are very likely the same text. They show three things.
+
+- **The reader's table already had the asked layout.** Each reading gave the screen's table with one column per chemical and one row per measure, the total row among them. The one sideways miss in the canary's reader arm listed the chemicals down the rows ("Chemical, total" as its header), so the brain transposed a table that was already the right way round. The same brain also wrote a made-up overall total there, the sum of the other values, because the reader's table had no overall total.
+- **The 35B's other reader miss was a choice, not a misread.** It left out one chemical whose total the reader had read correctly; its answer said it had left out pumps reading zero and the maintenance columns, which that chemical was not.
+- **The eyes-alone misses were misreads.** Of the canary's five eyes-arm misses on the private photos, two were small digit misreads of three values at once, two took a value from the neighbouring row (the job total instead of the stage total) and one gave the overall total a header that did not name it. The reader arm made none of these errors.
+
+So for the 35B the reader traded misreads for choices: it removed copying errors and added errors of selection and shape. On the full run's two seeds that trade came out slightly against it, and on the canary's slightly for it.
+
+### 4.4 The fix, and why it is still a gap
+
+After this run the tool's reply was changed to say that its CSV keeps the picture's own layout, and that if the user asked for another shape the brain should reshape it before saving: swap rows and columns, drop what the user said to leave out, keep the user's column names. This is in Bob's main code (PR #417). It rests on the premise that the reader's layout differed from the ask. The canary's readings do not support that premise on these photos: the layout already matched, and the brains turned it sideways themselves. The fix may still help by naming the asked shape again, but it does not address the 35B's selection error or the missing overall total. It has not been run on any brain, so whether it helps is unproven in our lab, as we have yet to test. A cheaper fix to try first would put the asked shape, not the picture's, at the centre of the tool's reply.
 
 ## 5. What this means for a deployment
 
@@ -139,20 +151,25 @@ The general point is that a tool which only reads is still not neutral. It chang
 - **Seven of ten pictures are private and from one source.** They are photos of one kind of screen, so the shape problem may be common there and rare elsewhere. The public pictures were too easy to separate the brains with the reader.
 - **One reader.** Only GLM-OCR was tested in this A/B. The tool's second choice, PaddleOCR-VL, was not.
 - **One reading per picture.** Sharing a reading holds the reader fixed, which is the point of the design, but it also means one unlucky reading would affect every brain the same way. Section 4.1 shows each reading was usable; it does not show the reader is always right.
-- **The records do not hold values.** The published run records are redacted. They hold counts, CSV line counts and tool calls, not the private values, so a wrong value can be counted but not traced.
+- **The records do not hold values.** The full run's published records are redacted. They hold counts, CSV line counts and tool calls, not the private values, so a wrong value can be counted but not traced. Section 4.3 traces the canary's misses instead; the full run's unredacted results exist on a lab computer and were not read for this draft.
+- **Seeds are also temperatures.** Seed 1 ran at temperature 0 and seed 2 at 0.6, so each cell mixes two settings. Summed over all brain settings, runs fully right were 51 and 49 with eyes alone (temperature 0, 0.6) and 53 and 54 with the reader, so neither temperature drives the result.
 - **Thinking is counted in characters.** The thinking token count was recorded as 0 for every run; only the thinking characters were captured.
-- **The fix is untested** (Section 4.3).
+- **The fix is untested** (Section 4.4).
 - **One builder.** The tool, the jobs and the scorer were written inside one project, with an AI assistant as a contributor. No outsider has reviewed them.
 
 ## 7. Related work
 
-**Tool use changes the context, not only the answer.** Language models are sensitive to the form of what sits in their context: the same information in a different order or layout can change the answer (for example, Liu et al., 2024, on where in a long context a fact sits). Our shape failure is a small, concrete case: the reader's table was right, and its layout was copied when it should have been reshaped.
+**Tool use changes the context, not only the answer.** Language models are sensitive to the form of what sits in their context: the same information in a different order or layout can change the answer (for example, Liu, N. F., et al., 2024, on where in a long context a fact sits). Our shape failure is a small, concrete case: the reader's table was right and already in the asked layout, yet some brains wrote it out the other way round once it sat in their context as text.
+
+**Adding OCR text to a vision-language model.** Published results are mixed in the same way as ours. Borchmann (2024) gave GPT-4 with vision the page image plus text from an external OCR engine and found gains on three of four document question sets (DocVQA 84.6 to 87.4, InfographicsVQA 67.3 to 71.9, SlideVQA 55.1 to 57.3) and none on DUDE (53.5 to 53.3); the gain was much larger at low image resolution. Liu, C., et al. (2025) report that raw OCR text "often impairs rather than improves" multimodal models' document understanding: on MMLongBench it lowered Qwen2-VL-7B (0.292 to 0.287) and Qwen2.5-VL-7B, and raised LLaVA-v1.6-Mistral-7B (0.131 to 0.183) and Phi-3.5-Vision (0.189 to 0.226). Both papers measure question answering, not writing a file in an asked shape, and neither uses our brains, so they show the pattern, not our numbers.
+
+**The reader itself.** GLM-OCR is a 0.9B model (a 0.4B vision encoder and a 0.5B decoder). Its makers report 94.62 overall on OmniDocBench v1.5 and 93.96 TEDS on its tables (Duan et al., 2026). That fits what we saw: across 160 reader-arm runs, every reading led at least one brain to a fully right sheet.
 
 **Pipelines of OCR and a language model.** Running a text reader before a language model is an old pattern for documents. Our test differs in that the main model also has its own eyes, chooses whether to call the reader, and must write a file in a given shape, so failures can come from the reading, the choice or the writing. Section 4.1 rules out the reading here.
 
 ## 8. Conclusion
 
-One shared picture-text reading helped the Qwen3.8 27B (13 to 18 of 20 runs fully right) and its fine-tune (6 to 12), and hurt the Qwen3.6 35B (16 to 13) and 27B (13 to 11). The reading itself was always usable. The Qwen3.6 27B's losses were all shape errors, a table saved in the picture's layout instead of the one asked for; most of the 35B's were single wrong values whose source the records cannot show. The tool ships off by default and on only for the brain that gained. A reshape instruction aimed at the shape errors is written but not yet tested, and a re-run on the two brains that lost, with more seeds, is the next step.
+One shared picture-text reading helped the Qwen3.8 27B (13 to 18 of 20 runs fully right) and its fine-tune (6 to 12), and hurt the Qwen3.6 35B (16 to 13) and 27B (13 to 11). The reading itself was always usable. The Qwen3.6 27B's losses were all shape errors: it turned a table that already had the asked layout sideways. Most of the 35B's were single wrong values; in the canary, where values were kept, the reader removed the 35B's misreads and added an error of choice. The tool ships off by default and on only for the brain that gained. A reshape instruction aimed at the shape errors is written but not yet tested, and the canary suggests its premise is wrong for these photos. A re-run on the two brains that lost, with more seeds and a reply that centres the asked shape, is the next step.
 
 ---
 
@@ -164,7 +181,7 @@ One shared picture-text reading helped the Qwen3.8 27B (13 to 18 of 20 runs full
 
 ## Appendix B. Where each number comes from
 
-Run records: `ocr-full__runs-redacted.jsonl` (320 rows, one per run; private values removed). Summary log: `ocr-full__summary.txt` and `ocr-full__run.log`. Canary: `ocr-ab__results.tgz` (`summary.txt`, `runs.jsonl`). These files sit in the project's shared files, not yet in this repository.
+Run records: [`data/one-reading/runs-redacted.jsonl`](data/one-reading/runs-redacted.jsonl) (320 rows, one per run; private values removed). Summary log: [`data/one-reading/summary.txt`](data/one-reading/summary.txt). Canary summary: [`data/one-reading/canary-summary.txt`](data/one-reading/canary-summary.txt). The canary's full records (`runs.jsonl`, with the reader's text and saved values) and the test kit (asks, scorer and answer key) hold private values and stay out of this repository; Section 4.3 reports from them without values.
 
 | Claim | Source | Checked |
 |---|---|---|
@@ -178,14 +195,20 @@ Run records: `ocr-full__runs-redacted.jsonl` (320 rows, one per run; private val
 | Every picture fully right for at least one brain with the shared reading | run records | yes |
 | Reading times 6 to 65 seconds; one reading per picture, reused | summary log (reader line for the first brain) | yes |
 | L40S; 105 patches; Bob 6fcedb29, 41 of 41 tests | summary log | yes |
-| Canary 8/10 vs 5/10, 43/48 vs 39/48; Bob ece00372; A6000 | canary `summary.txt` (card from CUDA arch 86 and the project's notes) | yes; card type from notes |
-| Full run $2.75; canary about $0.40 | dissertation 13.7.11 and project notes | **not in docs/COSTS.md yet** |
+| Canary 8/10 vs 5/10, 43/48 vs 39/48; Bob ece00372; A6000 | canary summary | yes |
+| Canary miss kinds; reader table layout; overall total not in the reading; reading lengths | canary full records (private) | yes, by hand, values withheld |
+| Seed 1 at temperature 0, seed 2 at 0.6; the asks; the scorer's header rule; made-up public pictures | test kit (`ocr-ab.mjs`, `make-pictures.py`, README) | yes |
+| Runs fully right by temperature | run records | yes |
+| Full run $2.75; canary about $0.40 | docs/COSTS.md (30 Nov rows, from run logs, not yet billed) | yes; the full run's 2.5 h at $1.09/h agrees |
+| Borchmann (2024) and Liu et al. (2025) numbers; GLM-OCR size and scores | the papers (arXiv 2405.18433, 2506.21600, 2603.10910) | yes |
 | Reshape fix in the reader's reply | `app/src/picture-text.js` on main | yes; untested |
 | On by default only for Qwen3.8 27B | `app/src/more-tools.js` (`BRAIN_DEFAULT_ON`) on main | yes |
 | Every figure | Drawn by `app/docs/papers/data/one-reading/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 ## References
 
-- GLM-OCR, Z.ai, MIT licence.
+- Borchmann, Ł. (2024). Notes on Applicability of GPT-4 to Document Understanding. arXiv:2405.18433.
+- Duan, S., Xue, Y., Wang, W., et al. (2026). GLM-OCR Technical Report. arXiv:2603.10910. Model released by Z.ai under the MIT licence.
+- Liu, C., Chen, H., Cai, Y., Wu, H., Ye, Q., Yang, M.-H., and Wang, Y. (2025). Structured Attention Matters to Multimodal LLMs in Document Understanding. arXiv:2506.21600.
 - Liu, N. F., Lin, K., Hewitt, J., Paranjape, A., Bevilacqua, M., Petroni, F., and Liang, P. (2024). Lost in the Middle: How Language Models Use Long Contexts. Transactions of the ACL 12.
 - llama.cpp project (ggml-org), MIT licence. https://github.com/ggml-org/llama.cpp
