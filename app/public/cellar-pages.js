@@ -170,17 +170,15 @@ export function createSettingsParts(now) {
   function agentSectionHtml(id) {
     const co = COMPANIES.find((c) => c.id === id);
     if (!co) return '';
-    const heads = settings.chatHeads || {};
     const helper = co.cloud ? cloud.find((c) => c.id === co.cloud) : null;
     // Dec 6 2026 (the owner: "options hidden behind options behind options"): the thing people come here for is first.
     // Paste the key, turn the head on, click it to chat. One spending guard: the monthly limit (src/head-chat.js).
     const h = helper?.head;
     const chat = helper ? `<h4 class="ssub">Chat with ${esc(co.name)}</h4>
-      <p class="muted">Paste your ${esc(co.maker)} API key, turn on the chat head, then click ${esc(co.name)}'s cube under my picture to chat. ${esc(co.name)} answers with your key; my tools still run here.</p>
+      <p class="muted">Paste your ${esc(co.maker)} API key and tick ${esc(co.name)}: its cube shows under my picture. Click it to chat. ${esc(co.name)} answers with your key; my tools still run here.</p>
       ${cloudRow(helper)}
-      ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s chat head`, `${co.name}'s cube sits under my picture. Click it to chat with ${co.name}.`)}
       ${h ? `<label class="pick"><strong>Monthly limit</strong> $<input data-headlimit="${esc(h.id)}" inputmode="decimal" value="${esc(String(h.limit))}" aria-label="${esc(co.name)} monthly limit in dollars" style="width:6em"> <span class="muted">Spent this month: $${Number(h.spent || 0).toFixed(2)}. I stop and tell you when it's reached. Resets on the 1st.</span></label>` : ''}` : `<h4 class="ssub">Chat head</h4>
-      ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s cube under mine`, `${co.name}'s own cube sits under my picture, with a dot for working, needs you or done. Click it to open its agents.`)}`;
+      <p class="muted">${esc(co.name)}'s cube shows under my picture once an agent below is added, with a dot for working, needs you or done.</p>`;
     return `${chat}
       <h4 class="ssub">${esc(KIND_NAMES[co.kind] || co.name)} (the program)</h4>
       ${agentsSettingsHtml(co.kind)}

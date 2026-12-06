@@ -66,7 +66,10 @@ const STATE_ORDER = ['needs-you', 'working', 'failed', 'done', 'stopped', 'idle'
 export function companyHeads(cfg, agents, env = {}) {
   const on = cleanChatHeads(cfg?.chatHeads);
   const list = [].concat(agents?.agents || []);
-  return COMPANIES.filter((c) => on[c.id]).map((c) => {
+  // Dec 6 (the owner: "the chat head should just show when you turn Claude on"): no separate switch. A company's head
+  // shows while its chat is on (its helper ticked, with its key) or it has coding agents set up.
+  const live = (c) => on[c.id] || (c.cloud && cfg?.cloudHelpers?.[c.cloud]?.enabled === true && HEADS[c.id] && env[keyNameOf(c.id)]) || list.some((a) => a.kind === c.kind);
+  return COMPANIES.filter(live).map((c) => {
     const mine = list.filter((a) => a.kind === c.kind);
     const state = STATE_ORDER.find((st) => mine.some((a) => a.state === st)) || 'idle';
     const top = mine.find((a) => a.state === state);
