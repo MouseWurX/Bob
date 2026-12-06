@@ -23,6 +23,7 @@ import { textCalls, noRpcBuild } from '../src/llamacpp.js';
 import { NO_THIS_TIME } from '../src/brain-tool-runs.js';
 import { applyEdits } from '../src/tools.js';
 import { skillsFor, skillsPrompt, SKILL_LIST, skillsOn } from '../src/skills.js';
+import { saveCloudKey } from '../src/cloud.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
@@ -145,6 +146,18 @@ check('make_folder is there by default', fileActions({}).includes('make_folder')
   check('skills: the Blender sheet says Blender works in metres', /metres: 45 cm is 0.45/.test(skillsPrompt(skillsFor('make a chair in blender'))));
   check('skills: the sheet says to make the scene run first and check before saying done', /runnable part FIRST/.test(skillsPrompt(skillsFor('godot'))) && /Don't say it works/.test(skillsPrompt(skillsFor('godot'))));
   check('skills: on unless switched off', skillsOn({}) && !skillsOn({ skills: false }));
+}
+
+// ---- API keys pasted in Settings (Claude, Gemini, OpenAI, OpenRouter) ----
+{
+  const saved = {}, cfg = {};
+  const opts = { save: (c, n, v) => { saved[n] = v; }, settings: (c, p) => Object.assign(c, p) };
+  const r = saveCloudKey(cfg, 'gemini', 'test-key-1234567890', opts);
+  check('a pasted Gemini key goes to the locked store under GEMINI_API_KEY and switches the helper on', r.saved && saved.GEMINI_API_KEY === 'test-key-1234567890' && cfg.cloudHelpers.gemini.enabled === true);
+  saveCloudKey(cfg, 'gemini', '', opts);
+  check('removing it empties it and switches the helper off', saved.GEMINI_API_KEY === '' && cfg.cloudHelpers.gemini.enabled === false);
+  check('a key with spaces is refused, and nothing is saved', saveCloudKey(cfg, 'anthropic', 'not a key', opts).error && !('ANTHROPIC_API_KEY' in saved));
+  check('a key saved after a miss counts at once (no one-minute wait)', /return hit\.value \|\| savedKey\(k\)/.test(read('src/cloud.js')));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

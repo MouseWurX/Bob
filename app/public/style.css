@@ -2975,3 +2975,7 @@ body.still .phone-menu { animation: none; }
 .chat-mem-size { display: inline-flex; align-items: center; margin-left: 6px; }
 .chat-mem-select { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 .chat-mem-select option { background: var(--panel); color: var(--text); }
+
+/* Dec 6 2026: the API key box in the dark theme */
+.cloud-key { gap: 6px; align-items: center; margin: 4px 0 8px; }
+.cloud-key input[type="password"] { font: inherit; padding: 5px 8px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); min-width: 18em; }

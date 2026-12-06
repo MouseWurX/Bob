@@ -22,7 +22,7 @@ export function keyEnv() {
       if (!/^[A-Z0-9_]{3,64}$/.test(k)) return undefined;
       if (process.platform !== 'win32') return savedKey(k) || undefined; // 🔐 a key saved in Settings (secret-box.js)
       const hit = regCache.get(k);
-      if (hit && Date.now() - hit.at < 60000) return hit.value;
+      if (hit && Date.now() - hit.at < 60000) return hit.value || savedKey(k) || undefined; // Dec 6: a key saved in Settings after a miss was cached counts at once (Gemini showed "No key yet" after Save key)
       let value;
       try {
         // stderr is ignored: reg prints "unable to find" there when the key is missing, and that
@@ -93,13 +93,13 @@ export async function askCloud(c, task, signal, env = keyEnv()) {
 
 // Dec 6 2026 (the owner: "i got the chat head to work but i cant add the fucking api"): a key pasted in Settings goes to
 // the locked store (secret-box.js), which keyEnv() already reads. Pasting one switches that helper on (it still asks
-// every time); removing it leaves the switch alone. The value is never logged or returned.
+// every time); removing it switches it off. The value is never logged or returned.
 export function saveCloudKey(cfg, id, key, { save = saveKey, settings = saveSettings } = {}) {
   const p = CLOUD_PROVIDERS.find((x) => x.id === id);
   if (!p) return { error: 'Unknown service.' };
   const v = String(key || '').trim();
   if (v && (v.length < 10 || v.length > 400 || /\s/.test(v))) return { error: 'That doesn\'t look like an API key. Copy the whole key, with no spaces.' };
   save(cfg, p.apiKeyEnv, v);
-  if (v) settings(cfg, { cloudHelpers: { ...(cfg.cloudHelpers || {}), [p.id]: { ...(cfg.cloudHelpers?.[p.id] || {}), enabled: true } } });
+  settings(cfg, { cloudHelpers: { ...(cfg.cloudHelpers || {}), [p.id]: { ...(cfg.cloudHelpers?.[p.id] || {}), enabled: Boolean(v) } } }); // removing the key switches it off too
   return { name: p.name, saved: Boolean(v) };
 }
