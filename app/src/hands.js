@@ -134,12 +134,14 @@ export async function runApproved(cfg, { cmd, args = [], cwd }, { emit = () => {
   emit({ type: 'run-start', runId: id, line: c.line, cwd });
   log('hands', `run: ${c.line} (in ${cwd})`);
   const timeoutMs = handsSettings(cfg).timeoutMin * 60_000;
-  let res;
+  let res = null;
   try {
     res = await runCommand({ cmd, args, cwd, timeoutMs, signal: controller.signal, net: commandNet(cfg), ...winSandbox(cfg, cmd, cwd), ...(isInside(codeCopyRoot(cfg), cwd) ? { env: toolPath(cfg, safeEnv()) } : {}), onOutput: (text) => emit({ type: 'run-output', runId: id, text }) });
   } finally {
     running.delete(id);
     signal?.removeEventListener?.('abort', onAbort);
+    // Dec 6 (the owner: the chat was full of red Stop buttons): a run that threw still ends its card in the chat
+    if (!res) emit({ type: 'run-end', runId: id, code: -1, killed: '', why: 'it stopped with an error before it finished' });
   }
   emit({ type: 'run-end', runId: id, code: res.code, killed: res.killed, why: res.why, offline: Boolean(res.offline) });
   saveRun(cfg, { id, at: Date.now(), line: c.line, cwd, code: res.code, killed: res.killed || '', why: res.why || '' });

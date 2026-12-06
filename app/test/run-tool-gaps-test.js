@@ -24,8 +24,11 @@ const on = (...keys) => ({ moreTools: Object.fromEntries(keys.map((k) => [k, tru
 // ---- off by default ----
 {
   const m = cleanMoreTools(undefined);
-  check('eight gap fixes, every one off by default', GAP_KEYS.length === 8 && GAP_KEYS.every((k) => SWITCHES.some((s) => s.key === k) && m[k] === false));
-  check('the file actions are the old ones while the switches are off', fileActions({}).join() === 'move,copy,rename,tidy,zip,unzip,recycle,delete');
+  // Dec 6 2026 (the owner: Bob said he had no way to make a folder): Let Bob make folders is on by default; the rest stay off.
+  check('eight gap fixes, every one off by default but making folders', GAP_KEYS.length === 8 && GAP_KEYS.every((k) => SWITCHES.some((s) => s.key === k) && m[k] === (k === 'makeFolders')));
+  check('the file actions are the old ones plus make_folder while the switches are untouched', fileActions({}).join() === 'move,copy,rename,tidy,zip,unzip,recycle,delete,make_folder');
+  check('switched off by hand after Dec 6, make_folder goes', !fileActions({ moreTools: { defaultsV: 2, makeFolders: false } }).includes('make_folder'));
+  check('an old saved "off" (from before it was on by default) turns it on once', fileActions({ moreTools: { defaultsV: 1, makeFolders: false } }).includes('make_folder'));
   check('each switch brings its file action', fileActions(on('makeFolders', 'readOnlyFiles', 'printFiles')).includes('make_folder') && fileActions(on('readOnlyFiles')).includes('writable') && !fileActions(on('readOnlyFiles')).includes('print'));
 }
 
@@ -73,7 +76,7 @@ const MEM = '# Memory\n- Budget is 400 a month (2026-11-01)\n- Interested in qua
   const cfg = { agentDir, innDir, dataDir, settingsFile: path.join(dataDir, 'settings.json'), readOnlyRoots: [dataDir], ownReadOnlyRoots: [dataDir], readRoots: [innDir, work], recycleBin: false, userName: 'Sam',
     hands: { enabled: true, files: { on: true }, folders: [work] } };
   const newDir = path.join(work, 'Taxes', '2026');
-  check('off: make_folder is refused and says never to fake it', throws(() => planFiles(cfg, { action: 'make_folder', paths: [newDir] }), /Never use another file action to fake it/));
+  check('off: make_folder is refused and says never to fake it', throws(() => planFiles({ ...cfg, moreTools: { defaultsV: 2, makeFolders: false } }, { action: 'make_folder', paths: [newDir] }), /Never use another file action to fake it/));
   const c = { ...cfg, ...on('makeFolders', 'readOnlyFiles', 'printFiles') };
   const plan = planFiles(c, { action: 'make_folder', paths: [newDir] });
   check('on: one row for the new folder', plan.rows.length === 1 && plan.rows[0].op === 'mkdir' && !plan.rows[0].blocked);

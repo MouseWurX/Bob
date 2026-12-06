@@ -17,6 +17,7 @@ import { isSensitive } from './tools.js';
 import { DOC_EXT, MAX_DOC_BYTES, docText } from './doc-text.js';
 import { docMeaningOn } from './doc-index.js';
 import { docPlacesOn, placeOf, placeWords, inVault, obsidianText } from './doc-more.js'; // items 91 and 92, off by default
+import { readableRoots } from './read-roots.js'; // Dec 6: the whole computer with Autonomy on
 
 export const docToolsOn = (cfg) => cfg?.docTools === true;
 export const TEXT_EXT = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'html', 'htm', 'xml', 'yml', 'yaml', 'ini', 'toml', 'tex', 'srt', 'vtt'];
@@ -147,7 +148,7 @@ export function findDocsTool(cfg, { keeper = () => null } = {}) {
       if (folder) {
         if (!path.isAbsolute(String(folder))) throw new Error('Give the folder as a full path.');
         const f = path.resolve(String(folder));
-        if (!insideAny(cfg.readRoots, f)) throw new Error(`I'm not allowed to look in ${f}. I may read: ${(cfg.readRoots || []).join('; ')}`);
+        if (!insideAny(readableRoots(cfg), f)) throw new Error(`I'm not allowed to look in ${f}. I may read: ${readableRoots(cfg).join('; ')}`);
         if (isSensitive(cfg, f)) throw new Error('That folder holds keys or passwords, so it stays off-limits.');
         roots = [f];
       }

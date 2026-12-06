@@ -53,7 +53,8 @@ export function currentSession(cfg) {
 }
 
 // How much a brain can keep in mind (context, in tokens) per session. Empty means the engine's default.
-export const CTX_CHOICES = [8192, 16384, 32768, 65536, 131072, 262144];
+// Dec 6: 512K and 1M too, for brains made for them (Qwen 4 is native 1M); a menu still only lists what a brain was made for.
+export const CTX_CHOICES = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576];
 // Measured on a 16 GB RTX card (gemma4:26b, llama.cpp b12032): 32K is about 15% faster than 128K for chat.
 // Coding keeps the engine's full default; 256K is for one-off whole-project reads (slow).
 export const DEFAULT_CTX = { normal: 32768, light: 32768, art: 32768, office: 65536 };
@@ -80,8 +81,16 @@ export const quickOnCpu = (cfg) => cfg?.quickOnCpu === true;
 export const LONG_CODER = /qwen3\.6[-_ ]?35b/i;
 export const LONG_CTX = 262144;
 export const SQUEEZED_CTX = 131072;
+// Dec 6 2026 (the owner: Qwen 4's chat memory was capped at 32K; "qwen4 is native 1 million"): Qwen 4 35B-A3B asks for its
+// whole native 1M for every copy on it (so its Coding copy shares the main brain's load), and fitCtx (brain-asking.js)
+// steps it down to the biggest size that fits this computer's card and RAM (BIGGEST_STEPS). Measured Dec 4 on npc (16 GB
+// card, 32 GB RAM): 128K runs (49.6 tok/s writing with the speed tricks, about 12 GB of RAM left free).
+export const QWEN4 = /qwen[-_ ]?4[-_ ]?35b/i;
+export const QWEN4_CTX = 1048576;
+export const BIGGEST_STEPS = [1048576, 524288, 262144, 131072];
 export function brainDefaults(model, hat, effort) {
   const id = String(model || '');
+  if (QWEN4.test(id)) return { ctx: QWEN4_CTX, biggest: true };
   if (!LONG_CODER.test(id)) return {};
   const ctx = /[-_]q3\b/i.test(id) ? SQUEEZED_CTX : LONG_CTX;
   // Every copy that runs on it gets the same context, so a hand-off to any copy on the same file never reloads it.
@@ -100,6 +109,9 @@ export function modelFor(cfg, hat) {
     // 1.5.67: Qwen3.6's long context (256K since 1.5.86) applies here too, not only inside a job, so waking or priming the chat brain after a
     // job loads the same context the job used (it was reloading at 32K after every job). A context picked by hand wins.
     const d = CTX_CHOICES.includes(cfg.sessionCtx?.normal) ? {} : brainDefaults(model, hat);
+    // Dec 6 (the owner: brain swaps in one-brain mode, a hand-off to the Coding copy reloaded the brain): a copy that runs on
+    // the main brain's own file loads with the main brain's size, so a hand-off never reloads it.
+    if (hat !== 'bob' && model && model === cfg.models?.bob) { const main = CTX_CHOICES.includes(cfg.sessionCtx?.normal) ? {} : brainDefaults(model, 'bob'); return { model, cpu: false, ctx: main.ctx || sessionCtx(cfg, 'normal', 'bob') }; }
     return { model, cpu: false, ctx: d.ctx || ctx };
   }
   // Nov 16: no Gaming brain = no brain at all while gaming (the main brain never loads then).

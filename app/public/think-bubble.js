@@ -101,7 +101,23 @@ export function createThinkBubbles({ add, esc, answer, scroll = () => {}, on = (
     if (!b.body.hidden) li.scrollIntoView?.({ block: 'nearest' });
     return r;
   }
-  function closeDraft(b) { if (b.draft) { b.draft.open = false; b.draft = null; } }
+  function closeDraft(b) { if (b.draft) { b.draft.open = false; b.draft = null; } closeThought(b); }
+  function closeThought(b) { if (b.thought) b.thought = null; }
+  function thoughtText(b, t) {
+    if (!b.thought) {
+      if (!String(t).trim()) return;
+      const li = document.createElement('li');
+      li.className = 'think-row thought';
+      li.innerHTML = `<i class="think-dot d-${DOT.note}" aria-hidden="true"></i><span><span class="muted">Thinking:</span> <span class="think-thought"></span></span>`;
+      b.list.append(li);
+      b.thought = { el: li, box: li.querySelector('.think-thought'), text: '' };
+      b.empty.hidden = true;
+    }
+    b.thought.text = (b.thought.text + t).slice(-20000); // the newest part, so a long think stays light
+    b.thought.box.textContent = b.thought.text.replace(/^\s+/, '');
+    if (!b.done && !b.needs) b.line.textContent = 'Thinking…';
+    if (!b.body.hidden) b.thought.el.scrollIntoView?.({ block: 'nearest' });
+  }
   function draftText(b, t) {
     if (!b.draft) {
       if (!String(t).trim()) return; // the '\n\n' between rounds is no step
@@ -206,6 +222,10 @@ export function createThinkBubbles({ add, esc, answer, scroll = () => {}, on = (
         if (b.draft) { b.draft.text = b.draft.text.slice(0, Math.max(0, b.draft.text.length - n)); b.draft.box.textContent = b.draft.text.replace(/^\s+/, ''); }
         return true;
       }
+      // Dec 6 (the owner: the thinking showed outside the chat box): his thinking goes in this bubble, as a quiet
+      // "Thinking" line that grows while he thinks. It is not a step, so the step count doesn't change.
+      case 'think-start': closeThought(b); return true;
+      case 'think': thoughtText(b, ev.text || ''); return true;
       case 'reply-break': return true; // answers between steps: the job's answer comes whole at the end anyway
       case 'tool':
         if (/^hat:/.test(String(ev.summary || '')) || ev.name === 'edit_my_message') return true;

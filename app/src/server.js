@@ -1,5 +1,7 @@
 // Bob's local server: serves the panel and a small API. Only listens on this PC.
 import { caseFor, saveTest } from './my-tests.js';
+import { lessonFor, saveChatLesson, isChatLesson, CHAT_SET_NAME } from './chat-lessons.js'; // Dec 6: Save as a lesson
+import { labDir as labDirOf } from './lab-measure.js';
 import { forgetRecord } from './tool-record.js';
 import { readText, writeText, vaultOn } from './vault.js'; // 🔒 Lock my chats and memory
 import { chatIds, chatInfo } from './chats.js'; // "Memory sources": the chat titles
@@ -208,7 +210,10 @@ function broadcast(ev) {
   if (ev?.type === 'token') lastTokenAt = Date.now();
   if (ev?.type === 'think-start' && ev.model) ev = { ...ev, label: friendlyName(ev.model) }; // "Qwen 3.8 27B", not the raw tag
   const data = `data: ${JSON.stringify(ev)}\n\n`;
-  for (const res of ev?.type === 'think' || ev?.type === 'think-start' ? mindClients : clients) res.write(data);
+  // Dec 6 (the owner: "much of the thinking shows outside the chat box"): with the thinking bubble on (the default), his
+  // thinking goes to the chat windows too, into the bubble above his answer, not only to a separate thinking window.
+  const thinkEv = ev?.type === 'think' || ev?.type === 'think-start';
+  for (const res of thinkEv ? (cfg.thinkBubble !== false ? new Set([...mindClients, ...clients]) : mindClients) : clients) res.write(data);
   if (ev?.type === 'status') { const l = ['waking', 'loading'].includes(ev.state) ? String(ev.model || '') : ''; if (l !== cubeLoading) { cubeLoading = l; if (cubeClients.size) cubeBrainsNow(); } } // once as a brain starts loading, and once as loading stops (a load that failed or was called off leaves no brain), not every progress line
   if (ev?.type === 'brain' && cubeClients.size) cubeBrainsNow(); // fNRI's small cube takes itself apart when its brain is let go
   if (ev?.type === 'load-progress' && cubeClients.size) { const d = `data: ${JSON.stringify({ type: 'cube-load', label: friendlyName(ev.model), pct: Math.max(0, Math.min(100, Number(ev.pct) || 0)) })}\n\n`; for (const res of cubeClients) res.write(d); } // 1.5.215: the load-in fills as the weights load
@@ -291,7 +296,7 @@ setInterval(() => {
 }, 60_000).unref();
 // Nov 13 (card-guard.js): while a window is open, a look at the card every 30 s, so "Card busy" shows before a message.
 setInterval(() => { if (clients.size) brain.cardWatch?.().catch(() => {}); }, 30_000).unref();
-brain.mindWatchers = () => mindClients.size;
+brain.mindWatchers = () => mindClients.size || (cfg.thinkBubble !== false ? clients.size : 0); // Dec 6: the chat's bubble shows it too
 // fNRI's small cube in "Bob's thinking" listens with ?cube=1. On its own it glows for show while Bob thinks, which
 // costs the engine nothing. With Real experts on (?cube=1&live=1) Bob asks Brain Engine which experts each reply used
 // (that slows writing), and only while such a page is open. Off for everyone else.
@@ -726,9 +731,23 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req).catch(() => ({}));
       const c = caseFor(brain.session(String(b.sessionId || 'main')), String(b.id || ''), { why: typeof b.why === 'string' ? b.why : '' });
       if (!c) return send(res, 400, { error: 'That answer is in the older part of the chat, or has no question before it.' });
+      // Dec 6: a question that is one of your lessons can't be a test (the brain learned its answer)
+      if (isChatLesson(path.join(labDirOf(cfg), 'lessons'), c.text)) return send(res, 409, { error: `That question is already one of your lessons (${CHAT_SET_NAME}), so it can't be a test too.` });
       const n = saveTest(cfg, c);
       brain.log('lab', `saved a test from the chat: "${c.text.slice(0, 80)}" (${n} saved)`);
       return send(res, 200, { ok: true, count: n });
+    }
+    // Dec 6 "Save as a lesson" (chat-lessons.js): the whole turn into the Lab lesson set "From my chats". Never a test.
+    if (req.method === 'POST' && p === '/api/chat/save-lesson') {
+      if (!isLocal) return send(res, 403, { error: 'Lessons can only be saved on this replicant matrix itself.' });
+      const b = await body(req).catch(() => ({}));
+      const l = lessonFor(brain.session(String(b.sessionId || 'main')), String(b.id || ''));
+      if (!l) return send(res, 400, { error: 'That answer is in the older part of the chat, or has no question before it.' });
+      try {
+        const r = saveChatLesson(cfg, path.join(labDirOf(cfg), 'lessons'), l);
+        brain.log('lab', `saved a lesson from the chat: "${l.messages[0].content.slice(0, 80)}" (${r.count} in ${CHAT_SET_NAME})`);
+        return send(res, 200, { ok: true, count: r.count, set: CHAT_SET_NAME });
+      } catch (e) { return send(res, 409, { error: e.message }); }
     }
     if (req.method === 'POST' && p === '/api/chat/redo') {
       const b = await body(req).catch(() => ({}));
@@ -1291,6 +1310,9 @@ const server = http.createServer(async (req, res) => {
           if (b.tts && typeof b.tts === 'object') { saveSettings(cfg, { tts: { ...(typeof b.tts.voice === 'string' ? { voice: b.tts.voice } : {}), ...(typeof b.tts.speed === 'number' ? { speed: b.tts.speed } : {}), ...(typeof b.tts.windowsVoice === 'string' ? { windowsVoice: b.tts.windowsVoice } : {}) } }); out.tts = { provider: cfg.tts?.provider || '', voice: cfg.tts?.voice, speed: cfg.tts?.speed || 1, windowsVoice: cfg.tts?.windowsVoice || '' }; }
           if (b.speed && typeof b.speed === 'object') { const sp = Object.fromEntries(Object.entries(b.speed).filter(([k]) => ['threads', 'batch', 'ubatch', 'ctx', 'draft', 'modelArgs', 'args', 'fit', 'turbo', 'brainEngine', 'expertsPerWord'].includes(k))); saveSettings(cfg, { llamacpp: sp }); out.speed = speedView(); if ('expertsPerWord' in sp && brain.engine) brain.engine.perWordSent = null; /* sent again before the next answer, no reload */ if ('brainEngine' in sp) out.restart = true; }
           if (b.sessionCtx && typeof b.sessionCtx === 'object') { saveSettings(cfg, { sessionCtx: b.sessionCtx }); out.sessionCtx = cfg.sessionCtx; }
+          // Dec 6 (the owner: "context size must be ONE plain setting"): Chat memory size, one menu. It sets every session
+          // but Gaming and Art (those keep the card free) and turns per-brain sizes off, so nothing else overrides it.
+          if ('chatMemory' in b) { const v = [32768, 65536, 131072, 262144, 524288, 1048576].includes(Number(b.chatMemory)) ? Number(b.chatMemory) : null; saveSettings(cfg, { sessionCtx: { ...(cfg.sessionCtx || {}), normal: v, coding: v, office: v, deep: v }, brainCtxOn: false }); out.sessionCtx = cfg.sessionCtx; out.brainCtxOn = false; out.chatMemory = v; brain.log('settings', `chat memory size: ${v ? `${v / 1024}K` : "Bob's pick"} (applies when the brain next loads)`); }
           // 1.5.87: how much each brain keeps in mind, picked per brain (switch off unless turned on).
           if (typeof b.brainCtxOn === 'boolean') { saveSettings(cfg, { brainCtxOn: b.brainCtxOn }); out.brainCtxOn = cfg.brainCtxOn === true; }
           if (typeof b.brainCtxStretch === 'boolean') { saveSettings(cfg, { brainCtxStretch: b.brainCtxStretch }); out.brainCtxStretch = cfg.brainCtxStretch === true; }

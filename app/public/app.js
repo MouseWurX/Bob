@@ -33,7 +33,7 @@ import { createAdventure } from './adventure.js';
 import { openJourney } from './journey.js'; // 1.5.215: Journey's own tab
 import { createGames } from './games.js';
 import { createHelp } from './help.js';
-import { handsApproval, togetherApproval, onHandsEvent } from './hands.js';
+import { handsApproval, togetherApproval, onHandsEvent, endRuns } from './hands.js';
 import { planApproval } from './plan-card.js';
 import { sortApproval } from './email-sort-card.js';
 import { createBrainBar } from './brain-bar.js';
@@ -1168,6 +1168,7 @@ function onEvent(ev) {
       break;
     }
     case 'done': {
+      endRuns(); // Dec 6: no Stop button outlives the job that ran it
       correctedBubbles.delete(ev.turnId || '-'); // item 190: a correction with no second try stays as it is
       const rep = replies.get(ev.turnId || '-');
       const finished = rep?.text;
@@ -1313,6 +1314,13 @@ let redoOnNow = false, redoing = false, redoneId = '';
 // the same message on High effort, so the big brain drafts it and the reviewer checks it.
 let stuckNow = false;
 const lastYou = () => [...log.querySelectorAll(':scope > .msg.you')].pop() || null;
+// Dec 6: Chat memory size, the one plain setting, right next to the meter it changes (and in Settings, Brains).
+{ const sel = $('chatMemSize');
+  if (sel) {
+    api('/api/settings').then((st) => { const v = st.sessionCtx?.normal; sel.value = [32768, 65536, 131072, 262144, 524288, 1048576].includes(v) ? String(v) : ''; }).catch(() => {});
+    sel.addEventListener('change', async () => { const r = await post('/api/settings', { chatMemory: sel.value ? Number(sel.value) : null }); note(r.ok ? `Chat memory size: ${sel.value ? (Number(sel.value) >= 1048576 ? '1M' : `${Number(sel.value) / 1024}K`) : 'the biggest that fits'}. It applies when the brain next loads.` : r.data?.error || 'Couldn\'t change it here. It can only be changed on this replicant matrix itself.', r.ok ? '' : 'error'); });
+  }
+}
 $('chatFillSum')?.addEventListener('click', async () => {
   const fillSum = $('chatFillSum');
   fillSum.disabled = true;
@@ -1483,7 +1491,8 @@ log.addEventListener('click', async (e) => {
   const msg = b.closest('.msg');
   if ('msgMore' in b.dataset) return msgMenu.toggle(msg, b);
   if (b.closest('.msg-menu')) return msgMenu.pick(msg, b);
-  if ('saveTest' in b.dataset) { const mid = b.closest('.msg')?.dataset.mid; if (!mid) return; const r = await post('/api/chat/save-test', { sessionId, id: mid }).catch(() => ({ ok: false, data: {} })); note(r.ok ? `Saved as a test (${r.data.count} so far). The Lab's loop test runs it with the others.` : r.data?.error || 'Couldn\'t save that one.', r.ok ? '' : 'error'); if (r.ok) b.remove(); return; }
+  if ('saveLesson' in b.dataset) { const mid = b.closest('.msg')?.dataset.mid; if (!mid) return; const r = await post('/api/chat/save-lesson', { sessionId, id: mid }).catch(() => ({ ok: false, data: {} })); note(r.ok ? `Saved as a lesson (${r.data.count} in ${r.data.set}). It's in the Lab, Lessons, ready to teach.` : r.data?.error || 'Couldn\'t save that one.', r.ok ? '' : 'error'); if (r.ok) b.closest('.msg-tools')?.querySelectorAll('[data-save-lesson], [data-save-test]').forEach((x) => x.remove()); return; }
+  if ('saveTest' in b.dataset) { const mid = b.closest('.msg')?.dataset.mid; if (!mid) return; const r = await post('/api/chat/save-test', { sessionId, id: mid }).catch(() => ({ ok: false, data: {} })); note(r.ok ? `Saved as a test, not a lesson (${r.data.count} tests so far). The Lab's loop test checks brains with it; it is never used to teach.` : r.data?.error || 'Couldn\'t save that one.', r.ok ? '' : 'error'); if (r.ok) b.closest('.msg-tools')?.querySelectorAll('[data-save-lesson], [data-save-test]').forEach((x) => x.remove()); return; }
   if (b.dataset.carried) return openChat(b.dataset.carried); // a chat another of your Bobs handed over
   if ('redo' in b.dataset) return redoSend(null, null, 'hard' in b.dataset ? 'high' : effort.get());
   if ('editMsg' in b.dataset) return editInPlace(msg);

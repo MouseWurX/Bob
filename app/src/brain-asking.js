@@ -12,7 +12,7 @@ import { awakeTimeout, timersFor } from './hang-guard.js';
 import { noteWait } from './loop-guard.js';
 import { saveSettings } from './config.js';
 import { pickedCtx, GAMING_CTX } from './model-ctx.js';
-import { gaming } from './sessions.js';
+import { gaming, brainDefaults, BIGGEST_STEPS } from './sessions.js';
 import { MORE_SECONDS, thinkStream, fitContext, TOO_LONG, APPROVAL_TIMEOUT_MS, UNCAUGHT_QUIET_MS } from './brain-words.js';
 import { apuRoom, APU_MIN_CTX, memGrowCtx } from './brain-lanes.js';
 
@@ -126,9 +126,12 @@ export const askingParts = {
           catch (e2) { if (grown.signal?.aborted || !TOO_LONG.test(String(e2?.message))) throw e2; e = e2; opts = grown; }
         }
       }
-      const tighter = fitContext(opts.messages, opts.ctx, opts.tools, 0.4, per);
+      // Dec 6 (the owner: Qwen 4 stopped with "more than this brain can hold"): cut the tool results harder, and if that's
+      // not enough, leave the oldest messages out of what's sent (the saved chat keeps them), so the job goes on.
+      const tighter = fitContext(opts.messages, opts.ctx, opts.tools, 0.4, per, { dropShare: 0.6 });
       if (tighter === opts.messages) throw tooLongError(e, opts.ctx);
-      this.log('chat', `the brain said the chat was too long (${String(e.message).slice(0, 120)}); cut the tool results harder and asked again`);
+      this.log('chat', `the brain said the chat was too long (${String(e.message).slice(0, 120)}); cut the tool results harder${tighter.length < opts.messages.length ? ` and left the ${opts.messages.length - tighter.length} oldest messages out` : ''}, and asked again`);
+      if (tighter.length < opts.messages.length) emit?.({ type: 'announce', text: 'This chat got longer than my memory holds, so I left the oldest messages out and carried on. They are still in the chat.' });
       try { return await this.chatRetry({ ...opts, messages: tighter }, { emit, who }); }
       catch (e3) { if (opts.signal?.aborted || !TOO_LONG.test(String(e3?.message))) throw e3; throw tooLongError(e3, opts.ctx); }
     }
@@ -379,6 +382,15 @@ export const askingParts = {
     // Settings review: in Gaming the brain is on the processor beside the game, so a pick never makes it bigger there.
     want = pick && gaming(this.cfg) ? Math.min(pick, want || GAMING_CTX) : pick || want;
     if (!want) return null;
+    // Dec 6 (the owner: "qwen4 is native 1 million"): a brain that asks for its biggest (Qwen 4) gets the biggest size,
+    // up to what it was made for, that fits this computer's card and RAM. A size picked by hand is used as picked.
+    if (!pick && !gaming(this.cfg) && brainDefaults(model, 'bob').biggest && want === brainDefaults(model, 'bob').ctx) {
+      for (const c of BIGGEST_STEPS.filter((v) => !max || v <= max)) {
+        const r = await Promise.resolve(this.engine.roomFor?.(model, c)).catch(() => null);
+        if (r?.fits !== false) { if (c !== want) this.log('model', `${model}: ${c / 1024}K chat memory, the biggest that fits here${r?.needGB ? ` (~${r.needGB} GB of ~${r.roomGB} GB)` : ''}`); want = c; break; }
+        want = c; // even the smallest step doesn't fit: try it anyway (the estimate never stops a load)
+      }
+    }
     const fit = max ? Math.min(pick && pick > max ? pick : max, want) : want;
     // 1.5.126: on built-in graphics, shorter still when the RAM says so (apuRoom above).
     // Nov 12: the estimate never stops a load. Nov 22 (a friend's Legion Go, 3 GB set aside, 4.5 GB free: 32K left

@@ -62,8 +62,12 @@ export const SWITCH_KEYS = SWITCHES.map((s) => s.key);
 // On unless switched off (the owner, 26 Nov: the calculator "On by default"). It only works sums out by code, reads
 // nothing and sends nothing. DEFAULTS_V counts these changes: a saved block from before it has its default-on switches
 // turned on once (an old saved "false" was only ever the old default), and a switch turned off after that stays off.
-export const DEFAULT_ON = ['calculator'];
-export const DEFAULTS_V = 1;
+// Dec 6 2026 (the owner: Bob on Qwen 4 said he had no way to make a folder): "Let Bob make folders" is on by default too.
+// It only makes empty folders, in the folders the Files Hand may use, on its card (or without one under Autonomy), and
+// Undo takes them away. DEFAULT_SINCE says which DEFAULTS_V turned each one on, so a bump turns on only the new one.
+export const DEFAULT_ON = ['calculator', 'makeFolders'];
+export const DEFAULTS_V = 2;
+export const DEFAULT_SINCE = { calculator: 1, makeFolders: 2 };
 // On by default only while one of these brains is Bob's brain (cfg.models.bob: a catalogue id or an Ollama name), where an A/B showed
 // a gain; anyone's own on or off wins. The owner OK'd it on Nov 30.
 //   pictureText: Nov 30 OCR A/B, Qwen 3.8 27B went from 13 to 18 of 20 picture-to-Excel runs fully right. Bob's default 35B and
@@ -98,8 +102,8 @@ export function cleanBase(v) {
 export function cleanMoreTools(v) {
   const x = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const out = {};
-  const fresh = !(Number(x.defaultsV) >= DEFAULTS_V); // saved before DEFAULTS_V (or never saved)
-  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (fresh || x[k] !== false) : BRAIN_DEFAULT_ON[k] ? (typeof x[k] === 'boolean' ? x[k] : null) : x[k] === true;
+  const savedV = Number(x.defaultsV) || 0; // the DEFAULTS_V it was saved at (0: before any, or never saved)
+  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (savedV < (DEFAULT_SINCE[k] || 1) || x[k] !== false) : BRAIN_DEFAULT_ON[k] ? (typeof x[k] === 'boolean' ? x[k] : null) : x[k] === true;
   out.defaultsV = DEFAULTS_V;
   // Email: where to read from. The app password itself is in the locked store (EMAIL_KEY).
   out.emailHost = clip(x.emailHost, 120).replace(/[^\w.-]/g, '');

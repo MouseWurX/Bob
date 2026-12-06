@@ -14,9 +14,9 @@ export function createBrainBar({ post, note }) {
   // about: Bob's own engine only knows the file size when Windows won't say how much graphics memory it holds.
   const where = (cardGB, ramGB, onCard, about) => {
     if (ramGB == null) return `${about ? 'about ' : ''}${cardGB} GB ${onCard ? 'on the graphics card' : 'in RAM'}`;
-    const parts = [];
-    if (cardGB > 0) parts.push(`${cardGB} GB on the graphics card`);
-    if (ramGB > 0) parts.push(`${ramGB} GB in RAM`);
+    const parts = [], a = about ? 'about ' : '';
+    if (cardGB > 0) parts.push(`${a}${cardGB} GB on the graphics card`);
+    if (ramGB > 0) parts.push(`${a}${ramGB} GB in RAM`);
     return parts.join(' · ') || '0 GB';
   };
   const list = () => st.models.map((m) => `${m.label || m.name} ${where(m.gb, m.ramGB, m.onCard, m.estimate)}`).join(', ');

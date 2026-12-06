@@ -427,6 +427,14 @@ export class LlamaCpp {
     // Without a per-process figure from nvidia-smi, how the model splits between card and RAM is unknown.
     // usesCard: it was started on the card. Windows' nvidia-smi often can't say how much one process holds (0), so the
     // Lab's "unload first" checks can't go by vram alone.
+    // Dec 6 (the owner: the brain label said the whole Qwen 4 was on a 16 GB card): Windows often won't say what one process
+    // holds, and then a brain bigger than the card was shown all on it. Now it's shown as about the card's worth on it
+    // (less 1 GB for Windows) and the rest in RAM, marked as a guess.
+    const card = !vram && this.role !== BESIDE && !this.currentCpu ? cardGB(this.cfg) * 1024 ** 3 : 0;
+    if (card > 0 && size > card - 1024 ** 3) {
+      const on = Math.max(0, card - 1024 ** 3);
+      return [{ name: this.current, own: Boolean(this.currentOwn), size, vram: on, split: true, estimate: true, usesCard: true, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX }, ...side];
+    }
     return [{ name: this.current, own: Boolean(this.currentOwn), size, vram, split: vram > 0, usesCard: this.role !== BESIDE && !this.currentCpu, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX }, ...side];
   }
 

@@ -323,7 +323,7 @@ function clean(patch) {
   if ('sessionCtx' in out) {
     const sc = out.sessionCtx || {};
     out.sessionCtx = {};
-    for (const k of ['normal', 'art', 'coding', 'office', 'deep', 'light']) if (k in sc) out.sessionCtx[k] = [8192, 16384, 32768, 65536, 131072, 262144].includes(sc[k]) ? sc[k] : null;
+    for (const k of ['normal', 'art', 'coding', 'office', 'deep', 'light']) if (k in sc) out.sessionCtx[k] = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576].includes(sc[k]) ? sc[k] : null;
   }
   if (out.painter?.sdcpp) { out.painter = { ...out.painter, sdcpp: { ...out.painter.sdcpp } }; delete out.painter.sdcpp.exe; delete out.painter.sdcpp.preArgs; }
   if ('brainMode' in out) out.brainMode = out.brainMode === 'always' ? 'always' : 'wake';

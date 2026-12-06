@@ -37,6 +37,7 @@
     "test/run-tests.js",
     "test/run-fit-context-test.js",
     "test/run-fifty-test.js",
+      "test/run-owner-dec6-test.js",
     "test/run-lab-test.js",
     "test/run-lab-facts-test.js",
     "test/run-lab-overnight-test.js",

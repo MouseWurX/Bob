@@ -132,7 +132,10 @@ export const toolRunParts = {
       const mailGo = (ctx.mailRead ||= mailInChat(ctx.msgs)) ? mailGate(name, riskOf(name, tool)) : null;
       if (mailGo?.refuse) { this.log('approval', `not run: ${name} in a chat that holds e-mail`); return { text: mailGo.refuse, hinted: true }; }
       // Item 9 (outside-text.js): after a web page or file was read this turn, anything that acts shows its card.
-      const afterOutside = (Boolean(ctx.outsideRead) && !this.plainLoop) || Boolean(mailGo?.card);
+      // Dec 6 2026 (the owner: "make Bob's autonomy actually autonomous"): not with Autonomy on. Coding reads a file
+      // first, so every write and command after it asked anyway. The hard limits in check() still hold, and the
+      // outside text is still marked as information. The mail lock below is the one card that stays.
+      const afterOutside = (Boolean(ctx.outsideRead) && !this.plainLoop && !freeOn(this.cfg)) || Boolean(mailGo?.card);
       if (tool.check || (afterOutside && KEEPS_FOR_LATER.has(name)) || (mailGo?.card && !tool.ownCard?.(args))) {
         let need = tool.check ? await tool.check(args, ctx) : null;
         if (mailGo?.card && !tool.ownCard?.(args)) { const sum = tool.summary ? tool.summary(args) : name; need = !need ? `${sum}${MAIL_CARD_NOTE}` : typeof need === 'string' ? need + MAIL_CARD_NOTE : { ...need, text: String(need.text || '') + MAIL_CARD_NOTE }; this.log('approval', `asking first: ${name} in a chat that holds e-mail`); }
