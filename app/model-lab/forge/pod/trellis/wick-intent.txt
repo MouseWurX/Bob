@@ -9,3 +9,5 @@ cap_usd=25
 canary_cap_usd=3
 tree_cap_usd=15   # TREE=1: every WQH size, measured only (3 Dec, the owner picked 3 cards, ~$15)
 stock_cap_usd=3   # STOCK_ONLY=1: every stock type, measured only, one card (3 Dec)
+# 6 Dec: the arms run (ARMS="R M W STAB", size 2, ROUNDS=0: drift, tool-work drift and speed only), ~9-10 h on one L40S
+arms_cap_usd=14

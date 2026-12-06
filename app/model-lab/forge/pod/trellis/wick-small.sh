@@ -55,6 +55,22 @@ CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 3 || echo 25)}; RATE_USD_H=${RATE
 # every big linear of a qwen35 layer: full attention (q, k, v, output), linear attention (qkv, gate, out), feed-forward
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate)|ssm_out|ffn_(gate|up|down)"}
 MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
+# 6 Dec (the owner: "work the testing in while also building the actual wicktrim/wickbook method"): ARMS adds rows to
+# each size, all from the same calibration text, the same ladder and the same bytes, so each new part of the method is
+# its own test (size 2 is the one asked; ROUNDS=0 measures drift and speed only, no job rounds):
+#   R     WICKR-<s>: every word the brain wrote counts (calib_text.py --spans-mode reply: NariQ's own rule), so
+#         WICK minus WICKR is what the grammar mask adds and WICKR minus NARIQ is what "only the brain's words" adds
+#   M     WICKM-<s>: drift = max(masked, plain), each scaled to the same total (wick_plan.py --combine max)
+#   W     WICKW-<s>: the coded set also takes attn_qkv_gate (the fused linear-attention qkv and gate: 28% of the 4B's
+#         IQ2_XXS file, never coded before), spending the stock file's bytes for it too, so the file is the same size
+#   STAB  plan_stability.py: masked Hessians from the even and the odd chunks; how far the two plans agree, and what each
+#         costs when judged by the other half (stability-<s>.json: the file's confidence)
+# EXPECT_CODED / EXPECT_CODED_W: the coded tensors this brain must have (the 4B: 152 and 176), so a name the Hessians
+# miss can't quietly leave a tensor at the stock type. Unproven in our lab, as we have yet to test any arm.
+ARMS=${ARMS:-}; arm() { [[ " $ARMS " == *" $1 "* ]]; }
+CODED_W=${CODED_W:-"attn_(q|k|v|qkv|qkv_gate|output|gate)|ssm_out|ffn_(gate|up|down)"}
+CODED_H=$CODED; arm W && CODED_H=$CODED_W  # what the plain and masked Hessians and the ladder cover
+MATCH_W="^blk\.($LAYERS)\.($CODED_W)\.weight\$"; MATCH_H="^blk\.($LAYERS)\.($CODED_H)\.weight\$"
 BOB_SHA=${BOB_SHA:-}
 ENGINE_SHA=${ENGINE_SHA:-de773f034d040f8b46aad012672bae352d06c102}     # engine patches with trellis types (PR #387)
 TAG=b12359; LLAMA_SHA=b1b770d90d94cad9e9ea5b993bdbc383a522fb28
@@ -67,7 +83,8 @@ stock_type() { case $1 in 2|WQH2_XXS) echo IQ2_XXS;; 1.6|WQH1_M) echo IQ1_M;; WQ
   WQH2_L) echo Q2_K;; WQH3_S) echo IQ3_XXS;; WQH3_M) echo IQ3_S;; WQH3_L) echo IQ3_M;; WQH3_XL) echo Q3_K_L;;
   WQH4_S) echo IQ4_XS;; WQH4_M) echo Q4_K_M;; WQH4_L) echo Q5_K_S;; WQH4_XL) echo Q5_K_M;;
   *) echo "SIZES: $1 is not 2, 1.6 or a WQH size" >&2; return 1;; esac; }
-rows_for() { local s=$1; echo "STOCK-$(stock_type "$s")$([ "$NARIQ" = 1 ] && echo " NARIQ-$s") WICK-$s HEAL-WICK-$s"; }
+rows_for() { local s=$1 a; echo -n "STOCK-$(stock_type "$s")$([ "$NARIQ" = 1 ] && echo " NARIQ-$s") WICK-$s"
+  for a in R M W; do arm $a && echo -n " WICK$a-$s"; done; echo " HEAL-WICK-$s$(arm STAB && echo " (+ plan stability)")"; }
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then  # kit-common practice: print what will run, refuse what doesn't match the intent
   I=$HERE/wick-intent.txt; bad=()
@@ -78,12 +95,16 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then  # kit-common practice: print what will run, 
   for s in $SIZES; do stock_type "$s" > /dev/null || bad+=("size $s"); echo "  size $s: $(rows_for "$s")"; done; echo "  ladders: $LADDER bits   tree: $TREE"; echo "  FRAME (ceiling): one round"
   echo "tuning sets for calibration and heal: $DEV_SETS (DEV_N $DEV_N); held-out sets only score"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
-  [ "$CANARY" = 1 ] || [ "$TREE" = 1 ] || [ "$ROUNDS" -ge "$(want min_rounds)" ] || bad+=("$ROUNDS rounds, the kit says at least $(want min_rounds)")
+  [ "$CANARY" = 1 ] || [ "$TREE" = 1 ] || { [ -n "$ARMS" ] && [ "$ROUNDS" = 0 ]; } || [ "$ROUNDS" -ge "$(want min_rounds)" ] || bad+=("$ROUNDS rounds, the kit says at least $(want min_rounds)")
   [ "$CANARY" = 1 ] || [ "$TREE" = 1 ] || [ "$SETS" = "$(want sets)" ] || bad+=("held-out sets are '$SETS', the kit says '$(want sets)'")
   for d in $DEV_SETS; do case $d in mail|office|repo) ;; *) bad+=("tuning set $d is not mail, office or repo");; esac; done
   python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || { [ "$STOCK_ONLY" = 1 ] && echo stock_cap_usd; } || { [ "$TREE" = 1 ] && echo tree_cap_usd; } || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
   [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit")
   [ "$TREE" != 1 ] || [ "$CANARY" = 1 ] || [ "$STOCK_ONLY" = 1 ] || [ -n "${HEAL_LESSONS:-}" ] || bad+=("TREE=1 needs HEAL_LESSONS (checked lessons): without them no WQH (healed) file is made")
+  for a in $ARMS; do case $a in R|M|W|STAB) ;; *) bad+=("arm $a is not R, M, W or STAB");; esac; done
+  [ -z "$ARMS" ] || [ "$NARIQ" = 1 ] || bad+=("ARMS need the plain Hessians too (NARIQ=1; not a tree run)")
+  [ -z "$ARMS" ] || [ "$CANARY" = 1 ] || [ -f "$HERE/kit-common/safety.sh" ] || bad+=("ARMS runs go through kit-common/safety.sh (zip the kit with make-kit-zip.sh)")
+  [ -z "$ARMS" ] || [ "$CANARY" = 1 ] || python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want arms_cap_usd)" || bad+=("cap \$$CAP_USD is over the arms run's \$$(want arms_cap_usd)")
   [ ${#bad[@]} = 0 ] || { echo "PRELAUNCH REFUSED:"; printf '  %s\n' "${bad[@]}"; exit 1; }
   echo "PRELAUNCH OK"; exit 0
 fi
@@ -97,6 +118,10 @@ T0=$(date +%s); LAST=$T0
 step() { local now; now=$(date +%s); echo "=== $(date -u +%H:%M:%S) (+$((now - LAST)) s, $((now - T0)) s total) $*" | tee -a "$OUT/steps.log"; LAST=$now; }
 ( while sleep 15; do nvidia-smi --query-gpu=index,temperature.gpu,clocks.sm,power.draw,utilization.gpu,memory.used,clocks_event_reasons.active --format=csv,noheader 2>/dev/null | sed "s/^/$(date -u +%H:%M:%S) /"; done >> "$OUT/gpu-log.csv" ) &
 GL=$!; trap 'kill $GL 2>/dev/null' EXIT
+# 6 Dec: arms runs go through the shared rental safety (dollar cap, live pack of $OUT, stall watchdog: nothing new in
+# $OUT for KC_STALL_SECS stops the pod); its exit trap (final pack) runs after the card logger is stopped
+if [ -n "$ARMS" ] && [ -f "$HERE/kit-common/safety.sh" ]; then KC=$HERE/kit-common; source "$KC/safety.sh"; kc_safety_start "$OUT" || fail "safety start"
+  KCT=$(trap -p EXIT | sed "s/^trap -- '//; s/' EXIT\$//"); trap "kill $GL 2>/dev/null; $KCT" EXIT; fi
 
 step tools
 command -v cmake >/dev/null && command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq cmake git build-essential >"$OUT/apt.log" 2>&1; } || fail tools
@@ -163,13 +188,24 @@ python3 -c "import gguf; gguf.GGMLQuantizationType.TRL1" || fail "gguf-py withou
 
 step "full-size brain $HF_MODEL"
 export HF_HUB_ENABLE_HF_TRANSFER=1
-python3 - "$HF_MODEL" "$W/hf" > "$OUT/download.txt" 2>&1 <<'PY' || { tail -3 "$OUT/download.txt"; fail download; }
+# 6 Dec (the owner, after the Dec 4 rerun lost $21 to a download that crawled for 3 hours): the download stops itself when
+# the folder grows less than DL_MIN_MB in any DL_WINDOW_S (default 200 MB in 3 min); a finished download ends the watch
+dl_guard() { local d=$1 pid=$2 last now; last=$(du -sm "$d" 2>/dev/null | cut -f1); last=${last:-0}
+  while kill -0 "$pid" 2>/dev/null; do sleep "${DL_WINDOW_S:-180}"; kill -0 "$pid" 2>/dev/null || break
+    now=$(du -sm "$d" 2>/dev/null | cut -f1); now=${now:-0}
+    if [ $((now - last)) -lt "${DL_MIN_MB:-200}" ]; then echo "download crawl: $((now - last)) MB in ${DL_WINDOW_S:-180} s (under ${DL_MIN_MB:-200} MB): stopped" >> "$OUT/download.txt"; kill "$pid"; return; fi
+    last=$now; done; }
+mkdir -p "$W/hf"
+python3 - "$HF_MODEL" "$W/hf" > "$OUT/download.txt" 2>&1 <<'PY' &
 import sys
 from huggingface_hub import HfApi, snapshot_download
 sha = HfApi().model_info(sys.argv[1]).sha
 snapshot_download(sys.argv[1], revision=sha, local_dir=sys.argv[2], allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "LICENSE*"])
 print(f"{sys.argv[1]} revision {sha}")
 PY
+DLP=$!; dl_guard "$W/hf" "$DLP" & DLG=$!
+wait "$DLP"; DLS=$?; kill "$DLG" 2>/dev/null
+[ "$DLS" = 0 ] || { tail -3 "$OUT/download.txt"; fail download; }
 say "$(tail -1 "$OUT/download.txt")"
 REF=$W/ref-bf16.gguf
 [ -s "$REF" ] || PYTHONPATH=$U/gguf-py python3 "$U/convert_hf_to_gguf.py" "$W/hf" --outtype bf16 --outfile "$REF" > "$OUT/convert.log" 2>&1 || { tail -5 "$OUT/convert.log"; fail convert; }
@@ -177,7 +213,13 @@ say "BF16 GGUF: $(du -BM "$REF" | cut -f1)"
 # 1 Dec (canary 3): blocks past the brain's own layers are its next-word (MTP) layer, which neither llama-imatrix nor the
 # Hugging Face Hessian pass ever runs: "every layer" means the brain's own layers only
 NL=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c=c.get('text_config', c); print(int(c['num_hidden_layers']))" "$W/hf/config.json") || fail "config.json: no num_hidden_layers"
-[ "$LAYERS" = "[0-9]+" ] && LAYERS=$(seq -s '|' 0 $((NL - 1))) && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
+[ "$LAYERS" = "[0-9]+" ] && LAYERS=$(seq -s '|' 0 $((NL - 1))) && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$" &&
+  MATCH_W="^blk\.($LAYERS)\.($CODED_W)\.weight\$" && MATCH_H="^blk\.($LAYERS)\.($CODED_H)\.weight\$"
+# 6 Dec (review of the WickBook kit: "if hess_hf fails to match one, the ladder quietly drops it"): the coded count is
+# checked against what the brain must have, when given
+for x in "$MATCH=${EXPECT_CODED:-}" "$MATCH_W=${EXPECT_CODED_W:-}"; do want=${x##*=}; [ -n "$want" ] || continue
+  got=$(python3 -c "import re, sys, gguf; m = re.compile(sys.argv[2]); print(sum(1 for t in gguf.GGUFReader(sys.argv[1]).tensors if m.match(t.name)))" "$REF" "${x%=*}")
+  [ "$got" = "$want" ] || fail "coded set ${x%=*} has $got tensors in this brain, the kit expects $want"; done
 # the coded tensors this brain has (a name the regex doesn't find would make every row equal)
 python3 - "$REF" "$MATCH" <<'PY' | tee -a "$S" || fail "no tensor matches the coded set"
 import collections, re, sys, gguf
@@ -238,7 +280,7 @@ HEAL=1; if [ "$ht" -lt $((2 * HCTX)) ]; then say "no heal rows: the checked less
 
 if [ "$STOCK_ONLY" != 1 ]; then  # stock-only run: no Hessians
 step "Hessians: plain, and WickTrim's (H_out on the brain's own words only), $CHUNKS x $CTX tokens"
-H=$W/hess; HM=$W/hess-masked
+H=$W/hess; HM=$W/hess-masked; HR=$W/hess-reply; HA=$W/hess-half-a; HB=$W/hess-half-b
 # 1 Dec (canary 2): Hessians made before hess_hf matched Qwen3.5's reordered ssm_out columns lack those tensors: made again
 for d in "$H" "$HM"; do [ -s "$d/info.json" ] && [ "$(cat "$d/.hv" 2>/dev/null)" != 2 ] && rm -rf "$d"; done; true
 mkdir -p "$H" "$HM"; for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done  # written first, so groups already done survive a rerun
@@ -251,13 +293,20 @@ HESS_GROUP=${HESS_GROUP:-4}
 LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i in range(int(sys.argv[2])) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL")
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 HDIRS=("$H" "$HM"); [ "$NARIQ" = 1 ] || HDIRS=("$HM")  # tree: WickTrim only reads the masked ones
+# 6 Dec arms: R reads the reply-mode spans; STAB the masked spans over even (A) and odd (B) chunks. These three cover only
+# the narrow coded set (their rows compare with WICK's), so arm W's extra tensors cost Hessians only in H and HM
+if arm R; then [ -s "$OUT/calib.spans-reply.json" ] || fail "arm R: no calib.spans-reply.json (calibration made before 6 Dec: delete calib.txt to make it again)"; HDIRS+=("$HR"); fi
+arm STAB && HDIRS+=("$HA" "$HB")
+mkdir -p "${HDIRS[@]}"; for d in "${HDIRS[@]}"; do echo 2 > "$d/.hv"; done
 say "Hessians in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers, ${#HDIRS[@]} pass(es) each"
 for d in "${HDIRS[@]}"; do
   for grp in "${HGROUPS[@]}"; do mk="$d/.done-$(echo "$grp" | tr '|' '-')"; [ -f "$mk" ] && continue
-    SP=(); [ "$d" = "$HM" ] && SP=(--spans "$OUT/calib.spans.json")
+    SP=(); HC_=$CODED_H
+    case $d in "$HM") SP=(--spans "$OUT/calib.spans.json");; "$HR") SP=(--spans "$OUT/calib.spans-reply.json"); HC_=$CODED;;
+      "$HA") SP=(--spans "$OUT/calib.spans.json" --half A); HC_=$CODED;; "$HB") SP=(--spans "$OUT/calib.spans.json" --half B); HC_=$CODED;; esac
     log="$OUT/$(basename "$d").log"
     hp() { timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" "${SP[@]}" --out "$d" --chunks "$CHUNKS" --ctx "$CTX" \
-      --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($1)\.($CODED)\.weight\$" >> "$log" 2>&1; }
+      --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($1)\.($HC_)\.weight\$" >> "$log" 2>&1; }
     if ! hp "$grp"; then
       # out of card memory with this group: each of its layers alone, once
       grep -q "OutOfMemoryError" "$log" || { tail -5 "$log"; fail "$(basename "$d") (layers $grp)"; }
@@ -267,25 +316,29 @@ for d in "${HDIRS[@]}"; do
     touch "$mk"
   done
 done
-for d in "$H" "$HM"; do echo 2 > "$d/.hv"; done
+for d in "${HDIRS[@]}"; do echo 2 > "$d/.hv"; done
 [ "$NARIQ" = 1 ] || H=$HM
 say "WickTrim mask: $(grep -h 'spans:' "$OUT/hess-masked.log" | tail -1); $(python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('calls masked', r.get('mask_calls_masked'), ', kept whole', r.get('mask_calls_kept_whole'))" "$OUT/calib.json")"
 fi
 
 run() {  # run <codes dir> <bits> <mode> [args]: one trl_run over every card
   local C=$1 k=$2 m=$3; shift 3
-  [ -s "$C/report.tsv" ] && [ "$(cat "$C/.args" 2>/dev/null)" = "$k $m $* ${HH:-$H}" ] && return 0
+  [ -s "$C/report.tsv" ] && [ "$(cat "$C/.args" 2>/dev/null)" = "$k $m $* ${HH:-$H} ${RM:-$MATCH}" ] && return 0
   # 4 Dec (tree run: cuda:0 out of memory in the 1-bit ladder after the other cards finished): a folder without
   # report.tsv is kept, since trl_run skips every tensor whose .npz is written, so a rerun resumes
   mkdir -p "$C"
   timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "${HH:-$H}" --out "$C" --bits "$k" --mode "$m" --devices "$NGPU" \
-    --match "$MATCH" "$@" > "$OUT/$(basename "$C").log" 2>&1 || { tail -5 "$OUT/$(basename "$C").log"; fail "trellis $(basename "$C")"; }
-  echo "$k $m $* ${HH:-$H}" > "$C/.args"; cp "$C/report.tsv" "$OUT/report-$(basename "$C").tsv"
+    --match "${RM:-$MATCH}" "$@" > "$OUT/$(basename "$C").log" 2>&1 || { tail -5 "$OUT/$(basename "$C").log"; fail "trellis $(basename "$C")"; }
+  echo "$k $m $* ${HH:-$H} ${RM:-$MATCH}" > "$C/.args"; cp "$C/report.tsv" "$OUT/report-$(basename "$C").tsv"
   say "$(basename "$C"): $(awk -F'\t' '{n++; d+=$6; b+=$9} END{printf "%d tensors, drift estimate %.4g, %.3f GB", n, d, b/1e9}' "$C/report.tsv")"
 }
-MASKDIRS=(); if [ "$STOCK_ONLY" != 1 ]; then
+MASKDIRS=(); RMASKDIRS=(); AMASKDIRS=(); BMASKDIRS=(); if [ "$STOCK_ONLY" != 1 ]; then
 for k in $LADDER; do
-  if [ "$NARIQ" = 1 ]; then step "trellis $k bits, LDLQ (drift measured on both Hessians)"; run "$W/codes-ldlq-$k" $k ldlq --hess2 "$HM" --out2 "$W/mask-ldlq-$k"; MASKDIRS+=("$W/mask-ldlq-$k")
+  if [ "$NARIQ" = 1 ]; then step "trellis $k bits, LDLQ (drift measured on every Hessian set)"
+    H2="$HM"; O2="$W/mask-ldlq-$k"
+    arm R && { H2="$H2,$HR"; O2="$O2,$W/rmask-ldlq-$k"; RMASKDIRS+=("$W/rmask-ldlq-$k"); }
+    arm STAB && { H2="$H2,$HA,$HB"; O2="$O2,$W/amask-ldlq-$k,$W/bmask-ldlq-$k"; AMASKDIRS+=("$W/amask-ldlq-$k"); BMASKDIRS+=("$W/bmask-ldlq-$k"); }
+    RM=$MATCH_H run "$W/codes-ldlq-$k" $k ldlq --hess2 "$H2" --out2 "$O2" --hess2-partial; MASKDIRS+=("$W/mask-ldlq-$k")
   else step "trellis $k bits, LDLQ (masked Hessians)"; run "$W/codes-ldlq-$k" $k ldlq --tiles "${LADDER_TILES:-2048}"; MASKDIRS+=("$W/codes-ldlq-$k"); fi
 done
 fi
@@ -302,13 +355,13 @@ PY
 step "stock yardsticks: llama-quantize with an imatrix from the same calibration text"
 IM=$W/imatrix.gguf
 [ -s "$IM" ] || "$B/llama-imatrix" -m "$FRAME" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
-coded_bytes() { python3 - "$1" "$MATCH" <<'PY'
+coded_bytes() { python3 - "$1" "${2:-$MATCH}" <<'PY'
 import re, sys, gguf
 r = gguf.GGUFReader(sys.argv[1]); m = re.compile(sys.argv[2].replace(r"\.weight$", r"\.(weight|trellis_s16|trellis_pre|trellis_post)$"))
 print(sum(int(t.n_bytes) for t in r.tensors if m.match(t.name)))
 PY
 }
-declare -A BUDGET
+declare -A BUDGET BUDGET_W
 # 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
 # tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
 # would be wrong); any other one (the MTP layer) stays at q8_0, as in the frame, the same in every row
@@ -325,6 +378,7 @@ SIZES_DONE=""
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   BUDGET[$s]=$(coded_bytes "$F"); say "size $s: STOCK-$T coded linears ${BUDGET[$s]} bytes (the budget every file of this size spends)"
+  arm W && { BUDGET_W[$s]=$(coded_bytes "$F" "$MATCH_W"); say "size $s: with attn_qkv_gate (arm W) ${BUDGET_W[$s]} bytes"; }
 done
 
 NC=()
@@ -333,13 +387,24 @@ for s in $SIZES; do
   b=${BUDGET[$s]}; ST0=$(date +%s)
   if [ "$NARIQ" = 1 ]; then
   step "size $s: NariQ YAQA by part (plain drift) in $b bytes"
-  python3 "$TP/trl_parts.py" --codes "${PLAINDIRS[@]}" --budget-bytes "$b" --out "$OUT/plan-nariq-$s.tsv" --report "$OUT/parts-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "parts $s"
+  python3 "$TP/trl_parts.py" --codes "${PLAINDIRS[@]}" --match "$MATCH" --budget-bytes "$b" --out "$OUT/plan-nariq-$s.tsv" --report "$OUT/parts-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "parts $s"
   run "$W/codes-nariq-$s" 2 yaqa --plan "$OUT/plan-nariq-$s.tsv"
   NC+=("NARIQ-$s=codes-nariq-$s"); fi
   step "size $s: WickTrim (masked drift) in $b bytes"
-  python3 "$TP/wick_plan.py" --codes "${MASKDIRS[@]}" --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
+  python3 "$TP/wick_plan.py" --codes "${MASKDIRS[@]}" --match "$MATCH" --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
   HH=$HM run "$W/codes-wick-$s" 2 yaqa --plan "$OUT/plan-wick-$s.tsv"
   NC+=("WICK-$s=codes-wick-$s")
+  if arm R; then step "size $s: arm R, every word the brain wrote counts (NariQ's rule), in $b bytes"
+    python3 "$TP/wick_plan.py" --codes "${RMASKDIRS[@]}" --match "$MATCH" --budget-bytes "$b" --out "$OUT/plan-wickr-$s.tsv" --report "$OUT/wickr-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "arm R plan $s"
+    HH=$HR run "$W/codes-wickr-$s" 2 yaqa --plan "$OUT/plan-wickr-$s.tsv"; NC+=("WICKR-$s=codes-wickr-$s"); fi
+  if arm M; then step "size $s: arm M, the larger of the masked and plain drift, in $b bytes"
+    python3 "$TP/wick_plan.py" --codes "${MASKDIRS[@]}" --codes2 "${PLAINDIRS[@]}" --combine max --match "$MATCH" --budget-bytes "$b" --out "$OUT/plan-wickm-$s.tsv" --report "$OUT/wickm-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "arm M plan $s"
+    HH=$HM run "$W/codes-wickm-$s" 2 yaqa --plan "$OUT/plan-wickm-$s.tsv"; NC+=("WICKM-$s=codes-wickm-$s"); fi
+  if arm W; then step "size $s: arm W, attn_qkv_gate coded too, in ${BUDGET_W[$s]} bytes"
+    python3 "$TP/wick_plan.py" --codes "${MASKDIRS[@]}" --match "$MATCH_W" --budget-bytes "${BUDGET_W[$s]}" --out "$OUT/plan-wickw-$s.tsv" --report "$OUT/wickw-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "arm W plan $s"
+    HH=$HM RM=$MATCH_W run "$W/codes-wickw-$s" 2 yaqa --plan "$OUT/plan-wickw-$s.tsv"; NC+=("WICKW-$s=codes-wickw-$s"); fi
+  if arm STAB; then step "size $s: plan stability (two halves of the text)"
+    python3 "$TP/plan_stability.py" --a "${AMASKDIRS[@]}" --b "${BMASKDIRS[@]}" --codes "${PLAINDIRS[@]}" --match "$MATCH" --budget-bytes "$b" --out "$OUT/stability-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "stability $s"; fi
   if [ "$HEAL" = 1 ]; then
     step "size $s: heal WICK-$s's side vectors on checked lessons (same size, same speed)"
     HC=$W/codes-heal-wick-$s
@@ -390,12 +455,13 @@ done
 step "sizes (coded linears within the stock budget; the rest of the file the stock file's)"
 for s in $SIZES; do F=$KEEP/STOCK-$(stock_type "$s").gguf; say "STOCK-$(stock_type "$s"): file $(stat -c %s "$F") bytes, coded linears ${BUDGET[$s]}"; done
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}; s=${N##*-}; [[ "$N" == STOCK-* ]] && continue
-  SF=$KEEP/STOCK-$(stock_type "$s").gguf; cb=$(coded_bytes "$F")
+  SF=$KEEP/STOCK-$(stock_type "$s").gguf; bud=${BUDGET[$s]}; cb=$(coded_bytes "$F")
+  [[ "$N" == WICKW-* ]] && { bud=${BUDGET_W[$s]}; cb=$(coded_bytes "$F" "$MATCH_W"); }
   v=$(python3 -c "
 import sys; cb, b, fs, ss = map(int, sys.argv[1:5]); r = cb / b - 1; rest = (fs - cb) / (ss - b) - 1
 w = 'over budget' if r > 0.005 else 'far under budget' if r < -0.05 else 'rest differs' if abs(rest) > 0.005 else 'under budget (a handicap for this row)' if r < -0.01 else 'ok'
-print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the stock file\'s')" "$cb" "${BUDGET[$s]}" "$(stat -c %s "$F")" "$(stat -c %s "$SF")")
-  say "$N: file $(stat -c %s "$F") bytes, coded linears $cb bytes (budget ${BUDGET[$s]}): $v"
+print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the stock file\'s')" "$cb" "$bud" "$(stat -c %s "$F")" "$(stat -c %s "$SF")")
+  say "$N: file $(stat -c %s "$F") bytes, coded linears $cb bytes (budget $bud): $v"
   case "$v" in over*|far*|rest*) fail "$N is not the same size as its stock file ($v)";; esac
 done
 ROWS+=("FRAME=$FRAME")

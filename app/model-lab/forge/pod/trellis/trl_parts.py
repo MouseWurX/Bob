@@ -32,8 +32,11 @@ def main():
     ap.add_argument("--codes", nargs="+", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--same-as", default=None); ap.add_argument("--budget-bytes", type=int, default=None)
     ap.add_argument("--floor", action="append", default=[]); ap.add_argument("--merge", default=None)
-    ap.add_argument("--report", default=None); a = ap.parse_args()
+    ap.add_argument("--report", default=None)
+    ap.add_argument("--match", default=None, help="plan only the tensors matching this regex (the runs may hold more, e.g. a wider coded set)")
+    a = ap.parse_args()
     runs = [read_report(d) for d in a.codes]
+    if a.match: rx = re.compile(a.match); runs = [{n: v for n, v in r.items() if rx.search(n)} for r in runs]
     names = sorted(set.intersection(*[set(r) for r in runs]))
     left = sorted(set.union(*[set(r) for r in runs]) - set(names))
     if left: raise SystemExit(f"trl_parts: {len(left)} tensor(s) are not in every run, e.g. {left[:2]}")

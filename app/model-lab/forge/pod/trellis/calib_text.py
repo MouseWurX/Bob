@@ -107,12 +107,19 @@ def split(full, head, prefix=""):
     return h, t, start
 
 
-def chat_spans(t, start, chat):
+SPANS_MODES = ("grammar", "reply")
+
+
+def chat_spans(t, start, chat, mode="grammar"):
     """WickTrim (--spans-out): weight 0 on what the brain read, 1 on what it wrote, 0 on what the grammar forces
-    (wick_mask.py). A reply the template moved keeps weight 1 on the whole chat, as before."""
+    (wick_mask.py). A reply the template moved keeps weight 1 on the whole chat, as before.
+    mode "reply" (6 Dec, arm R): the same spans without the grammar's part, so every word the brain wrote counts 1.
+    That is NariQ's own rule (drift only on the words the brain wrote); grammar minus reply is what WickTrim adds."""
+    if mode not in SPANS_MODES: raise ValueError(f"spans mode {mode!r}: one of {SPANS_MODES}")
     if start < 0: return [(0, len(t), 1.0)], 0, 0
     import wick_mask
     reply = chat.get("reply") or {}
+    if mode == "reply": return wick_mask.weights(t, start, len(t), None, None)
     return wick_mask.weights(t, start, len(t), reply.get("tool_calls"), chat.get("tools"))
 
 
@@ -129,6 +136,9 @@ def main():
     ap.add_argument("--heal-out", default=None, help="the heal's text: the passed jobs' chats, round-robin, no plain text")
     ap.add_argument("--server", default=None, help="llama-server serving the brain: its /apply-template writes any chat the HF template refuses")
     ap.add_argument("--spans-out", default=None, help="WickTrim: weight spans over --out (wick_mask.py) for hess_hf.py --spans")
+    ap.add_argument("--spans-mode", default="grammar", choices=SPANS_MODES,
+                    help="grammar: the brain's own words less what the grammar forces (WickTrim); reply: all the brain's own words (NariQ's rule, arm R)")
+    ap.add_argument("--spans-reply-out", default=None, help="also write reply-mode spans over the same --out (arm R from one calibration text)")
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from transformers import AutoTokenizer
@@ -138,7 +148,7 @@ def main():
     docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""
     heal_ids = set(l.strip() for l in open(a.heal_ids, encoding="utf-8") if l.strip()) if a.heal_ids else None
     heal_docs, heal_train = [], []
-    span_of, mask_calls = {}, [0, 0, 0]  # chat text -> its spans; calls masked, calls kept whole, replies moved
+    span_of, span_r, mask_calls = {}, {}, [0, 0, 0]  # chat text -> its spans; calls masked, calls kept whole, replies moved
     heads, head_list = set(), []
     for jid, c in chats_in([p for p in a.chats.split(",") if p]):
         try: head, t, start = split(*render(tok, c))
@@ -154,7 +164,8 @@ def main():
         if t in seen: continue
         seen.add(t); docs.append((jid, t, n_tok(t)))
         if a.spans_out:
-            sp, f, m = chat_spans(t, start, c); span_of[t] = sp
+            sp, f, m = chat_spans(t, start, c, a.spans_mode); span_of[t] = sp
+            if a.spans_reply_out: span_r[t] = chat_spans(t, start, c, "reply")[0]
             mask_calls[0] += f; mask_calls[1] += m; mask_calls[2] += start < 0
     # every --test-every'th chat (by job) is kept out of the calibration as a tool-work test text for the KLD
     test_docs = []
@@ -214,15 +225,19 @@ def main():
             jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
         else: break
     open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
-    if a.spans_out:  # plain text weight 1, Bob's prompt and tool lists 0 (the brain only reads them), chats by their spans
+    def write_spans(path, spans_of, mode):  # plain text weight 1, Bob's prompt and tool lists 0 (the brain only reads them), chats by their spans
         out, at, heads_t = [], 0, {t for _, t, _ in head_docs}
         for t in parts:
-            sp = span_of.get(t) or [(0, len(t), 0.0 if t in heads_t else 1.0)]
+            sp = spans_of.get(t) or [(0, len(t), 0.0 if t in heads_t else 1.0)]
             out += [[at + s, at + e, w] for s, e, w in sp]; at += len(t) + 2
-        json.dump({"chars": at - 2, "spans": out}, open(a.spans_out, "w"))
+        json.dump({"chars": at - 2, "mode": mode, "spans": out}, open(path, "w"))
+        return sum((e - s) * w for s, e, w in out) / max(1, at - 2)
+    share = {}
+    if a.spans_out: share[a.spans_mode] = write_spans(a.spans_out, span_of, a.spans_mode)
+    if a.spans_out and a.spans_reply_out: share["reply"] = write_spans(a.spans_reply_out, span_r, "reply")
     rep = {"tokens": tool_t + plain_t, "tool_tokens": tool_t, "plain_tokens": plain_t, "tool_share": round(tool_t / max(1, tool_t + plain_t), 3),
            "chats_used": di, "chats_written": len(docs), "chats_not_written": bad, "chats_via_server_template": via_server, "hf_template_error": first_err, "prompt_heads": len(head_list), "prompt_head_tokens": sum(n for _, _, n in head_docs), "heal_check_chats": len(heal_docs), "heal_jobs_passed": len(heal_ids) if heal_ids is not None else None, "heal_chats": len(heal_train), "heal_tokens": sum(n for _, _, n in heal_train), "test_chats": len(test_docs), "test_tokens": sum(n for _, _, n in test_docs), "asked_tokens": a.tokens, "asked_tool_share": a.tool_share}
-    if a.spans_out: rep.update(mask_calls_masked=mask_calls[0], mask_calls_kept_whole=mask_calls[1], mask_replies_moved=mask_calls[2])
+    if a.spans_out: rep.update(spans_mode=a.spans_mode, counted_char_share={k: round(v, 4) for k, v in share.items()}, mask_calls_masked=mask_calls[0], mask_calls_kept_whole=mask_calls[1], mask_replies_moved=mask_calls[2])
     if rep["tool_share"] < a.tool_share - 0.05: rep["note"] = "not enough tool chats for the share asked: the rest is plain text"
     print("calib_text: " + json.dumps(rep), flush=True)
     if a.report: json.dump(rep, open(a.report, "w"), indent=1)

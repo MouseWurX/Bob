@@ -316,6 +316,7 @@ def main():
     ap.add_argument("--no-out", action="store_true", help="H_in only (LDLQ/GPTQ), no backward pass")
     ap.add_argument("--attn", default="sdpa", help="attention: sdpa (fused, little memory) or eager")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--half", default=None, choices=("A", "B"), help="plan stability (6 Dec): read only the even (A) or odd (B) chunks, two disjoint halves of the same text")
     ap.add_argument("--copies", default="auto", choices=["auto", "direct", "host"], help="card-to-card copies: auto = through the processor when the peer test fails")
     ap.add_argument("--same-process", action="store_true", help="every expert pass in this process (default: passes after the first in a fresh one each)")
     ap.add_argument("--group-names", default=None, help=argparse.SUPPRESS)  # a fresh process for one later pass: these expert blocks only, no dense sums
@@ -445,6 +446,7 @@ def main():
 
     def read_text(tag):
         for c in range(n):
+            if a.half and c % 2 != (a.half == "B"): continue  # the other half's chunk (sums are means over what was read)
             x = ids[c * a.ctx:(c + 1) * a.ctx][None].to(dev0)
             if a.no_out:
                 with torch.no_grad(): m(input_ids=x)
@@ -581,7 +583,7 @@ def main():
             r = subprocess.run([sys.executable, os.path.abspath(__file__), *argv, "--ctx", str(a.ctx), "--chunks", str(n), "--group-names", ",".join(g)])
             if r.returncode: raise SystemExit(f"hess_hf: pass {gi} stopped (exit {r.returncode})")
         groups = [None] * (len(later) + 1)
-    json.dump({"model": a.model, "chunks": n, "ctx": a.ctx, "tensors": len(names) + len(SEGS), "expert_tensors": sum(1 if isinstance(g, str) else len(g) for v in exps.values() for g in v.values()),
+    json.dump({"model": a.model, "chunks": n, "ctx": a.ctx, "half": a.half, "tensors": len(names) + len(SEGS), "expert_tensors": sum(1 if isinstance(g, str) else len(g) for v in exps.values() for g in v.values()),
                "passes": len(groups), "chunks_left_out": len(bad), "seconds": round(time.time() - t0, 1), "out_factor": not a.no_out,
                "names": {**names, **{f"{k}.{p}": (v if isinstance(v, str) else ",".join(x[0] for x in v)) for k, d in exps.items() for p, v in d.items()},
                          **{g: "+".join(f"{k}[{r0}:{r1}]" for k, r0, r1, _ in segs) for g, segs in SEGS.items()}}},

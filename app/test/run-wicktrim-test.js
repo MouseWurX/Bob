@@ -178,7 +178,7 @@ check('the disk check counts what this test already has on disk as well as what 
 {
   const kit = read('model-lab/forge/pod/trellis/wick-small.sh');
   check('Hessians are read in groups of layers (one layer at a time if a group runs out of card memory), each group marked done',
-    kit.includes('HESS_GROUP=${HESS_GROUP:-4}') && kit.includes('--only "^blk\\.($1)\\.($CODED)\\.weight\\$"') && kit.includes('one layer at a time') && kit.includes('.done-') && !/\bGROUPS=/.test(kit.replace(/HGROUPS=/g, '')));
+    kit.includes('HESS_GROUP=${HESS_GROUP:-4}') && kit.includes('--only "^blk\\.($1)\\.($HC_)\\.weight\\$"') && kit.includes('one layer at a time') && kit.includes('.done-') && !/\bGROUPS=/.test(kit.replace(/HGROUPS=/g, '')));
 }
 
 // 3 Dec (the owner: "So there could have been bad tool calls it learned on?"): the heal reads only lessons the scorers
@@ -270,6 +270,110 @@ for m in re.finditer(r"<<'PY'[^\\n]*\\n(.*?)\\nPY\\n", s, re.S):
     except SyntaxError as e: bad.append(str(e))
 print(len(re.findall(r"<<'PY'", s)), bad)`, path.join(dir, 'wick-moe.sh'));
   check('every Python block in the Qwen 4 35B kit compiles', /^\d+ \[\]$/.test(c.stdout.trim()) && !c.stdout.startsWith('0 '), c.stdout + c.stderr);
+}
+
+// 6 Dec (the owner: "work the testing in while also building the actual wicktrim/wickbook method"): each new part of
+// the method is also a test arm. These check the parts on made-up numbers; nothing on the real computer is read.
+{
+  // arm R: reply-mode spans count every word the brain wrote; grammar mode leaves out what the grammar forces
+  const r = py(`
+import json, sys; sys.path.insert(0, sys.argv[1]); import calib_text as c
+pre = "SYSTEM tools USER find it ASSISTANT "
+reply = 'ok <tool_call>{"name": "find_files", "arguments": {"query": "cats"}}</tool_call>'
+t = pre + reply
+tools = [{"type": "function", "function": {"name": "find_files", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+         {"type": "function", "function": {"name": "fetch", "parameters": {"type": "object", "properties": {}}}}]
+chat = {"tools": tools, "reply": {"tool_calls": [{"function": {"name": "find_files", "arguments": json.dumps({"query": "cats"})}}]}}
+g, gf, gm = c.chat_spans(t, len(pre), chat, "grammar")
+rr, rf, rm = c.chat_spans(t, len(pre), chat, "reply")
+cnt = lambda sp: sum((e - s) * w for s, e, w in sp)
+try: c.chat_spans(t, len(pre), chat, "nope"); bad = False
+except ValueError: bad = True
+print(cnt(rr) == len(reply), cnt(g) < cnt(rr), gf == 1 and rf == 0, all(w == 0 for s, e, w in rr if e <= len(pre)), bad)`, dir);
+  check('arm R: reply spans weigh every word the brain wrote, grammar spans leave out the forced part, the prompt counts 0 in both',
+    r.stdout.trim() === 'True True True True True', r.stdout + r.stderr);
+}
+{
+  // arm M: the larger of two drifts after scaling each to the same total; arm W's --match keeps a plan to its own set
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); import wick_plan as w
+mk = lambda errs, k: {n: {"bits": k, "err": e, "bytes": 1000 * k, "E": 0, "dir": "x"} for n, e in errs.items()}
+masked = [mk({"a": 4.0 / k, "b": 1.0 / k}, k) for k in (1, 2, 3)]
+plain = [mk({"a": 10.0 / k, "b": 30.0 / k}, k) for k in (1, 2, 3)]   # plain fears b, the mask fears a
+m = w.combine(masked, plain, "max")
+k = (4.0 / 2 + 1.0 / 2) / (10.0 / 2 + 30.0 / 2)                      # plain scaled to the masked total at the 2-bit run
+print(m[1]["a"]["err"] == max(2.0, 5.0 * k), abs(m[1]["b"]["err"] - max(0.5, 15.0 * k)) < 1e-12,
+      w.combine(masked, plain, "first") is masked, m[0]["a"]["bytes"] == 1000)
+try: w.combine(masked, plain[:2], "max"); print(False)
+except SystemExit: print(True)`, dir);
+  check('arm M: combine max scales both drifts to one total and keeps the larger, the bytes stay the codes\' own, a short second ladder stops',
+    r.stdout.trim() === 'True True True True\nTrue', r.stdout + r.stderr);
+}
+{
+  // plan stability: two halves that agree give 0 regret ("signal"); two halves of noise give large regret ("noise")
+  const r = py(`
+import random, sys; sys.path.insert(0, sys.argv[1]); import plan_stability as p
+random.seed(1); T = [f"blk.{l}.{k}.weight" for l in range(6) for k in ("ffn_up", "ffn_down", "attn_q")]
+base = {t: random.uniform(0.5, 2) for t in T}
+def half(noise): return [{t: {"bits": k, "err": base[t] * random.uniform(1 - noise, 1 + noise) / 4 ** k, "bytes": 1000 * k, "E": 0, "dir": "x"} for t in T} for k in (1, 2, 3, 4)]
+q = p.stability(half(0.0), half(0.0), 2000 * len(T)); n = p.stability(half(0.9), half(0.9), 2000 * len(T))
+print(q["differ"] == 0, q["regret"] == 0, p.verdict(q), n["differ"] > 0, n["regret"] > 0.05, p.verdict(n) != "signal")`, dir);
+  check('plan stability: agreeing halves are "signal" with no regret, noisy halves disagree and cost regret',
+    r.stdout.trim() === 'True True signal True True True', r.stdout + r.stderr);
+}
+{
+  // the free checks: bytes inside and outside the coded set from a llama-quantize log (attn_qkv_gate is outside the old set)
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wickfree-')), log = path.join(tmp, 'q.log');
+  fs.writeFileSync(log, [
+    '[   2/ 9] token_embd.weight                    - [  2560, 248320,      1,      1], type =   bf16, ',
+    '====== llama_model_quantize_impl: did not find weights for token_embd.weight',
+    'converting to q4_K .. load_imatrix: x',
+    'size =  1212.50 MiB ->   341.02 MiB',
+    '[   4/ 9] blk.0.attn_qkv_gate.weight           - [  2560,  12288,      1,      1], type =   bf16, converting to q4_K .. size =    60.00 MiB ->    16.88 MiB',
+    '[   5/ 9] blk.0.ffn_down.weight                - [  9216,   2560,      1,      1], type =   bf16, converting to q2_K .. size =    45.00 MiB ->     7.38 MiB',
+    '[   3/ 9] blk.0.attn_norm.weight               - [  2560,      1,      1,      1], type =    f32, size =    0.010 MiB', ''].join('\n'));
+  const r = spawnSync('python3', ['-I', path.join(dir, 'wick_free.py'), 'bytes', '--quant-log', log, '--json', path.join(tmp, 'b.json')], { encoding: 'utf8' });
+  const j = r.status === 0 ? JSON.parse(fs.readFileSync(path.join(tmp, 'b.json'), 'utf8')) : {};
+  check('free byte audit: the token table and attn_qkv_gate sit outside the old coded set, ffn_down inside',
+    r.status === 0 && Math.abs(j.coded_mib - 7.38) < 1e-6 && Math.abs(j.outside['token_embd.weight'][1] - 341.02) < 1e-6 && Math.abs(j.outside['attn_qkv_gate.weight'][1] - 16.88) < 1e-6,
+    r.stdout + r.stderr);
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+{
+  // the arms kit: R, M, W, STAB rows, attn_qkv_gate in arm W's set, the download stops itself on a crawl, safety.sh
+  const k = read('model-lab/forge/pod/trellis/wick-small.sh');
+  check('the arms kit: four arms, qkv_gate in arm W, download crawl stop, rental safety, coded-count check, several Hessian sets on one ladder',
+    k.includes('ARMS=${ARMS:-}') && /CODED_W=.*qkv_gate/.test(k) && k.includes('dl_guard') && k.includes('kc_safety_start "$OUT"') &&
+    k.includes('EXPECT_CODED') && k.includes('--hess2 "$H2" --out2 "$O2" --hess2-partial') && k.includes('plan_stability.py') &&
+    k.includes('--combine max') && k.includes('calib.spans-reply.json') && /arms_cap_usd=\d+/.test(read('model-lab/forge/pod/trellis/wick-intent.txt')));
+  const b = spawnSync('bash', ['-n', path.join(dir, 'wick-small.sh')], { encoding: 'utf8' });
+  check('the arms kit parses', b.status === 0, b.stderr);
+  const pre = spawnSync('bash', [path.join(dir, 'wick-small.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, PRELAUNCH: '1', ARMS: 'R M W STAB', SIZES: '2', ROUNDS: '0', CAP_USD: '14', BOB_SHA: 'a'.repeat(40) } });
+  check('the arms kit refuses to launch without the shared rental safety and lists every arm row',
+    /PRELAUNCH REFUSED/.test(pre.stdout) && /kit-common\/safety\.sh/.test(pre.stdout) && /WICKR-2 WICKM-2 WICKW-2/.test(pre.stdout), pre.stdout + pre.stderr);
+}
+{
+  // WickBook kit review fixes: the frame copies WICK-2's types (read from the header, our own types included), the
+  // per-chunk KLD comes back from llama-perplexity's running means, fixed arms fill the same bytes
+  const q = read('model-lab/forge/pod/trellis/book/wickbook_quant.py'), ps = read('model-lab/forge/pod/trellis/book/run.ps1');
+  check('WickBook kit: frame from WICK-2\'s types, true drift, seeds, count check, same bytes, controls measured again, two-sided gate',
+    q.includes('def cmd_frame_types') && q.includes('def true_drift') && q.includes('"--seed"') && q.includes('the kit expects') &&
+    q.includes('FIXED = {') && q.includes('def prep(') && ps.includes('frame-check') && ps.includes('control, this run') &&
+    ps.includes('tools <= ') && ps.includes('"--keep-full"') && !ps.includes('--output-tensor-type'));
+  const r = py(`
+import os, struct, sys, tempfile; sys.path.insert(0, sys.argv[1]); import wickbook_quant as w
+d = tempfile.mkdtemp(); p = os.path.join(d, "x.gguf")
+def s(x): b = x.encode(); return struct.pack("<Q", len(b)) + b
+kv = s("general.name") + struct.pack("<I", 8) + s("x") + s("a.list") + struct.pack("<IIQ", 9, 4, 2) + struct.pack("<ii", 1, 2)
+ts = [("token_embd.weight", [2560, 248320], 12), ("blk.0.attn_qkv_gate.weight", [2560, 12288], 12), ("blk.0.ffn_up.weight", [2560, 9216], 45)]
+body = b"".join(s(n) + struct.pack("<I", len(sh)) + b"".join(struct.pack("<Q", x) for x in sh) + struct.pack("<IQ", t, 0) for n, sh, t in ts)
+open(p, "wb").write(b"GGUF" + struct.pack("<IQQ", 3, len(ts), 2) + kv + body)
+got = w.gguf_tensors(p); print([(n, t) for n, _, t in got] == [(n, t) for n, _, t in ts])
+log = os.path.join(d, "k.log")
+open(log, "w", encoding="utf-8").write("chunk PPL ln KL\\n" + "\\n".join(f"{i:4d}  10.0 \\u00b1 1.0  0.3 \\u00b1 0.01  {m:.5f} \\u00b1 0.01  17 \\u00b1 1 %  75 \\u00b1 1 %" for i, m in ((1, 0.3), (2, 0.35), (3, 0.4))))
+print([round(x, 5) for x in w.chunk_kld(log)])`, path.join(dir, 'book'));
+  check('WickBook kit: the GGUF header reader sees our own types, per-chunk KLD comes back from the running means',
+    r.stdout.trim() === 'True\n[0.3, 0.4, 0.5]', r.stdout + r.stderr);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

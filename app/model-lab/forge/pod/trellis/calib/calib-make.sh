@@ -136,7 +136,7 @@ for k in $DEV_SETS; do
 done
 
 python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
-  --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --heal-ids "$OUT/calib-passed.txt" --heal-out "$OUT/calib-heal.txt" $( [ "${SPANS:-0}" = 1 ] && echo --spans-out "$OUT/calib.spans.json" ) --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
+  --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --heal-ids "$OUT/calib-passed.txt" --heal-out "$OUT/calib-heal.txt" $( [ "${SPANS:-0}" = 1 ] && echo --spans-out "$OUT/calib.spans.json" --spans-reply-out "$OUT/calib.spans-reply.json" ) --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
 python3 - "$OUT/calib.json" <<'PY' || die "the chats could not be written with the brain's chat template"
 import json, sys

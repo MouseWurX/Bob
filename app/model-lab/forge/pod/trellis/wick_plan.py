@@ -63,6 +63,29 @@ def read_cuts(p):
     return out
 
 
+def combine(runs, others, how, ref=1):
+    """Arm M (6 Dec): one drift per tensor and width from two signals (e.g. the masked Hessians' and the plain ones', both
+    measured on the same codes: trl_run.py --hess2). The two have different totals (the mask counts fewer words), so each
+    is first scaled to the first signal's units by its own total at run `ref` (the 2-bit run); then max (minimax: a tensor
+    is as costly as the signal that fears it most) or mean. The bytes are the first signal's (same codes)."""
+    if how == "first" or not others: return runs
+    if len(others) != len(runs): raise SystemExit(f"wick_plan: --codes2 gives {len(others)} runs, --codes {len(runs)}")
+    names = set.intersection(*[set(r) for r in runs + others])
+    ref = min(ref, len(runs) - 1)
+    ta = sum(runs[ref][n]["err"] for n in names); tb = sum(others[ref][n]["err"] for n in names)
+    if not (ta > 0 and tb > 0): raise SystemExit("wick_plan: --combine needs drift above 0 in both signals")
+    k = ta / tb; out = []
+    for r, o in zip(runs, others):
+        if {n: r[n]["bits"] for n in names} != {n: o[n]["bits"] for n in names}: raise SystemExit("wick_plan: --codes2 runs are not the same widths in the same order")
+        m = {}
+        for n, v in r.items():
+            if n not in names: m[n] = v; continue
+            a, b = v["err"], o[n]["err"] * k
+            m[n] = dict(v, err=max(a, b) if how == "max" else (a + b) / 2)
+        out.append(m)
+    return out
+
+
 def plan(runs, experts, cuts, budget, keep_fracs, top_k, floors):
     """runs: [report per width]; experts: [experts.tsv per width]; cuts: read_cuts. Returns (best, every K tried)."""
     names = sorted(set.intersection(*[set(r) for r in runs]))
@@ -129,11 +152,21 @@ def main():
     ap.add_argument("--keep-fracs", default="1,0.9,0.8,0.7"); ap.add_argument("--top-k", type=int, default=8)
     ap.add_argument("--floor", action="append", default=[]); ap.add_argument("--out", required=True)
     ap.add_argument("--keep-out", default=None); ap.add_argument("--report", default=None)
+    ap.add_argument("--codes2", nargs="+", default=None, help="the other signal's drift on the same codes (e.g. the plain Hessians' when --codes are the masked)")
+    ap.add_argument("--match", default=None, help="plan only the tensors matching this regex (the runs may hold more, e.g. a wider coded set)")
+    ap.add_argument("--combine", default="first", choices=("first", "max", "mean"), help="first: --codes alone; max: arm M (minimax of both signals); mean")
     a = ap.parse_args()
+    if a.combine != "first" and not a.codes2: raise SystemExit("wick_plan: --combine max|mean needs --codes2")
     if a.same_as: budget = sum(v["bytes"] for v in read_report(a.same_as).values())
     elif a.budget_bytes: budget = a.budget_bytes
     else: raise SystemExit("wick_plan: give --same-as or --budget-bytes")
     runs = [read_report(d) for d in a.codes]; experts = [read_experts(d) for d in a.codes]
+    if a.match: rx = re.compile(a.match); runs = [{n: v for n, v in r.items() if rx.search(n)} for r in runs]
+    if a.codes2:
+        others = [read_report(d) for d in a.codes2]
+        if a.match: others = [{n: v for n, v in r.items() if rx.search(n)} for r in others]
+        runs = combine(runs, others, a.combine)
+        if a.combine != "first": experts = [{} for _ in runs]  # per-expert drift is one signal's only: shared by rows instead
     cuts = read_cuts(a.cuts) if a.cuts else {}
     fracs = sorted({float(x) for x in a.keep_fracs.split(",")}, reverse=True)
     if any(not 0 < f <= 1 for f in fracs): raise SystemExit("wick_plan: --keep-fracs are shares of the experts, above 0 and at most 1")
@@ -146,7 +179,7 @@ def main():
         n_layers = max(best["keep_lists"]) + 1
         json.dump({"method": "wicktrim", "experts": best["experts"], "keep": best["keep"],
                    "layers": [best["keep_lists"].get(i, []) for i in range(n_layers)]}, open(a.keep_out, "w"))
-    rep = {"budget": budget, "best_keep": best["keep"], "tried": [{k: v for k, v in t.items() if k not in ("plan", "keep_lists")} for t in tried]}
+    rep = {"budget": budget, "combine": a.combine, "best_keep": best["keep"], "tried": [{k: v for k, v in t.items() if k not in ("plan", "keep_lists")} for t in tried]}
     if a.report: json.dump(rep, open(a.report, "w"), indent=1)
     for t in tried:
         print(f"wick_plan: keep {t['keep']}/{t['experts']}: {'fits' if t['fits'] else 'OVER'} {t['bytes']} of {budget} bytes, "
