@@ -1,0 +1,10 @@
+# Peak memory while building each object (no rendering). Blender 5.3 as a Python module, 4 processor cores, no graphics card.
+# base_mb = memory after loading Blender; added_mb = peak minus base. scripts/measure_memory.py, 6 December 2026.
+bracket blend base_mb 452 peak_mb 2473 added_mb 2022 grid_points 11030625 secs 11.0
+bracket mesh base_mb 451 peak_mb 466 added_mb 15 grid_points 0 secs 0.4
+tree blend base_mb 451 peak_mb 1870 added_mb 1419 grid_points 5889852 secs 8.7
+tree mesh base_mb 451 peak_mb 451 added_mb 0 grid_points 0 secs 0.0
+dog blend base_mb 450 peak_mb 863 added_mb 413 grid_points 1566968 secs 2.6
+dog mesh base_mb 451 peak_mb 493 added_mb 42 grid_points 0 secs 0.2
+head blend base_mb 450 peak_mb 778 added_mb 328 grid_points 1018605 secs 1.6
+head mesh base_mb 450 peak_mb 496 added_mb 46 grid_points 0 secs 0.7

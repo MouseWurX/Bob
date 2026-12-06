@@ -4,7 +4,7 @@
 
 **MouseWurX** · Draft, 6 December 2026 · Pilot study, four objects
 
-> **Status: draft for review.** Every number below comes from the run files in [smooth-blend-3d/](smooth-blend-3d/) (scripts, object lists and measurements). Section 5, the same test written by a local model (Qwen 4 35B), is a placeholder: that run is waiting for a free graphics card. Where a claim is untested it says "unproven in our lab, as we have yet to test".
+> **Status: draft for review.** Every number below comes from the run files in [smooth-blend-3d/](smooth-blend-3d/) (scripts, object lists, measurements, memory and mesh-reduction checks). Section 5, the same test written by a local model (Qwen 4 35B), is a placeholder: that run is waiting for a free graphics card. Where a claim is untested it says "unproven in our lab, as we have yet to test".
 
 ---
 
@@ -12,7 +12,7 @@
 
 When a language model builds a 3D object in code, it usually writes ordinary mesh code: place primitives, move them, join them, cut with booleans. Organic objects built this way tend to look assembled rather than grown: parts poke into each other, joints show seams, and a part that misses its neighbour by a few millimetres floats in the air. We ask whether a different target is easier for a model to hit: a short list of signed distance shapes (balls, rods, boxes) joined with a *smooth union*, which melts neighbouring parts together with a fillet of a chosen width, then turned into a mesh by marching cubes.
 
-We built four objects (a machined L-bracket, a tree, a dog and a human head) twice each, from the same plan and the same numbers: once as a smooth-blend list for an 81-line kit, once as plain Blender Python. All eight scripts were written by one frontier model (Claude Opus 5.5); none by a local model. Smooth blending won clearly on the three organic objects: one clean skin, no seams, and shorter scripts (20 to 28 lines against 24 to 47). On the bracket both versions measured exact (60 × 40 × 50 mm, 6.00 mm holes, a 20 × 6 mm slot, 4 mm walls), but the blend needed one fix, because a 3 mm blend pushed the outer edges out by 0.75 mm, and its mesh was about 240 times heavier. The catches are that step order matters (a cut carves everything listed before it), that blends erase details smaller than the blend width, and that the meshes are heavy. The project owner judged smooth blending better in every way on the organic objects. Whether a local model writes these lists as well is unproven in our lab, as we have yet to test (Section 5).
+We built four objects (a machined L-bracket, a tree, a dog and a human head) twice each, from the same plan and the same numbers: once as a smooth-blend list for an 81-line kit, once as plain Blender Python. All eight scripts were written by one frontier model (Claude Opus 5.5); none by a local model. Smooth blending won clearly on the three organic objects: one clean skin, no seams, and shorter scripts (20 to 28 lines against 24 to 47). On the bracket both versions measured exact (60 × 40 × 50 mm, 6.00 mm holes, a 20 × 6 mm slot, 4 mm walls), but the blend needed one fix, because a 3 mm blend pushed the outer edges out by 0.75 mm, and its mesh was about 240 times heavier. Building a blend object took up to 2 GB of memory beyond Blender itself, and a standard mesh-reduction step cut the meshes to 1 to 5% of their faces with errors under 0.3% of the object's size. The catches are that step order matters (a cut carves everything listed before it), that blends erase details smaller than the blend width, and that the meshes are heavy. The project owner judged smooth blending better in every way on the organic objects. Whether a local model writes these lists as well is unproven in our lab, as we have yet to test (Section 5).
 
 ---
 
@@ -87,9 +87,35 @@ The kit samples the final distance on a grid and runs marching cubes (Lorensen a
 
 **Face counts.** The bracket's blend mesh is about 240 times heavier than its mesh-code version (367,984 against 1,529), and the tree's about 39 times. For the dog and head the counts are close, but only because the mesh-code fixes added a voxel remesh, which turns the mesh code into a grid mesh too.
 
+**Reducing the blend meshes.** Blender's standard Decimate (collapse) step closes most of the weight gap ([decimate_check.py](smooth-blend-3d/scripts/decimate_check.py); error measured between the reduced and the full mesh at 20,000 points each way):
+
+| Object | Faces before | Faces after | Largest error | Notes |
+|---|---|---|---|---|
+| Bracket (1%) | 367,984 | 3,679 | 0.000005 mm | Still measures 60 × 40 × 50, holes 6.00, slot 20 × 6, walls 4.00; but no longer a closed solid |
+| Tree (5%) | 96,942 | 4,847 | 7 mm (0.16% of size) | |
+| Dog (5%) | 63,064 | 3,152 | 3 mm (0.23%) | Stays a closed solid |
+| Head (5%) | 70,540 | 3,526 | 0.7 mm (0.29%) | |
+
+*Table 2. Mesh reduction. Source: smooth-blend-3d/results/decimate.txt.*
+
+After reduction the bracket is about 2.4 times the mesh-code face count, not 240 times, with no measurable change in size. The catch is that reduction opened small holes in the bracket's surface at every ratio we tried (5%, 2% and 1%), so a part meant for a printer would need a repair step or a reducer that keeps the solid closed.
+
 **The owner's verdict.** MouseWurX, looking at Figure 1: "the mesh code the dog is missing parts and the joints look terrible. the smooth blend is better in every way."
 
-**Cost.** Nothing was rented. Blender is free, and the whole test ran on processor cores; mesh building took 2 to 16 seconds per blend object and under 1 second per mesh-code object. Peak memory was not measured; from the grid sizes we estimate 1 to 2 GB for the bracket, the largest grid.
+**Cost.** Nothing was rented. Blender is free, and the whole test ran on processor cores; mesh building took 2 to 16 seconds per blend object and under 1 second per mesh-code object.
+
+**Memory.** We re-ran each build alone (no rendering) and recorded peak memory ([measure_memory.py](smooth-blend-3d/scripts/measure_memory.py)). Loading Blender takes about 450 MB on its own; Table 3 gives what each build added on top.
+
+| Object | Grid points (blend) | Blend: added memory | Mesh code: added memory |
+|---|---|---|---|
+| Bracket | 11.0 million | 2,022 MB | 15 MB |
+| Tree | 5.9 million | 1,419 MB | under 1 MB |
+| Dog | 1.6 million | 413 MB | 42 MB |
+| Head | 1.0 million | 328 MB | 46 MB |
+
+*Table 3. Peak memory added by building each object. Source: smooth-blend-3d/results/memory.txt.*
+
+Blend memory grows with the number of grid points, about 190 to 340 bytes each, because the kit keeps the whole grid and one distance per step in memory at once. A finer grid costs memory as the cube of the grid size. Mesh code stays small. None of this needs a graphics card.
 
 ## 4. Discussion
 
@@ -111,8 +137,9 @@ So for exact parts the methods tie on accuracy, and mesh code (or OpenSCAD, whic
 
 1. **Step order.** A `cut` carves everything added *before* it, and nothing after it. The head broke twice on this. On the first try the hairline cut came at the end, so it also carved the face. On the second, the face was cut and then put back, which put back skin over the hair. The third try put the hair first, cut the hairline, then built the face on top. The rule a model needs: **order is build order; cut right after the parts it should cut, and add later parts after the cut.**
 2. **Small details melt.** The nose tip has a radius of 12 mm and was added with a 6 mm blend into a nose bridge itself blended at 10 mm. A blend comparable to a feature's size absorbs it, so the nose came out almost flat. The rule: **keep each blend well under the size of the smallest feature it touches**, or add small features with a sharp or very small blend.
-3. **Heavy meshes.** Marching cubes makes an even grid of triangles over the whole surface, including flat faces. For a game engine or printer slicer the mesh needs a reduce step (decimation) after building. We did not test one.
-4. **Resolution.** The grid step sets the finest detail. The bracket used 0.25 mm in a 66 × 46 × 56 mm box, about 11 million samples; finer grids cost memory as the cube of the size.
+3. **Heavy meshes.** Marching cubes makes an even grid of triangles over the whole surface, including flat faces. A standard reduce step fixes most of this (Table 2): 1 to 5% of the faces kept, errors under 0.3% of the object's size. On the bracket it opened the surface, so printed parts need a repair step after it.
+4. **Resolution.** The grid step sets the finest detail. The bracket used 0.25 mm in a 66 × 46 × 56 mm box, about 11 million samples and 2 GB (Table 3); halving the step would need about 8 times as much.
+5. **The box must hold the whole object.** Anything outside `BOUNDS` is cut off and leaves the mesh open there. The tree's trunk starts 0.2 m below the ground and the box stops at 0.1 m, and the head's neck runs below its box, so both meshes are open at the bottom. It does not show in the pictures, but it would matter for printing. The rule: **make the box a little larger than every shape, or close the object off with a flat cut inside the box.**
 
 ### 4.4 What a model should be given
 
@@ -141,7 +168,7 @@ The pilot suggests giving a model both targets and saying when to use each: smoo
 | Head | Smooth blend | | | | |
 | Head | Mesh code | | | | |
 
-*Table 2. Qwen 4 results (to fill in).*
+*Table 4. Qwen 4 results (to fill in).*
 
 **What would change the conclusion.** If the local model's blend lists fail more often than its mesh code (for example by breaking step order), the gain in Section 4.1 may be a frontier-model gain only, and the system prompt would need the rules from Section 4.3.
 
@@ -151,18 +178,24 @@ The pilot suggests giving a model both targets and saying when to use each: smoo
 - **Four objects, judged by eye.** Only the bracket has measured sizes. The organic objects were judged from two rendered views each, by the author and by MouseWurX. There is no blind rating and no numeric quality score.
 - **Fixes were allowed.** Tries are reported in Table 1, but the final pictures are after fixes. One-try versions are kept as the `_v1` files; Figure 1 shows the final versions.
 - **The mesh-code side used one style.** It placed scaled primitives and joined them. A skilled modeller's code (skin modifiers, sculpt-style remesh, metaballs) could close some of the gap; we did not try those.
-- **No game-ready step.** The blend meshes were not decimated or UV-unwrapped, and they carry vertex colours, not textures. Taking them into Unreal or a slicer is untested.
-- **Memory and speed were not measured** beyond mesh build time; the memory figure in Section 3 is an estimate.
+- **Only part of a game-ready step.** The blend meshes were reduced and checked (Table 2), but not UV-unwrapped, and they carry vertex colours, not textures. Taking them into Unreal or a slicer is unproven in our lab, as we have yet to test.
+- **Memory on one machine.** Table 3 comes from one cloud machine with 4 processor cores. On the project's own PC it is unproven in our lab, as we have yet to test, though memory use should not depend on the processor.
 
 ## 7. Related work
 
 **Signed distance shapes and blending.** Ricci (1973) defined smooth unions of implicit shapes for computer graphics, and Blinn (1982) introduced blobby surfaces. Hart (1996) showed how to render signed distance fields directly by sphere tracing. The polynomial smooth minimum we use is the one popularised by Quilez for distance-field modelling. Marching cubes turns a sampled field into triangles (Lorensen and Cline, 1987).
 
-**Code as a 3D target for models.** Bob's own OpenSCAD parts (PR #115) use code for exact parts. A related project test (6 December 2026, Unlimited-SVG) had a 3.3B picture-to-SVG model redraw front, side and top views of the same L-bracket; most sizes came back within a millimetre, but some were off by up to 13 mm, so a 3D bracket built only from its numbers was not exact. Published work on models writing CAD or Blender code is not yet reviewed for this draft (see the gaps note in the pull request).
+**Models writing mesh and CAD code.** Most published work has models write one of two targets. The first is Blender Python, the same as our mesh-code side. 3D-GPT (Sun et al., 2023) has a model write calls into Infinigen's procedural generators. BlenderLLM (Du et al., 2024) fine-tunes a model on about 8,000 instruction-to-script pairs and reports it beating o1-Preview on its CADBench (700 instructions). ShapeCraft (Zhang et al., 2025) and LL3M (Lu et al., 2025) use teams of agents that plan, write Blender code, look at renders and fix it. The second target is parametric CAD: CAD-Coder (Guan et al., 2025) trains a model to write CadQuery with a geometric reward, and P3D-Bench (Yang et al., 2026) scores models writing OpenSCAD, CadQuery, Three.js or JSON programs. P3D-Bench's finding is close to ours from the other side: the strongest model got the *meaning* of an object right far more often than its *geometry* (about 0.8 against 0.35 on its judge scores). That gap is what smooth blending is meant to forgive.
+
+**Other compact targets.** Proc3D (Raji et al., 2026) has a model write a short procedural graph, one high-level part per line, that compiles to Blender or Unity; it reports 89% of graphs compiling and edits about 400 times faster than regenerating. Text Encoded Extrusions (Christiansen et al., 2026) teaches a 1B model to write meshes as sequences of face extrusions. The Scene Language (Zhang et al., 2024) writes scenes as programs of named parts rendered by swappable back ends. These share our aim, a target where each line is one meaningful part, but none of them blends parts together.
+
+**Models writing signed distance code.** We found no published paper that has a language model write signed distance shapes with smooth unions and compares the result with mesh code. In published 3D work, signed distance fields appear mostly as what *neural* generators learn, not as code a model writes (ShapeCraft's related work makes this point). The closest thing we found is vibe-sdf, an MIT-licensed open-source demo in which GPT-4 or Claude writes shapes in a small SDF language with smooth blending, ray-marched in the browser; it shows a gallery but reports no evaluation. So as far as our search goes, the side-by-side comparison in this paper is new; that is a claim about a short search (6 December 2026), not a full survey.
+
+**Earlier project tests.** Bob's own OpenSCAD parts (PR #115) use code for exact parts. A related project test (6 December 2026, Unlimited-SVG) had a 3.3B picture-to-SVG model redraw front, side and top views of the same L-bracket. Most sizes came back within a millimetre, but one line was off by 13 mm and two others by about 2.5 mm, so a 3D bracket built only from its numbers was not exact ([results/unlimited-svg-bracket.txt](smooth-blend-3d/results/unlimited-svg-bracket.txt)).
 
 ## 8. Conclusion
 
-For organic objects, a short list of signed distance shapes with smooth unions was a better target for a model than plain mesh code: one clean skin, no floating parts, shorter scripts, and forgiveness for placement errors of about the blend width. For exact parts the two tied on size, and the blend needed a trim step that follows directly from the blend formula. The catches (step order, melted details, heavy meshes) each come with a one-line rule a model can be told. The open question is whether a local model gets the same gain; Section 5 will answer it.
+For organic objects, a short list of signed distance shapes with smooth unions was a better target for a model than plain mesh code: one clean skin, no floating parts, shorter scripts, and forgiveness for placement errors of about the blend width. For exact parts the two tied on size, and the blend needed a trim step that follows directly from the blend formula. The catches (step order, melted details, heavy meshes, a box too small) each come with a one-line rule a model can be told, and a standard reduce step brings the meshes down to a few thousand faces with little loss. As far as a short search shows, no published work has compared the two targets this way. The open question is whether a local model gets the same gain; Section 5 will answer it.
 
 ---
 
@@ -182,17 +215,30 @@ This is the system prompt prepared for the Qwen 4 run (Section 5). It is the who
 | 0.75 mm bulge | first-try bracket, and `k/4` with `k = 3 mm` from the smin formula | yes |
 | Kit size and contract | smooth-blend-3d/scripts/sdf.py (81 lines) | yes |
 | Ran on 4 processor cores, no card, nothing rented | test session notes | yes |
-| 1 to 2 GB peak memory | estimate from grid size | **not measured** |
+| Peak memory (Table 3) | smooth-blend-3d/results/memory.txt (re-run of the same builds) | yes |
+| Mesh reduction (Table 2) | smooth-blend-3d/results/decimate.txt | yes |
+| Open meshes at the box edge (tree, head) | full meshes checked for closed surfaces; BOUNDS and shapes in the object files | yes |
 | Owner's verdict | the owner's own words in the test session | yes |
-| Unlimited-SVG bracket sizes | project test files, 6 December 2026 (not in this repository) | yes; raw files not published here |
+| Unlimited-SVG bracket sizes | smooth-blend-3d/results/unlimited-svg-bracket.txt | yes |
+| Related-work figures (CADBench, P3D-Bench, Proc3D) | the papers' own abstracts and result tables, read 6 December 2026 | yes |
 | Qwen 4 results | Section 5 | **pending** |
 
 ## References
 
-- Blinn, J. F. (1982). A Generalization of Algebraic Surface Drawing. ACM Transactions on Graphics 1(3).
 - Blender Foundation. Blender, GPL. https://www.blender.org
+- Blinn, J. F. (1982). A Generalization of Algebraic Surface Drawing. ACM Transactions on Graphics 1(3).
+- Christiansen, T. V., et al. (2026). Learning to Build Shapes by Extrusion. arXiv:2601.22858.
+- Du, Y., et al. (2024). BlenderLLM: Training Large Language Models for Computer-Aided Design with Self-improvement. arXiv:2412.14203.
+- Guan, Y., et al. (2025). CAD-Coder: Text-to-CAD Generation with Chain-of-Thought and Geometric Reward. NeurIPS 2025. arXiv:2505.19713.
 - Hart, J. C. (1996). Sphere Tracing: A Geometric Method for the Antialiased Ray Tracing of Implicit Surfaces. The Visual Computer 12(10).
 - Lorensen, W. E., and Cline, H. E. (1987). Marching Cubes: A High Resolution 3D Surface Construction Algorithm. SIGGRAPH.
+- Lu, S., Chen, G., et al. (2025). LL3M: Large Language 3D Modelers. arXiv:2508.08228.
 - Quilez, I. Smooth minimum. https://iquilezles.org/articles/smin/
+- Raji, F., et al. (2026). Proc3D: Procedural 3D Generation and Parametric Editing of 3D Shapes with Large Language Models. arXiv:2601.12234.
 - Ricci, A. (1973). A Constructive Geometry for Computer Graphics. The Computer Journal 16(2).
 - scikit-image (`measure.marching_cubes`), BSD licence. https://scikit-image.org
+- Sun, C., et al. (2023). 3D-GPT: Procedural 3D Modeling with Large Language Models. arXiv:2310.12945.
+- vibe-sdf (maajor), MIT licence. https://github.com/maajor/vibe-sdf
+- Yang, Y., et al. (2026). P3D-Bench: Benchmarking MLLMs for Parametric 3D Generation and Structural Reasoning. arXiv:2606.11152.
+- Zhang, S., et al. (2025). ShapeCraft: LLM Agents for Structured, Textured and Interactive 3D Modeling. arXiv:2510.17603.
+- Zhang, Y., Li, Z., Zhou, M., Wu, S., and Wu, J. (2024). The Scene Language: Representing Scenes with Programs, Words, and Embeddings. arXiv:2410.16770.
