@@ -324,6 +324,7 @@
     "test/run-engine-tuning-test.js",
     "test/run-conductor-test.js",
     "test/run-guppi-calibrate-test.js",
+    "test/run-guppi-whole-test.js",
     "test/run-measured-db-test.js",
     "test/run-live-dials-test.js",
     "test/run-kv-sink-test.js",
