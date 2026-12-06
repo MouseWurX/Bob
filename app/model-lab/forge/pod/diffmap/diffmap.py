@@ -42,10 +42,11 @@ class StReader:
     def names(self): return set(self.t)
     def shape(self, k): return self.t[k][3]
     def dtype(self, k): return self.t[k][2]
-    def get(self, k, idx=None):
+    def get(self, k, idx=None, flat=False):
         p, off, dt, shape = self.t[k]
         npdt, sz = ST_DT[dt]
         a = np.memmap(p, dtype=np.dtype(npdt).newbyteorder('<'), mode='r', offset=off, shape=shape)
+        if flat: a = a.reshape(-1, shape[-1])   # huge N-D part read as rows of its last axis
         if idx is not None: a = a[idx]
         if dt == 'BF16': return (np.asarray(a, dtype=np.uint32) << 16).view(np.float32)
         if dt == 'F8_E4M3': raise ValueError('F8 tensor: dequant needs its scale; skipped')
@@ -219,6 +220,12 @@ def _job(j):
             if len(shp) == 2 and nel > BIG and rows is None and not plant:
                 r, _ = mat_stats_big(n, lambda i, j: rb.get(n, slice(i, j)), lambda i, j: rm.get(n, slice(i, j)), shp[0], shp[1])
                 r['t'] = n
+                return r, None
+            if len(shp) > 2 and nel > BIG and rows is None and not plant and isinstance(rm, StReader):
+                # Dec 4: huge N-D parts (Qwen 4 tables) read in blocks of last-axis rows, never whole
+                nr = nel // shp[-1]
+                r, _ = mat_stats_big(n, lambda i, j: rb.get(n, slice(i, j), flat=True), lambda i, j: rm.get(n, slice(i, j), flat=True), nr, shp[-1])
+                r['t'] = n; r['flattened'] = list(shp)
                 return r, None
             b = rb.get(n); m = rm.get(n)
             if rows is not None: b = b[rows]
