@@ -38,5 +38,9 @@ check('it never undoes a session the person picked', /currentSession\(this\.cfg\
 check('tests never start the watcher (it reads the card)', /if \(!IN_TEST\) startGameSwitch\(brain\)/.test(read('src/server.js')));
 check('Settings has the switch', /sswitch\('gameSwitch'/.test(read('public/cellar-pages.js')));
 check('Help, glossary and FAQ', HELP.some((h) => h.id === 'faq-game-switch') && /<dt>Game switch<\/dt>/.test(read('public/help-content.js')));
+{ const { sessionBrains, gamingBrainWanted } = await import('../src/sessions.js');
+  const cfg = { oneBrain: true, models: { bob: 'big', small: 'q4b' }, sessionBrains: { gaming: 'q4b' } };
+  check('One brain: no Gaming brain unless a game plugin asks for one', typeof sessionBrains === 'function' ? sessionBrains(cfg).gaming === '' && sessionBrains({ ...cfg, gamingBrainFor: { 'star-citizen': true } }).gaming !== '' : gamingBrainWanted({ gamingBrainFor: { x: true } }) && !gamingBrainWanted({}));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

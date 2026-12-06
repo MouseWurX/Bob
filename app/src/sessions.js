@@ -21,6 +21,7 @@ export const SESSIONS = {
 // stays off (it never comes back as E4B) and Coding, Office and Deep thinking fall back to the brain below them.
 // Nov 13: "One brain" on = every job is the main brain and there is no Quick brain, whatever is picked.
 // { picked: true } gives the picks as saved (the Brains page shows them, greyed, so they come back when it's off).
+export const gamingBrainWanted = (cfg) => Object.values(cfg?.gamingBrainFor || {}).some((v) => v === true);
 export const oneBrainOn = (cfg) => cfg?.oneBrain === true && Boolean(cfg?.models?.bob);
 export function sessionBrains(cfg, { picked = false } = {}) {
   const m = cfg.models || {};
@@ -43,7 +44,9 @@ export function sessionBrains(cfg, { picked = false } = {}) {
   if (!oneBrainOn(cfg)) return out;
   // Nov 16 (the owner: "in one brain it still selects qwen4b instruct for gaming"; "during gaming the main brain doesnt
   // load"): One brain means one brain, so there is no Gaming brain either. While you play nothing loads; jobs wait.
-  return { ...out, small: '', gaming: '', coding: m.bob, office: m.bob, deep: m.bob };
+  // Dec 6 (the owner: a game plugin's own setting overrides One brain): a plugin that needs a small brain while you play
+  // (a Star Citizen helper, say) names itself in gamingBrainFor, and the Gaming brain stays. Empty unless a plugin sets it.
+  return { ...out, small: '', gaming: gamingBrainWanted(cfg) ? out.gaming : '', coding: m.bob, office: m.bob, deep: m.bob };
 }
 
 export function currentSession(cfg) {
