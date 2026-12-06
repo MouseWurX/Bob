@@ -65,6 +65,10 @@ Every measured size landed within 2% of its prediction, so the Q2_0 fix did what
 | MX2_M (mixed bits) | 54.08 GB | 0.818 | 67.4% | 1.53 |
 | MX3_S (mixed bits) | 58.68 GB | 0.593 | 72.5% | 1.27 |
 
+![Figure 6.1: mean KLD against file size for Bill, stock llama.cpp types against mixed-bit files](figures/bill-mixed-bits.svg)
+
+*Figure 6.1. The mixed-bit retest from the table above. MX2_S is smaller than IQ2_M and closer; MX2_M is about the same size and closer still.*
+
 So a mixed-bit file smaller than IQ2_M beats it on every screen. The MX files are not published. These screens are far from full quality at every size, and screens are not job scores.
 
 ## 6.5 Better rounding at the same size: GPTQ and GSQ (25 to 27 November)
@@ -197,6 +201,10 @@ Before spending on a 27B or 35B, WickTrim was proved on a small dense brain: Qwe
 | Rule, I-quants, size 2 | 0.647 | 273 |
 | Rule, I-quants, about 3.5 bits | 0.115 | 240 |
 | Rule, K-quants, about 3.5 bits | 0.124 | 248 |
+
+![Figure 6.2: mean KLD against writing speed for trellis, stock and format-rule files of Qwen3.5 4B Heretic](figures/trellis-vs-format-rule.svg)
+
+*Figure 6.2. The table above as a picture. At size 2 the trellis files sit up and to the left: closer and faster than stock IQ2_XXS and the I/K rule files of the same size.*
 
 At 2 bits, trellis was 40% closer to the full brain than stock IQ2_XXS and also wrote faster; the healed file was the smallest, closest and fastest. On a dense brain the I/K rule lost to trellis, and the K-quants were only 3% faster to write at 3.5 bits while drifting more. The rule's remaining value is for the rare experts of a mixture of experts, which a dense brain does not have. Reading: WICK-2 read 12,461 tokens a second on the home PC's 5070 Ti against IQ2_XXS's 10,726. Job scores for these files are unproven in our lab, as we have yet to test.
 

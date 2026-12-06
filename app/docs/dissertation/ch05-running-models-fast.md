@@ -970,6 +970,10 @@ FLYX was 1.2 times faster plain and 1.6 to 1.7 times with guessing ahead, past t
 | Sampling on the card (`--backend-sampling`) | +1.6% plain, +1.5% MTP, same words | Recommended default |
 | Lanes 1 and 2 together | **165.2 / 93.4 / 142.6** against FLYX's 226 / 143 / 174 | – |
 
+![Figure 5.6: writing speed with guessing ahead on the dense 27B, Lamplight before and after lanes 1 and 2, against FLYX](figures/flyx-race-27b.svg)
+
+*Figure 5.6. The FLYX race on the dense 27B, from the two tables above. The lanes lifted code and summary by about 30%; explain did not move, and FLYX stayed ahead on all three prompts.*
+
 So after a day of porting, Lamplight with MTP went from 127 / 93 / 110 to 165 / 93 / 143, still about three quarters of FLYX on code and summary and two thirds on explain.
 
 **Where FLYX's lead comes from (Nsight profile, 3 December).** One profile run per engine and mode, speeds from three repeats:
@@ -994,6 +998,10 @@ Qwen 4 35B-A3B came out on 3 December: a mixture of experts with 3B active, a bu
 | Tricks | 128K | 1,111 / 49.6 | 1,197 / 60.6 |
 | Off | 128K | 906 / 42.8 | 1,037 / 51.4 |
 | Stock | 128K | 829 / 57.5 | 1,247 / 64.6 |
+
+![Figure 5.7: writing speed of Qwen 4 35B against Qwen3.6 35B at 32K and 128K, three settings](figures/qwen4-vs-qwen36.svg)
+
+*Figure 5.7. Writing speeds from the table above. Qwen 4 was slower in every row; at 128K stock llama.cpp with `--fit` wrote faster than Bob's tricks for both brains.*
 
 Qwen 4 is about a fifth slower on the same settings. The likely cause is size: its body is 24.7 GB against 22.4 GB, so more experts sit in RAM, and reading is bound by the card's link while writing is bound by the processor, plus page faults on the table. The first cold read from the drive ran at about 500. Bob's tricks beat stock writing at 32K but not at 128K on either brain.
 
