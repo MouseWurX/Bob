@@ -34,7 +34,7 @@ def main():
     ap.add_argument("--out", required=True); ap.add_argument("--check-out", required=True); ap.add_argument("--json", required=True)
     a = ap.parse_args()
     from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(a.tokenizer)
+    tok = AutoTokenizer.from_pretrained(a.tokenizer, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     n = lambda t: len(tok(t, add_special_tokens=False).input_ids)
     kept, check, why = [], [], {}
     for f in a.lessons.split(","):

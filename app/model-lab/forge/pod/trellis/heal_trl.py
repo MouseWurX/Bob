@@ -126,7 +126,7 @@ def main():
     # and fused linears (hess_hf.SEGS) have no single HF weight to heal; coded ones are named below as unknown, not a crash
     unknown = [g for g in codes if g not in by_g and g not in by_ge]
     if unknown: raise SystemExit(f"heal_trl: {len(unknown)} coded tensors match no weight of the brain, e.g. {unknown[:2]}")
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = AutoTokenizer.from_pretrained(a.model, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     cut = lambda path, k: (lambda t: [t[c * a.ctx:(c + 1) * a.ctx][None] for c in range(min(k, len(t) // a.ctx))])(torch.tensor(tok(open(path, encoding="utf-8").read())["input_ids"]))
     dev0 = next(m.parameters()).device
     chk = cut(a.check_text, a.eval_chunks) if a.check_text and os.path.exists(a.check_text) and os.path.getsize(a.check_text) > 0 else []

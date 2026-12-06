@@ -337,7 +337,7 @@ def main():
     if cuda and a.devices <= 1: m = m.to("cuda:0")
     m.eval(); [p.requires_grad_(False) for p in m.parameters()]
     no_expert_weight_grads()
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = AutoTokenizer.from_pretrained(a.model, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     expert_modules_cache.update(expert_modules(m))
     if a.match_gguf: names, exps = match_names(m, a.match_gguf)
     else: names, exps = gguf_names(m, a.gguf_arch, m.config.num_hidden_layers), {}
@@ -382,8 +382,23 @@ def main():
     if a.spans:  # WickTrim: each predicted word weighs by what the brain could get wrong there (wick_mask.py)
         import wick_mask
         enc = tok(text, return_offsets_mapping=True); ids = torch.tensor(enc["input_ids"])
+        offs = enc.get("offset_mapping")
+        if offs is None:
+            # 4 Dec (Qwen 4: its own tiktoken tokenizer gives no character offsets): the same vocabulary as a fast
+            # tokenizer (tokenizer-compat/tokenizer.json, the one the GGUF was made from) gives them, and must give the
+            # very same ids on the whole text, or the run stops
+            from transformers import PreTrainedTokenizerFast
+            tf = os.path.join(a.model, "tokenizer-compat", "tokenizer.json")
+            if not os.path.exists(tf): raise SystemExit("hess_hf: the tokenizer gives no offsets and there is no tokenizer-compat/tokenizer.json")
+            tfast = PreTrainedTokenizerFast(tokenizer_file=tf)
+            e2 = tfast(text, return_offsets_mapping=True, add_special_tokens=False)
+            if list(e2["input_ids"]) != list(enc["input_ids"]): e2 = tfast(text, return_offsets_mapping=True)  # if the brain's adds its specials
+            if list(e2["input_ids"]) != list(enc["input_ids"]):
+                same = next((i for i, (x, y) in enumerate(zip(e2["input_ids"], enc["input_ids"])) if x != y), min(len(e2["input_ids"]), len(enc["input_ids"])))
+                raise SystemExit(f"hess_hf: tokenizer-compat gives other ids than the brain's tokenizer (first at token {same} of {len(enc['input_ids'])})")
+            offs = e2["offset_mapping"]; print("hess_hf: offsets from tokenizer-compat/tokenizer.json (same ids)", flush=True)
         sp = json.load(open(a.spans))["spans"]
-        wts = torch.tensor(wick_mask.token_weights(enc["offset_mapping"], [tuple(x) for x in sp]), dtype=torch.float32)
+        wts = torch.tensor(wick_mask.token_weights(offs, [tuple(x) for x in sp]), dtype=torch.float32)
         print(f"hess_hf: spans: {float((wts > 0).float().mean()) * 100:.1f}% of the words count", flush=True)
     else:
         ids = torch.tensor(tok(text)["input_ids"]); wts = None

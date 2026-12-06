@@ -249,5 +249,28 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// 4 Dec (the owner: WickTrim quants of the uncensored Qwen 4 35B "without any reaping", posted with how to run them):
+// the MoE kit keeps every expert, never downloads the pickle, deletes each group's Hessians once coded, uploads every
+// file privately first and only files that beat their stock file publicly, and the card says stock llama.cpp can't load them
+{
+  const k = read('model-lab/forge/pod/trellis/wick-moe.sh'), card = read('model-lab/forge/pod/trellis/wick-moe-card.md');
+  check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, private first, public only on a drift win, how-to card',
+    k.includes('--keep-fracs 1') && !/--keep-fracs [^1]/.test(k) && k.includes('never edit.pt') && k.includes('rm -rf "$HG"; touch "$mk"')
+    && k.includes('api.create_repo(priv, private=True') && k.includes('verdict == "pass"') && /Stock llama\.cpp cannot load them/.test(card)
+    && k.includes('export BOB_TRC_TOK=1'));
+  const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
+  check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);
+  // 4 Dec (the full run stopped at the download: a comment swallowed snapshot_download's closing bracket): every Python
+  // block inside the kit compiles
+  const c = py(`
+import re, sys
+s = open(sys.argv[1]).read(); bad = []
+for m in re.finditer(r"<<'PY'[^\\n]*\\n(.*?)\\nPY\\n", s, re.S):
+    try: compile(m.group(1), "h", "exec")
+    except SyntaxError as e: bad.append(str(e))
+print(len(re.findall(r"<<'PY'", s)), bad)`, path.join(dir, 'wick-moe.sh'));
+  check('every Python block in the Qwen 4 35B kit compiles', /^\d+ \[\]$/.test(c.stdout.trim()) && !c.stdout.startsWith('0 '), c.stdout + c.stderr);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
