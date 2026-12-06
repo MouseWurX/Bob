@@ -1,6 +1,6 @@
 # kit-common/harness.sh (Nov 30): the harness fixes every pod script shares, sourced, never copied.
 # Needs: W (work folder with bob/ at HARNESS_SHA), OUT, and the kit's say/fail. KC = this folder.
-# Squeak asked why the fold bug happened: looped27b was cut from an older pod script before the families kit got the
+# The owner asked why the fold bug happened: looped27b was cut from an older pod script before the families kit got the
 # fix, and its dry run used a mock that accepted anything. Shared fixes live here now, and every dry run is strict.
 KC=${KC:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
 kc_version() { ( cd "$KC" && sha256sum system-notes.js fold-system.py mock_rules.py harness.sh prelaunch.py format_check.py setup_check.py 2>/dev/null | sha256sum | cut -c1-12 ); }
@@ -38,7 +38,7 @@ kc_prelaunch() {
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(echo $n)" "$(echo $repo)" "$(echo $file)" "$(echo $flags)" "$(echo ${fam:-qwen})" "$(echo $note)"
   done | python3 "$KC/setup_check.py" rows
 }
-# kc_setup_check NAME URL GGUF REPO FILE FLAGS FAMILY BODY_JSON OUTDIR (Dec 1; Squeak: "you did the gemma setup bug
+# kc_setup_check NAME URL GGUF REPO FILE FLAGS FAMILY BODY_JSON OUTDIR (Dec 1; the owner: "you did the gemma setup bug
 # multiple times"): after a row's server starts and before its jobs, the served file's architecture, the server's chat
 # template and the row's thinking switch (rendered through /apply-template) must match the row. Returns 1 on a mismatch:
 # the kit stops the pod there (fail), before that row spends anything on jobs.
@@ -48,7 +48,7 @@ kc_setup_check() {
   say "$1: $line"; return $rc
 }
 # Format check (Dec 1; phone2's Gemma tune "scored" 2 and 0 of 65 because the server never read its reply format, and
-# nothing caught it until the scores came home). Squeak (Dec 1): "Flag only, never skip". kc_format_warmup NAME URL
+# nothing caught it until the scores came home). The owner (Dec 1): "Flag only, never skip". kc_format_warmup NAME URL
 # OUTDIR [BODY_JSON]: three short asks before a row's real jobs, sent with the row's own thinking and sampling fields.
 # When replies hold raw template or think tags, or no tool ask gets a real call, it puts a FORMAT FLAG line in the
 # summary. It never skips a row and never stops the pod: it always returns 0.

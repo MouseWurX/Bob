@@ -1,5 +1,5 @@
 # kit-common/safety.sh (Dec 3 2026). The ONE place every rental's safety rules live, so a new kit can't miss them.
-# Why: Squeak, Dec 3: "every day we fix the same issues". Fixes landed in one kit or in memory and the next kit didn't
+# Why: the owner, Dec 3: "every day we fix the same issues". Fixes landed in one kit or in memory and the next kit didn't
 # have them. cm-her lost 1,101 runs (8.8 h, ~$47) because it packed only at the end and was deleted at its cap. wfs1's
 # stage 2 ran 5.8 h (~$6.34) into a folder the fetch list didn't name, so none of it came home.
 # Every pod script must:  source "$KC/safety.sh"; kc_safety_start "$OUT" [MORE_OUTPUT_DIRS...]  before its first job,
@@ -116,7 +116,7 @@ kc_live_pack() {
 #   trips it, so this is not a job time limit.
 #   Download floor, ON: see kc_download.
 #   No-saved-run stall, OFF unless KC_NORUN_SECS is set: no kc_job_saved for that long. It CAN stop a slow but
-#   working job, which the "never time-limit jobs" rule forbids, so it stays off until Squeak says otherwise.
+#   working job, which the "never time-limit jobs" rule forbids, so it stays off until the owner says otherwise.
 # On a stall: kc_stop logs why, packs, stops the run's children and the run; the exit trap writes .done for the laptop.
 kc_quiet_newest() {
   local r args=() pat

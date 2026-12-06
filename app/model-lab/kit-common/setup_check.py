@@ -1,5 +1,5 @@
 # kit-common/setup_check.py (Dec 1): a brain must be served as what it is. Why: Gemma rows ran as family "qwen" (thinking
-# asked on every step, Qwen's sampling) in heretic-ab, phone2 and more before anyone caught it; Squeak: "you did the gemma
+# asked on every step, Qwen's sampling) in heretic-ab, phone2 and more before anyone caught it; the owner: "you did the gemma
 # setup bug multiple times". Two hard checks, both abort (exit 1), never just warn:
 #
 #   rows (free, before any rental; kc_prelaunch runs it, and the pod runs kc_prelaunch first):

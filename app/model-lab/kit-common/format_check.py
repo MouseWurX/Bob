@@ -7,7 +7,7 @@
 #            Three short asks to the served brain, the same way the kit's harness asks (BODY_JSON: the row's thinking and
 #            sampling fields). Two need a tool (a folder listing, a web lookup), one doesn't. FLAG when a reply's
 #            text holds raw template or think tags (the server didn't read the brain's format), or when neither tool ask
-#            gets a real tool call back: FORMAT FLAG (Squeak Dec 1: "Flag only, never skip"; exit 0 either way, the row
+#            gets a real tool call back: FORMAT FLAG (the owner, Dec 1: "Flag only, never skip"; exit 0 either way, the row
 #            always runs). One tool ask without a call is only a warning. Writes OUTDIR/format-check.json.
 #   after:   python3 format_check.py after RUNS_JSONL OUTDIR
 #            After the row's first set: FLAG when tool calls per job are under 0.5, or when over 10% of steps (or any
