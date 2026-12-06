@@ -52,19 +52,24 @@ def build(steps, bounds, step=0.5, mirror_x=False):
     Returns verts, faces, per-vertex colours."""
     lo=_v(bounds[0]); hi=_v(bounds[1])
     axes=[np.arange(lo[i],hi[i]+step,step) for i in range(3)]
-    G=np.stack(np.meshgrid(*axes,indexing='ij'),-1); shp=G.shape[:3]; P=G.reshape(-1,3)
-    Q=P.copy()
-    if mirror_x: Q[:,0]=np.abs(Q[:,0])
-    d=np.full(len(P),1e9); cols=[]; owner=np.full(len(P),-1)
-    for i,s in enumerate(steps):
-        sd=s['shape'](Q); k=s.get('blend',0)
-        if s['op']=='add':
-            d=smin(sd,d,k); cols.append(s.get('colour',(0.7,0.7,0.7)))
-        elif s['op']=='cut': d=smax(d,-sd,k); cols.append(None)
-        elif s['op']=='keep': d=smax(d,sd,k); cols.append(None)
-        elif s['op']=='paint': cols.append(None)   # colour only, no shape change
-        s['_sd']=sd
-    v,f,_,_=measure.marching_cubes(d.reshape(shp),0.0,spacing=(step,)*3)
+    shp=tuple(len(a) for a in axes); d=np.empty(shp,np.float32)
+    # evaluate in slabs along x so big grids fit in memory
+    nyz=shp[1]*shp[2]; per=max(1,int(2_000_000//nyz))
+    YZ=np.stack(np.meshgrid(axes[1],axes[2],indexing='ij'),-1).reshape(-1,2)
+    for i0 in range(0,shp[0],per):
+        xs=axes[0][i0:i0+per]
+        P=np.column_stack([np.repeat(xs,nyz),np.tile(YZ,(len(xs),1))])
+        if mirror_x: P[:,0]=np.abs(P[:,0])
+        dd=np.full(len(P),1e9)
+        for s in steps:
+            if s['op']=='paint': continue
+            sd=s['shape'](P); k=s.get('blend',0)
+            if s['op']=='add': dd=smin(sd,dd,k)
+            elif s['op']=='cut': dd=smax(dd,-sd,k)
+            elif s['op']=='keep': dd=smax(dd,sd,k)
+        d[i0:i0+len(xs)]=dd.reshape(len(xs),shp[1],shp[2])
+    cols=[s.get('colour',(0.7,0.7,0.7)) if s['op']=='add' else None for s in steps]
+    v,f,_,_=measure.marching_cubes(d,0.0,spacing=(step,)*3)
     v+=lo
     tri=v[f]; area=np.linalg.norm(np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]),axis=1); f=f[area>1e-12]   # drop zero-size triangles
     # colour: nearest added shape at each vertex (later shapes win ties = painted on top)

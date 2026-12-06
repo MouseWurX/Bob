@@ -4,7 +4,7 @@
 
 **MouseWurX** · Draft, 6 December 2026 · Pilot study, four objects
 
-> **Status: draft for review.** Every number below comes from the run files in [smooth-blend-3d/](smooth-blend-3d/) (scripts, object lists, measurements, memory and mesh-reduction checks). Section 5, the same test written by a local model (Qwen 4 35B), is a placeholder: that run is waiting for a free graphics card. Where a claim is untested it says "unproven in our lab, as we have yet to test".
+> **Status: draft for review.** Every number below comes from the run files in [smooth-blend-3d/](smooth-blend-3d/) (scripts, object lists, measurements, memory and mesh-reduction checks). Section 5 repeats the test with a local model (Qwen 4 35B), one try each. Where a claim is untested it says "unproven in our lab, as we have yet to test".
 
 ---
 
@@ -12,7 +12,7 @@
 
 When a language model builds a 3D object in code, it usually writes ordinary mesh code: place primitives, move them, join them, cut with booleans. Organic objects built this way tend to look assembled rather than grown: parts poke into each other, joints show seams, and a part that misses its neighbour by a few millimetres floats in the air. We ask whether a different target is easier for a model to hit: a short list of signed distance shapes (balls, rods, boxes) joined with a *smooth union*, which melts neighbouring parts together with a fillet of a chosen width, then turned into a mesh by marching cubes.
 
-We built four objects (a machined L-bracket, a tree, a dog and a human head) twice each, from the same plan and the same numbers: once as a smooth-blend list for an 81-line kit, once as plain Blender Python. All eight scripts were written by one frontier model (Claude Opus 5.5); none by a local model. Smooth blending won clearly on the three organic objects: one clean skin, no seams, and shorter scripts (20 to 28 lines against 24 to 47). On the bracket both versions measured exact (60 × 40 × 50 mm, 6.00 mm holes, a 20 × 6 mm slot, 4 mm walls), but the blend needed one fix, because a 3 mm blend pushed the outer edges out by 0.75 mm, and its mesh was about 240 times heavier. Building a blend object took up to 2 GB of memory beyond Blender itself, and a standard mesh-reduction step cut the meshes to 1 to 5% of their faces with errors under 0.3% of the object's size. The catches are that step order matters (a cut carves everything listed before it), that blends erase details smaller than the blend width, and that the meshes are heavy. The project owner judged smooth blending better in every way on the organic objects. Whether a local model writes these lists as well is unproven in our lab, as we have yet to test (Section 5).
+We built four objects (a machined L-bracket, a tree, a dog and a human head) twice each, from the same plan and the same numbers: once as a smooth-blend list for a kit of under 90 lines, once as plain Blender Python. These eight scripts were written by one frontier model (Claude Opus 5.5). Smooth blending won clearly on the three organic objects: one clean skin, no seams, and shorter scripts (20 to 28 lines against 24 to 47). On the bracket both versions measured exact (60 × 40 × 50 mm, 6.00 mm holes, a 20 × 6 mm slot, 4 mm walls), but the blend needed one fix, because a 3 mm blend pushed the outer edges out by 0.75 mm, and its mesh was about 240 times heavier. Building a blend object took up to 2 GB of memory beyond Blender itself, and a standard mesh-reduction step cut the meshes to 1 to 5% of their faces with errors under 0.3% of the object's size. The catches are that step order matters (a cut carves everything listed before it), that blends erase details smaller than the blend width, and that the meshes are heavy. The project owner judged smooth blending better in every way on the organic objects. We then had a local model, Qwen 4 35B, write all eight in one try each. Five answered within 16,000 tokens and all five ran. Its blend lists took fewer tokens and were 3 to 5 times shorter, its blend dog was its only dog, and both its brackets were exact; but its best tree was mesh code, because wide blends melted its blend canopy into one mass (Section 5).
 
 ---
 
@@ -24,15 +24,16 @@ The second is harder for code. A model writing mesh code has to make every part 
 
 Smooth blending changes what "close enough" means. Each shape is a signed distance function (negative inside, positive outside). A smooth union of two shapes, `smin(a, b, k)`, behaves like a normal union far from the join, and within a distance of about `k` it fills the gap with a smooth fillet. Two parts that nearly touch become one part. The model's job shrinks from "place and stitch" to "place roughly, and say how soft the join is".
 
-We make three contributions.
+We make four contributions.
 
 1. **A side-by-side pilot** on four objects, one exact and three organic, with the same plan and numbers for both methods, measured and rendered (Sections 3 and 4).
 2. **The catches, with their causes.** The 0.75 mm bulge follows exactly from the blend formula; the order trap and the lost nose follow from how cuts and blends are defined. Each has a simple rule a model can be told (Section 4.3).
-3. **A small target a model can write for.** The kit is 81 lines (six shapes, four step kinds, an optional mirror) and its whole contract fits in one system prompt (Appendix A).
+3. **A first check with a local model.** Qwen 4 35B wrote the same eight objects in one try each (Section 5).
+4. **A small target a model can write for.** The kit is 86 lines (six shapes, four step kinds, an optional mirror) and its whole contract fits in one system prompt (Appendix A).
 
 ## 2. Setting
 
-**The smooth-blend kit** ([smooth-blend-3d/scripts/sdf.py](smooth-blend-3d/scripts/sdf.py), 81 lines, numpy and scikit-image). A model writes a Python file that defines:
+**The smooth-blend kit** ([smooth-blend-3d/scripts/sdf.py](smooth-blend-3d/scripts/sdf.py), 86 lines, numpy and scikit-image; the first version was 81 lines and kept the whole grid in memory, see Section 5). A model writes a Python file that defines:
 
 - `STEP`, the grid spacing, and `BOUNDS`, a box a little larger than the object;
 - optionally `MIRROR_X = True`, so it builds one half and the kit mirrors it;
@@ -147,36 +148,43 @@ So for exact parts the methods tie on accuracy, and mesh code (or OpenSCAD, whic
 
 The pilot suggests giving a model both targets and saying when to use each: smooth blend for living and soft things (plants, animals, people, terrain features), and plain mesh code or OpenSCAD for exact parts. This matches what Bob has today on one side (OpenSCAD parts, PR #115) and adds the other. It is a proposal only: nothing here is built into Bob.
 
-## 5. A local model writes the lists *(placeholder: run pending)*
+## 5. A local model writes the lists
 
-> **Pending.** The same four objects, both methods, written by Qwen 4 35B A3B on the project's 16 GB card through Lamplight. This section is filled in when that run is done; until then the claim that a local model can write these lists is unproven in our lab, as we have yet to test.
+The same four objects, both methods, were then written by a local model: Qwen 4 35B A3B (unsloth UD-Q4_K_XL) on one 16 GB RTX 5070 Ti through Lamplight's llama-server, at about 95 tokens a second.
 
-**Planned protocol** (fixed before the run):
+**Protocol** (fixed before the run): eight fresh chats, one per object and method, one try each and no fixes. Thinking was on, with Qwen 4's usual thinking settings (temperature 1.0, top_p 0.95, top_k 20), and up to 16,000 tokens per reply, thinking included. The blend chats got the kit's contract as the system prompt, the mesh chats a plain Blender 5 prompt (both in Appendix A), and both got the same object text, with the bracket's exact sizes. Each reply was built and rendered with the same [run.py](smooth-blend-3d/scripts/run.py) and the bracket measured with the same script. Qwen's scripts are kept as written in [scripts/objects/qwen4/](smooth-blend-3d/scripts/objects/qwen4/) (two had long comments trimmed); its replies' code was not changed.
 
-- Eight fresh chats, one per object and method, one try each, no fixes. Thinking allowed, Bob's normal sampling settings for Qwen 4, up to 16,000 tokens per reply.
-- The blend chats get the kit's contract as the system prompt (Appendix A); the mesh chats get a plain Blender 5 prompt. Both get the same object text, with the bracket's exact sizes.
-- Each reply is built and rendered with the same [run.py](smooth-blend-3d/scripts/run.py), the bracket measured with the same script, and the results compared with Table 1.
+![Written by Qwen 4, one try each: smooth blend (left) and plain mesh code (right)](smooth-blend-3d/compare-qwen4.jpg)
 
-**To report:**
+*Figure 3. Qwen 4's versions, front view. The other side is in [compare-qwen4-other-side.jpg](smooth-blend-3d/compare-qwen4-other-side.jpg).*
 
-| Object | Method | Ran first time? | Tokens | Seconds | Outcome |
-|---|---|---|---|---|---|
-| Bracket | Smooth blend | | | | |
-| Bracket | Mesh code | | | | |
-| Tree | Smooth blend | | | | |
-| Tree | Mesh code | | | | |
-| Dog | Smooth blend | | | | |
-| Dog | Mesh code | | | | |
-| Head | Smooth blend | | | | |
-| Head | Mesh code | | | | |
+| Object | Method | Answered? | Tokens | Seconds | Script lines | Faces | Outcome |
+|---|---|---|---|---|---|---|---|
+| Bracket | Smooth blend | yes | 3,558 | 39 | 20 | 1,027,132 | Exact: 60 × 40 × 50, holes 6.00, slot 20 × 6, walls 4.00, closed solid |
+| Bracket | Mesh code | yes | 5,589 | 60 | 109 | 304 | Exact too, closed solid |
+| Tree | Smooth blend | yes | 6,441 | 69 | 37 | 723,322 | Canopy is one big blob; a wide mound hides the roots |
+| Tree | Mesh code | yes | 12,466 | 133 | 200 | 5,440 | Its best object: leaves, twigs, roots |
+| Dog | Smooth blend | yes | 14,827 | 157 | 55 | 401,446 | Clearly a dog, smooth joints; ears and eyes hard to see |
+| Dog | Mesh code | no | 16,000 | 170 | | | Ran out of room while thinking |
+| Head | Smooth blend | no | 16,000 | 166 | | | Ran out of room while thinking |
+| Head | Mesh code | no | 16,000 | 165 | | | Ran out of room while thinking |
 
-*Table 4. Qwen 4 results (to fill in).*
+*Table 4. Qwen 4, one try each. Tokens and seconds are for the whole reply, thinking included. Sources: smooth-blend-3d/results/qwen4/.*
 
-**What would change the conclusion.** If the local model's blend lists fail more often than its mesh code (for example by breaking step order), the gain in Section 4.1 may be a frontier-model gain only, and the system prompt would need the rules from Section 4.3.
+**Findings.**
+
+1. **Every answer ran.** Five of the eight replies finished inside 16,000 tokens, and all five built without an error on the first try. Three ran out of room while still thinking: the mesh dog and both heads. So the head, the hardest object, has no result from Qwen 4 either way.
+2. **Blend lists were cheaper to write.** Where both methods answered, the blend reply took fewer tokens (bracket 3,558 against 5,589; tree 6,441 against 12,466) and its script was far shorter (20 lines against 109; 37 against 200). The blend dog answered in 14,827 tokens where the mesh dog did not answer in 16,000.
+3. **The bracket was exact both ways, and Qwen did not blend it.** Every step in its blend bracket had a blend of 0, and it built the slot from two cylinders and a box. So the 0.75 mm bulge of Section 4.2 never came up, and Qwen got for free the rule we had to learn there.
+4. **The tree went the other way.** Qwen's mesh tree, with separate leaves, twigs and roots, was the better of its two trees and the most detailed tree in the study. Its blend tree shows catch 2 of Section 4.3 at a larger scale: ten large canopy shapes blended at 0.14 to 0.22 m melted into one mass, and a flat ellipsoid 2.1 m wide, blended into the trunk base, read as a stand rather than roots. Blending forgives gaps, but it also fills the gaps a model meant to keep.
+5. **The dog matched our result.** The blend dog is plainly a dog with smooth joints, as ours was; the mesh dog gave no answer to compare.
+6. **A kit limit, not a model error.** Following the prompt's rule (a grid step of about 1/400 of the largest size), the tree's grid had about 50 million points, and the kit ran out of memory at 15 GB. We changed the kit to work through the grid in slabs (now [86 lines](smooth-blend-3d/scripts/sdf.py)), which gives the same mesh in far less memory; Qwen's script was not changed. Table 3 was measured with the first kit; the slab kit's memory is not measured.
+
+**Reading.** With a local model the picture is more mixed than with a frontier model. Smooth blending again gave the only good dog, wrote shorter scripts for fewer tokens, and never produced code that failed to run. But Qwen's best organic object was a mesh tree, and its blend tree shows that a model can over-blend. The rules in Section 4.3 were not in the prompt; whether adding them (above all, keep blends smaller than the gaps between parts that should stay apart) lifts the blend tree is unproven in our lab, as we have yet to test. So is whether the heads finish with more room to think.
 
 ## 6. Limitations
 
-- **One writer, and it wrote both sides.** All eight scripts came from one frontier model, which also designed the kit and the protocol. The comparison is between two targets for that one writer, not a test of how models in general do.
+- **Two writers, few tries.** The main comparison (Sections 3 and 4) came from one frontier model, which also designed the kit and the protocol. The local model (Section 5) had one try per object, at one temperature, and answered five of eight inside the 16,000-token limit. Neither is a test of how models in general do.
 - **Four objects, judged by eye.** Only the bracket has measured sizes. The organic objects were judged from two rendered views each, by the author and by MouseWurX. There is no blind rating and no numeric quality score.
 - **Fixes were allowed.** Tries are reported in Table 1, but the final pictures are after fixes. One-try versions are kept as the `_v1` files; Figure 1 shows the final versions.
 - **The mesh-code side used one style.** It placed scaled primitives and joined them. A skilled modeller's code (skin modifiers, sculpt-style remesh, metaballs) could close some of the gap; we did not try those.
@@ -197,15 +205,21 @@ The pilot suggests giving a model both targets and saying when to use each: smoo
 
 ## 8. Conclusion
 
-For organic objects, a short list of signed distance shapes with smooth unions was a better target for a model than plain mesh code: one clean skin, no floating parts, shorter scripts, and forgiveness for placement errors of about the blend width. For exact parts the two tied on size, and the blend needed a trim step that follows directly from the blend formula. The catches (step order, melted details, heavy meshes, a box too small) each come with a one-line rule a model can be told, and a standard reduce step brings the meshes down to a few thousand faces with little loss. As far as a short search shows, no published work has compared the two targets this way. The open question is whether a local model gets the same gain; Section 5 will answer it.
+For organic objects, a short list of signed distance shapes with smooth unions was a better target for a model than plain mesh code: one clean skin, no floating parts, shorter scripts, and forgiveness for placement errors of about the blend width. For exact parts the two tied on size, and the blend needed a trim step that follows directly from the blend formula. The catches (step order, melted details, heavy meshes, a box too small) each come with a one-line rule a model can be told, and a standard reduce step brings the meshes down to a few thousand faces with little loss. As far as a short search shows, no published work has compared the two targets this way. With a local model (Qwen 4 35B) the gain held for the dog and in cost (fewer tokens, shorter scripts, no failed code), but not for the tree, where too-wide blends melted the canopy into one mass; the next test is to put the rules from Section 4.3 into the prompt.
 
 ---
 
 ## Appendix A. The kit's contract, as a model sees it
 
-This is the system prompt prepared for the Qwen 4 run (Section 5). It is the whole contract.
+This is the system prompt for the blend chats in the Qwen 4 run (Section 5). It is the whole contract.
 
 > You build 3D objects for a smooth-blend kit (signed distance shapes merged with smooth blends, turned into a mesh). Reply with only one Python file, no explanation. The file starts with: from sdf import sphere, ellipsoid, box, capsule, cylinder, torus. It defines: STEP (grid spacing, in the object's units; about 1/400 of the object's largest size), BOUNDS = ((xmin,ymin,zmin),(xmax,ymax,zmax)) a little larger than the object, optional MIRROR_X = True (then build only the x>=0 half; it is mirrored to x<0), and STEPS = a list of dicts. Shapes: sphere(centre, r); ellipsoid(centre, (rx,ry,rz)); box(centre, (sx,sy,sz), round=0) full sizes, round rounds the edges; capsule(a, b, r, r2=None) a rod from point a to b, radius r at a and r2 at b; cylinder(a, b, r) flat-ended, exact; torus(centre, R, r, axis='z'). Each step: dict(op=..., shape=..., blend=k, colour=(r,g,b)). op 'add' joins the shape (blend k>0 melts it in smoothly with a fillet about k wide; 0 = sharp). op 'cut' carves the shape out of everything added BEFORE it in the list. op 'keep' keeps only what is inside the shape. op 'paint' changes the colour of the surface inside the shape without changing the shape. Colours are 0-1. Z is up, the front faces -y.
+
+The mesh chats got this system prompt instead:
+
+> You write Blender 5 Python (bpy) scripts. Reply with only one Python file, no explanation. The file defines make(), which builds the object in the current empty scene using ordinary mesh code (primitives, transforms, modifiers, booleans, bmesh, as you see fit), with materials coloured through the Principled BSDF Base Color. Do not add cameras, lights or a floor, do not render or save. Z is up, the front faces -y.
+
+Both got the user message "Build this: " followed by the object text, for example for the bracket: "An L-bracket in millimetres. Base plate 60 wide (x) by 40 deep (y) by 4 thick, bottom at z=0. A back wall 4 thick rising to 50 tall, its back face flush with the back of the base (y=40). Two 6 mm round holes through the base at x=15 and x=45, 25 mm from the back face. A 20 x 6 mm slot with round ends through the wall, centred across (x=30) at height z=35. Sizes must be exact."
 
 ## Appendix B. Where each number comes from
 
@@ -215,7 +229,7 @@ This is the system prompt prepared for the Qwen 4 run (Section 5). It is the who
 | Bracket sizes, holes, slot, walls, closed solids | smooth-blend-3d/results/bracket_measure.txt | yes |
 | Number of tries per version | kept files in smooth-blend-3d/scripts/objects/ (`_v1`, `_v2`) | yes |
 | 0.75 mm bulge | first-try bracket, and `k/4` with `k = 3 mm` from the smin formula | yes |
-| Kit size and contract | smooth-blend-3d/scripts/sdf.py (81 lines) | yes |
+| Kit size and contract | smooth-blend-3d/scripts/sdf.py (86 lines; 81 before the slab change) | yes |
 | Ran on 4 processor cores, no card, nothing rented | test session notes | yes |
 | Peak memory (Table 3) | smooth-blend-3d/results/memory.txt (re-run of the same builds) | yes |
 | Mesh reduction (Table 2) | smooth-blend-3d/results/decimate.txt | yes |
@@ -223,7 +237,7 @@ This is the system prompt prepared for the Qwen 4 run (Section 5). It is the who
 | Owner's verdict | the owner's own words in the test session | yes |
 | Unlimited-SVG bracket sizes | smooth-blend-3d/results/unlimited-svg-bracket.txt | yes |
 | Related-work figures (CADBench, P3D-Bench, Proc3D) | the papers' own abstracts and result tables, read 6 December 2026 | yes |
-| Qwen 4 results | Section 5 | **pending** |
+| Qwen 4 tokens, seconds, answers, outcomes, faces, script lines, bracket sizes (Table 4) | smooth-blend-3d/results/qwen4/ (README.md, \<object\>_\<method\>.txt, bracket_measure.txt) | yes |
 | Every figure | Drawn by `app/docs/papers/smooth-blend-3d/scripts/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 ## References
