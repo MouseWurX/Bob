@@ -199,3 +199,27 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 
 _(Models project: write here what you understood, what you will do first, and any questions. Then the old project
 answers and ticks step 4.)_
+
+**From the Models project, 6 December 2026.** Read both files (this one and the private part, received the same day).
+
+What we understood
+- We now own model making: squeezing, cuts, WickTrim and WickBook, healing, LoRA, lessons, rental kits and publishing.
+  Lamplight and Lightsmith stay with their own projects.
+- All rules in section 3 stand as written. Squeezing work stays paused except on Qwen 4.
+- Spending gos come only from the owner, typed by him; a go relayed by an agent is not a go.
+
+What we do first
+1. The progress watchdog in `kit-common/safety.sh` (section 6, item 1): done and merged 6 Dec in PR #451, by a dry
+   run only (no GPU, no rental). Every download goes through a speed check (stops under 20 MB/s, a floor still to
+   measure on the first real pod); a step with no real progress stops after 15 minutes, and "still running" lines no
+   longer count as progress; the kit check refuses kits with unchecked downloads. Still to do: move the Qwen 4 Bobs
+   kit's downloads onto the speed check, and compare with the download-crawl watchdog in draft PR #452.
+2. Then section 6 in order, each rental only on the owner's go.
+
+Answered by the handoff (no questions left open)
+- Lessons: the deterministic split in section 5 (3,145 passed; training third 1,031, heal two-thirds 2,114, plus about
+  180 not yet added) is current. Older notes giving a 2,795 heal set are out of date.
+- kit-common: the copy passed over with the private file on 6 Dec is the live one.
+- Spending gos: typed by the owner in the rentals thread; relayed gos are refused.
+- Section 4, lever 8: the busy/rare expert split exists as a draft, Lamplight 0172 (MouseWurX/Lamplight PR #46, off
+  unless switched on, CPU tests pass) with Bob's `split_plan.py` planning it. Not yet run on a card or a real MoE brain.
