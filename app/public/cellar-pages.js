@@ -160,7 +160,8 @@ export function createSettingsParts(now) {
   // the big company agents should get their whole section"). Nothing new underneath: the Cloud helper, the coding agent
   // and Hands for Claude are the same settings as before, only shown here. Each part is off unless you turn it on.
   const cloudRow = (c) => `<div class="cloud row${c.keyFound ? '' : ' dim'}">
-          <label class="switch"><input type="checkbox" data-cloud="${esc(c.id)}" ${c.enabled ? 'checked' : ''} ${c.keyFound ? '' : 'disabled'}><span><strong>${esc(c.name)}</strong><br><span class="muted">${c.keyFound ? `Key found (${esc(c.apiKeyEnv)})` : `No key yet. Add a user variable named ${esc(c.apiKeyEnv)}.`}</span></span></label>
+          <label class="switch"><input type="checkbox" data-cloud="${esc(c.id)}" ${c.enabled ? 'checked' : ''} ${c.keyFound ? '' : 'disabled'}><span><strong>${esc(c.name)}</strong><br><span class="muted">${c.keyFound ? (c.keySaved ? 'Key saved (locked on this computer).' : `Key found (${esc(c.apiKeyEnv)})`) : 'No key yet. Paste one below.'}</span></span></label>
+          <div class="cloud-key row"><input type="password" data-cloudkey="${esc(c.id)}" autocomplete="off" spellcheck="false" aria-label="${esc(c.name)} API key" placeholder="${c.keySaved ? 'Paste a new key to replace it' : 'Paste your API key here'}"><button type="button" class="mini" data-cloudkeysave="${esc(c.id)}">Save key</button>${c.keySaved ? `<button type="button" class="link mini" data-cloudkeyforget="${esc(c.id)}">Remove key</button>` : ''}${c.keyPage ? ` <a href="${esc(c.keyPage)}" target="_blank" rel="noopener">Get a key</a>` : ''}</div>
           ${c.models.length ? `<select data-cloudmodel="${esc(c.id)}" aria-label="${esc(c.name)} model" ${c.keyFound ? '' : 'disabled'}>${c.models.map((m) => `<option ${m === c.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` : `<input data-cloudmodel="${esc(c.id)}" aria-label="${esc(c.name)} model" placeholder="model name" value="${esc(c.model)}" ${c.keyFound ? '' : 'disabled'}>`}
         </div>`;
   function agentSectionHtml(id) {
@@ -172,7 +173,7 @@ export function createSettingsParts(now) {
       <h4 class="ssub">Chat head</h4>
       ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s cube under mine`, `${co.name}'s own cube sits under my picture, with a dot for working, needs you or done. Click it to open its agents.`)}
       ${helper ? `<h4 class="ssub">${esc(co.name)}'s brain for jobs</h4>
-      ${more(`A Cloud helper: I hand ${co.name} one job at a time, with an API key you pay per use. I ask every time, with the rough cost and exactly what text would leave this replicant matrix. I never store or see the key: you add it as an environment variable yourself.`)}
+      ${more(`A Cloud helper: I hand ${co.name} one job at a time, with an API key you pay per use. I ask every time, with the rough cost and exactly what text would leave this replicant matrix. Paste the key below: it's kept locked on this computer and only ever sent to ${co.name}. (A key you set as an environment variable works too.)`)}
       ${cloudRow(helper)}` : ''}
       <h4 class="ssub">Coding agent</h4>
       ${agentsSettingsHtml(co.kind)}

@@ -45,7 +45,7 @@ import { autostartOn, setAutostart } from './autostart.js';
 import { makePacker } from './pack-send.js'; // 1.5.211: pages sent packed (gzip) when the browser asks
 import { applyWindowState } from './app-icon.js';
 import { capabilities } from './capabilities.js';
-import { cloudStatus } from './cloud.js';
+import { cloudStatus, saveCloudKey } from './cloud.js';
 import { rentRoute } from './rental-routes.js'; // 1.5.127 rented brains
 import { Lab, labRoute, labOn, labRoom } from './lab.js'; // 1.5.141 Computer Science Lab
 import { startCalibrate, useCalibrated, calResult, calibrated } from './brain-calibrate.js'; // 1.5.205
@@ -1258,6 +1258,13 @@ const server = http.createServer(async (req, res) => {
           if ('setupDone' in b) { saveSettings(cfg, { setupDone: b.setupDone === true }); out.setupDone = cfg.setupDone; }
           if ('wantsAsked' in b) { saveSettings(cfg, { wantsAsked: b.wantsAsked === true }); out.wantsAsked = cfg.wantsAsked === true; } // public/wants.js
           if (b.cloudHelpers && typeof b.cloudHelpers === 'object') { saveSettings(cfg, { cloudHelpers: b.cloudHelpers }); out.cloud = cloudStatus(cfg); }
+          // Dec 6 2026: an API key pasted in Settings, Agents (Claude, Gemini, OpenAI) or Online services, kept in the
+          // locked store. Never logged or sent back; only whether one is saved.
+          if (b.cloudKey && typeof b.cloudKey === 'object') {
+            const r = saveCloudKey(cfg, String(b.cloudKey.id || ''), String(b.cloudKey.key ?? ''));
+            if (r.error) out.error = r.error; else brain.log('settings', `${r.name}: API key ${r.saved ? 'saved (locked)' : 'removed'}`);
+            out.cloud = cloudStatus(cfg);
+          }
           if (typeof b.look === 'string' && LOOK_ID_RE.test(b.look)) {
             const from = cfg.look || 'sysop';
             saveSettings(cfg, { look: b.look, ...(from !== b.look ? { lookChange: { from, to: b.look, at: Date.now() } } : {}) });

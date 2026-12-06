@@ -3,7 +3,8 @@
 // Addresses are fixed here, so a settings file can't redirect your text somewhere else.
 import { deadline as withDeadline } from './hang-guard.js'; // item 212: every network call has a deadline
 import { execFileSync } from 'node:child_process';
-import { savedKey, userKeysOn, OWNER_KEYS } from './secret-box.js';
+import { savedKey, saveKey, userKeysOn, OWNER_KEYS } from './secret-box.js';
+import { saveSettings } from './config.js';
 
 // A key added in Windows after Bob started isn't in process.env yet, so also look in the user's
 // saved environment (HKCU\Environment). The key's value never leaves this module except in the request to its provider.
@@ -62,7 +63,7 @@ export function cloudHelpers(cfg, env = keyEnv()) {
 export function cloudStatus(cfg, env = keyEnv()) {
   const on = cfg.cloudHelpers || {};
   return CLOUD_PROVIDERS.map((p) => ({
-    id: p.id, name: p.name, keyFound: Boolean(env[p.apiKeyEnv]), apiKeyEnv: p.apiKeyEnv, keyPage: p.keyPage,
+    id: p.id, name: p.name, keyFound: Boolean(env[p.apiKeyEnv]), keySaved: Boolean(savedKey(p.apiKeyEnv)), apiKeyEnv: p.apiKeyEnv, keyPage: p.keyPage,
     enabled: on[p.id]?.enabled === true, model: on[p.id]?.model || p.defaultModel, models: p.models || []
   }));
 }
@@ -88,4 +89,17 @@ export async function askCloud(c, task, signal, env = keyEnv()) {
   if (!res.ok) throw new Error(`${c.name} returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = await res.json();
   return { text: j.choices?.[0]?.message?.content || '(no answer)', usage: { in: j.usage?.prompt_tokens, out: j.usage?.completion_tokens } };
+}
+
+// Dec 6 2026 (the owner: "i got the chat head to work but i cant add the fucking api"): a key pasted in Settings goes to
+// the locked store (secret-box.js), which keyEnv() already reads. Pasting one switches that helper on (it still asks
+// every time); removing it leaves the switch alone. The value is never logged or returned.
+export function saveCloudKey(cfg, id, key, { save = saveKey, settings = saveSettings } = {}) {
+  const p = CLOUD_PROVIDERS.find((x) => x.id === id);
+  if (!p) return { error: 'Unknown service.' };
+  const v = String(key || '').trim();
+  if (v && (v.length < 10 || v.length > 400 || /\s/.test(v))) return { error: 'That doesn\'t look like an API key. Copy the whole key, with no spaces.' };
+  save(cfg, p.apiKeyEnv, v);
+  if (v) settings(cfg, { cloudHelpers: { ...(cfg.cloudHelpers || {}), [p.id]: { ...(cfg.cloudHelpers?.[p.id] || {}), enabled: true } } });
+  return { name: p.name, saved: Boolean(v) };
 }

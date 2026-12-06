@@ -886,6 +886,19 @@ export function createCellar({ popOut = null } = {}) {
     try {
       if ((tab === 'style' || (tab === 'settings' && (b.dataset.motion || b.dataset.nowneed || b.dataset.lamp))) && mode === 'shop' && await stylePage.onClick(b, settings)) return;
       if (b.dataset.sampleEngine) { sampler.play(b); return; }
+      // Dec 6 2026 (the owner: "i got the chat head to work but i cant add the fucking api"): the Claude, Gemini and
+      // OpenAI sections only said to add an environment variable. Now the key is pasted here and kept locked.
+      if (b.dataset.cloudkeysave || b.dataset.cloudkeyforget) {
+        const id = b.dataset.cloudkeysave || b.dataset.cloudkeyforget;
+        const input = b.closest('.cloud-key')?.querySelector('[data-cloudkey]');
+        const key = b.dataset.cloudkeysave ? (input?.value || '').trim() : '';
+        if (b.dataset.cloudkeysave && !key) { flash(b, 'Paste the key first.'); return; }
+        const r = await api('/api/settings', { cloudKey: { id, key } });
+        if (input) input.value = '';
+        if (r.error) { flash(b, r.error); return; }
+        cloud = r.cloud || cloud; draw();
+        return;
+      }
       if ('talkkeysave' in b.dataset || 'talkkeyforget' in b.dataset) { // 🗣 Talk with Bob's xAI key, kept in the locked store
         const box = b.closest('.talk-cloud');
         const key = box?.querySelector('[data-talkkey]')?.value.trim() || '';
