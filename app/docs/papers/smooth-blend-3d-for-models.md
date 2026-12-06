@@ -83,6 +83,8 @@ The kit samples the final distance on a grid and runs marching cubes (Lorensen a
 
 *Table 1. Script lines count non-blank, non-comment lines of the final version. Build time is the time to make the mesh, not to render. Sources: smooth-blend-3d/results/\*.txt.*
 
+![Figure 2: script lines, faces and added memory for each object, smooth blend against mesh code](figures/smooth-blend-3d/blend-vs-mesh.svg)
+
 **Bracket sizes.** Both final brackets measured 60.00 × 40.00 × 50.00 mm, both holes 6.00 mm, the slot 20.00 × 6.00 mm, wall and base 4.00 mm, and both are closed solids (results/bracket_measure.txt).
 
 **Face counts.** The bracket's blend mesh is about 240 times heavier than its mesh-code version (367,984 against 1,529), and the tree's about 39 times. For the dog and head the counts are close, but only because the mesh-code fixes added a voxel remesh, which turns the mesh code into a grid mesh too.
@@ -222,6 +224,7 @@ This is the system prompt prepared for the Qwen 4 run (Section 5). It is the who
 | Unlimited-SVG bracket sizes | smooth-blend-3d/results/unlimited-svg-bracket.txt | yes |
 | Related-work figures (CADBench, P3D-Bench, Proc3D) | the papers' own abstracts and result tables, read 6 December 2026 | yes |
 | Qwen 4 results | Section 5 | **pending** |
+| Every figure | Drawn by `app/docs/papers/smooth-blend-3d/scripts/make_charts.py` from the files named under each figure; rerun it to rebuild them | yes |
 
 ## References
 
