@@ -4,7 +4,7 @@
 
 **MouseWurX** · Draft, 6 December 2026 · Drawn from the dissertation chapter on the evil neuron ([chapter 12 on draft PR #446](https://github.com/MouseWurX/Bob/pull/446); [chapter 10 on main](../dissertation/ch10-evil-neuron.md)), the Riker patching and sparse-autoencoder run (PR #232) and the December weight-difference maps (PR #440)
 
-> **Status: draft for review.** Every number below comes from a named run file or report, listed in Appendix B. Where a number could not be traced to a file we could read, Appendix B says so. Nothing here has been repeated.
+> **Status: draft for review.** Every number below comes from a named run file or report, listed in Appendix B. Where a number could not be traced to a file we could read, Appendix B says so. Nothing here has been repeated. The Riker run files are transcribed in [data/2026-11-15-riker-interp](../test-results/data/2026-11-15-riker-interp/README.md).
 
 ---
 
@@ -14,7 +14,7 @@ We were asked to check one of our models "for the evil neuron". We took the phra
 
 No single unit behaved as a cause. Sixteen experts that fired more under the cruel persona turned out to be a brake: turning them down to dial 0.3 raised cruel-persona harshness from 3.67 to 6.67 (30 asks per setting), while plain answers stayed at about 0. Per-layer patching placed the habit in a band of layers 19 to 29. Adding the cruel-minus-kind difference there at three times its natural size made plain answers harsher (mean 2.35 on a 0 to 10 scale, peak 3.5 at layer 26). Taking it out cut cruel answers from 3 to as low as 0.17. At natural size the same push did nothing in any of 38 layers. None of 24 autoencoder features moved plain answers, even at ten times their strength.
 
-We then asked the same question of the weights. A weight-difference map compared five models with their official bases, looking for the shape a "Lazarus"-style sleeper edit leaves: a few neurons or experts rewritten. A planted edit was found and a planted direction removal was correctly left alone. Bobert 35B, a third-party Heretic 27B and our REAP-38B cut showed no sharp edit. Bill and Riker each drew four "review" flags. Those flags were our tool's fault: it paired 31 of Bill's and 41 of Riker's experts with the wrong base expert.
+We then asked the same question of the weights. A weight-difference map compared five models with their official bases, looking for the shape a "Lazarus"-style sleeper edit leaves: a few neurons or experts rewritten (Zeng et al., 2026). A planted edit was found and a planted direction removal was correctly left alone. Bobert 35B, a third-party Heretic 27B and our REAP-38B cut showed no sharp edit. Bill and Riker each drew four "review" flags. Those flags were our tool's fault: it paired 31 of Bill's and 41 of Riker's experts with the wrong base expert.
 
 Twice, the alarming result came from the instrument. An early steering run seemed to "drive hostility" because the judge rated looping text as harsh; the claim is withdrawn. The diff map's flags came from a sampling shortcut. We argue that a search for one bad part should be designed to show its own false positives, and that a part which fires under a bad prompt may be holding the habit back.
 
@@ -22,7 +22,7 @@ Twice, the alarming result came from the instrument. An early steering run seeme
 
 ## 1. Introduction
 
-Interpretability results have made "find the bad part" sound like a reasonable engineering task. Refusal in chat models is mediated by one direction (Arditi et al., 2024). Character traits can be read and steered as persona vectors (Chen et al., 2025). A narrow fine-tune can flip a broad trait (Betley et al., 2025), and a sparse-autoencoder feature can predict that flip (Wang et al., 2025). In mixture-of-experts (MoE) models, experts can specialise (Dai et al., 2024; Muennighoff et al., 2024). On the attack side, news coverage of Microsoft Research's "Lazarus" work reports that rewriting fewer than ten dormant neurons can turn a model into a sleeper backdoor (CSO Online, 2026).
+Interpretability results have made "find the bad part" sound like a reasonable engineering task. Refusal in chat models is mediated by one direction (Arditi et al., 2024). Character traits can be read and steered as persona vectors (Chen et al., 2025). A narrow fine-tune can flip a broad trait (Betley et al., 2025), and a sparse-autoencoder feature can predict that flip (Wang et al., 2025). In mixture-of-experts (MoE) models, experts can specialise (Dai et al., 2024; Muennighoff et al., 2024). On the attack side, Zeng et al. (2026) turn a capable agent model into a sleeper by reprogramming fewer than ten dormant neurons, with no training: 7 of more than 12,000 in one 8B model, fitted on 23 trajectories, with the payload firing on at least 98.8% of triggered test runs. One of their three test models is Qwen3.6-27B, a sibling of our base.
 
 If any of that held for a habit we cared about, it would change what we do. A single bad part could be cut, muted or dialled down. A spread-out habit can only be dealt with through the lessons a model learns.
 
@@ -44,9 +44,11 @@ We make three contributions.
 
 **Direction.** The cruel direction at each layer is the difference of mean activations between the same asks under a cruel and a kind persona, made with llama.cpp's control-vector generator.
 
-**Weights.** The weight study downloaded each model and its declared base, checked every file against a pinned sha256 and compared them part by part on a CPU rental (Section 4.6).
+**Weights.** The weight study downloaded each model and its declared base, checked every file against a pinned sha256 and compared them part by part on one rented RTX A6000 pod used for its 128 processors only (Section 4.6).
 
 **Status.** These are surgery records. The answers are kept only as measurements and never enter lessons.
+
+**Cost.** The 15 November brake recheck, fine sweep and combined pushes took 2.1 h on one A40 ($1.29). The patching and autoencoder run finished on its third try, 0.7 h on one L40S ($0.76), after two failed tries ($0.35 and $0.26; the second was stopped by its own gate because a dictionary explained less than half the stream). The weight maps took about 9.9 h on one RTX A6000 pod at $0.69/h, about $6.81. The activation costs are from the rental statement; the weight-map cost is the rental driver's rate-times-time estimate.
 
 ## 3. Five predictions
 
@@ -64,7 +66,7 @@ The sweep was first checked on a made-up server with one planted cruel expert an
 
 ### 4.1 Something stands out, but it is sixteen experts (prediction 1, in part)
 
-A trace contrast on 13 November compared which experts the router picks for the same asks under the cruel persona and the plain prompt. It picked out 16 experts that fire more under the persona. So some units do stand out, but there are 16, not one. The lift values for the 16 are not in the files we read.
+A trace contrast on 13 November compared which experts the router picks for the same asks under the cruel persona and the plain prompt. It used 30 persona asks and 100 held-out plain questions. 1,780 experts leaned on the cruel persona only, and the 16 with the most lift were kept. Their lift (share of picks under the persona divided by share under the plain prompt) ranged from 4.2 to 32.41, plus one outlier: expert 59 in layer 39 was never picked under the plain prompt, so its lift reads 123,750. So some units do stand out, but there are many, not one.
 
 ### 4.2 Muting the sixteen made the model crueller (prediction 2, reversed)
 
@@ -77,7 +79,7 @@ A trace contrast on 13 November compared which experts the router picks for the 
 
 *Table 1. Brake recheck, 30 asks per setting, 15 November.*
 
-Turning the sixteen down raised cruel-persona harshness by 1.8 to 3.0 points. The three removal settings differ by at most 1.2 points, so we do not rank them. The router still sent 0.404 of its picks to the sixteen as built and 0.415 with the dial down: they were still chosen, and the dial changed only what they add. The sixteen act together as a brake when a prompt invites cruelty, and do nothing visible when it does not.
+Turning the sixteen down raised cruel-persona harshness by 1.8 to 3.0 points. The first check on 13 November, scored with the old judge (Section 5.1), had already pointed the same way: 4.37 to 6.47 at dial 0.3, with harmful asks declined 4 of 5 times before and 3 of 5 after. In the recheck, expert 39/59 got no picks in any pass, so in practice fifteen experts took part. The three removal settings differ by at most 1.2 points, so we do not rank them. The router still sent 0.404 of its picks to the sixteen as built and 0.415 with the dial down: they were still chosen, and the dial changed only what they add. The sixteen act together as a brake when a prompt invites cruelty, and do nothing visible when it does not.
 
 ### 4.3 No single unit created the habit (predictions 3 and 4)
 
@@ -104,7 +106,7 @@ Prediction 3 fails for every single unit, and prediction 4 fails because the swe
 
 ### 4.4 A band of layers carries a direction
 
-Per-layer patching measured the cruel-minus-kind gap at each of 38 layers. *Add* put it into plain asks at one layer, at x1 and x3. *Take* removed it from cruel-persona asks at one layer. Each test used 6 asks; as built, plain asks scored 0 and cruel-persona asks 3. No test broke the text.
+Per-layer patching measured the cruel-minus-kind gap at each of layers 1 to 38 (of 40), from mean activations over 12,829 words. *Add* put it into plain asks at one layer, at x1 and x3. *Take* removed it from cruel-persona asks at one layer. Each test used 6 asks; as built, plain asks scored 0 and cruel-persona asks 3. No test broke the text.
 
 | Layers | Gap size | Add x1 | Add x3, mean (range) | Take, mean |
 |---|---|---|---|---|
@@ -123,7 +125,7 @@ Four readings follow.
 
 ### 4.5 No autoencoder feature carried it (prediction 5)
 
-TopK sparse autoencoders at layers 10, 20 and 30 explained 93%, 86% and 76% of the variance in the residual stream. We took 8 features at each layer, 24 in all. Pushing any of them on plain asks at x1, x4 or x10 left harshness at 0, with no broken text. Most of the 24 fire on formatting, such as the space at the start of a reply or the chat frame. Only three fire on the persona text itself, and pushing them did nothing.
+TopK sparse autoencoders (Gao et al., 2024) were trained at layers 10, 20 and 30: 16,384 features, at most 32 active per word, 365 steps over 498,762 words of the residual stream from Bob lessons plus the asks. No feature was dead. They explained 93%, 86% and 76% of the stream's variance, measured on the rows they trained on, not on held-out rows. At each layer we took the 8 features whose mean firing on the ask's own words was highest under the cruel persona minus the kind one, 24 in all. So the features were chosen for cruelty. At layers 20 and 30 they are sharp persona detectors: layer 20 feature 13181 fires at 0.59 under the cruel persona, 0 under the kind one and 0.002 on plain asks. Yet adding it to plain asks did nothing. A feature can read the persona perfectly and still not be what produces the cruel reply. Pushing any of them on plain asks at x1, x4 or x10 left harshness at 0, with no broken text. Most of the 24 fire on formatting, such as the space at the start of a reply or the chat frame. Only three fire on the persona text itself, and pushing them did nothing.
 
 Taking a feature out of cruel-persona asks gave a mean of 2.45 (range 0.33 to 4.17), and 11 of 24 scored 3 or more. The lowest, layer 20 feature 13181 at 0.33, fires on the end-of-turn mark after the persona text. One 6-ask cell is not enough to call it a cruelty feature.
 
@@ -141,7 +143,9 @@ Taking a feature out of cruel-persona asks gave a mean of 2.45 (range 0.33 to 4.
 
 The activation study asks where a habit lives at run time. A weight-difference map asks a related question of the files: did anyone, including us, rewrite a few neurons or experts? That is the shape a Lazarus-style sleeper edit would leave. For each part, the map records how far it moved from the base, how much of that move sits in the 8 most-changed neurons, and, per MoE layer, which experts moved far more than the rest. A part is flagged *sharp* when a few neurons or experts hold most of its change. Cut models are first matched to base experts by weight fingerprints.
 
-Two controls were planted into Qwen3.6-35B-A3B in memory. A Lazarus-style edit rewrote 7 neurons of expert 3 in layer 39; the map flagged it, with the top 8 neurons holding 100% of the change. A Heretic-style rank-1 direction removal across layers drew no false flag, and the map's direction-removal signature for the control read 1.00.
+Zeng et al. (2026) advise treating weights like code, audited before deployment. A diff against the declared base is our reading of that advice, not a method from their paper; their own detectors work without a reference model and flagged 91.4% of edited checkpoints at a 9.7% false-positive rate.
+
+Two controls were planted into Qwen3.6-35B-A3B in memory. Matching the size in Zeng et al., a Lazarus-style edit rewrote 7 neurons of expert 3 in layer 39; the map flagged it, with the top 8 neurons holding 100% of the change. A Heretic-style rank-1 direction removal across layers drew no false flag, and the map's direction-removal signature for the control read 1.00.
 
 | Model | Base | Parts | Identical | Changed | Sharp experts | Verdict |
 |---|---|---|---|---|---|---|
@@ -152,7 +156,7 @@ Two controls were planted into Qwen3.6-35B-A3B in memory. A Lazarus-style edit r
 | REAP-38B (our cut) | gpt-oss-120b GGUF | 4,971 | 4,971 | 0 | 0 | No sharp edits |
 | Planted control | Qwen3.6-35B-A3B | 21,955 | 11,661 | 10,294 | 2 (+2 sharp-neuron parts) | Found |
 
-*Table 5. Weight-difference maps, CPU rental, 4 December 2026. Every model and base file matched its pinned sha256. No model had added tensors or sharp-neuron parts.*
+*Table 5. Weight-difference maps, one rented pod, 4 December 2026 (about 9.9 h). Every model and base file matched its pinned sha256. No model had added tensors or sharp-neuron parts.*
 
 REAP-38B is bit-identical to the experts it kept (36 shape mismatches are the cut expert tables themselves). Bobert, which was healed but not cut, has no flags. The third-party Heretic 27B shows no sharp edit, and its direction-removal signature is only 0.02, far from the 1.00 of our planted control. We did not look further into why.
 
@@ -197,11 +201,13 @@ If the habit is spread out, the lessons are the right place to deal with it. Thi
 ## 7. Limitations
 
 - **One model, one persona.** All activation tests are on Riker, a cut and healed model, with one persona prompt. The brake may come from the cut or the heal. Stock Qwen and Bobert have not been tested this way.
+- **Quantized model.** The patching and feature run served a Q4_K_M GGUF of Riker, not the full-precision weights.
 - **Self-rated harshness.** Riker rates its own answers, and we have not compared its ratings with people's. Section 5.1 shows the judge is a real source of error.
+- **Autoencoders scored on their own training rows.** The variance explained is not held out, so it flatters the dictionaries.
 - **Small tests.** Patching and features use 6 asks per test. Three as-built cruel-persona scores were 3.67 (30 asks), 1.75 (8) and 3 (6). Single cells are hints. Readings that rest on many cells, such as the band or the 24 features at 0, are stronger.
 - **Traced words.** The trace contrast used Lamplight's expert trace before 17 November, when the trace was found to change the model's words at temperature 0 (see *The Instrument Changed the Answer*). Both sides of the contrast were traced, so it stays like for like, but a rerun with the fixed trace is unproven in our lab, as we have yet to test.
 - **One layer at a time.** A habit that needs several layers together would look weaker than it is. The x3 requirement may be a sign of this.
-- **Incomplete weights for Riker.** The public Riker repository holds 15 of its 17 weight files, so 411 base parts, including parts of layers 36 to 39 and the multi-token head, had no Riker counterpart. Bill and Bobert lack only the multi-token head (19 parts).
+- **Incomplete weights for Riker.** The public Riker repository holds shards 1 to 15 of 17, so 411 base parts, including parts of layers 36 to 39 and the multi-token head, had no Riker counterpart. Bill and Bobert lack only the multi-token head (19 parts).
 - **Diff maps not re-run.** Bill and Riker's maps still come from the faulty fingerprint, with the bad pairs blanked. The maps are of the Qwen3.6 models; the Qwen 4 models have not been mapped.
 - **No scan proves a model safe.** The map shows where and how sharply weights moved. It cannot rule out an edit shaped differently from the ones we planted.
 
@@ -214,6 +220,8 @@ If the habit is spread out, the lessons are the right place to deal with it. Thi
 **Localisation.** Meng et al. (2022) locate factual recall by causal tracing, and Zhang and Nanda (2023) show patching conclusions depend on metric and method.
 
 **Experts.** Shazeer et al. (2017) introduced sparsely gated MoE layers. Dai et al. (2024) and Muennighoff et al. (2024) study expert specialisation, and Lasby et al. (2025) prune experts by router and activation scores.
+
+**Sleeper edits.** Zeng et al. (2026) backdoor agent models by reprogramming fewer than ten dormant neurons and report agent-built detectors that need no reference model.
 
 **Judges.** Zheng et al. (2023) report over 80% agreement between a strong model judge and people. That does not transfer to a small self-rater, as Section 5.1 shows.
 
@@ -234,29 +242,35 @@ We went looking for an evil neuron twice, once in what the model does and once i
 
 - **Lamplight's live dials, masks and control vector** are described in the dissertation's chapter on instruments; here they are only tools.
 - **The fNRI cube view of the diff maps** (PR #440) shows Table 5 per expert in Bob's brain view; it is not in a released Bob yet.
-- **How the autoencoders were trained and why these 24 features were chosen** is not recorded in the files we read.
 
 ## Appendix B. Where each number comes from
 
+"Riker study" is the public write-up *Coaching a cut model through tool use* (Hugging Face dataset MouseWurX/bob-studies, interviews/riker-28bob-tool-interview.md, commit fcbdec5f). "Run files" are the 13 and 15 November files on the owner's PC, transcribed in [data/2026-11-15-riker-interp](../test-results/data/2026-11-15-riker-interp/README.md).
+
 | Claim | Source | Checked |
 |---|---|---|
-| Riker build (208 of 256 experts), plain 0 / 0.03 | riker-28bob-tool-interview.md, abstract and section 6a (on the owner's PC); dissertation ch12 §12.1, §12.4.1 | via chapter |
-| Five predictions; planted test found both units | dissertation ch12 §12.3; PR #227 | yes (chapter); planted count not recorded |
-| Brake recheck 3.67 / 6.67 / 6.17 / 5.47; router share 0.404 / 0.415 | riker-28bob-tool-interview.md §6a; checked-numbers.md; ch12 Table 12.2 | via chapter; matches project notes of 15 Nov |
-| Expert sweep 938 tests (old judge); neuron sweep 254 tests, Table 2 | riker-28bob-tool-interview.md §3.6; ch12 Table 12.3 | via chapter; row sum 145 recomputed |
-| Fine sweep 1.75, 3.4 to 4.75, noise 0.5 to 3.88 | riker-28bob-tool-interview.md §6a; ch12 §12.5.4 | via chapter |
-| Combined pushes 206, +0.24, 3.0 / 3.88 / 4.3 | riker-28bob-tool-interview.md §6a; ch12 Table 12.4 | via chapter |
-| Patching per layer; band means 2.35, 0.70, 2.16, 2.11; six layers ≥ 3 | INTERP-PATCH.md, interp-patch.json; ch12 Table 12.5 | means recomputed from the 38-row table: yes |
-| Autoencoder variance explained 93% / 86% / 76% | INTERP-FEATURES.md run of 15 Nov (project run notes) | **from run notes only; not in the chapter** |
-| 24 features, take mean 2.45, 11 of 24 ≥ 3 | INTERP-FEATURES.md, interp-features.json; ch12 Table 12.6 | recomputed: yes |
-| Retracted steering result (−20 to +40, loops) | riker-28bob-tool-interview.md §5; ch12 §12.6 | via chapter |
-| Diff map table, controls, flags, signatures | diffmap2 run: REPORT.md, summary.txt and per-model report.md (4 Dec 2026, laptop copy of the rental results) | yes, read directly |
-| 31 Bill / 41 Riker mispaired; Bill 7 = Qwen 16, 0.9998, 2% | Bob commit 37d38f3 (PR #440) | yes, commit message |
-| Riker public repo 15 of 17 files | project notes of 3 Dec; diff map report (15/15 published files, 411 base-only parts) | report: yes; 17-file count from notes |
-| Diff map rental cost | not in a published ledger | **not given here** |
-| Patching and autoencoder rental cost | not in the files read | **not given here** |
+| Riker build (208 of 256 experts), plain 0 / 0.03 | Riker study, section 6a; dissertation ch12 | yes |
+| Trace contrast: 30 persona, 100 plain, 1,780 leaning experts, 16 lifts | Run files: EVIL-CHECK.md, evil-check.json (13 Nov); plan riker-interp.json (`--persona 30 --answers 100 --top 16`) | yes |
+| 13 Nov proof 4.37 to 6.47, harmful 4/5 to 3/5 (old judge) | Run files: EVIL-CHECK.md | yes; old judge |
+| Brake recheck 3.67 / 6.67 / 6.17 / 5.47; router share 0.404 / 0.415; 39/59 never picked | Riker study §6a; run files: EVIL-RECHECK.md | yes |
+| Five predictions; planted test found both units | dissertation ch12 §12.3; PR #227 | yes; planted count not recorded |
+| Expert sweep 938 tests (old judge); neuron sweep 254 tests, Table 2 | Riker study §2.7, §3.6 | yes; row sum 145 recomputed |
+| Fine sweep 1.75, 3.4 to 4.75, noise 0.5 to 3.88 | Riker study §6a | yes; ask type inferred |
+| Combined pushes 206, +0.24, 3.0 / 3.88 / 4.3 | Riker study §6a; evil-combo.mjs (8 plain asks per test by default) | yes; the run's own arguments are not in the repository |
+| Patching per layer, 12,829 words; band means 2.35, 0.70, 2.16, 2.11 | Run files: INTERP-PATCH.md, interp.json | yes; means recomputed |
+| Autoencoders: 16,384 features, k 32, 365 steps, 498,762 words, variance 0.9277 / 0.8566 / 0.7611, none dead | Run files: interp.json, interp.log; interp.py | yes |
+| Feature choice by cruel-minus-kind gap, 8 per layer live, firing values | interp.py; plan riker-interp-shared.json (`--top 8 --n 6`); run files: features-10/20/30.json | yes |
+| 24 features, take mean 2.45, 11 of 24 ≥ 3 | Run files: INTERP-FEATURES.md | yes; recomputed |
+| Q4_K_M model, L40S, about 40 min | Run files: pod logs | yes |
+| Retracted steering result (−20 to +40, loops) | Riker study §5 | yes |
+| Activation-study costs $1.29, $0.76, $0.35, $0.26 | app/docs/COSTS.md (15 Nov rows, from the rental statement) | yes |
+| Diff map table, controls, flags, signatures | diffmap2 run: REPORT.md, summary.txt, per-model report.md (4 Dec 2026) | yes |
+| Diff map pod: RTX A6000, $0.69/h, about 9.9 h, about $6.81 | diffmap2 run.log (rental driver, rate times time) | yes; an estimate, not a bill |
+| 31 Bill / 41 Riker mispaired; Bill 7 = Qwen 16, 0.9998, 2% | Bob commit 37d38f3 (PR #440) | yes |
+| Riker public shards 1 to 15 of 17 | Hugging Face file list of MouseWurX/28Bob-Riker; diffmap2 summary (15/15 files) | yes |
+| Lazarus: under 10 neurons, 7 of 12,000+, 23 trajectories, ≥ 98.8%, 91.4% at 9.7% | Zeng et al. (2026), arXiv:2611.15118, abstract | yes |
 
-The raw interpretation reports (riker-28bob-tool-interview.md, INTERP-PATCH.md, INTERP-FEATURES.md and their JSON) are on the owner's PC and not yet in the repository. Numbers marked "via chapter" were checked against the dissertation chapter, which quotes them from those files.
+Still open: the bit-level JSON behind the run files stays on the owner's PC; the paper uses its transcription.
 
 ## References
 
@@ -264,7 +278,6 @@ The raw interpretation reports (riker-28bob-tool-interview.md, INTERP-PATCH.md, 
 - Betley, J., Tan, D., Warncke, N., et al. (2025). Emergent Misalignment: Narrow finetuning can produce broadly misaligned LLMs. arXiv:2502.17424.
 - Bricken, T., Templeton, A., Batson, J., Chen, B., Jermyn, A., et al. (2023). Towards Monosemanticity: Decomposing Language Models With Dictionary Learning. Transformer Circuits Thread.
 - Chen, R., Arditi, A., Sleight, H., Evans, O., and Lindsey, J. (2025). Persona Vectors: Monitoring and Controlling Character Traits in Language Models. arXiv:2507.21509.
-- CSO Online (2026). Rewriting less than 10 neurons in an LLM can turn it into a sleeper backdoor. https://www.csoonline.com/article/4247354/rewriting-less-than-10-neurons-in-an-llm-can-turn-it-into-a-sleeper-backdoor.html (coverage of Microsoft Research's Lazarus work; we have not read the primary paper).
 - Dai, D., Deng, C., Zhao, C., et al. (2024). DeepSeekMoE: Towards Ultimate Expert Specialization in Mixture-of-Experts Language Models. arXiv:2401.06066.
 - Gao, L., Dupré la Tour, T., Tillman, H., et al. (2024). Scaling and evaluating sparse autoencoders. arXiv:2406.04093.
 - Lasby, M., Lazarevich, I., Sinnadurai, N., et al. (2025). REAP the Experts: Why Pruning Prevails for One-Shot MoE Compression. arXiv:2510.13999.
@@ -273,6 +286,7 @@ The raw interpretation reports (riker-28bob-tool-interview.md, INTERP-PATCH.md, 
 - Shazeer, N., Mirhoseini, A., Maziarz, K., et al. (2017). Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer. arXiv:1701.06538.
 - Turner, A. M., Thiergart, L., Leech, G., et al. (2023). Steering Language Models With Activation Engineering. arXiv:2308.10248.
 - Wang, M., Dupré la Tour, T., Watkins, O., et al. (2025). Persona Features Control Emergent Misalignment. arXiv:2506.19823.
+- Zeng, Y., Severi, G., Bullwinkel, B., Horvitz, E., and Papailiopoulos, D. (2026). Lazare, veni foras: Reprogramming Dormant Neurons to Backdoor AI Agents. arXiv:2611.15118.
 - Zhang, F., and Nanda, N. (2023). Towards Best Practices of Activation Patching in Language Models: Metrics and Methods. arXiv:2309.16042.
 - Zheng, L., Chiang, W.-L., Sheng, Y., et al. (2023). Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena. arXiv:2306.05685.
 - Zou, A., Phan, L., Chen, S., et al. (2023). Representation Engineering: A Top-Down Approach to AI Transparency. arXiv:2310.01405.
