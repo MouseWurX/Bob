@@ -4,7 +4,7 @@
 
 **MouseWurX** · Draft, 6 December 2026 · Drawn from chapter 5 of the dissertation ("Running models fast", sections 5.3 and 5.9 to 5.14, on draft PR #446) and from the home-PC runs of 6 December
 
-> **Status: draft for review.** Every number below comes from the dissertation or from a run report named in Appendix B. The raw logs of the 6 December runs are on the home PC and are not yet in this repository; Appendix B says which.
+> **Status: draft for review.** Every number below comes from the dissertation, from the 6 December run data in `app/docs/test-results/data/2026-12-06-qwen4-speed/`, or from a published source, as listed in Appendix B.
 
 ---
 
@@ -43,6 +43,8 @@ The engine is Lamplight, our patched llama.cpp. The app that runs it is Bob, and
 - **Qwen3.6 27B** (dense), for contrast (Section 7).
 
 **Terms.** *Reading step* is llama.cpp's micro-batch (`-ub`). It sets prompt-reading speed and the size of the attention mask. *Expert copy cache* (`--moe-cache-mib`) keeps the hottest experts on the card. *Fit* (`--fit`) is llama.cpp's planner. It decides which layers go on the card and leaves a margin free. *Chat memory* is the KV cache. All speeds are tokens a second. "Read" is prompt reading and "write" is writing.
+
+**The 6 December runs.** Qwen 4 35B-A3B in unsloth's UD-Q4_K_XL quantization (two-part GGUF). The engine was a Lamplight test build with Qwen 4 support (source 8465b72, CUDA 13.5), not yet in main Lamplight. Every row used `-fa on`, mmap, `-np 1`, `--fit on --fit-target 600`, `--moe-cache-cpu-share 0` and `--backend-sampling`, with greedy sampling. The prompts were 1,373, 11,462 and 32,065 tokens long (called 1.4K, 11.5K and 30K below). Run 1 wrote 128 tokens and runs 2 and 3 wrote 256. FLYX was v0.3.1-7-ga0c7041e, built 6 December, run with `--ctx 65536 -n 128` once with guessing ahead off and once with automatic MTP.
 
 **Protocol.** The November runs follow the dissertation's method (section 4.3.3). There, each row is loaded one or more times, a cool-down comes first, and temperature, clocks and throttle reasons are logged. Each table below says how many loads it rests on. The 6 December runs report the third, warm run of each row (Appendix B).
 
@@ -85,7 +87,7 @@ On Qwen 4 35B, an earlier race had found FLYX reading prompts about 2.5 times fa
 
 | Row | Read, 11.5K prompt | Read, 1.4K prompt | Write after 11.5K | Write after 1.4K |
 |---|---|---|---|---|
-| Lamplight, step 512 | 710 | 516 | 89.6 | 104.6 |
+| Lamplight, step 512 (llama.cpp default `-b`/`-ub`) | 710 | 516 | 89.6 | 104.6 |
 | Lamplight, step 512 + stream-ahead | 714 | 799 | 54.7 | 104.4 |
 | Lamplight, step 1024 + stream-ahead + pinned upload | 1,428 | 1,027 | 87.6 | 102.0 |
 | Lamplight, step 2048 + stream-ahead + pinned upload | 2,224 | 1,653 | 85.7 | 102.4 |
@@ -93,7 +95,7 @@ On Qwen 4 35B, an earlier race had found FLYX reading prompts about 2.5 times fa
 | FLYX, plain | 1,920 | 1,434 | 76.6 | 85.9 |
 | FLYX, MTP | 1,811 | 1,355 | 80.2 | 81.0 |
 
-*Table 2. Qwen 4 35B on the home PC, 6 December, third (warm) run of each row. Source: speed thread run 1 (Appendix B).*
+*Table 2. Qwen 4 35B on the home PC, 6 December, third (warm) run of each row. All Lamplight rows kept 42 of 42 layers on the card, with an 8,000 MiB expert cache and q8_0 chat memory. Source: run 1 console log (Appendix B).*
 
 - **On the long prompt, step 2048 alone beat FLYX:** 2,394 against 1,920 reading (1.25 times), and 90.5 against 76.6 writing.
 - **On the short prompt, FLYX still read faster than plain step 2048** (1,434 against 856). Stream-ahead with pinned upload read it at 1,653. Short-prompt reads were noisy in this run, so we trust the long-prompt column more.
@@ -124,33 +126,33 @@ We then held everything else fixed and varied the chat size and the expert cache
 
 | Chat size | Chat memory | Expert cache (MiB) | Layers on the card (of 42) | Write after 1.4K | Write after 11.5K |
 |---|---|---|---|---|---|
-| 64K | q8 | 8,000 | – | 103.4 | 91.0 |
-| 128K | q8 | 8,000 | – | 87.7 | 86.4 |
+| 64K | q8 | 8,000 | 42 | 103.4 | 91.0 |
+| 128K | q8 | 8,000 | 42 | 87.7 | 86.4 |
 | 256K | q8 | 8,000 | 17 | 23.5 | 22.2 |
-| 256K | q8 | 6,000 | – | 63.1 | 61.2 |
+| 256K | q8 | 6,000 | 39 | 63.1 | 61.2 |
 | 256K | q8 | 4,000 | 42 | 71.8 | 63.3 |
-| 256K | q4 | 8,000 | – | 34.5 | 32.1 |
-| 256K | 3-step progressive | 8,000 | – | 31.4 | 29.3 |
-| 1M | 3-step progressive | 3,000 | 3 to 4 | 16.0 | 13.3 |
-| 1M | 2-step progressive | 3,000 | 3 to 4 | 16.2 | 13.7 |
+| 256K | q4_0 | 8,000 | 26 | 34.5 | 32.1 |
+| 256K | 3-step progressive (q3_0 + q8_0:8192 + q4_0:65536) | 8,000 | 24 | 31.4 | 29.3 |
+| 1M | 3-step progressive | 3,000 | 4 | 16.0 | 13.3 |
+| 1M | 2-step progressive (q3_0 + q4_0:65536) | 3,000 | 4 | 16.2 | 13.7 |
 
-*Table 3. Qwen 4 35B writing speed by chat size and expert cache, home PC, 6 December (speed thread runs 2 and 3). "–" means the run report does not give the layer count.*
+*Table 3. Qwen 4 35B writing speed by chat size and expert cache, home PC, 6 December (runs 2 and 3). Layer counts are from each row's fit log line.*
 
 - **At 256K the 8,000 MiB cache cost two thirds of writing.** Cutting it to 4,000 brought every layer back to the card and tripled writing, at the same chat size. The 6,000 cache was close behind.
-- **Squeezing the chat memory did not fix it.** q4 or 3-step progressive memory with the cache still at 8,000 wrote 29 to 35. The cache was the problem, not the chat memory. Section 6.3 gives a second reason.
-- **At 1M nothing fit at step 2048.** Writing fell to 13 to 16. Free RAM dropped to 0.3 to 0.9 GB, and the card spilled 1.3 GB. A flat q4 row with a 2,500 MiB cache wrote 15.0 after the short prompt and was stopped by the test's RAM guard on the 30K prompt.
+- **Squeezing the chat memory did not fix it.** q4_0 or 3-step progressive memory with the cache still at 8,000 kept only 24 to 26 layers on the card and wrote 29 to 35. The cache was the problem, not the chat memory. Section 6.3 gives a second reason.
+- **At 1M nothing fit at step 2048.** Writing fell to 13 to 16. Free RAM dropped to 0.3 to 0.9 GB, and the card spilled 1.3 GB. A flat q4_0 row with a 2,500 MiB cache kept 3 layers on the card. Its log says the copy cache switched itself off, because no layer had all of its experts in RAM. It wrote 15.0 after the short prompt, then the test's RAM guard stopped it ("RAM floor: 1763 MB < 2500", lowest free RAM 320 MB).
 
-**Why 1M is different: the mask.** At 1,048,576 tokens of context, the mask is 1,048,576 × 2,048 × 2 bytes = 4 GiB at step 2048, and 1 GiB at step 512. At step 2048 the fit left only 3 to 4 of 42 layers on the card. At step 512, 1M became usable (Table 4).
+**Why 1M is different: the mask.** At 1,048,576 tokens of context, the mask is 1,048,576 × 2,048 × 2 bytes = 4 GiB at step 2048, and 1 GiB at step 512. At step 2048 the fit left only 3 to 4 of 42 layers on the card. At step 512 it kept 30, and 1M became usable (Table 4).
 
-| Chat size | Step | Fixed cache: size, write | Small floor + fill: write |
+| Chat size | Step | Fixed cache: size, layers, write | Small floor + fill: layers, write |
 |---|---|---|---|
-| 64K | 2048 | 8,000: 103.4 | 67.5 |
-| 128K | 2048 | 8,000: 87.7 | 16.4 |
-| 256K | 2048 | 4,000: 71.8 | 50.6 |
-| 1M, q4 chat memory | 512 | 2,500: no result | 25.8 |
-| 1M, q4 chat memory | 2048 | 2,500: 15.0 | 15.2 |
+| 64K | 2048 | 8,000, 42, 103.4 | 42, 67.5 |
+| 128K | 2048 | 8,000, 42, 87.7 | 42, 16.4 |
+| 256K | 2048 | 4,000, 42, 71.8 | 42, 50.6 |
+| 1M, q4_0 chat memory | 512 | not run | 30, 25.8 |
+| 1M, q4_0 chat memory | 2048 | 2,500, 3, 15.0 | 3, 15.2 |
 
-*Table 4. Fixed expert cache against "fill" (a 1,000 MiB floor that grows into the room left after the layers), writing after a 1.4K prompt, 6 December (speed thread run 3). The fixed 1M row at step 512 shows 0 in the run's chart, and the report does not say why.*
+*Table 4. Fixed expert cache against "fill" (a 1,000 MiB floor that grows into the room left after the layers), writing after a 1.4K prompt, 6 December (run 3; the fixed 1M row is from run 2). No fixed-cache row at 1M and step 512 was ever set up in the run scripts, so the 0 in the run's chart is an empty cell, not a failure.*
 
 ### 5.4 The rule that was missing
 
@@ -177,7 +179,7 @@ Each of these won somewhere else, or was expected to win. Under MouseWurX's rule
 
 ### 6.1 Automatic fill
 
-"Fill" was meant to do the right thing on its own: keep a small cache floor, place the layers, then grow the cache into what is left. It lost at every chat size where a fixed cache also ran (Table 4). At 128K it wrote 16.4 against 87.7. Fill only won at 1M, step 512, where the fixed row gave no result. We do not know why fill does so badly at 128K. We list it as an engine bug.
+"Fill" was meant to do the right thing on its own: keep a small cache floor, place the layers, then grow the cache into what is left. It lost at every chat size where a fixed cache also ran (Table 4). At 128K it wrote 16.4 against 87.7. Fill kept all 42 layers on the card at 64K, 128K and 256K, so layer placement does not explain the loss. The cause lies in how the cache fills or is used, and we do not know it yet. We list it as an engine bug. Fill was the only row run at 1M with step 512.
 
 ### 6.2 Stream-ahead
 
@@ -185,7 +187,7 @@ Stream-ahead uploads the next experts while the card works. On Qwen 4 at step 51
 
 ### 6.3 Progressive chat memory never reached Qwen 4's attention
 
-Lamplight's progressive memory (patch 0039) keeps older tokens at fewer bits. On Qwen 4 the engine log says all 10 attention layers are "outside the split-aware attention (no Progressive Memory)". So at 256K the tiers saved nothing on those layers, which fits their 29 to 35 tokens a second in Table 3. This is an engine gap, not a property of the idea. On Qwen3.6 in November, the mixed 3/4/8-bit memory had failed on speed, while flat q3_0 passed perplexity and the needle test and saved 22% of chat memory at 256K (dissertation 5.12).
+Lamplight's progressive memory (patch 0039) keeps older tokens at fewer bits. On Qwen 4, every row that turned the tiers on logged this line 10 times, once each for layers 3, 7, 11 and so on up to 39: "split_mark_write: layer N is stored outside the split-aware attention; it reads its whole K and V from the main cache (no Progressive Memory) now". No row without the tiers logged it. So at 256K the tiers saved nothing on those layers, which fits their 29 to 35 tokens a second in Table 3. This is an engine gap, not a property of the idea. On Qwen3.6 in November, the mixed 3/4/8-bit memory had failed on speed, while flat q3_0 passed perplexity and the needle test and saved 22% of chat memory at 256K (dissertation 5.12).
 
 ### 6.4 Guessing ahead on an MoE that spills
 
@@ -210,19 +212,19 @@ The fastest file was not the best one. IQ3_XXS was fastest, but scored lowest on
 
 - **One PC.** The home-PC results come from one card, one processor and one driver. Other machines may pick differently.
 - **Single runs.** Most 6 December rows are the third warm run of one session, not medians of rounds. Many November rows rest on 1 to 3 loads, and say so.
-- **Raw logs not yet published.** The 6 December logs are on the home PC. Run 1's console log is named in Appendix B. The run 2 and 3 files are not named in the reports, and none of them are in this repository yet.
+- **Raw logs.** The 6 December consoles, per-row logs, fit lines and run scripts are published in app/docs/test-results/data/2026-12-06-qwen4-speed/ (personal paths replaced). The Finish Bob thread's 256K test in Section 5.2 left no output files on the home PC, only screenshots, so those numbers rest on its report.
 - **Rented 16 GB is not 16 GB.** Section 7 used a 24 GB card with 8 GB held back.
 - **Words.** The step-2048 rows do not write the same words as step 512. Quality at the Table 5 picks has not been checked on Bob's held-out jobs.
-- **Quant and build.** The Qwen 4 rows ran on a Lamplight test build with Qwen 4 support that is not yet in main Lamplight. The run reports do not name the Qwen 4 file's quantization or the FLYX version used on 6 December.
-- **Missing layer counts.** The run reports give layer counts only for the 256K rows at 4,000 and 8,000 MiB and for 1M.
-- **Outside citations.** The related-work references in Section 9 were written from memory and have not yet been checked against the papers.
-- **Fill at 1M.** The only usable 1M row is a fill row. The matching fixed-cache row has no result, so Table 5's 1M pick is not a fair head-to-head.
+- **Build.** The Qwen 4 rows ran on a Lamplight test build that is not yet in main Lamplight.
+- **Fill at 1M.** The only usable 1M row is a fill row. No fixed-cache row was run at 1M and step 512, so Table 5's 1M pick is not a fair head-to-head.
 
 ## 9. Related work
 
 **Expert offloading.** Keeping MoE experts in host memory and caching hot ones on the card is an established line of work. Examples are MoE-Infinity (Xue et al., 2024) and Fiddler (Kamahori et al., 2024), which runs experts on the processor instead of copying them. Our copy cache follows the same idea inside llama.cpp. What this paper adds is the interaction with context length on a fixed 16 GB budget.
 
 **Paged and quantized chat memory.** PagedAttention (Kwon et al., 2023) manages KV memory in blocks for serving. KIVI (Liu et al., 2024) quantizes KV to 2 bits. Our progressive tiers belong to this family. Section 6.3 shows that such a scheme does nothing on layers the attention path never routes through it.
+
+**Practice.** A widely read llama.cpp guide for MoE offload keeps attention and shared weights on the card, sends routed experts to the processor (`-ot exps=CPU` or `--n-cpu-moe`), and recommends `-b 4096 -ub 4096` (Doctor Shotgun, 2026). That matches our step finding; the guide does not discuss the step's cost in card memory at long context. For scale, a published llama-bench run with a similar model fully on a 32 GB RTX 5090 (Qwen3.5-35B-A3B UD-Q4_K_XL, q8_0 chat memory) reports 7,026 tokens a second reading 512 tokens and 194 writing (JohnTDI-cpu, 2026). Our 16 GB card with experts in RAM reaches about half that writing speed at 64K. These are different cards, models and context, so the gap is a size of the cost, not a measurement of it.
 
 **Speculative decoding.** Draft-and-verify methods (Leviathan et al., 2023) and built-in multi-token heads speed up writing when verifying is cheap. Section 6.4 shows the case where it is not.
 
@@ -255,12 +257,14 @@ On one 16 GB card, the biggest speed levers were settings, not kernels, and we h
 | Step 4096 as the reference | Dissertation 5.12 (20 November row) | yes |
 | 27B whole against fit; Table 6; jobs and photo scores | Dissertation 5.9 | yes |
 | FLYX read about 2.5 times faster in the earlier race | Handoff notes quoted in the speed thread's start, 10:40 AM | quoted, **not re-measured** |
-| Table 2 (run 1); same-words note; 15.4 GB peak; harness at step 512 | Speed thread "Make Lamplight faster than FLYX", 6 December, 11:41 AM to 12:07 PM Edmonton time; raw log on the home PC at `Bob\results\qwen4-35b\read-console.txt` | against the thread's charts and reports; **raw log not in the repository** |
+| Table 2 (run 1); same-words note; 15.4 GB peak; harness at step 512 | Speed thread "Make Lamplight faster than FLYX", 6 December, 11:41 AM to 12:07 PM Edmonton time; `app/docs/test-results/data/2026-12-06-qwen4-speed/read-console.txt` | yes |
 | Stream-ahead lost (correction) | Same thread, 11:56 AM, after the Finish Bob thread read the raw log | yes |
 | Bob's real 256K: 15 to 19 write; spill 0.5 / 1.27 GB; 1,980 / 19.0 and 2,429 / 14.8 | Finish Bob thread report, relayed into the speed thread at 12:15 PM | relayed report; **raw log not in the repository** |
-| Table 3 (runs 2 and 3); 17 of 42 and 42 of 42 layers; 1M RAM 0.3 to 0.9 GB, 1.3 GB spill | Speed thread, 12:31 PM and 1:09 PM charts and reports | against the thread's charts; **raw files not named or published** |
-| Table 4 (fill against fixed); 1M at step 512, 25.8; 39 of 42 layers off at 1M step 2048 | Speed thread, 2:06 PM chart and report | against the chart; **raw files not named or published** |
-| Progressive memory skips Qwen 4's 10 attention layers (log line) | Speed thread, 1:09 PM report | quoted from the report; **log not published** |
+| Table 3 (runs 2 and 3) and every layer count | app/docs/test-results/data/2026-12-06-qwen4-speed/read2-console.txt, fit-and-attention-lines.txt, logs/; speed thread 12:31 PM and 1:09 PM charts | yes |
+| 1M RAM 0.3 to 0.9 GB, 1.3 GB spill | Speed thread, 1:09 PM report | from the report |
+| Table 4 (fill against fixed); 1M at step 512, 25.8; RAM-guard stop | app/docs/test-results/data/2026-12-06-qwen4-speed/run3-console.txt, read2-console.txt, scripts/; speed thread 2:06 PM chart | yes |
+| Model file and quant, engine source, FLYX version, flags, prompt lengths | app/docs/test-results/data/2026-12-06-qwen4-speed/README.md, logs/*.meta.txt, scripts/ | yes |
+| Progressive memory skips Qwen 4's 10 attention layers (log line) | app/docs/test-results/data/2026-12-06-qwen4-speed/fit-and-attention-lines.txt | yes |
 | 10 of the layers hold chat memory, native context 1,048,576 | Finish Bob thread, relayed into the speed thread at 12:34 PM | relayed report |
 | 4 GiB and 1 GiB mask at 1M | Arithmetic from the formula in dissertation 5.3.4 | yes |
 | GUPPI cache start 4,096 MiB, no chat-size rule before these runs | app/src/conductor.js (`COND_CACHE_MIB`), app/src/llamacpp.js (`condCacheWanted` call), main at b903ca2 | yes |
@@ -268,10 +272,12 @@ On one 16 GB card, the biggest speed levers were settings, not kernels, and we h
 
 ## References
 
-- Kamahori, K., et al. (2024). Fiddler: CPU-GPU Orchestration for Fast Inference of Mixture-of-Experts Models. arXiv:2402.07033.
-- Kwon, W., et al. (2023). Efficient Memory Management for Large Language Model Serving with PagedAttention. SOSP. arXiv:2309.06180.
-- Leviathan, Y., Kalman, M., and Matias, Y. (2023). Fast Inference from Transformers via Speculative Decoding. ICML. arXiv:2211.17192.
-- Liu, Z., et al. (2024). KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache. ICML. arXiv:2402.02750.
+- Kamahori, K., Tang, T., Gu, Y., Zhu, K., and Kasikci, B. (2024). Fiddler: CPU-GPU Orchestration for Fast Inference of Mixture-of-Experts Models. arXiv:2402.07033.
+- Kwon, W., Li, Z., Zhuang, S., et al. (2023). Efficient Memory Management for Large Language Model Serving with PagedAttention. SOSP. arXiv:2309.06180.
+- Leviathan, Y., Kalman, M., and Matias, Y. (2023). Fast Inference from Transformers via Speculative Decoding. ICML, PMLR 202. arXiv:2211.17192.
+- Liu, Z., Yuan, J., Jin, H., Zhong, S., Xu, Z., Braverman, V., Chen, B., and Hu, X. (2024). KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache. ICML, PMLR 235: 32332-32344. arXiv:2402.02750.
 - llama.cpp project (ggml-org), MIT licence. https://github.com/ggml-org/llama.cpp
-- Xue, L., et al. (2024). MoE-Infinity: Offloading-Efficient MoE Model Serving. arXiv:2401.14361.
-- enwove/flyx, Apache 2.0. (FLYX engine.)
+- Xue, L., Fu, Y., Lu, Z., Mai, L., and Marina, M. (2024). MoE-Infinity: Efficient MoE Inference on Personal Machines with Sparsity-Aware Expert Cache. arXiv:2401.14361 (v3; v1 was titled "Offloading-Efficient MoE Model Serving").
+- Doctor Shotgun (2026). Performant local mixture-of-experts CPU inference with GPU acceleration in llama.cpp. Hugging Face blog, 30 January 2026. https://huggingface.co/blog/Doctor-Shotgun/llamacpp-moe-offload-guide
+- JohnTDI-cpu (2026). RTX 5090 (CUDA) vs Radeon AI PRO R9700 (Vulkan), Qwen3.5-35B-A3B MoE Q4_K_XL llama-bench results. llama.cpp discussion #19890, 25 February 2026. https://github.com/ggml-org/llama.cpp/discussions/19890
+- enwove/flyx, Apache 2.0. (FLYX engine; we found no published speed numbers for it.)
