@@ -303,3 +303,10 @@ export function maskStepCap({ ctx = 0, cardGB = 16 } = {}) {
   let s = 256; while (s * 2 <= most && s * 2 <= BIG_STEP) s *= 2;
   return Math.max(256, Math.min(s, BIG_STEP));
 }
+
+// Dec 6 (the owner: "you're leaving the word table out, right?"): Qwen 4's phrase table (per_layer_token_embd, 11 GB at
+// Q4) was memory-mapped and pulled into RAM as it was read, which with 32 GB left under 512 MB free. Lamplight 0030 reads
+// it from the drive through a small window of its own (LLAMA_TABLE_DIRECT, 512 MiB), so it stays on the SSD. An engine
+// without 0030 ignores the setting.
+export const TABLE_ARCH = /^qwen4/i;
+export const tableEnv = (arch) => (TABLE_ARCH.test(String(arch || '')) ? { LLAMA_TABLE_DIRECT: '1', LLAMA_TABLE_DIRECT_MIB: '512' } : {});

@@ -36,7 +36,7 @@ import { readAll as measuredReadAll, speedsFor as measuredSpeedsFor } from './me
 import { wholeAtLoad, placeWholeArgs, dropMtpArgs, devicesFree } from './guppi-whole.js'; // Nov 30 every layer on the card when GUPPI measured it fits
 import { profileFor as guppiProfileFor, pcNow as guppiPcNow, calibrateSpeeds as guppiCalSpeeds } from './guppi-profile.js'; // Nov 26 GUPPI calibrates this PC (Settings, Engine tuning)
 import { readerOnDemandOn, liveLayersOn, liveDialsFit, LIVE_DIALS_FROM_BE, wantsPictures, readerChange, pickCardLayers, cardLayersFrom } from './live-dials.js'; // off unless ticked
-import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, condCacheFor, noFillFor, maskStepCap, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
+import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, condCacheFor, noFillFor, maskStepCap, tableEnv, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
 import { tuningArgs, doorbellEnv, registerRamEnv } from './engine-tuning.js';
 import { turboStandins, STANDIN_ENV, turboDriveStandins, DRIVE_STANDIN_ENV, keepGuessesArgs, keepGuessesEnv, helpHasSink, sinkEnv } from './engine-extras.js'; // Turbo: stand-ins (0043), keep more guesses (0120), sharp start (0122); off unless switched on
@@ -709,6 +709,8 @@ export class LlamaCpp {
     const handFlags = [...(lc.args || []), ...(modelArgs || lc.modelArgs?.[model] || [])];
     const tune = this.role === BESIDE ? tuningArgs({}, model) : tuningArgs(this.cfg, model, { handArgs: handFlags, cpu });
     this.tuneEnv = tune.env;
+    // Dec 6: Qwen 4's phrase table stays on the drive (conductor.js tableEnv), unless set by hand
+    { const te = tableEnv(ggufInfo(gguf)?.arch); if (Object.keys(te).length && !(tune.env && 'LLAMA_TABLE_DIRECT' in tune.env)) { this.tuneEnv = { ...(this.tuneEnv || {}), ...te }; if (this.tableSaid !== model) { this.tableSaid = model; this.log?.('engine', `${model}: its phrase table is read from the drive through a 512 MiB window, so it stays out of RAM`); } } }
     const tunedStep = tune.taken.includes('-ub') || Number.isInteger(lc.batch) || Number.isInteger(lc.ubatch);
     const args = [
       ...(lc.preArgs || []),

@@ -380,7 +380,7 @@ const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '2048:
 
 { // Dec 6: Qwen 4's tries load as GUPPI now loads it: memory-mapped, a fixed cache for the chat size, no fill, the step capped
   const q = tryArgs({ step: 4096, cache: true }, { arch: 'qwen4exp', ctx: 1048576, cardGB: 16 });
-  check('Qwen 4 at 1M: step 512, a 2000 MiB cache, memory-mapped, no fill', q.extra.join(' ') === '-b 512 -ub 512 --moe-cache-mib 2000 --load-mode mmap' && !q.env, q.extra.join(' '));
+  check('Qwen 4 at 1M: step 512, a 2000 MiB cache, memory-mapped, no fill, its phrase table read from the drive', q.extra.join(' ') === '-b 512 -ub 512 --moe-cache-mib 2000 --load-mode mmap' && q.env?.LLAMA_TABLE_DIRECT === '1' && !('LLAMA_MOE_CACHE_FILL' in q.env), q.extra.join(' '));
   check('the layers kept on the card come from the engine log, so a try that lost some is not a winner', layersKept('load_tensors: offloaded 30/42 layers to GPU').kept === 30 && layersKept('offloaded 42/42 layers').total === 42 && layersKept('fit kept for later contexts: 41 layers on the card', 42).kept === 41 && layersKept('nothing') === null);
 }
 fs.rmSync(tmp, { recursive: true, force: true });

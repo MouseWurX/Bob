@@ -29,7 +29,7 @@ import { readCardUse, busyByOther } from './card-busy.js';
 import { gaming } from './sessions.js';
 import { CAL_CTX, CAL_PROMPT, CAL_LONG } from './brain-calibrate.js';
 import { readingChoice, memArgs, mtpArgs, everydayTurboArgs } from './engine-extras.js';
-import { CHAT_STEP, READ_STEP, BIG_STEP, SPILL_MARGIN_MIB, COND_CACHE_MIB, condCacheWanted, condCacheFor, noFillFor, maskStepCap, fillEnv, APU_MAX_STEP, APU_FLOOR, LOAD_PICK_MARGIN } from './conductor.js';
+import { CHAT_STEP, READ_STEP, BIG_STEP, SPILL_MARGIN_MIB, COND_CACHE_MIB, condCacheWanted, condCacheFor, noFillFor, maskStepCap, tableEnv, fillEnv, APU_MAX_STEP, APU_FLOOR, LOAD_PICK_MARGIN } from './conductor.js';
 import { ggufInfo } from './gguf.js';
 import { cardGB } from './tuning.js';
 import { profileFile, readProfile, saveProfile, pcNow, pcChanged, seedSpeeds, placeFor } from './guppi-profile.js';
@@ -130,7 +130,7 @@ export function tryArgs(t, { beNo = 0, fitTargetMiB = 0, wddm = false, ub = 0, s
   if (cap > 0 && (ub || t.step) > cap) ub = cap;
   const extra = ub > 0 && ub < Math.max(512, t.step) ? ['-b', String(Math.max(ub, 512)), '-ub', String(ub)] : t.step > 512 ? ['-b', String(t.step), '-ub', String(t.step)] : [];
   if (fitTargetMiB > 0) extra.push('--fit-target', String(fitTargetMiB));
-  const base = wddm ? { GGML_CUDA_WDDM_BUDGET: '1' } : {};
+  const base = { ...(wddm ? { GGML_CUDA_WDDM_BUDGET: '1' } : {}), ...tableEnv(arch) }; // Dec 6: Qwen 4's phrase table stays on the drive, as Bob loads it
   if (!t.cache) return { extra, env: Object.keys(base).length ? base : null };
   const mib = condCacheFor({ ctx, cardGB, arch });
   extra.push('--moe-cache-mib', String(mib), '--load-mode', 'mmap');

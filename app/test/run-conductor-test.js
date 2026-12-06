@@ -8,7 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { LlamaCpp } from '../src/llamacpp.js';
-import { readerSpareEnv, READER_SPARE_EXTRA_MIB, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, speedAt, noteSwitch, switchGuess, planLine, readStepFor, CHAT_STEP, READ_STEP, BIG_STEP, expectOut, cacheGrow, freeFrom, CACHE_FLIP_MAX, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, WIN_STEP, fillEnv, FILL_FROM_BE, loadAtStep, mtpBlocksSwitch, MTP_SWITCH_FROM_BE, apuStepOk, APU_MAX_STEP, APU_FLOOR, mtpSpareEnv, loadStepBySpeed, cleanSpeeds, LOAD_PICK_MARGIN, condCacheFor, noFillFor, maskStepCap } from '../src/conductor.js';
+import { readerSpareEnv, READER_SPARE_EXTRA_MIB, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, speedAt, noteSwitch, switchGuess, planLine, readStepFor, CHAT_STEP, READ_STEP, BIG_STEP, expectOut, cacheGrow, freeFrom, CACHE_FLIP_MAX, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, WIN_STEP, fillEnv, FILL_FROM_BE, loadAtStep, mtpBlocksSwitch, MTP_SWITCH_FROM_BE, apuStepOk, APU_MAX_STEP, APU_FLOOR, mtpSpareEnv, loadStepBySpeed, cleanSpeeds, LOAD_PICK_MARGIN, condCacheFor, noFillFor, maskStepCap, tableEnv } from '../src/conductor.js';
 import { cleanTuning, mergeTuning } from '../src/engine-tuning.js';
 import { HELP } from '../public/help-content.js';
 
@@ -296,5 +296,6 @@ fs.rmSync(tmp, { recursive: true, force: true });
 // chat needs a smaller step (the attention mask grows with chat size x step: 1M only kept all 42 layers at 512)
 check('Qwen 4: a fixed copy cache by chat size (8000 MiB to 128K, 4000 at 256K, 2000 past it), no fill; other brains keep the fill', condCacheFor({ ctx: 65536, cardGB: 16, arch: 'qwen4exp' }) === 8000 && condCacheFor({ ctx: 131072, cardGB: 16, arch: 'qwen4exp' }) === 8000 && condCacheFor({ ctx: 262144, cardGB: 16, arch: 'qwen4exp' }) === 4000 && condCacheFor({ ctx: 1048576, cardGB: 16, arch: 'qwen4exp' }) === 2000 && condCacheFor({ ctx: 262144, cardGB: 16, arch: 'qwen35moe' }) === COND_CACHE_MIB && noFillFor('qwen4exp') && !noFillFor('qwen35moe'));
 check('the step shrinks as the chat grows: 4096 to 128K, 2048 at 256K, 1024 at 512K, 512 at 1M; a 16 GB card that reports 15.9 counts as 16', maskStepCap({ ctx: 131072, cardGB: 16 }) === 4096 && maskStepCap({ ctx: 262144, cardGB: 15.92 }) === 2048 && maskStepCap({ ctx: 524288, cardGB: 16 }) === 1024 && maskStepCap({ ctx: 1048576, cardGB: 16 }) === 512 && maskStepCap({ ctx: 32768, cardGB: 16 }) === BIG_STEP && maskStepCap({}) === BIG_STEP);
+check('Qwen 4: its phrase table is read from the drive through a 512 MiB window; other brains get nothing', tableEnv('qwen4exp').LLAMA_TABLE_DIRECT === '1' && tableEnv('qwen4exp').LLAMA_TABLE_DIRECT_MIB === '512' && Object.keys(tableEnv('qwen35moe')).length === 0);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
