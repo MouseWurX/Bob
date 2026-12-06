@@ -278,3 +278,28 @@ export function nextWindow({ cur = 0, want = 0 }) {
 }
 // what the copy cache gains from a window: the chat memory it frees, whole 256 MiB pieces
 export const windowCacheMiB = (kvFullBytes, kvWinBytes) => Math.max(0, Math.floor((Number(kvFullBytes) - Number(kvWinBytes)) / 2 ** 20 / 256) * 256) || 0;
+
+// Dec 6 (the speed thread on npc, Qwen 4 35B, RTX 5070 Ti 16 GB, step 2048, flat KV; write tokens a second): a fixed copy
+// cache sized by the chat size beat filling the card at every size (64K: 103 fixed 8000 vs 67 filled; 128K: 88 vs 16;
+// 256K: 72 at 4000 vs 51), because a big or filled cache pushes layers off the card. So for these brains GUPPI picks
+// the cache from the chat size, scaled to the card, and doesn't fill. Other brains keep the 4096 start and the fill.
+export const NO_FILL_ARCH = /^qwen4/i;
+export const noFillFor = (arch) => NO_FILL_ARCH.test(String(arch || ''));
+export function condCacheFor({ ctx = 0, cardGB = 0, arch = '' } = {}) {
+  if (!noFillFor(arch)) return COND_CACHE_MIB;
+  const c = Number(ctx) || 0;
+  const base = c <= 131072 ? 8000 : c <= 262144 ? 4000 : 2000; // past 256K: smaller still (1M: only 30 of 42 layers fit)
+  const scale = cardGB > 0 ? Math.min(1.5, cardGB / 16) : 1;
+  return Math.max(1024, Math.round(base * scale));
+}
+// The attention mask grows with chat size x reading step (npc: 1M at step 2048 pushed 39 of 42 layers off the card, at
+// 512 it ran). 256K x 2048 and 1M x 512 both fit a 16 GB card, so the step is capped to keep chat x step at 2^29 per
+// 16 GB, rounded down to a power of two, never under 256.
+export function maskStepCap({ ctx = 0, cardGB = 16 } = {}) {
+  const c = Number(ctx) || 0;
+  if (c <= 0) return BIG_STEP;
+  const most = (2 ** 29) * Math.max(0.25, Math.round(Number(cardGB) || 16) / 16) / c; // a 16 GB card reports 15.9
+  if (most >= BIG_STEP) return BIG_STEP;
+  let s = 256; while (s * 2 <= most && s * 2 <= BIG_STEP) s *= 2;
+  return Math.max(256, Math.min(s, BIG_STEP));
+}

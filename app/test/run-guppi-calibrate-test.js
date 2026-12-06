@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeMiBOf, FILL_SPARE_MIB, parseHealth, guppiTries, tryArgs, tripWhy, guppiVerdict, spillLimitMiB, coolDown, heatOf, startGuppiCalibrate, guppiCalLock, guppiCalView, forgetProfile, COOL, RAM_FLOOR_MIB, HEAT_STOP_C } from '../src/guppi-calibrate.js';
+import { computeMiBOf, FILL_SPARE_MIB, parseHealth, guppiTries, tryArgs, tripWhy, guppiVerdict, spillLimitMiB, coolDown, heatOf, startGuppiCalibrate, guppiCalLock, guppiCalView, forgetProfile, COOL, RAM_FLOOR_MIB, HEAT_STOP_C, layersKept } from '../src/guppi-calibrate.js';
 import { pcNow, pcChanged, profileFor, readProfile, seedSpeeds, profileFile, speedsFile, saveProfile, calibrateSpeeds } from '../src/guppi-profile.js';
 import { guppiCalHtml } from '../public/guppi-cal.js';
 import { writeGgufFrom } from '../src/lab-gguf.js';
@@ -26,7 +26,7 @@ const GB = 2 ** 30;
   check('with the copy cache: Bob\'s pick first, then GUPPI\'s steps smallest first', guppiTries({ bobStep: 2048, cache: true }).map((t) => `${t.id}:${t.step}:${t.cache}`).join() === 'bob:2048:false,g2048:2048:true,g4096:4096:true,g6144:6144:true');
   check('Bob\'s step 0 is llama-server\'s own 512; built-in graphics stop at 2048', guppiTries({ cache: true }).map((t) => t.step).join() === '512,2048,4096,6144' && guppiTries({ bobStep: 512, cache: true, apu: true }).map((t) => t.step).join() === '512,512');
   const a = tryArgs({ step: 4096, cache: true }, { beNo: 45 });
-  check('GUPPI\'s try loads the way he does: the step, the copy cache, filled to the card around that step', a.extra.join(' ') === '-b 4096 -ub 4096 --moe-cache-mib 4096' && a.env.LLAMA_MOE_CACHE_FILL === '1' && a.env.LLAMA_MOE_CACHE_FILL_STEP === '4096');
+  check('GUPPI\'s try loads the way he does: the step, the copy cache, filled to the card around that step', a.extra.join(' ') === '-b 4096 -ub 4096 --moe-cache-mib 4096 --load-mode mmap' && a.env.LLAMA_MOE_CACHE_FILL === '1' && a.env.LLAMA_MOE_CACHE_FILL_STEP === '4096');
   check('the copy cache fill leaves GUPPI\'s margin plus a little, or more when a try asked for more', a.env.LLAMA_MOE_CACHE_FILL_SPARE_MIB === String(FILL_SPARE_MIB) && FILL_SPARE_MIB > 512 && tryArgs({ step: 4096, cache: true }, { beNo: 45, spareMiB: 1500 }).env.LLAMA_MOE_CACHE_FILL_SPARE_MIB === '1500' && tryArgs({ step: 4096, cache: false }, { spareMiB: 1500 }).env === null);
   check('Bob\'s pick: no cache, no fill; step 512 adds no flags', tryArgs({ step: 2048, cache: false }).extra.join(' ') === '-b 2048 -ub 2048' && tryArgs({ step: 2048 }).env === null && tryArgs({ step: 512 }).extra.length === 0);
   check('trips: heat, the RAM floor, the card margin, a spill past the step\'s own staging buffer', /^heat/.test(tripWhy({ tempC: HEAT_STOP_C })) && /^ram/.test(tripWhy({ ramMiB: RAM_FLOOR_MIB - 1 })) && /^card/.test(tripWhy({ freeMiB: 511 })) && /^spill/.test(tripWhy({ sharedRiseMiB: spillLimitMiB(4096) + 1 }, { step: 4096 })));
@@ -125,7 +125,7 @@ const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '2048:
   const p = readProfile(lab.cfg), b = p?.brains?.big;
   check('the job ends done and says what it found', lab.runs[0].state === 'done' && /Big Brain: GUPPI at step 4096 beat Bob's pick/.test(lab.runs[0].report?.saw || ''), lab.runs[0].report?.saw || lab.runs[0].error);
   check('the step that left the card under 512 MB is the edge: GUPPI is capped below it', b.cap === 4096 && b.beatsBob === true && b.keepBob === false && /^card/.test(b.rows.find((x) => x.id === 'g6144').trip));
-  check('Bob\'s pick ran with no cache at his own step; GUPPI\'s with the cache and the fill', lab.served[0].extra.length === 0 && !lab.served[0].env && lab.served[2].extra.join(' ') === '-b 4096 -ub 4096 --moe-cache-mib 4096' && lab.served[2].env.LLAMA_MOE_CACHE_FILL_STEP === '4096');
+  check('Bob\'s pick ran with no cache at his own step; GUPPI\'s with the cache and the fill', lab.served[0].extra.length === 0 && !lab.served[0].env && lab.served[2].extra.join(' ') === '-b 4096 -ub 4096 --moe-cache-mib 4096 --load-mode mmap' && lab.served[2].env.LLAMA_MOE_CACHE_FILL_STEP === '4096');
   check('every try cooled down first (35 s at least) and every trial engine was stopped', lab.slept.filter((ms) => ms === 35000).length === 7 && lab.served.stopped >= 7);
   const sp6 = lab.served.filter((o) => o.extra.includes('-ub') && o.extra[o.extra.indexOf('-ub') + 1] === '6144').map((o) => o.env?.LLAMA_MOE_CACHE_FILL_SPARE_MIB);
   check('a filled try that left the card short runs again with the cache leaving more, three times at most, then it is the edge', sp6.join() === `${FILL_SPARE_MIB},${FILL_SPARE_MIB + 468},${FILL_SPARE_MIB + 936},${FILL_SPARE_MIB + 1404}` && !lab.served.some((o) => o.place || o.extra.includes('--fit-target')), sp6.join());
@@ -378,6 +378,11 @@ const fast = { '512:false': { read: 1000, write: 60, text: 'bob words' }, '2048:
   check('nothing runs until pressed: no timer or start-up hook calls it', !/startGuppiCalibrate/.test(read('src/llamacpp.js')) && (srv.match(/startGuppiCalibrate\(/g) || []).length === 1);
 }
 
+{ // Dec 6: Qwen 4's tries load as GUPPI now loads it: memory-mapped, a fixed cache for the chat size, no fill, the step capped
+  const q = tryArgs({ step: 4096, cache: true }, { arch: 'qwen4exp', ctx: 1048576, cardGB: 16 });
+  check('Qwen 4 at 1M: step 512, a 2000 MiB cache, memory-mapped, no fill', q.extra.join(' ') === '-b 512 -ub 512 --moe-cache-mib 2000 --load-mode mmap' && !q.env, q.extra.join(' '));
+  check('the layers kept on the card come from the engine log, so a try that lost some is not a winner', layersKept('load_tensors: offloaded 30/42 layers to GPU').kept === 30 && layersKept('offloaded 42/42 layers').total === 42 && layersKept('fit kept for later contexts: 41 layers on the card', 42).kept === 41 && layersKept('nothing') === null);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

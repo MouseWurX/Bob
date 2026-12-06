@@ -36,7 +36,7 @@ import { readAll as measuredReadAll, speedsFor as measuredSpeedsFor } from './me
 import { wholeAtLoad, placeWholeArgs, dropMtpArgs, devicesFree } from './guppi-whole.js'; // Nov 30 every layer on the card when GUPPI measured it fits
 import { profileFor as guppiProfileFor, pcNow as guppiPcNow, calibrateSpeeds as guppiCalSpeeds } from './guppi-profile.js'; // Nov 26 GUPPI calibrates this PC (Settings, Engine tuning)
 import { readerOnDemandOn, liveLayersOn, liveDialsFit, LIVE_DIALS_FROM_BE, wantsPictures, readerChange, pickCardLayers, cardLayersFrom } from './live-dials.js'; // off unless ticked
-import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
+import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, condCacheFor, noFillFor, maskStepCap, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
 import { tuningArgs, doorbellEnv, registerRamEnv } from './engine-tuning.js';
 import { turboStandins, STANDIN_ENV, turboDriveStandins, DRIVE_STANDIN_ENV, keepGuessesArgs, keepGuessesEnv, helpHasSink, sinkEnv } from './engine-extras.js'; // Turbo: stand-ins (0043), keep more guesses (0120), sharp start (0122); off unless switched on
@@ -797,8 +797,9 @@ export class LlamaCpp {
       }
       if (prof?.wddmBudget && process.platform === 'win32' && !(this.tuneEnv && 'GGML_CUDA_WDDM_BUDGET' in this.tuneEnv)) { this.tuneEnv = { ...(this.tuneEnv || {}), GGML_CUDA_WDDM_BUDGET: '1' }; this.log?.('engine', `${model}: this PC's GUPPI calibration: the engine plans card memory by Windows' budget`); }
       if (!args.includes('--moe-cache-mib') && !prof?.keepBob && !this.cfg.sharedGraphics && this.beNo() >= COND_FILL_FROM_BE && condCacheWanted({ experts: ggufInfo(gguf)?.experts || 0, fileBytes: (() => { try { return fs.statSync(gguf).size; } catch { return 0; } })(), cardBytes: cardGB(this.cfg) * 1024 ** 3 })) {
-        args.push('--moe-cache-mib', String(COND_CACHE_MIB));
-        this.log?.('engine', `${model}: Conductor: a brain of experts bigger than the card, so the expert copy cache is on (${COND_CACHE_MIB} MiB to start, filled to the card)`);
+        const arch = ggufInfo(gguf)?.arch || '', mib = condCacheFor({ ctx: Number(ctx || lc.ctx || DEFAULT_CTX) || 0, cardGB: cardGB(this.cfg), arch });
+        args.push('--moe-cache-mib', String(mib));
+        this.log?.('engine', `${model}: Conductor: a brain of experts bigger than the card, so the expert copy cache is on (${mib} MiB${noFillFor(arch) ? ', sized for the chat size, not filled' : ' to start, filled to the card'})`);
       }
       const mc = args.lastIndexOf('--moe-cache-mib');
       this.condCacheBase = mc >= 0 ? Number(args[mc + 1]) || 0 : 0; // the copy cache it reads with; writing may get more
@@ -813,6 +814,11 @@ export class LlamaCpp {
       // Nov 23: the copy cache fills the card's free memory (Brain Engine 39 and newer), unless set by hand
       // Nov 23: the biggest step it will read at is planned for at load, and the brain loads at it (see loadAtStep)
       this.condMax = readStepFor(Number(ctx || lc.ctx || DEFAULT_CTX) || 0);
+      // Dec 6 (conductor.js maskStepCap): the attention mask grows with chat size x step, so a long chat reads and chats at
+      // smaller steps (npc, Qwen 4: 256K at 2048, 1M only at 512)
+      { const mcap = maskStepCap({ ctx: Number(ctx || lc.ctx || DEFAULT_CTX) || 0, cardGB: cardGB(this.cfg) || 16 });
+        if (this.condChat > mcap) { const i = args.lastIndexOf('-ub'); if (i >= 0) args[i + 1] = String(mcap); const j = args.lastIndexOf('-b'); if (j >= 0 && Number(args[j + 1]) > mcap) args[j + 1] = String(mcap); this.condChat = mcap; }
+        if (this.condMax > mcap) { this.condMax = Math.max(this.condChat, mcap); if (this.maskSaid !== `${model}:${mcap}`) { this.maskSaid = `${model}:${mcap}`; this.log?.('engine', `${model}: Conductor: steps up to ${mcap} at this chat size, so the attention mask leaves the layers on the card`); } } }
       // built-in graphics (the Go's safe range): read at most APU_MAX_STEP, no fill, no switching (see below)
       this.condApu = this.cfg.sharedGraphics === true;
       if (this.condApu) this.condMax = Math.max(this.condChat, Math.min(this.condMax, APU_MAX_STEP));
@@ -826,7 +832,7 @@ export class LlamaCpp {
         const pick = loadStepBySpeed({ speeds: this.condSpeedsFor(model), chat: this.condChat, max: this.condMax, readTok: recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 16384 });
         if (pick.step !== this.condMax) { this.condMax = pick.step; if (this.speedPickSaid !== `${model}:${pick.step}`) { this.speedPickSaid = `${model}:${pick.step}`; this.log?.('engine', `${model}: Conductor: ${pick.why}, so it reads at up to ${pick.step}`); } }
       }
-      const fill = this.condApu ? {} : fillEnv({ cacheMiB: this.condCacheBase, beNo: this.beNo(), env: this.tuneEnv, step: this.condMax });
+      const fill = this.condApu || noFillFor(ggufInfo(gguf)?.arch) ? {} : fillEnv({ cacheMiB: this.condCacheBase, beNo: this.beNo(), env: this.tuneEnv, step: this.condMax });
       // Nov 24 (the laptop check): load at the read step only where the engine sizes the card around it (the fill)
       // Nov 24, the Legion Go check: switching steps inside a chat changed the words on built-in graphics, so there it
       // loads at its read step and stays, when that still leaves Windows its 1.5 GB with the brain in (else the chat step).

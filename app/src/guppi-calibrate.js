@@ -29,7 +29,7 @@ import { readCardUse, busyByOther } from './card-busy.js';
 import { gaming } from './sessions.js';
 import { CAL_CTX, CAL_PROMPT, CAL_LONG } from './brain-calibrate.js';
 import { readingChoice, memArgs, mtpArgs, everydayTurboArgs } from './engine-extras.js';
-import { CHAT_STEP, READ_STEP, BIG_STEP, SPILL_MARGIN_MIB, COND_CACHE_MIB, condCacheWanted, fillEnv, APU_MAX_STEP, APU_FLOOR, LOAD_PICK_MARGIN } from './conductor.js';
+import { CHAT_STEP, READ_STEP, BIG_STEP, SPILL_MARGIN_MIB, COND_CACHE_MIB, condCacheWanted, condCacheFor, noFillFor, maskStepCap, fillEnv, APU_MAX_STEP, APU_FLOOR, LOAD_PICK_MARGIN } from './conductor.js';
 import { ggufInfo } from './gguf.js';
 import { cardGB } from './tuning.js';
 import { profileFile, readProfile, saveProfile, pcNow, pcChanged, seedSpeeds, placeFor } from './guppi-profile.js';
@@ -109,18 +109,32 @@ export const WDDM_FROM_BE = 38; // GGML_CUDA_WDDM_BUDGET (patch 0068)
 // step, so the lever there is a smaller step. ub: that step, below 512 (0 = as the try says).
 export const computeMiBOf = (log) => Math.max(0, ...[...String(log || '').matchAll(/CUDA\d*\s+compute buffer size\s*=\s*([\d.]+)\s*MiB/g)].map((m) => Number(m[1]) || 0));
 export const MIN_UB = 32;
+// How many layers the engine kept on the card: its "offloaded N/M layers" line, else the fit's "N layers on the card".
+export function layersKept(log = '', total = 0) {
+  const t = String(log || '');
+  const m = [...t.matchAll(/offloaded (\d+)\/(\d+) layers/g)].pop();
+  if (m) return { kept: Number(m[1]), total: Number(m[2]) };
+  const n = [...t.matchAll(/fit kept[^\n]*?(\d+) layers on the card/g)].pop();
+  return n && total > 0 ? { kept: Math.min(Number(n[1]), total), total } : null;
+}
 // Nov 28 (the matrix rentals, 35B on 16 GB cards, RTX A4000 and a held-down 3090): the copy cache fills the card to
 // the engine's own 512 MiB spare, exactly GUPPI's margin, so the first long read took the card under it every time
 // (462 and 476 MB free) and no GUPPI step ever ran. Moving experts to RAM or a smaller step only gave the fill more to
 // take. So the fill leaves the margin plus a little, and a try that still comes up short leaves more (spareMiB).
 export const FILL_SPARE_MIB = SPILL_MARGIN_MIB + ROOM_EXTRA_MIB;
-export function tryArgs(t, { beNo = 0, fitTargetMiB = 0, wddm = false, ub = 0, spareMiB = 0 } = {}) {
+// Dec 6 (the speed thread, Qwen 4 on npc): the fill lost at every chat size, so a no-fill brain gets a fixed cache by
+// chat size (condCacheFor), the step stays under the mask cap for the chat size (maskStepCap: 1M only ran at 512), and
+// the brain loads memory-mapped so free RAM stays over the floor while it loads.
+export function tryArgs(t, { beNo = 0, fitTargetMiB = 0, wddm = false, ub = 0, spareMiB = 0, arch = '', ctx = 0, cardGB = 16 } = {}) {
+  const cap = ctx > 0 ? maskStepCap({ ctx, cardGB: cardGB || 16 }) : 0;
+  if (cap > 0 && (ub || t.step) > cap) ub = cap;
   const extra = ub > 0 && ub < Math.max(512, t.step) ? ['-b', String(Math.max(ub, 512)), '-ub', String(ub)] : t.step > 512 ? ['-b', String(t.step), '-ub', String(t.step)] : [];
   if (fitTargetMiB > 0) extra.push('--fit-target', String(fitTargetMiB));
   const base = wddm ? { GGML_CUDA_WDDM_BUDGET: '1' } : {};
   if (!t.cache) return { extra, env: Object.keys(base).length ? base : null };
-  extra.push('--moe-cache-mib', String(COND_CACHE_MIB));
-  const env = { ...base, ...fillEnv({ cacheMiB: COND_CACHE_MIB, beNo, env: {}, step: t.step }) };
+  const mib = condCacheFor({ ctx, cardGB, arch });
+  extra.push('--moe-cache-mib', String(mib), '--load-mode', 'mmap');
+  const env = noFillFor(arch) ? { ...base } : { ...base, ...fillEnv({ cacheMiB: mib, beNo, env: {}, step: t.step }) };
   if (env.LLAMA_MOE_CACHE_FILL === '1') env.LLAMA_MOE_CACHE_FILL_SPARE_MIB = String(Math.max(FILL_SPARE_MIB, spareMiB || 0));
   return { extra, env: Object.keys(env).length ? env : null };
 }
@@ -247,7 +261,7 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
       const cool = await coolDown(fx, { idleC: pc.idleC, signal });
       row.cool = cool;
       const sharedBase = await fx.shared().catch(() => null);
-      const { extra, env } = tryArgs(t, { beNo, fitTargetMiB, wddm, spareMiB, ub: ubCap && ubCap < t.step ? ubCap : ubCap && t.step <= 512 ? ubCap : 0 });
+      const { extra, env } = tryArgs(t, { beNo, fitTargetMiB, wddm, spareMiB, arch: info.arch || '', ctx: t.ctx || CAL_CTX, cardGB: (pc.cardMiB || 16384) / 1024, ub: ubCap && ubCap < t.step ? ubCap : ubCap && t.step <= 512 ? ubCap : 0 });
       let srv = null, trip = '';
       // Nov 28 (the matrix rentals): a trip ends the try's request at once too; before, the stopped engine finished a
       // slow long read first (almost 5 minutes on a held-down 3090) while still holding the card
@@ -290,6 +304,9 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
         if (signal.aborted) throw e;
         if (!trip && !e.skip) row.failed = 'Didn\'t start: too much for this PC this way.';
       } finally { if (timer) clearInterval(timer); try { srvMem = srv?.memLog?.() || ''; } catch {} try { await srv?.stop(); } catch {} }
+      // Dec 6 (the speed thread: at 1M a big step kept only 30 of 42 layers on the card): every try says how many layers
+      // stayed on the card, and a try that lost some doesn't count as a winner
+      { const k = layersKept(srvMem); if (k) { row.layers = `${k.kept}/${k.total}`; if (k.kept < k.total && !row.failed && !trip) row.failed = `Only ${k.kept} of ${k.total} layers stayed on the card at this step.`; } }
       if (t.kind === 'fit') row.whole = placedWhole(srvMem); // the fit put every layer on the card (no layers or tensors left in RAM)
       if (t.kind) { row.kind = t.kind; row.ctx = t.ctx; if (Number.isFinite(base0) && Number.isFinite(heatOf(samples).minFreeMiB)) row.peakMiB = Math.round(base0 - heatOf(samples).minFreeMiB); }
       if (trip) row.trip = trip;
