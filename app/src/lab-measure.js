@@ -3,6 +3,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { saveFile } from './saving.js';
 import { ownModels, OWN_FAMILY } from './own-models.js';
 import { readGguf, brainFacts, readerFacts } from './lab-gguf.js';
 import { TEMPLATE_IDS, templateById } from '../public/lab-templates.js';
@@ -27,7 +28,8 @@ export const slugOf = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g
 export const GB = 1024 ** 3;
 export const round1 = (x) => Math.round(x * 10) / 10;
 export const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-export const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.part', JSON.stringify(v, null, 1)); fs.renameSync(f + '.part', f); };
+// Dec 6 (GUPPI calibrate died twice on npc: EPERM renaming runs.json while Windows held it): the saver that tries again
+export const writeJson = (f, v) => saveFile(f, JSON.stringify(v, null, 1), { fsync: false });
 export const readJsonl = (f) => { try { return fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
 // One lesson as the page shows it: the message, what Bob read, Bob's answer, the thinking (shortened), its skill and kind.
 export function lessonCard(l) {

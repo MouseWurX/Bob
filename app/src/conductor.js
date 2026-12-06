@@ -289,7 +289,7 @@ export function condCacheFor({ ctx = 0, cardGB = 0, arch = '' } = {}) {
   if (!noFillFor(arch)) return COND_CACHE_MIB;
   const c = Number(ctx) || 0;
   const base = c <= 131072 ? 8000 : c <= 262144 ? 4000 : 2000; // past 256K: smaller still (1M: only 30 of 42 layers fit)
-  const scale = cardGB > 0 ? Math.min(1.5, cardGB / 16) : 1;
+  const scale = cardGB > 0 ? Math.min(1.5, Math.round(cardGB) / 16) : 1; // a 16 GB card reports 15.9
   return Math.max(1024, Math.round(base * scale));
 }
 // The attention mask grows with chat size x reading step (npc: 1M at step 2048 pushed 39 of 42 layers off the card, at
