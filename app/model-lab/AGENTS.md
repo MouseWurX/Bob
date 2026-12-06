@@ -111,6 +111,16 @@ shown up as better job scores on small brains.
    rare experts: I-quants down to 1 bit). Lost to trellis on a dense 4B. Its value left is rare experts of a MoE, which
    needs a Lamplight patch splitting each layer's experts into busy and rare tensors (a GGUF tensor has one type).
 
+**Qwen 4 pod setup:** Triton 3.3 crashes on FLA on Hopper cards: use torch 2.11+cu128, triton 3.6 and a matching
+torchvision. The tokenizer needs tiktoken, blobfile, protobuf, jinja2>=3.1.6 and xgrammar, plus tokenizer-compat's
+tokenizer.json through PreTrainedTokenizerFast. Never download or open the `edit.pt` files (always `--exclude edit.pt`).
+The public uncensored GGUFs were built from OpenUncensored @5b438b32 with Lamplight 8465b72d and Unsloth imatrix baa46a4.
+
+**The rental driver** (the laptop's pod-run.mjs): a held pod has no exec channel (port 8001 only takes PUTs) and a
+running step can't be interrupted; `.done` deletes the pod unless a `next.sh` waits; holds need hard time limits; a cap
+raise needs the owner's own words in the rentals thread. Downloads, HF deletes, extra pods and firewall changes need his
+OK. The owner's desktop is read-only for rentals. Log every loss.
+
 **The build order for any new squeeze:** CPU self-test of every new kernel and step (`trl_selftest_cpu.py` at every
 width used) -> cloud dry run of the whole kit at real data type -> canary rental (new steps only, real-size slice) ->
 full run with the publish gate -> 3 job rounds on the owner's PC -> private upload -> public only on his OK.
@@ -186,8 +196,13 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 
 1. Put the progress watchdog into `kit-common/safety.sh` (section 3; start from PR #452's download-crawl watchdog) and
    prove it on a dry run that fakes a slow download.
-2. Rerun the Qwen 4 Bobs with the fixes, on the owner's go.
-3. Qwen 4 35B WickTrim: fix the Hessian names and revision pin; get a measured cost; ask the owner.
+2. Rerun the Qwen 4 Bobs from the saved adapter, on the owner's go: add the llama-server build target to
+   train-reap.sh; give the Bill cut more disk; the 193 lessons over ~4.4K tokens skipped for memory get trained by the
+   heal. On the same rental (the owner said yes): the IQ4_XS/IQ3_M add-on and the diff map.
+3. Qwen 4 35B WickTrim: hess_hf saves 2 expert tensors per group but trl_run wants gate/up per layer; pin the revision
+   (the run used e347b9c6, the public one is 5b438b32); find a faster Hessian pass to fit the $150 cap; ask the owner.
+   Also check whether the 4B WickTrim tree backup reached its private HF repo (never confirmed), and whether diffmap2
+   covered bobert35b and reap38b.
 4. Upload the cleaned lessons (3,145 plus the split) to HF `bob-lessons` (last updated about 16 Nov).
 5. Check these datasets for lessons, through the filter: lambda/hermes-agent-reasoning-traces,
    Jackrong/GLM-5.1-Reasoning-1M-Cleaned, secemp9/instruction_solution_thought.
