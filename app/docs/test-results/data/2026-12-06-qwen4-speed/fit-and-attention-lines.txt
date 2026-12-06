@@ -1,0 +1,65 @@
+(Condensed only where marked "[x10]": those stand for 10 identical lines, one each for layers 3, 7, 11, 15, 19, 23, 27, 31, 35, 39. The first and last timestamps are given.)
+
+== R-base
+  0.02.686.989 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== R-sa
+  0.02.783.507 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+  0.08.315.083 W llama_moe_cache: !!! in-place long reads NOT USED next to LLAMA_MOE_STREAM_AHEAD (it works on the layer copies)
+== R-sa-pin
+  0.03.517.450 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+  0.10.702.710 W llama_moe_cache: !!! in-place long reads NOT USED next to LLAMA_MOE_STREAM_AHEAD (it works on the layer copies)
+== R-sa-pin-ub1024
+  0.02.663.595 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+  0.08.587.232 W llama_moe_cache: !!! in-place long reads NOT USED next to LLAMA_MOE_STREAM_AHEAD (it works on the layer copies)
+== R-sa-pin-ub2048
+  0.02.576.738 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+  0.07.080.468 W llama_moe_cache: !!! in-place long reads NOT USED next to LLAMA_MOE_STREAM_AHEAD (it works on the layer copies)
+== R-ub2048
+  0.02.605.697 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== B256-c8000-ub2048
+  0.03.244.388 I cmn  common_fit_a: fit kept for later contexts: 17 layers on the card, with overrides
+== B256-c6000-ub2048
+  0.01.680.422 I cmn  common_fit_a: fit kept for later contexts: 39 layers on the card, with overrides
+== B256-c4000-ub2048
+  0.02.434.000 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== B256-c4000fill-ub2048
+  0.02.354.002 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== B128-c8000-ub2048
+  0.02.167.604 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== B64-c8000-ub2048
+  0.02.599.668 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== B256-c4000-ub4096
+  0.02.097.763 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== P256-q4_0
+  0.03.062.935 I cmn  common_fit_a: fit kept for later contexts: 26 layers on the card, with overrides
+== P256-q3-prog
+  0.03.418.776 I cmn  common_fit_a: fit kept for later contexts: 24 layers on the card, with overrides
+  0.06.370.803 W llama_kv_cache: !!! LLAMA_KV_TIERS=q8_0:8192,q4_0:65536 NOT USED for the idx_: MLA brains keep a different cache
+  0.06.529.297 W split_mark_write: layer 3 is stored outside the split-aware attention; it reads its whole K and V from the main cache (no Progressive Memory) now
+  [x10, layers 3..39, 0.06.529.297 to 0.06.530.474]
+== P256-q4-prog
+  0.03.436.450 I cmn  common_fit_a: fit kept for later contexts: 24 layers on the card, with overrides
+  0.06.367.011 W llama_kv_cache: !!! LLAMA_KV_TIERS=q8_0:8192 NOT USED for the idx_: MLA brains keep a different cache
+  [x10 split_mark_write, layers 3..39, 0.06.523.319 to 0.06.524.298]
+== M1M-q4_0-c2500
+  0.01.914.857 I cmn  common_fit_a: fit kept for later contexts: 3 layers on the card, with overrides
+  0.08.607.429 W impl: no layer has all of its experts in host memory, MoE cache is disabled
+== M1M-3step-c3000
+  0.01.996.462 I cmn  common_fit_a: fit kept for later contexts: 4 layers on the card, with overrides
+  0.04.909.449 W llama_kv_cache: !!! LLAMA_KV_TIERS=q8_0:8192,q4_0:65536 NOT USED for the idx_: MLA brains keep a different cache
+  [x10 split_mark_write, layers 3..39, 0.05.038.694 to 0.05.039.830]
+== M1M-2step-c3000
+  0.01.823.319 I cmn  common_fit_a: fit kept for later contexts: 4 layers on the card, with overrides
+  0.04.772.751 W llama_kv_cache: !!! LLAMA_KV_TIERS=q4_0:65536 NOT USED for the idx_: MLA brains keep a different cache
+  [x10 split_mark_write, layers 3..39, 0.04.896.161 to 0.04.897.113]
+== F64-fill-ub2048
+  0.02.288.031 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== F128-fill-ub2048
+  0.02.326.299 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== F256-fill-ub2048
+  0.06.241.729 I cmn  common_fit_a: fit kept for later contexts: 42 layers on the card, with overrides
+== F1M-q4-fill-ub512
+  0.02.197.715 I cmn  common_fit_a: fit kept for later contexts: 30 layers on the card, with overrides
+== F1M-q4-fill-ub2048
+  0.02.116.537 I cmn  common_fit_a: fit kept for later contexts: 3 layers on the card, with overrides
+  0.05.620.966 W impl: no layer has all of its experts in host memory, MoE cache is disabled
