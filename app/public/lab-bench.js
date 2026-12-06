@@ -20,7 +20,9 @@ export const TOOLS = [
   { id: 'noeyes', icon: '🙈', label: 'Eyes off', what: 'Runs a brain without its picture reader, to save memory. Undo any time.' },
   { id: 'refusals', icon: '🔓', label: 'No refusals', what: 'Takes out the habit of saying no by reflex. Safeguards stay on.' },
   { id: 'cut', icon: '✂️', label: 'Cut experts', what: 'Keeps the experts your work uses and drops the rest: here, or on a rented card for big brains.' },
-  { id: 'chat', icon: '💬', label: 'Chat on a rented card', what: 'Chats with a big brain on a rented card, fast. Thumbs up saves a lesson, thumbs down a test.' },
+  // Dec 6 (the owner: "why is there a Lab item for something you can do via Settings?"): Rent a brain in Settings and the
+  // chat's own Save as a lesson / Save as a test do this, so it's off the list (kept for a job already running)
+  { id: 'chat', hidden: true, icon: '💬', label: 'Chat on a rented card', what: 'Chats with a big brain on a rented card, fast. Thumbs up saves a lesson, thumbs down a test.' },
   { id: 'test', icon: '🧪', label: 'Test it', what: 'Scores a brain on quizzes, tools, code and sums. Opens Challenges.' },
   { id: 'council', icon: '👪', label: 'Teach with parents', what: 'Parent brains grade your brain\'s own answers, each on the jobs it\'s best at, and turn them into lessons. Checks come first.' },
   { id: 'teach', icon: '🎓', label: 'Teach it', what: 'Teaches a brain lessons on a rented card. Opens the Forge.' }
@@ -139,7 +141,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
 
   function toolbox() {
     const b = brain();
-    return `<nav class="bench-tools" aria-label="Tools">${TOOLS.map((t) => { const why = whyNot(t.id, b); return `<button type="button" class="bench-tool${tool === t.id ? ' on' : ''}" data-benchtool="${t.id}" aria-pressed="${tool === t.id}" ${why ? `aria-disabled="true" title="${esc(why)}"` : `title="${esc(t.what)}"`}><span class="bench-ico" aria-hidden="true">${t.icon}</span><span>${esc(t.label)}</span></button>`; }).join('')}</nav>`;
+    return `<nav class="bench-tools" aria-label="Tools">${TOOLS.filter((t) => !t.hidden).map((t) => { const why = whyNot(t.id, b); return `<button type="button" class="bench-tool${tool === t.id ? ' on' : ''}" data-benchtool="${t.id}" aria-pressed="${tool === t.id}" ${why ? `aria-disabled="true" title="${esc(why)}"` : `title="${esc(t.what)}"`}><span class="bench-ico" aria-hidden="true">${t.icon}</span><span>${esc(t.label)}</span></button>`; }).join('')}</nav>`;
   }
 
   // ---- the right side: the picked tool's settings ----
