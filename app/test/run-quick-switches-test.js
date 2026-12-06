@@ -61,8 +61,8 @@ const hit = async (x, b, isLocal = true) => {
   check('turning Autonomy on asks first, in the page', /id="freeAsk"[^>]*role="alertdialog"/.test(ix) && /ask\.hidden = false/.test(qs));
   check('the buttons follow changes from elsewhere', /quickSwitches\.update\(ev\.settings\)/.test(app));
   const hs = read('public/hands-switch.js'), hands = read('public/hands.js');
-  check('the working-without-asking banner has a Hide button', /id="freeBanner"[\s\S]{0,400}id="freeBannerHide"/.test(ix) && /banner\.hidden = !free \|\|/.test(hs));
-  check('Settings, Hands brings it back', /data-hbannerback/.test(hands) && /setBannerHidden\(null\)/.test(hands));
+  check('no working-without-asking banner at all', !/id="freeBanner"/.test(ix));
+  check('Settings, Hands has no Show the banner again', !/data-hbannerback/.test(hands));
   check('✋ Hands says just On (Autonomy shows the not-asking part)', !/not asking/.test(hs));
   check('Help explains both', /🔓 Autonomy/.test(read('public/help-content.js')) && /🖥 Screen use/.test(read('public/help-content.js')));
 }
