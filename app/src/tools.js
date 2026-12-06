@@ -150,14 +150,47 @@ export function editList({ find, replace, more } = {}) {
   return list.map((e) => ({ find: String(e?.find ?? ''), replace: String(e?.replace ?? '') }));
 }
 // Each change in turn, on the text as the earlier ones left it. Throws, naming the change, when one doesn't fit.
+// Dec 6 2026 (the owner's saved debug: "The find text isn't in the file" 12 times in one afternoon, on Windows files):
+// a brain copies text with plain line breaks (\n) from a file that has Windows ones (\r\n), or drops spaces at line
+// ends, so the exact text never matched however often he re-read it. When the exact text isn't there, the same lines
+// with the file's own line breaks, and then ignoring spaces and tabs at line ends, count too, as long as that finds
+// exactly one place. The new text gets the file's own line breaks. And a miss now says where the first line is.
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function looseFind(out, find) {
+  const crlf = out.includes('\r\n');
+  const eol = crlf ? '\r\n' : '\n';
+  if (crlf) {
+    const f = find.replace(/\r?\n/g, '\r\n');
+    const n = out.split(f).length - 1;
+    if (n) return { n, at: f, eol };
+  }
+  const lines = find.replace(/\r/g, '').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  if (lines.length < 2 && !/[ \t]$/.test(find)) return { n: 0 };
+  const re = new RegExp(lines.map(escRe).join('[ \\t]*\\r?\\n'), 'g');
+  const hits = [...out.matchAll(re)];
+  return hits.length ? { n: hits.length, at: hits[0][0], eol } : { n: 0 };
+}
+function missHint(out, find) {
+  const first = find.replace(/\r/g, '').split('\n').map((l) => l.trim()).find(Boolean);
+  if (!first) return '';
+  const lines = out.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim() === first);
+  if (at < 0) return ' Its first line isn\'t in the file either: read the file again (use find to jump to it) and copy the text exactly.';
+  return ` Its first line is at line ${at + 1}, but the lines after it are different: read lines ${at + 1} to ${at + find.split('\n').length + 2} again and copy them exactly.`;
+}
 export function applyEdits(body, edits) {
   let out = String(body);
   edits.forEach((e, i) => {
     const which = edits.length > 1 ? ` (change ${i + 1} of ${edits.length}; nothing was changed)` : '';
-    const count = e.find ? out.split(e.find).length - 1 : 0;
-    if (!count) throw new Error(`The find text isn't in the file${which}. Read the file again and copy the text exactly.`);
+    let find = e.find, replace = e.replace;
+    let count = find ? out.split(find).length - 1 : 0;
+    if (!count && find) {
+      const l = looseFind(out, find);
+      if (l.n) { count = l.n; find = l.at; replace = String(replace).replace(/\r?\n/g, l.eol); }
+    }
+    if (!count) throw new Error(`The find text isn't in the file${which}.${e.find ? missHint(out, e.find) : ' Read the file again and copy the text exactly.'}`);
     if (count > 1) throw new Error(`The find text appears ${count} times${which}. Include more surrounding lines so it is unique.`);
-    out = out.replace(e.find, () => e.replace);
+    out = out.replace(find, () => replace);
   });
   return out;
 }

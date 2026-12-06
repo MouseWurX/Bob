@@ -26,6 +26,7 @@ import { jobHelpsPrompt, askFirstNote, SOFT_STOP_NOTE, stepsRan, SOFT_STOP_LINE,
 import { cleanPersonality, personalityPrompt } from '../public/personality.js';
 import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
+import { skillsOn, skillsFor, skillsPrompt, skillsLine } from './skills.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
 import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING, extraSteps } from './loop-guard.js';
 import { tidyOld, LAST_ROUND_NOTE, onTrackNote, promisesAction, PROMISE_NUDGE, PROMISE_LOG, nearKey, errorHint, pastedText, PASTED_NOTE, PROMISE_UNDONE_LINE } from './loop-help.js';
@@ -202,6 +203,17 @@ export const runOnParts = {
         emit({ type: 'tool', name: 'howto', summary: usingLine(howto) });
         earlier = [earlier, howtoPrompt(howto, this.cfg.userName || 'the user').trim()].filter(Boolean).join('\n\n');
         this.log('howtos', `following the how-to "${howto.name}"`);
+      }
+    }
+
+    // Dec 6 2026 Skills (src/skills.js): a short know-how sheet for a job Bob has been shown to get wrong (Godot for now)
+    // goes in for this turn when the request is about it, and the chat says so.
+    if (skillsOn(this.cfg) && !again && !job?.guest && !ctx.noTools) {
+      const sk = skillsFor(text);
+      if (sk.length) {
+        emit({ type: 'tool', name: 'skill', summary: skillsLine(sk) });
+        earlier = [earlier, skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command) })].filter(Boolean).join('\n\n');
+        this.log('skills', `using ${sk.map((x) => x.id).join(', ')}`);
       }
     }
 

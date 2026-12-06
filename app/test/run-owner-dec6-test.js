@@ -21,6 +21,8 @@ import { fileActions } from '../src/hands-files.js';
 import { launchPlan } from '../src/hands-run.js';
 import { textCalls, noRpcBuild } from '../src/llamacpp.js';
 import { NO_THIS_TIME } from '../src/brain-tool-runs.js';
+import { applyEdits } from '../src/tools.js';
+import { skillsFor, skillsPrompt, SKILL_LIST, skillsOn } from '../src/skills.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
@@ -126,6 +128,21 @@ check('make_folder is there by default', fileActions({}).includes('make_folder')
   check('…only for a tool Bob offered', textCalls('<function=format_disk></function>', new Set(['run_command'])) === null);
   check('an engine built without card sharing is spotted, so the spread is not tried again', noRpcBuild('error while handling argument "--rpc": RPC not supported in this build') && !noRpcBuild('loaded fine'));
   check('a No covers that one step, not the whole chat', /only this one step/.test(NO_THIS_TIME) && /mistake/.test(NO_THIS_TIME));
+}
+
+// ---- edit_file on Windows files, and skills only where Bob was shown to struggle ----
+{
+  const win = 'a\r\nint x = 1;  \r\nint y = 2;\r\nend\r\n';
+  check('edit_file: plain line breaks match a Windows file, and the new text keeps Windows line breaks', applyEdits(win, [{ find: 'int x = 1;\nint y = 2;', replace: 'int x = 3;\nint y = 4;' }]) === 'a\r\nint x = 3;\r\nint y = 4;\r\nend\r\n');
+  check('edit_file: spaces at line ends don\'t stop a match', applyEdits('one\ntwo   \nthree\n', [{ find: 'two\nthree', replace: '2\n3' }]) === 'one\n2\n3\n');
+  let msg = ''; try { applyEdits('one\ntwo\nthree\n', [{ find: 'two\nfour', replace: 'x' }]); } catch (e) { msg = e.message; }
+  check('edit_file: a miss says where the first line is', /line 2/.test(msg));
+  let twice = ''; try { applyEdits('x\r\ny\r\nx\r\ny\r\n', [{ find: 'x\ny', replace: 'z' }]); } catch (e) { twice = e.message; }
+  check('edit_file: a loose match in two places still refuses', /2 times/.test(twice));
+  check('skills: only Godot, the job our tests showed him failing', SKILL_LIST.map((x) => x.id).join() === 'godot');
+  check('skills: a Godot request gets the sheet, a Python one gets none', skillsFor('make a platformer in Godot 4').length === 1 && skillsFor('fix my python script').length === 0 && skillsFor('edit player.gd').length === 1);
+  check('skills: the sheet says to make the scene run first and check before saying done', /runnable part FIRST/.test(skillsPrompt(skillsFor('godot'))) && /Don't say it works/.test(skillsPrompt(skillsFor('godot'))));
+  check('skills: on unless switched off', skillsOn({}) && !skillsOn({ skills: false }));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
