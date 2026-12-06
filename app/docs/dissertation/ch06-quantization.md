@@ -155,7 +155,7 @@ NariQ's own files cannot be loaded by stock llama.cpp or Ollama, because their t
 
 Cutting whole experts (REAP, Lasby et al., 2025; section 13.7.8) and squeezing the rest (sections 6.5 to 6.7) were so far done one after the other. WickTrim picks both under one file-size budget: how many experts each layer keeps, and how many bits each kept part gets, by the drift each choice is expected to add. It builds on REAP's expert scores and on the trellis codes and rounding of section 6.6. The name is MouseWurX's ("trimming the wick burns brighter on less"). Step 1, the planner, the 0-bit expert-cut cost and a mask that leaves the template's own words out of the statistics, is in draft PR #413, off by default.
 
-**The target.** MouseWurX set it on 30 November: a brain smaller than Ternary Bonsai's 2-bit file of a 27B brain (5.99 GB), about 5.5 GB, that scores at least Bonsai's 57 of 65 on the held-out jobs over three rounds. The new brain is to be called Hexlisk. The lead route is Inkling 2 Mini with about a quarter of its experts cut and about 1.6 bits for the rest, healed on its own passing jobs; the backup is the dense Qwen3.8 27B at about 1.5 bits. Whether either reaches the target is unproven in our lab, as we have yet to test. An outside review of the plan (30 November) pointed out that cutting experts does nothing for a dense 27B, and that 65 jobs, which swing by up to 9 between identical runs, are too few to show "best small brain"; a sealed set of 150 or more jobs with a win rule written before training is planned.
+**The target.** MouseWurX set it on 30 November: a brain smaller than Ternary Bonsai's 2-bit file of a 27B brain (5.99 GB), about 5.5 GB, that scores at least Bonsai's 57 of 65 on the held-out jobs over three rounds. The new brain is to be called Hexalisk. The lead route is Inkling 2 Mini with about a quarter of its experts cut and about 1.6 bits for the rest, healed on its own passing jobs; the backup is the dense Qwen3.8 27B at about 1.5 bits. Whether either reaches the target is unproven in our lab, as we have yet to test. An outside review of the plan (30 November) pointed out that cutting experts does nothing for a dense 27B, and that 65 jobs, which swing by up to 9 between identical runs, are too few to show "best small brain"; a sealed set of 150 or more jobs with a win rule written before training is planned.
 
 **The fifth canary (inkcan5, two rented A40 cards, about $5.30).** The canary ran Inkling 2 Mini from its released weights (BF16 perplexity 5.435) on one shared batch of statistics. Its statistics text was 16,625 tokens, about half of it Bob's own tool work from passing tuning jobs. Rounded by LDLQ at one width each, then by bits by part, the planner's own drift estimates were:
 
@@ -178,14 +178,44 @@ At the 2-bit size, the planner found that keeping 115 of 128 experts and spendin
 
 The canary has not yet been run again, so whether the heal now runs, and what WickTrim's files score on jobs, is unproven in our lab, as we have yet to test.
 
-## 6.11 Threats to validity and limits
+## 6.11 The small WickTrim test, and stock against trellis (1 to 4 December)
+
+Before spending on a 27B or 35B, WickTrim was proved on a small dense brain: Qwen3.5 4B (a Heretic build), at two sizes matched to the bytes of stock IQ2_XXS ("size 2") and IQ1_M ("size 1.6"). Four files at each size: STOCK, NARIQ (YAQA by part), WICK (with the template mask of section 6.10) and HEAL-WICK.
+
+**Canaries.** Five canaries found and fixed bugs that would have wasted the full run (each cost $0.40 to $1.50): the Qwen3.5 template refuses chats with only a system turn; the converter reorders one set of columns in the linear-attention output, so the statistics had to follow it; the MTP layer has no statistics and must never be coded. On the fifth canary (11 tensors) every build step passed, with KLD at size 2 of WICK 0.555, NARIQ 0.558 and stock 0.571, and every size 1.6 file babbled.
+
+**The full run, round 1 (2 to 3 December).** WICK at size 2 had a median KLD of 0.172 against stock IQ2_XXS's 0.348, half the drift at the same bytes. Healing added 0.4% to the top-word match.
+
+**Stock against trellis, and MouseWurX's I/K rule (home PC, 3 December).** MouseWurX proposed a format rule: parts that are used often and are sensitive get I-quants at more bits, parts used often but not sensitive get K-quants for speed, rare parts get I-quants down to 1 bit. On the home PC, wikitext KLD and writing speed (tg128, tokens a second):
+
+| File | KLD | Writing |
+|---|---|---|
+| WICK-2 (trellis) | 0.337 | 279 |
+| HEAL-WICK-2 (trellis, healed) | 0.323 | 279 |
+| Stock IQ2_XXS | 0.559 | 258 |
+| Rule, K-quants, size 2 | 0.648 | 274 |
+| Rule, I-quants, size 2 | 0.647 | 273 |
+| Rule, I-quants, about 3.5 bits | 0.115 | 240 |
+| Rule, K-quants, about 3.5 bits | 0.124 | 248 |
+
+At 2 bits, trellis was 40% closer to the full brain than stock IQ2_XXS and also wrote faster; the healed file was the smallest, closest and fastest. On a dense brain the I/K rule lost to trellis, and the K-quants were only 3% faster to write at 3.5 bits while drifting more. The rule's remaining value is for the rare experts of a mixture of experts, which a dense brain does not have. Reading: WICK-2 read 12,461 tokens a second on the home PC's 5070 Ti against IQ2_XXS's 10,726. Job scores for these files are unproven in our lab, as we have yet to test.
+
+On 3 December MouseWurX paused all squeezing work except on Qwen 4. A WickTrim run on the uncensored Qwen 4 35B (no expert cuts, two rented H200 cards, cap $150, sizes matched to stock IQ2_XXS, IQ3_XXS and IQ4_XS) is ready and waits for his go. Plain uncensored Qwen 4 35B files (BF16, Q8_0, Q6_K, Q5_K_M, Q4_K_M, IQ4_XS and Q3_K_M) are public at MouseWurX/Qwen4-35B-A3B-Uncensored-GGUF.
+
+## 6.12 WickBook: a format of our own (designed 4 December)
+
+The same trellis format gave NariQ's file a KLD of 0.562 and WickTrim's 0.172 (section 6.11), so it was the planner, not trellis, that made the difference. MouseWurX asked for a format that is ours end to end and better on both quality per bit and speed. The design picked, WickBook, uses small learned code books per tensor (four weights to an entry, widths from 1.5 to 3.0 bits in quarter steps), a rotation folded into the weights (a live rotation only on the FFN down part), a planner that picks the width per 128-row tile, and books trained during the heal. A processor check on Gaussian weights at 2 bits gave mean squared error 0.098 for 4-weight books and 0.095 for 6-weight books against about 0.069 for trellis, so the books must win back that gap through training.
+
+Gates before any spending: on the home PC, fake-quant KLD no worse than 0.172; after the heal, 0.13 or better; a Lamplight kernel reading at least 1.2 times IQ2_XXS. WickBook is paused with the other squeezing work and restarts on Qwen 4 35B, which needs per-expert tiles and a rented card for the statistics. Nothing of it is measured yet; all of it is unproven in our lab, as we have yet to test.
+
+## 6.13 Threats to validity and limits
 
 - **Small brains.** Most results are on 0.6B to 4B brains, and small brains react to squeezing differently from big ones.
 - **Screens are not jobs.** KLD on wikitext measures closeness on general text. Section 6.7 shows it need not predict Bob's jobs.
 - **Single runs.** Nearly every row is one run. The YAQA dampings in section 6.6 do not rank smoothly, which says the noise between runs is not small.
 - **Our implementations.** GPTQ, LDLQ, YAQA and the trellis codes are our own builds from the papers. A gap to a paper's numbers may be ours.
 
-## 6.12 Summary
+## 6.14 Summary
 
 - Stock 2-bit types did not fit Flash-Next's shapes; Q2_0 for the 640-wide experts and mixed bits for the mixers fixed the sizes and the screens (section 6.4).
 - Better rounding is free in size and is the biggest lever measured: GPTQ gives Bill at 51.93 GB what stock rounding needs 58.68 GB for (section 6.5).
@@ -194,6 +224,8 @@ The canary has not yet been run again, so whether the heal now runs, and what Wi
 - Healing helps most on what it practises; healed files scored a little higher on jobs, inside the noise (section 6.8).
 - NariQ's files now load in Lamplight on every back end (section 6.9).
 - WickTrim picks expert cuts and bits under one budget; on Inkling 2 Mini its planner preferred keeping 115 of 128 experts with more bits, but the heal step failed for lack of text and is fixed, not yet re-run (section 6.10).
+- On a dense 4B, WickTrim's 2-bit file drifted half as much as stock IQ2_XXS (0.172 against 0.348), and trellis beat MouseWurX's I/K rule on both drift and writing speed (section 6.11).
+- WickBook, a code-book format of our own, is designed with gates set before any spending, and paused until Qwen 4 (section 6.12).
 
 ## References
 
