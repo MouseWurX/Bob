@@ -15,6 +15,11 @@ This file is made from app/docs/releases by `node installer/make-changelog.js` (
 
 ### Fixed
 
+- **Commands that are part of Windows run.** mkdir, start, type, dir and the like are part of Windows' command window, and npm and npx are .cmd files, so Bob's commands said "Couldn't find the program mkdir" (and npm four times in one afternoon). They now run through the command window; a word that would start another command there is refused, as before.
+- **Qwen 4 tool calls written as text now run.** Qwen 4 sometimes writes a call as `<function=...>` text; Bob now runs it instead of showing it.
+- **One No is one No.** A No on a card used to read as "never again in this chat", even after you said it was a slip. It now covers that one step; say yes or ask again and Bob goes ahead.
+- **git stash is not "sending code out".** Only a real `git push` (or send-email, request-pull) is refused while *Don't send anything out* is on.
+- **No more failed spreads on every load.** An engine built without card sharing is remembered, so Bob stops trying to spread a brain over Bob-Net on it before every load.
 - **Autonomy really is autonomous.** With Autonomy on, Bob used to ask before every command and file write once he had read a file or web page in that job. He now keeps going, and can read and look in folders on every drive. The hard limits stay: the Recycle Bin only, secret files, dangerous commands, nothing sent out, password boxes, and e-mail still asks.
 - **Answered cards turn grey, and Stop buttons end with the job.** Approved or refused cards no longer stay red, and a command that ends any way at all takes its Stop button away.
 - **A full chat leaves old messages out instead of stopping.** When the brain said a chat was too long, Bob stopped with "more than this brain can hold". He now leaves the oldest messages out of what he sends (they stay on screen) and says so.

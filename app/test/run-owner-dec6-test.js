@@ -18,6 +18,9 @@ import { lessonFor, saveChatLesson, isChatLesson, CHAT_SET } from '../src/chat-l
 import { saveTest, caseFor } from '../src/my-tests.js';
 import { brainDefaults, modelFor, QWEN4_CTX } from '../src/sessions.js';
 import { fileActions } from '../src/hands-files.js';
+import { launchPlan } from '../src/hands-run.js';
+import { textCalls, noRpcBuild } from '../src/llamacpp.js';
+import { NO_THIS_TIME } from '../src/brain-tool-runs.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
@@ -106,6 +109,24 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-dec6-'));
 
 // ---- making folders ----
 check('make_folder is there by default', fileActions({}).includes('make_folder'));
+
+// ---- from the owner's saved debug (Dec 4-5) ----
+{
+  const p = launchPlan('mkdir', ['C:\\My Stuff'], { win: true, comspec: 'cmd.exe' });
+  check('Windows: mkdir goes through the command window (it is not a program)', p.file === 'cmd.exe' && p.args.at(-1) === '"mkdir "C:\\My Stuff""' && p.verbatim);
+  check('Windows: npm (a .cmd file) starts too', launchPlan('npm', ['install'], { win: true, comspec: 'cmd.exe' }).file === 'cmd.exe');
+  let refused = false; try { launchPlan('npm', ['i', 'a & del *'], { win: true }); } catch { refused = true; }
+  check('…but a word that would start another command there is refused', refused);
+  check('elsewhere mkdir is a program, as before', launchPlan('mkdir', ['x'], { win: false }).file === 'mkdir');
+  const src = read('src/hands-run.js');
+  const gitRe = new RegExp(src.match(/\[\/(\\bgit\(\?:[^\n]*?)\/i, 'pushes or sends code/)[1], 'i');
+  check('git stash push is not "sending code out"; git push still is', !gitRe.test('git stash push -m wip') && !gitRe.test('git commit -m push') && gitRe.test('git push origin main') && gitRe.test('git -C repo push') && gitRe.test('git stash && git push'));
+  const r = textCalls('Building it now.\n<tool_call>\n<function=run_command>\n<parameter=command>\ndotnet\n</parameter>\n<parameter=args>\n["build"]\n</parameter>\n</function>\n</tool_call>', new Set(['run_command']));
+  check('a Qwen 4 tool call written as text runs instead of showing', r && r.calls[0].function.name === 'run_command' && r.calls[0].function.arguments.command === 'dotnet' && r.calls[0].function.arguments.args[0] === 'build' && r.text === 'Building it now.');
+  check('…only for a tool Bob offered', textCalls('<function=format_disk></function>', new Set(['run_command'])) === null);
+  check('an engine built without card sharing is spotted, so the spread is not tried again', noRpcBuild('error while handling argument "--rpc": RPC not supported in this build') && !noRpcBuild('loaded fine'));
+  check('a No covers that one step, not the whole chat', /only this one step/.test(NO_THIS_TIME) && /mistake/.test(NO_THIS_TIME));
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
