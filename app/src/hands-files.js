@@ -11,7 +11,7 @@ import { insideAny, isInside, appDir } from './config.js';
 import { isSensitive } from './tools.js';
 import { recycle, forgetTrashInfo } from './recycle.js';
 import { collect, writeZip, unzip, readZipList } from './zip.js';
-import { handsSettings, readOnlyRoots, limitOn } from './hands-settings.js';
+import { handsSettings, readOnlyRoots, limitOn, freeOn } from './hands-settings.js';
 import { fileSize } from './util.js';
 import { execFileSync } from 'node:child_process';
 import { gapOn, printCommand } from './tool-gaps.js'; // Nov 30 gap fixes: make_folder, read_only, writable, print (each off)
@@ -69,7 +69,8 @@ export function guardPath(cfg, p, { mustExist = true, what = 'that' } = {}) {
   const own = [cfg.agentDir, cfg.dataDir].filter(Boolean).map((d) => path.resolve(d));
   if (own.some((d) => d.toLowerCase() === full.toLowerCase() || d.toLowerCase().startsWith(full.toLowerCase().replace(/[\\/]+$/, '') + path.sep))) throw new Error(`${full} is my own working folder (or holds it), so I don't move, rename or recycle it. To make a new folder, give its full path as the "to" of a move or copy.`);
   const roots = handsRoots(cfg);
-  if (!insideAny(roots, full)) throw new Error(roots.length ? `I can only work with files in: ${roots.join('; ')}. You can tick more folders in Settings, Hands.` : 'No folders are ticked for the Files Hand yet. Tick some in Settings, Hands.');
+  // Dec 6: under 🔓 Autonomy, outside the ticked folders too; the job's journal (Undo) keeps it, and the job is marked
+  if (!insideAny(roots, full) && !freeOn(cfg)) throw new Error(roots.length ? `I can only work with files in: ${roots.join('; ')}. You can tick more folders in Settings, Hands.` : 'No folders are ticked for the Files Hand yet. Tick some in Settings, Hands.');
   if (mustExist && !fs.existsSync(full)) throw new Error(`${what === 'that' ? full : what} doesn't exist.`);
   return full;
 }
@@ -413,7 +414,7 @@ export function undoJob(cfg, id) {
         done.push(`Moved back: ${s.from}`);
       } else if (s.op === 'create') {
         if (!fs.existsSync(s.path)) { done.push(`Already gone: ${s.path}`); continue; }
-        const r = recycle(cfg, [s.path], { roots: roots.length ? roots : [path.dirname(s.path)] });
+        const r = recycle(cfg, [s.path], { roots: roots.length && insideAny(roots, s.path) ? roots : [path.dirname(s.path)] }); // Dec 6: made outside the ticked folders (Autonomy) too
         if (!r.gone.length) throw new Error(`Couldn't put ${s.path} in the Recycle Bin.`);
         done.push(`To the Recycle Bin: ${s.path}`);
       } else if (s.op === 'rmdir') {

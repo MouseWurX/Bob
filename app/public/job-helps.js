@@ -10,7 +10,7 @@ export function findFileLines(text) {
 
 export function receiptHtml(items, { local = true } = {}) {
   const row = (i) => {
-    if (i.kind === 'file') return `<li>${esc(i.what)} <code>${esc(i.path)}</code>${local ? ` <button type="button" class="mini" data-jh-open="${esc(i.path)}">Open</button>${i.undo ? ` <button type="button" class="mini" data-jh-undo="${esc(i.undo)}">Undo</button>` : ''}` : ''}</li>`;
+    if (i.kind === 'file') return `<li>${esc(i.what)} <code>${esc(i.path)}</code>${i.outside ? ' <span class="muted">(outside your folders)</span>' : ''}${local ? ` <button type="button" class="mini" data-jh-open="${esc(i.path)}">Open</button>${i.undo ? ` <button type="button" class="mini" data-jh-undo="${esc(i.undo)}">Undo</button>` : ''}` : ''}</li>`;
     if (i.kind === 'command') return `<li>${esc(i.what)} <code>${esc(i.text)}</code></li>`;
     if (i.kind === 'page') return `<li>${esc(i.what)} <a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.url)}</a></li>`;
     return '';

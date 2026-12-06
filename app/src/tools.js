@@ -11,7 +11,11 @@ import { writeZip } from './zip.js'; // "Let Bob save real Excel files" (tool-ga
 import { HATS } from './persona.js';
 import { cloudHelpers, askCloud } from './cloud.js';
 import { copyName } from './clan.js';
-import { limitOn, readOnlyRoots, handOn, handsSettings } from './hands-settings.js';
+import { limitOn, readOnlyRoots, handOn, handsSettings, freeOn } from './hands-settings.js';
+// Dec 6 (the owner: "autonomy shouldn't ask for anything... if it works outside the allowed folders, we note it; any
+// change should be revertable with the receipt system"): under 🔓 Autonomy a write outside the allowed folders goes ahead,
+// is marked on the job's receipt with its Undo, and goes in the logbook. Never Bob's own program or data folders.
+export const outsideOk = (cfg, file) => freeOn(cfg) && !insideAny([appDir, cfg.dataDir, cfg.settingsFile].filter(Boolean), file);
 import { readableRoots } from './read-roots.js';
 import { listWorkflows, workshopDir } from './workshop.js';
 import { bobHelp } from './self-help.js';
@@ -693,7 +697,7 @@ export function buildTools(cfg) {
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
       if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file)) throw new Error('I don\'t write program or script files that could be run.');
       if (insideAny(readOnlyRoots(cfg), file)) throw new Error(`${file} is in a read-only project.`);
-      if (!insideAny(cfg.readRoots, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${cfg.readRoots.join('; ')}`);
+      if (!insideAny(cfg.readRoots, file) && !outsideOk(cfg, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${cfg.readRoots.join('; ')}`);
       const exists = fs.existsSync(file);
       // New files in the inn need no OK, except in the code copy of Bob's own code (self-work.js): every change there shows its card.
       if (isInside(cfg.innDir, file) && !exists && !isInside(codeCopyRoot(cfg), file)) return false;
@@ -1151,7 +1155,7 @@ export function buildTools(cfg) {
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
       if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file)) throw new Error('I don\'t edit program or script files outside a project.');
       if (insideAny(readOnlyRoots(cfg), file)) throw new Error(`${file} is in a read-only project.`);
-      if (!insideAny(cfg.readRoots, file)) throw new Error('I\'m not allowed to edit files there.');
+      if (!insideAny(cfg.readRoots, file) && !outsideOk(cfg, file)) throw new Error('I\'m not allowed to edit files there.');
       if (!fs.existsSync(file)) throw new Error('That file doesn\'t exist. Use write_file to create it.');
       const edits = editList({ find, replace, more });
       applyEdits(fs.readFileSync(file, 'utf8'), edits); // throws the plain reason when one doesn't fit
