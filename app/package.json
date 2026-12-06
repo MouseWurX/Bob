@@ -345,6 +345,7 @@
     "test/run-patches-steps-test.js",
     "test/run-net-overlay-test.js",
     "test/run-game-guard-test.js",
+    "test/run-game-switch-test.js",
     "test/run-engine-name-test.js",
     "test/run-engine-care-test.js",
     "test/run-retries-test.js",
