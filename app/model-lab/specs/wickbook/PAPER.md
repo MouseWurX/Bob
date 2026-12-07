@@ -58,8 +58,9 @@ The goal of the Models project is one local model that does agent work on one co
    but not its quantizer, so the NARIQ row is our reading of its paper, not NariQ's own tool.
 3. **Trellis decode is arithmetic, and it is not ours.** Trellis codes (QTIP-style) rebuild each weight from a window of
    a bit stream with a shift, a multiply and an add. Our engine runs them on every back end (Lamplight patches 0136 and
-   0139), and on the home PC's RTX 5070 Ti WICK-2 read 12,461 tokens a second against IQ2_XXS's 10,726 (*measured*,
-   dissertation 6.11). But the format is QTIP's and NariQ's design, the width is fixed per tensor, and every width is a
+   0139). Its speed depends on the card and the engine build (*measured*): on the home PC's RTX 5070 Ti WICK-2 read
+   12,461 tokens a second against IQ2_XXS's 10,726 (dissertation 6.11), but on the rented L40S of round 1, with an
+   earlier build, it read about half as fast as IQ2_XXS (8.1K against 15.5K) and wrote 7% slower (247 against 266). But the format is QTIP's and NariQ's design, the width is fixed per tensor, and every width is a
    separate type.
 
 The owner asked for a format that is ours end to end and better on both quality per bit and speed. WickBook is the
@@ -257,7 +258,8 @@ No WickBook kernel exists yet; FORMAT.md is with Lamplight. What follows is the 
 
 **Gate:** a WickBook file must read prompts at least 1.2 times as fast as the same model at IQ2_XXS on the home PC
 (RTX 5070 Ti, Windows, CUDA). For reference, *measured* on that card: IQ2_XXS 10,726 tokens a second, trellis WICK-2
-12,461 (1.16 times).
+12,461 (1.16 times). On a rented L40S with an earlier build the same trellis file read at about half IQ2_XXS's speed,
+so the gate must be checked on more than one card.
 
 **PENDING:** kernel speed, reading and writing, against IQ2_XXS and WICK-2. Needs Lamplight's kernel.
 
@@ -416,6 +418,7 @@ statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al.
 | Section 7.1 stock ladder, coded bytes | `wick-tree-stock__summary.txt` (Models project files) |
 | Home PC means (WICK-2, HEAL-WICK-2, IQ2_XXS, Q3_K_M) | dissertation 6.11; Models notes of 3 December |
 | 5070 Ti read speeds | dissertation 6.11 |
+| L40S speeds (8.1K vs 15.5K read, 247 vs 266 write) | rentals handoff notes of 3 December (Models project uploads) |
 | Gaussian errors 0.098 / 0.095 / 0.069 | dissertation 6.12 (processor check, 4 December) |
 | Lloyd-Max 0.118, limit 0.0625 | textbook theory for a unit Gaussian at 2 bits, not measured |
 | Reference product matches dequant to 1e-7 | FORMAT.md, `wb_format.py check` on tiny-wb.gguf |
