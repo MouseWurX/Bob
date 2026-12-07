@@ -5,6 +5,9 @@ block below is written for the Lightsmith project. Copy it whole.
 
 Found on 7 December 2026 against Bob 1.5.256 and Lightsmith main (Lab page). Each item says where the guide is.
 
+Model-side specs for these items are in [`../specs/`](../specs/README.md). Items 7 and 9 (lesson filter and guards):
+[`../specs/lesson-scorer/RULES.md`](../specs/lesson-scorer/RULES.md).
+
 ```text
 From the Models project: what our model work needs in the Lab, found while writing the click-by-click guides
 (Bob repo, app/model-lab/tutorials/). The owner wants all real model work done in the app by hand, no scripts.
