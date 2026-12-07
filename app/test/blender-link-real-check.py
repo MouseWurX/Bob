@@ -67,5 +67,33 @@ check("scene info lists the cube", "Cube" in (res.get("scene") or {}).get("resul
 check("a web page is turned away", res.get("web") == 403)
 check("an unknown session is refused", res.get("badsid") == 404)
 L.stop()
+# with a secret written in (as Bob's install does), only the address with it gets through
+L.KEY = "s3cret"
+L.start()
+res2 = {}
+
+
+def client2():
+    try:
+        def code(url):
+            req = urllib.request.Request(url, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}).encode(), headers={"content-type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        res2["plain"] = code("http://127.0.0.1:9879/mcp")
+        res2["wrong"] = code("http://127.0.0.1:9879/mcp/nope")
+        res2["right"] = code("http://127.0.0.1:9879/mcp/s3cret")
+    finally:
+        res2["done"] = True
+
+
+t2 = threading.Thread(target=client2); t2.start()
+end = time.time() + 30
+while not res2.get("done") and time.time() < end:
+    L.pump(); time.sleep(0.02)
+check("with a secret: no secret or the wrong one is refused, the right one gets in", res2.get("plain") == 404 and res2.get("wrong") == 404 and res2.get("right") == 200, res2)
+L.stop()
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

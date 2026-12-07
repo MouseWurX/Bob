@@ -1,6 +1,7 @@
 // Bob's own Blender link (src/bob_blender_link.py): replaces the third-party Blender MCP add-on, which checked
 // GitHub on every Blender start and sent usage pings to its maker (owner, Dec 2026: nothing goes out). The add-on
-// listens on this computer only (127.0.0.1:9877) and has no online parts at all.
+// listens on this computer only (127.0.0.1:9877), answers only an address with the secret Bob wrote into it when he
+// put it in Blender, and has no online parts at all.
 // "Put Bob's add-on in Blender" copies it into every Blender version's add-ons folder found here and switches it
 // on by running that Blender once without a window. Windows, Mac and Linux.
 import fs from 'node:fs';
@@ -8,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 
 export const LINK_URL = 'http://127.0.0.1:9877/mcp';
 export const ADDON = 'bob_blender_link';
@@ -49,18 +51,28 @@ export function findBlender({ platform = process.platform, env = process.env, ex
 
 const ENABLE = `import addon_utils, bpy\naddon_utils.enable("${ADDON}", default_set=True, persistent=True)\nbpy.ops.wm.save_userpref()\nprint("BOB_LINK_ON")\n`;
 
-// Copy the add-on into each version's add-ons folder and switch it on. Returns what happened, in plain words.
+// The add-on with a fresh secret written in: only an address with that secret reaches it.
+export function addonWithKey(key, text = fs.readFileSync(ADDON_FILE, 'utf8')) {
+  if (!/^KEY = ""$/m.test(text)) throw new Error('The add-on file has no KEY line.');
+  return text.replace(/^KEY = ""$/m, `KEY = "${key}"`);
+}
+export const linkUrl = (key) => `${LINK_URL}/${key}`;
+
+// Copy the add-on (with a new secret) into each version's add-ons folder and switch it on. Returns what happened,
+// in plain words, plus the address Bob uses for it.
 export async function installLink(opts = {}, deps = {}) {
-  const { copy = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); }, run = runBlender, find = findBlender } = deps;
+  const { write = (b, text) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.writeFileSync(b, text); }, run = runBlender, find = findBlender, key = crypto.randomBytes(18).toString('hex') } = deps;
   const versions = blenderVersions(opts, deps);
   if (!versions.length) return { ok: false, note: 'Blender isn\'t set up on this computer yet (open it once, then try again).' };
   const root = blenderConfigRoot(opts);
-  for (const v of versions) copy(ADDON_FILE, path.join(root, v, 'scripts', 'addons', `${ADDON}.py`));
+  const text = addonWithKey(key);
+  for (const v of versions) write(path.join(root, v, 'scripts', 'addons', `${ADDON}.py`), text);
+  const url = linkUrl(key);
   const exe = find(opts);
-  if (!exe) return { ok: true, on: false, versions, note: `Bob's add-on is in Blender ${versions.join(', ')}. Switch it on once in Blender: Edit, Preferences, Add-ons, tick "Bob's Blender link".` };
+  if (!exe) return { ok: true, on: false, versions, url, note: `Bob's add-on is in Blender ${versions.join(', ')}. Switch it on once in Blender: Edit, Preferences, Add-ons, tick "Bob's Blender link".` };
   const r = await run(exe, ['-b', '--python-expr', ENABLE]); // the user's own settings, plus this add-on (never factory settings: saving would wipe theirs)
   const on = /BOB_LINK_ON/.test(r.out || '');
-  return { ok: true, on, versions, note: on ? `Bob's add-on is in Blender and switched on. Open Blender, then press Check here.` : `Bob's add-on is in Blender ${versions.join(', ')}, but switching it on didn't work. In Blender: Edit, Preferences, Add-ons, tick "Bob's Blender link".` };
+  return { ok: true, on, versions, url, note: on ? `Bob's add-on is in Blender and switched on. Open Blender, then press Check here.` : `Bob's add-on is in Blender ${versions.join(', ')}, but switching it on didn't work. In Blender: Edit, Preferences, Add-ons, tick "Bob's Blender link".` };
 }
 
 function runBlender(exe, args) {

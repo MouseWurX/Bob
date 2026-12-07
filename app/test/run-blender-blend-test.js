@@ -11,7 +11,7 @@ import { mcpTools, addServer, setServerOn, mcpPrompt, mcpView, stopAllServers, q
 import { track } from '../src/hands.js';
 import { Made } from '../src/made.js';
 import { HELP } from '../public/help-content.js';
-import { blenderConfigRoot, blenderVersions, findBlender, installLink, LINK_URL, ADDON } from '../src/blender-link.js';
+import { blenderConfigRoot, blenderVersions, findBlender, installLink, LINK_URL, ADDON, addonWithKey, linkUrl } from '../src/blender-link.js';
 import { CARDS } from '../public/settings-map.js';
 
 let pass = 0, fail = 0;
@@ -110,13 +110,17 @@ check("Blender MCP's usage ping is turned off when Bob starts it", quietPing({ c
   check('finds Blender on the PATH on Linux', findBlender({ platform: 'linux', env: { PATH: '/opt/b:/usr/bin' }, exists: (f) => f === path.join('/opt/b', 'blender') }) === path.join('/opt/b', 'blender'));
   const copied = [];
   const opts = { platform: 'linux', env: {}, home: '/h' };
-  const on = await installLink(opts, { readdir: () => ['5.2', '4.5'], copy: (a, b) => copied.push(b), find: () => '/usr/bin/blender', run: async (exe, args) => ({ out: args.includes('-b') && !args.includes('--factory-startup') && /addon_utils\.enable\("bob_blender_link"/.test(args.join(' ')) ? 'BOB_LINK_ON' : '' }) });
+  const texts = [];
+  const on = await installLink(opts, { key: 'k123', readdir: () => ['5.2', '4.5'], write: (b, t) => { copied.push(b); texts.push(t); }, find: () => '/usr/bin/blender', run: async (exe, args) => ({ out: args.includes('-b') && !args.includes('--factory-startup') && /addon_utils\.enable\("bob_blender_link"/.test(args.join(' ')) ? 'BOB_LINK_ON' : '' }) });
   check('puts it in every Blender version and switches it on, keeping the user\'s own Blender settings', on.ok && on.on && copied.length === 2 && copied.every((c) => c.endsWith(path.join('scripts', 'addons', `${ADDON}.py`))) && /switched on/.test(on.note), JSON.stringify(on));
-  const noExe = await installLink(opts, { readdir: () => ['5.2'], copy: () => {}, find: () => '', run: async () => ({ out: '' }) });
+  check('each copy carries a fresh secret, and Bob\'s address for it has the same one', texts.every((t) => /^KEY = "k123"$/m.test(t)) && on.url === `${LINK_URL}/k123` && linkUrl('x') === `${LINK_URL}/x`);
+  check('a new secret every time it is put in', (await installLink(opts, { readdir: () => ['5.2'], write: () => {}, find: () => '', run: async () => ({}) })).url !== (await installLink(opts, { readdir: () => ['5.2'], write: () => {}, find: () => '', run: async () => ({}) })).url);
+  check('the add-on answers only the address with its secret', /_path_ok\(\)/.test(addon) && /hmac\.compare_digest/.test(addon) && /^KEY = ""$/m.test(addon) && /^KEY = "zz"$/m.test(addonWithKey('zz')));
+  const noExe = await installLink(opts, { readdir: () => ['5.2'], write: () => {}, find: () => '', run: async () => ({ out: '' }) });
   check('no Blender program found: says where to tick it', noExe.ok && !noExe.on && /Bob's Blender link/.test(noExe.note));
-  const none = await installLink(opts, { readdir: () => { throw new Error('none'); }, copy: () => {}, find: () => '', run: async () => ({}) });
+  const none = await installLink(opts, { readdir: () => { throw new Error('none'); }, write: () => {}, find: () => '', run: async () => ({}) });
   check('no Blender at all: says so plainly', !none.ok && /open it once/.test(none.note));
-  check('the button and its route are there, and the route adds Blender switched on', /data-hblenderlink/.test(read('public/hands.js')) && /Put Bob's add-on in Blender/.test(read('public/hands.js')) && /b\.blenderLink/.test(read('src/hands-routes.js')) && /setServerOn\(cfg, s\.id, true\)/.test(read('src/hands-routes.js')));
+  check('the button and its route are there, and the route adds Blender switched on', /data-hblenderlink/.test(read('public/hands.js')) && /Put Bob's add-on in Blender/.test(read('public/hands.js')) && /b\.blenderLink/.test(read('src/hands-routes.js')) && /setServerOn\(cfg, s\.id, true\)/.test(read('src/hands-routes.js')) && /url: r\.url/.test(read('src/hands-routes.js')));
   check('Help says it is Bob\'s own and nothing goes online', /Put Bob's add-on in Blender/.test(HELP.find((e) => e.id === 'hands-mcp').html) && /nothing that goes online/.test(HELP.find((e) => e.id === 'hands-mcp').html));
 }
 

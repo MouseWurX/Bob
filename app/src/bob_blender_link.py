@@ -15,6 +15,7 @@ bl_info = {
 
 import base64
 import contextlib
+import hmac
 import io
 import json
 import os
@@ -30,6 +31,9 @@ import bpy
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BOB_BLENDER_PORT", "9877"))
 PROTOCOL = "2025-06-18"
+# Bob writes a fresh secret here when he puts the add-on in Blender, and uses it in his address for it, so only Bob
+# (not any other program on this computer) can send it code. Empty = any program on this computer (hand installs).
+KEY = ""
 _jobs = queue.Queue()
 _server = None
 _thread = None
@@ -168,8 +172,13 @@ class _Handler(BaseHTTPRequestHandler):
         if data:
             self.wfile.write(data)
 
+    def _path_ok(self):
+        want = "/mcp/" + KEY if KEY else "/mcp"
+        got = self.path.split("?")[0].rstrip("/")
+        return len(got) == len(want) and hmac.compare_digest(got, want)
+
     def do_POST(self):
-        if self.path.rstrip("/") != "/mcp":
+        if not self._path_ok():
             return self._send(404)
         if not self._local():
             return self._send(403)
@@ -193,7 +202,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, replies if isinstance(msg, list) else replies[0], extra)
 
     def do_DELETE(self):
-        if not self._local():
+        if not self._local() or not self._path_ok():
             return self._send(403)
         _sessions.discard(self.headers.get("Mcp-Session-Id"))
         self._send(200)
