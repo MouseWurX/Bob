@@ -1,0 +1,45 @@
+{
+  "id": "trellis",
+  "ready": true,
+  "version": "2026-12-07",
+  "waiting": "The trellis recipe needs the Lab's engine folder (llama-quantize) and the teaching kit's Python.",
+  "stepLabel": "Trellis-code the parts",
+  "lessons": "required",
+  "card": true,
+  "program": { "path": "squeeze/lab_trellis.py", "with": "python" },
+  "args": ["--model", "{model}", "--lessons", "{lessons}", "--quantize", "{quantize}", ["--llamacpp", "{llamacpp}"],
+           "--bits", "{bits}", "--parts", "{parts}", "--base", "{base}", "--chunks", "{chunks}",
+           "--work", "{work}", "--out", "{out}", "--report", "{report}"],
+  "settings": [
+    { "id": "bits", "label": "Bits a weight", "kind": "choice", "default": "2",
+      "hint": "Each coded part costs this many bits a weight plus a little for its scales (2 bits come to about 2.2).",
+      "choices": [
+        { "id": "2", "label": "2 bits" },
+        { "id": "3", "label": "3 bits" },
+        { "id": "4", "label": "4 bits" }
+      ] },
+    { "id": "parts", "label": "Parts to code", "kind": "choice", "default": "all",
+      "hint": "Attention and feed-forward is the usual choice.",
+      "choices": [
+        { "id": "all", "label": "Attention and feed-forward" },
+        { "id": "ffn", "label": "All feed-forward" },
+        { "id": "down", "label": "Feed-forward down" }
+      ] },
+    { "id": "base", "label": "Type for the rest", "kind": "choice", "default": "Q8_0",
+      "hint": "The word table, the output and every part not coded keep this stock type.",
+      "choices": [
+        { "id": "Q8_0", "label": "Q8_0" },
+        { "id": "Q6_K", "label": "Q6_K" },
+        { "id": "Q4_K_M", "label": "Q4_K_M" }
+      ] },
+    { "id": "chunks", "label": "Lesson text read", "kind": "number", "min": 16, "max": 512, "step": 16, "default": 128, "unit": "chunks",
+      "hint": "Chunks of 512 tokens the model reads to measure each part. More is steadier and slower." }
+  ],
+  "notes": [
+    "Codes each chosen part with trellis codes (NariQ's format), rounded so its output on the lesson text changes as little as possible. Usually much closer to the full model than a stock type of the same bits.",
+    "Trellis files run only on Lamplight. Stock llama.cpp, Ollama and LM Studio can't open them.",
+    "Coding needs a graphics card for anything but small models; on the processor alone it is slow.",
+    "Mixture-of-experts experts keep the type for the rest in this version.",
+    "Measured on a tiny test model at 2 bits: drift 0.0074 against stock Q2_K's 0.019, in a smaller file. On real models and graphics cards: unproven in our lab, as we have yet to test."
+  ]
+}
