@@ -231,6 +231,16 @@ result in an existing format, trellis codes. WickBook is a **format plus that pl
 | Measured | 4B at two sizes, KLD and held-out jobs | nothing on a real model yet (pending) |
 | Can load in stock llama.cpp | no (Lamplight only) | no (Lamplight only, once the kernel exists) |
 
+**Cutting experts as 0 bits.** WickTrim's design (30 November) treats cutting a mixture-of-experts expert as squeezing
+it to 0 bits, so one planner chooses both which experts to cut and how many bits every other part gets. It cuts each
+layer's cheapest experts, then spreads bits so the file lands exactly on a stock size such as IQ2_XXS, picking the mix
+that changes the model's answers least. It measures that change on the model's own tool work and counts experts by how
+much that work uses them. The owner's rule of 3 December adds to it: busy, sensitive experts get higher-bit I-quants,
+busy, insensitive ones get K-quants for speed, and rarely used ones drop to 1 bit or to 0 (cut). **None of the 0-bit
+part has been tested.** The only measured WickTrim run is the no-cut 4B above (dense, so no experts); the planner's
+estimate on Inkling 2 Mini preferred keeping 115 of 128 experts (dissertation 6.10, an estimate, not a measurement),
+and the Qwen 4 35B run was stopped on 4 December by bugs. Spec: `specs/wicktrim.md`; code: draft PR 452.
+
 The planner code is shared (`bits_pick`'s convex-hull pick), and so are the masked statistics. What WickBook changes is
 the unit the planner spends bytes on (a 128-row tile instead of a tensor) and the code those bytes buy (a learned table
 instead of a trellis). The two can combine later: WickTrim's expert cuts with WickBook's tiles for a mixture-of-experts
@@ -380,7 +390,21 @@ WickBook is published, quantizer included, only if it passes these, in order:
 3. **Speed.** Prompt reading at least 1.2 times IQ2_XXS on the RTX 5070 Ti.
 4. **In the app.** A person runs a WickBook file in Lightsmith and says it works.
 
-## 10. Reproduce
+## 10. Next: mixture-of-experts models
+
+Untested, in the order we expect to build it:
+
+1. **Per-expert tiles.** Each expert is one WickBook part, laid out `[K, N, n_expert]` as Lamplight's trellis experts
+   are, so the planner can give busy and rare experts different widths.
+2. **WickTrim's 0-bit cuts inside WickBook.** Add "cut" as the zero-byte rung of each expert's ladder, so one plan
+   picks cuts, expert widths and tile widths under one byte budget (section 5.2).
+3. **The word-pair table of Qwen 4** (20.5 B weights, 128-wide rows, 11.5 GB today). Its rows fit WickBook's tile
+   layout exactly: about 5 GB at 2 bits, about 7.7 GB at 3. It is looked up, not multiplied, so the planner needs a
+   different measure of what each row is worth (how often rows are read, for a start), and Lamplight must learn to
+   read a coded table.
+4. **A short Qwen 4 35B test rental** to measure real cost before the full run.
+
+## 11. Reproduce
 
     # study kit (home PC, Windows): app/model-lab/forge/pod/trellis/book/
     powershell -ExecutionPolicy Bypass -File run.ps1 -Bin <Lamplight bin folder> [-Wick <folder>] [-Seeds 2]
