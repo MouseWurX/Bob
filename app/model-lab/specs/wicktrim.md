@@ -1,4 +1,4 @@
-# Recipe: WickTrim
+# Spec: WickTrim
 
 A spec for the Lab to run as a job: inputs, steps, outputs, costs and gates. No Lab code here: Lightsmith builds it.
 Today this lives only in rental kits: `forge/pod/trellis/wick-small.sh` (dense), `wick-moe.sh` (mixture of experts),

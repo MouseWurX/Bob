@@ -1,4 +1,4 @@
-# Recipe: our heal
+# Spec: our heal
 
 A spec for the Lab to run as a job. It covers what the job takes, what it does, what it writes, what it costs and when
 it must refuse or stop. No Lab code here: Lightsmith builds the screen and the job runner. Today this lives only in
