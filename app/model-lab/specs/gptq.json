@@ -1,0 +1,43 @@
+{
+  "id": "gptq",
+  "ready": true,
+  "version": "2026-12-07",
+  "waiting": "The GPTQ recipe needs the Lab's engine folder (llama-quantize) and the teaching kit's Python.",
+  "stepLabel": "Round with GPTQ",
+  "lessons": "required",
+  "card": true,
+  "program": { "path": "squeeze/lab_gptq.py", "with": "python" },
+  "args": ["--model", "{model}", "--lessons", "{lessons}", "--quantize", "{quantize}", ["--llamacpp", "{llamacpp}"],
+           "--target", "{target}", "--parts", "{parts}", "--base", "{base}", "--chunks", "{chunks}",
+           "--work", "{work}", "--out", "{out}", "--report", "{report}"],
+  "settings": [
+    { "id": "target", "label": "Squeezed type", "kind": "choice", "default": "q2_0",
+      "hint": "The stock type the chosen parts are written in. The file has exactly the size of a stock file of this mix.",
+      "choices": [
+        { "id": "q2_0", "label": "Q2_0, about 2.3 bits a weight" },
+        { "id": "q4_0", "label": "Q4_0, about 4.5 bits a weight" }
+      ] },
+    { "id": "parts", "label": "Parts to squeeze", "kind": "choice", "default": "down",
+      "hint": "Feed-forward down only is the gentlest. All squeezes attention and feed-forward.",
+      "choices": [
+        { "id": "down", "label": "Feed-forward down" },
+        { "id": "ffn", "label": "All feed-forward" },
+        { "id": "all", "label": "Attention and feed-forward" }
+      ] },
+    { "id": "base", "label": "Type for the rest", "kind": "choice", "default": "Q8_0",
+      "hint": "Every part not squeezed keeps this stock type.",
+      "choices": [
+        { "id": "Q8_0", "label": "Q8_0" },
+        { "id": "Q6_K", "label": "Q6_K" },
+        { "id": "Q4_K_M", "label": "Q4_K_M" }
+      ] },
+    { "id": "chunks", "label": "Lesson text read", "kind": "number", "min": 16, "max": 512, "step": 16, "default": 128, "unit": "chunks",
+      "hint": "Chunks of 512 tokens the model reads to measure each part. More is steadier and slower." }
+  ],
+  "notes": [
+    "Rounds each chosen part so its output on the lesson text changes as little as possible (GPTQ), into a stock type. Same size and speed as stock, and the file loads on any llama.cpp.",
+    "Starts from the full-size model: a BF16, F16 or F32 GGUF, or a Hugging Face folder.",
+    "Mixture-of-experts experts keep the type for the rest in this version.",
+    "Measured on a tiny test model: drift 0.020 against stock Q2_0's 0.277 at the same size. On real models and graphics cards: unproven in our lab, as we have yet to test."
+  ]
+}

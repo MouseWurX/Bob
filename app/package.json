@@ -366,6 +366,7 @@
     "test/run-welcome-steps-test.js",
     "test/run-lesson-kit-test.js",
     "test/run-lesson-scorer-test.js",
+    "test/run-lab-squeeze-specs-test.js",
     "test/run-kit-common-watchdog-test.js",
     "test/run-model-list-test.js"
   ],
