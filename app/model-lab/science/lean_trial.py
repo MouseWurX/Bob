@@ -42,11 +42,26 @@ def main(argv=None):
     ap.add_argument('--url', required=True); ap.add_argument('--sample', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--rounds', type=int, default=3); ap.add_argument('--max-tokens', type=int, default=6000)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--validate', help='refs.jsonl: check each reference proof with Lean first (no brain); writes valid-ids.txt and stops')
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     probs = [json.loads(l) for l in open(a.sample, encoding='utf-8') if l.strip()]
     if a.limit: probs = probs[:a.limit]
     have_lean = bool(os.environ.get('LEAN_PROJECT'))
+    if a.validate:
+        refs = {r['id']: r['ref'] for r in map(json.loads, open(a.validate, encoding='utf-8')) if r.get('ref')}
+        good = []
+        for p in probs:
+            ok, why = checkers.check({'kind': 'lean', 'statement': p['statement'], 'preamble': p['prefix']}, f"```lean\n{refs.get(p['id'], '')}\n```", sandbox.run) if p['id'] in refs else (False, 'no reference')
+            print(f"{p['bucket']:8} {'ok ' if ok else 'BAD'} {p['name']} {'' if ok else why[:150]}", flush=True)
+            if ok: good.append(p['id'])
+        open(os.path.join(a.out, 'valid-ids.txt'), 'w').write('\n'.join(good) + '\n')
+        print(f'{len(good)} of {len(probs)} reference proofs pass')
+        return
+    valid = os.path.join(a.out, 'valid-ids.txt')
+    if os.path.exists(valid):
+        keep = set(open(valid).read().split())
+        probs = [p for p in probs if p['id'] in keep]
     done = {json.loads(l)['id'] for l in open(os.path.join(a.out, 'answers.jsonl'), encoding='utf-8')} if os.path.exists(os.path.join(a.out, 'answers.jsonl')) else set()
     with open(os.path.join(a.out, 'answers.jsonl'), 'a', encoding='utf-8') as out:
         for i, p in enumerate(probs):
