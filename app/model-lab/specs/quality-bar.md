@@ -1,8 +1,8 @@
 # Spec: the quality bar for a smaller file (3% / 5%)
 
 For Lightsmith (Lab gap 17). Written 7 December 2026. The rule is the owner's, as recorded in
-[../AGENTS.md](../AGENTS.md) section 3; the worked numbers are from a real ladder, named below. Nothing here is new
-policy except where marked "our reading".
+[../AGENTS.md](../AGENTS.md) section 3, with the jobs check as the owner set it on 7 December; the worked numbers are
+from a real ladder, named below.
 
 ## The rule
 
@@ -19,10 +19,11 @@ Compare each file with the **next bigger file on the same ladder** (same model, 
 Surprise is perplexity. Both files must be measured on the same text with the same settings; a step between two
 different texts means nothing.
 
-**The jobs check** (record: "no more than 2 fewer right of 200"). Our reading for the held-out pack
-([heldout-jobs-pack.md](heldout-jobs-pack.md)): three rounds of the 65 jobs make 195 runs, so the smaller file passes if
-its passes over all three rounds are **at most 2 fewer** than the file one level up, run the same way. Show both
-files' rounds and swings beside the verdict.
+**The jobs check** (the owner, 7 December 2026: "Up to 2 fewer per round. It's a loose rule. We just don't want to see
+catastrophic loss in quality."). Run the held-out pack ([heldout-jobs-pack.md](heldout-jobs-pack.md)), three rounds of
+65, on the smaller file and on the file one level up, the same way. The smaller file passes if its average is **at
+most 2 fewer a round** than the level up (at most 6 fewer over the three rounds). The check is there to catch a
+catastrophic drop, not to rank close files. Show both files' rounds and swings beside the verdict.
 
 **A second rule on top** (also the owner's): brains under 35B stay at Q4. A Q3 file of a small brain can pass the
 3% step and still not be offered. 35B and up may go lower, after the check.
@@ -55,8 +56,8 @@ Other steps from the same run:
 
 A jobs check from the records (one round only, so weaker than the rule asks): Qwen3.6 27B on a rented RTX 4090 held to
 16 GB, 28 November, held-out jobs: Q4_K_M 47, IQ4_XS 48, UD-Q3_K_XL 48, Q3_K_M 48, UD-IQ3_XXS 42 of 65
-(`docs/test-results/wicktrim-results.csv`, Bob PR #452). Q3_K_M is not behind Q4_K_M on jobs; IQ3_XXS is 5 behind, more
-than the bar allows, though inside one round's swing. Perplexity was not measured in that run, so the 3% step can't be
+(`docs/test-results/wicktrim-results.csv`, Bob PR #452). Q3_K_M is not behind Q4_K_M on jobs (passes). IQ3_XXS is 6 behind the
+level up (Q3_K_M), more than 2 a round, so it would fail if three rounds showed the same. Perplexity was not measured in that run, so the 3% step can't be
 worked for it.
 
 ## Notes for the screen
