@@ -1,0 +1,52 @@
+{
+  "id": "wickbook",
+  "ready": false,
+  "version": "2026-12-07",
+  "waiting": "WickBook is a preview: it writes a full-size test file for the drift check until Lamplight has the WickBook kernel. Not yet run on a real model.",
+  "stepLabel": "Code the parts with WickBook",
+  "lessons": "required",
+  "card": true,
+  "program": { "path": "squeeze/lab_wickbook.py", "with": "python" },
+  "args": ["--model", "{model}", "--lessons", "{lessons}", "--quantize", "{quantize}", ["--llamacpp", "{llamacpp}"],
+           "--bits", "{bits}", "--plan", "{plan}", "--parts", "{parts}", "--base", "{base}", "--chunks", "{chunks}",
+           "--work", "{work}", "--out", "{out}", "--report", "{report}"],
+  "settings": [
+    { "id": "bits", "label": "Bits a weight", "kind": "choice", "default": "2.0625",
+      "hint": "The size the coded parts may take, code books and row scales counted.",
+      "choices": [
+        { "id": "1.75", "label": "1.75 bits (size of IQ1_M)" },
+        { "id": "2.0625", "label": "2.06 bits (size of IQ2_XXS)" },
+        { "id": "2.5", "label": "2.5 bits" },
+        { "id": "3", "label": "3 bits" }
+      ] },
+    { "id": "plan", "label": "Width picked", "kind": "choice", "default": "tile",
+      "hint": "Per 128-row tile is WickBook's design and spends the bits most carefully.",
+      "choices": [
+        { "id": "tile", "label": "Per 128-row tile" },
+        { "id": "part", "label": "Per part" }
+      ] },
+    { "id": "parts", "label": "Parts to code", "kind": "choice", "default": "all",
+      "hint": "Attention and feed-forward is the usual choice.",
+      "choices": [
+        { "id": "all", "label": "Attention and feed-forward" },
+        { "id": "ffn", "label": "All feed-forward" },
+        { "id": "down", "label": "Feed-forward down" }
+      ] },
+    { "id": "base", "label": "Type for the rest", "kind": "choice", "default": "Q8_0",
+      "hint": "The word table, the output and every part not coded keep this stock type.",
+      "choices": [
+        { "id": "Q8_0", "label": "Q8_0" },
+        { "id": "Q6_K", "label": "Q6_K" },
+        { "id": "Q4_K_M", "label": "Q4_K_M" }
+      ] },
+    { "id": "chunks", "label": "Lesson text read", "kind": "number", "min": 16, "max": 512, "step": 16, "default": 128, "unit": "chunks",
+      "hint": "Chunks of 512 tokens the model reads to measure each part. More is steadier and slower." }
+  ],
+  "notes": [
+    "WickBook is our own squeeze: small learned code books per part (4 weights an entry), a width from 1.5 to 4 bits for every 128-row tile, picked under one exact size.",
+    "Preview: the coded parts are stored back at full precision, so the file is full size and runs at full-size speed on any llama.cpp. It is for the drift check. The report gives the size the real file will have once Lamplight has the WickBook kernel.",
+    "Coding needs a graphics card for anything but small models.",
+    "Mixture-of-experts experts keep the type for the rest in this version.",
+    "Nothing measured yet: unproven in our lab, as we have yet to test."
+  ]
+}

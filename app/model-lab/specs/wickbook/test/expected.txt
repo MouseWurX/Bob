@@ -1,0 +1,5 @@
+llama-simple -m tiny-wb-twin.gguf -n 24 "The capital of France is" (greedy, CPU build of Lamplight lamplight-next, e8a2bcb2a):
+<s> The capital of France is первы order*` quickaba�ikes (\<rebbeexe indexing Estados cultura PartyQU dicembreтех weiterentemper nécessgeführt nose Vog Input
+
+llama-simple -m tiny-f32.gguf (the uncoded model, for contrast):
+<s> The capital of France isuan manager Distributionls adv \( ]]げ6identityznamibenょ Fightgrenisse OUTnone proofs INTO Cavzáríguez登

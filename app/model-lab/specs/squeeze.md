@@ -99,3 +99,29 @@ How to repeat: build the tiny model with the trellis kit's `tiny_hf.py` (Bob PR 
 each program with `--keep-work true`; compare `<work>/base-*.gguf` with the output by `llama-perplexity
 --kl-divergence`. The tiny model's own tokenizer is unknown to `convert_hf_to_gguf.py`, so that test used a small
 wrapper that names its pre-tokenizer `qwen2`; real models need nothing like it.
+
+## WickBook (7 Dec 2026, preview)
+
+| Recipe | Spec | Program | Output |
+|---|---|---|---|
+| WickBook | [wickbook.json](wickbook.json) | [squeeze/lab_wickbook.py](squeeze/lab_wickbook.py) | `<out>`: a full-size preview (coded parts decoded to BF16, any llama.cpp), and `<out>.wb.gguf`: the packed WickBook file (Lamplight only, once it has the kernel) |
+
+Same inputs, fields and contract as above; settings: bits a weight (1.75, 2.06, 2.5, 3), width per 128-row tile or per
+part, parts, type for the rest, lesson text read. Steps: `Read the model and the lesson text`, `Get the full-size
+GGUF`, `Make the base file (...)`, `Measure each part on the lesson text`, `Code N parts at every width`, `Plan a
+width ...`, `Write the WickBook file and its preview`. Report: `summary`, `table` (part, shape, bits a weight, widths
+used, layer loss), `realBytes` / `realSizeGB` (the packed file), `bitsPerWeight`, `widthShare`, `preview: true`.
+
+The coder (`wickbook_quant.py`, `bits_pick.py`) is our npc study kit's (Bob PR 452, `forge/pod/trellis/book/`) with two
+additions: `code_tensor_parts` (returns the books and indices the packed file stores, row scales rounded to fp16
+before the last pass) and a k-means start for parts with fewer vectors than book entries. `wb_format.py` packs,
+writes, reads and decodes the file ([wickbook/FORMAT.md](wickbook/FORMAT.md)).
+
+Differences from the study kit: the Lab records only input Hessians, so every output row weighs the same in the plan
+(the kit also weighs rows by the output-side Hessian on the model's own words). The input signs are charged to the
+budget.
+
+`ready` is false: tested end to end only on a tiny random 2-layer model (cloud processor, 7 Dec: 14 parts, 2.058 bits
+a weight at a 2.0625 budget, 41 s; the packed file's product matches its decode to 6e-8; the preview loads and runs on
+Lamplight's CPU build). A random model says nothing about quality. Quality on a real model: unproven in our lab, as we
+have yet to test (the 4B study on npc is queued).

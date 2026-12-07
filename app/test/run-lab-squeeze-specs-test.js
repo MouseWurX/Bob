@@ -13,7 +13,7 @@ const read = (f) => fs.readFileSync(path.join(specs, f), 'utf8').replace(/\r\n/g
 const LAB = ['model', 'lessons', 'quantize', 'llamacpp', 'out', 'report', 'work', 'name'];
 const KINDS = ['number', 'share', 'choice', 'switch'];
 
-for (const id of ['gptq', 'trellis']) {
+for (const id of ['gptq', 'trellis', 'wickbook']) {
   const s = JSON.parse(read(`${id}.json`));
   check(`${id}: id matches the file`, s.id === id);
   check(`${id}: says ready, a version, waiting words and a step label`, typeof s.ready === 'boolean' && /^\d{4}-\d\d-\d\d$/.test(s.version) && s.waiting.length > 0 && s.stepLabel.length > 0);
@@ -44,12 +44,14 @@ for (const id of ['gptq', 'trellis']) {
 }
 
 // the program folder: the coder files the trellis program imports are there, and the programs print the contract's lines
-for (const f of ['lab_common.py', 'lab_gptq.py', 'lab_trellis.py', 'trl_quant.py', 'trl_codec.py', 'trl_cuda.py']) check(`squeeze/${f} is there`, fs.existsSync(path.join(specs, 'squeeze', f)));
+for (const f of ['lab_common.py', 'lab_gptq.py', 'lab_trellis.py', 'trl_quant.py', 'trl_codec.py', 'trl_cuda.py', 'lab_wickbook.py', 'wickbook_quant.py', 'bits_pick.py', 'wb_format.py']) check(`squeeze/${f} is there`, fs.existsSync(path.join(specs, 'squeeze', f)));
 const common = read('squeeze/lab_common.py');
 check('the programs print step and progress lines', common.includes('print(f"step {words}"') && common.includes('print(f"progress '));
 check('the report is written whole or not at all', common.includes('os.replace(path + ".part", path)'));
 check('held-out jobs and failed lessons are left out of the text', /mail\|office\|repo\|web\)-h-/.test(common) && common.includes('"passed") is False'));
 check('the trellis file marks itself for Lamplight', read('squeeze/lab_trellis.py').includes('add_uint32("trellis.version", 1)'));
+check('the WickBook file marks itself and keeps no plain weight for a coded part', read('squeeze/wb_format.py').includes('add_uint32("wickbook.version", VERSION)') && read('squeeze/wb_format.py').includes('".wb_idx"'));
+check('the WickBook format page and its test file are there', fs.existsSync(path.join(specs, 'wickbook', 'FORMAT.md')) && fs.existsSync(path.join(specs, 'wickbook', 'test', 'tiny-wb.gguf')));
 check('the specs README lists both recipes', read('README.md').includes('gptq.json') && read('README.md').includes('trellis.json'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
