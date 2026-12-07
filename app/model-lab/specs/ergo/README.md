@@ -128,3 +128,20 @@ not a start for WickBook (squeezing an already-squeezed file); the MXFP4 cuts ar
 Cap $2,800 plus $25 for the canary. It costs more to make than the 87 GB build because far more experts are squeezed,
 but it keeps far more of them: the 15% cut alone measured -2.5 points against -8.8 for the 167-expert IQ2 cut.
 Lamplight: port the upstream llama.cpp Ergo support and PR 33735 (per-layer expert counts) rather than writing them.
+
+### Second arm: 50% REAP at about 3.3 bits, judged with knowledge lookup on (added 7 December 2026)
+
+The owner's idea: we have a knowledge lookup system (keyword plus embedding search), and REAP's losses fall mostly on
+rare facts, so a deeper cut with more bits a weight may beat a mild cut at 2 bits once lookup is on.
+
+- 128 experts a layer kept (REAP), WQH3_M / WBH3_M (3.3 bits): experts about 223 GB, whole file about 236 GB. Fits
+  2 x H200 with little room; WBH3_S (3.0 bits) is about 216 GB if context needs more.
+- Judge both arms twice: lookup off and lookup on (the same index and tool for both). Losses outside facts (Nota's 15%
+  cut lost 10 points on AIME and 5.5 on LiveCodeBench) are not fixed by lookup, so coding and maths decide.
+- Shares download, observe and statistics with the 2-bit arm (statistics are taken on the uncut model). Adds: cut 1.5 h,
+  codes 6 to 13 h, heal 3 to 6 h, check and upload 2 h: about 12.5 to 22.5 pod hours, $530 to $955.
+- Both arms together: about $1,825 to $3,485, cap $3,800. Canary for both arms on 2 layers: $15 to $30.
+
+Not routing to an expert (a router mask) keeps it in the file, so it saves no memory. A useful halfway step for
+Lamplight: skip masked experts at load time. Then one file can be tried at several cut levels on a real card before we
+write a cut file. Unproven in our lab, as we have yet to test.
