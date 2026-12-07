@@ -22,7 +22,19 @@ SYSTEM = ('You are an expert in Lean 4 and Mathlib. Complete the proof of the la
 BUCKETS = ('easy', 'medium', 'hard', 'disprove')
 
 
+def beat():
+    """npc job queue: touch the file in NPC_QUEUE_HEARTBEAT so the runner knows the job is alive."""
+    f = os.environ.get('NPC_QUEUE_HEARTBEAT')
+    if f:
+        try:
+            with open(f, 'a'):
+                os.utime(f, None)
+        except OSError:
+            pass
+
+
 def ask(url, messages, max_tokens, effort=None):
+    beat()
     # Qwen 4 reads a top-level reasoning_effort (off, low, high, xhigh); Bob's model-family.js does the same.
     # Inside chat_template_kwargs alone the engine answers HTTP 500, so it goes at the top of the request.
     req = {'messages': messages, 'max_tokens': max_tokens, 'temperature': 0.2}
@@ -33,6 +45,7 @@ def ask(url, messages, max_tokens, effort=None):
     # connect time limit only, never a whole-request limit (Lightsmith rule for model servers)
     with urllib.request.urlopen(req, timeout=None) as r:
         m = json.load(r)['choices'][0]['message']
+    beat()
     return m.get('content') or '', m.get('reasoning_content') or ''
 
 
@@ -103,6 +116,7 @@ def main(argv=None):
                     reply, think = ask(a.url, msgs, a.max_tokens, a.effort or None)
                 except Exception as e:
                     tries.append({'error': f'{type(e).__name__}: {e}'}); break
+                beat()
                 ok, why = checkers.check(ans, reply, sandbox.run) if have_lean else (None, 'not checked: no LEAN_PROJECT')
                 tries.append({'reply': reply, 'thinking_words': len(think.split()), 'secs': round(time.time() - t0, 1), 'pass': ok, 'why': why})
                 if ok or not have_lean:
