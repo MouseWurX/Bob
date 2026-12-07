@@ -48,7 +48,7 @@ from bits_pick import clean_ladder, hull  # noqa: E402
 
 TILE = 128
 # (dim, index bits): bits a weight = bits / dim
-OPTIONS = [(4, b) for b in range(6, 13)] + [(2, 7), (2, 8)]
+OPTIONS = [(4, b) for b in range(6, 13)] + [(2, b) for b in range(7, 13)]  # 7 Dec: 2-weight books up to 12 bits (6 bits a weight), the owner asked for 4 and 6
 SCALAR2 = (1, 2)
 SCALAR3 = (1, 3)  # S2's one step up, so S2 can spend the same bytes as the other arms
 FIXED = {"U2": [(4, 8), (4, 9)], "S2": [SCALAR2, SCALAR3]}  # the arm's width, then the one its left-over bytes buy

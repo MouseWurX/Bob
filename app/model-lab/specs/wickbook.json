@@ -43,7 +43,7 @@
       "hint": "Chunks of 512 tokens the model reads to measure each part. More is steadier and slower." }
   ],
   "notes": [
-    "WickBook is our own squeeze: small learned code books per part (4 weights an entry), a width from 1.5 to 4 bits for every 128-row tile, picked under one exact size.",
+    "WickBook is our own squeeze: small learned code books per part (4 weights an entry), a width from 1.5 to 6 bits for every 128-row tile, picked under one exact size.",
     "Preview: the coded parts are stored back at full precision, so the file is full size and runs at full-size speed on any llama.cpp. It is for the drift check. The report gives the size the real file will have once Lamplight has the WickBook kernel.",
     "Coding needs a graphics card for anything but small models.",
     "Mixture-of-experts experts keep the type for the rest in this version.",

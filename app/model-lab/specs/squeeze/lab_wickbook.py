@@ -96,7 +96,7 @@ def main():
         P = D @ H
         return [float((P[r:r + B.TILE] * D[r:r + B.TILE]).sum()) for r in range(0, D.shape[0], B.TILE)]
 
-    L.step(f"Code {len(todo)} parts at every width (1.5 to 4 bits)", 0.30, 0.80)
+    L.step(f"Code {len(todo)} parts at every width (1.5 to 6 bits)", 0.30, 0.80)
     lad = {}
     for i, g in enumerate(todo):
         t0 = time.time(); W, H = load(g); ctx = B.prep(W, H, seed_of(g))

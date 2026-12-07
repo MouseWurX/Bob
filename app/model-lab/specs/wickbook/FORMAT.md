@@ -25,7 +25,7 @@ yet to test.
 | Indices | `<stem>.wb_idx`, I8 (raw bytes) | per tile, see below |
 
 A tile is 128 rows (the last tile may be shorter). Every row of a tile uses that tile's book. Book shapes in use:
-`dim` 4 with `bits` 6 to 12 (1.5 to 3.0 bits a weight, quarter steps) and `dim` 2 with `bits` 7 or 8 (3.5 and 4.0).
+`dim` 4 with `bits` 6 to 12 (1.5 to 3.0 bits a weight, quarter steps) and `dim` 2 with `bits` 7 to 12 (3.5 to 6.0, half steps).
 A tile's indices: rows in order, each row `K / dim` indices in order, each index `bits` bits, packed as one
 little-endian bit stream (index `i` of the tile holds bits `i*bits .. i*bits + bits - 1`, bit 0 = lowest bit of byte 0).
 With K a multiple of 128, every row is a whole number of bytes. Tiles start where the tile table says (in order, no gaps).
