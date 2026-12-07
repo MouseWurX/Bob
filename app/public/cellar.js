@@ -567,6 +567,9 @@ export function createCellar({ popOut = null } = {}) {
         }
       } else if (!hit) hit = sec.textContent.toLowerCase().includes(q);
       sec.hidden = !hit; if (hit) { any = true; sec.open = true; }
+      // Dec 7: a search result names its section (General, Connectors...), so you know where it lives.
+      const sum = sec.querySelector(':scope > summary');
+      if (sum && !sum.querySelector('.spanel-sec')) { const [g] = sectionOf(sec.dataset.panel) || ['']; if (g) sum.insertAdjacentHTML('afterbegin', `<span class="spanel-sec">${esc(g)} ›</span> `); }
     }
     const none = dlg.querySelector('.adv-none'); if (none) none.hidden = any;
   }
