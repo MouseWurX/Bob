@@ -47,8 +47,11 @@ def main(argv=None):
     ap.add_argument('--url', required=True); ap.add_argument('--sample', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--rounds', type=int, default=3); ap.add_argument('--max-tokens', type=int, default=6000)
     ap.add_argument('--limit', type=int, default=0)
-    ap.add_argument('--plan-effort', default='low', help="reasoning_effort for the planning step (owner, 7 Dec: low or medium)")
-    ap.add_argument('--effort', default='off', help="reasoning_effort for doing steps: writing and fixing the proof (owner, 7 Dec: off)")
+    ap.add_argument('--level', choices=['minimus', 'medius'], default='minimus',
+                    help="Bob's Effort level, as solo-effort.js runs it: minimus = thinking off for every call, no plan step; "
+                         "medius = a plan call with thinking on, then thinking off for the doing (writing and fixing)")
+    ap.add_argument('--plan-effort', default='low', help="Medius plan call's reasoning_effort (owner, 7 Dec: low or medium, never the default/max)")
+    ap.add_argument('--effort', default='off', help="reasoning_effort for doing calls (owner, 7 Dec: off)")
     ap.add_argument('--check-effort', action='store_true', help='before the run, ask one small question with --effort and with xhigh; stop unless --effort thinks clearly less')
     ap.add_argument('--validate', help='refs.jsonl: check each reference proof with Lean first (no brain); writes valid-ids.txt and stops')
     a = ap.parse_args(argv)
@@ -81,13 +84,17 @@ def main(argv=None):
         for i, p in enumerate(probs):
             if p['id'] in done:
                 continue
-            # Plan with a little thinking (--plan-effort), then write the proof with thinking off (--effort).
-            plan_q = [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': prompt(p) + '\n\nFirst, plan only: in at most five short numbered steps, how will you prove it? No Lean code yet.'}]
-            try:
-                plan, plan_think = ask(a.url, plan_q, 2000, a.plan_effort or None)
-            except Exception as e:
-                plan, plan_think = '', ''
-            msgs = plan_q + [{'role': 'assistant', 'content': plan}, {'role': 'user', 'content': 'Now write the whole theorem with its proof in one ```lean block.'}]
+            plan, plan_think = '', ''
+            if a.level == 'minimus':  # solo-effort.js Low: thinking off for everything, no effort line
+                msgs = [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': prompt(p)}]
+            else:  # Medium: soloPrompt line, thinking on to plan, off for the doing
+                sysm = SYSTEM + ' Effort is Medium: the user wants a thought-through answer. Plan first, then do the steps.'
+                plan_q = [{'role': 'system', 'content': sysm}, {'role': 'user', 'content': prompt(p) + '\n\nFirst, plan only: in at most five short numbered steps, how will you prove it? No Lean code yet.'}]
+                try:
+                    plan, plan_think = ask(a.url, plan_q, 2000, a.plan_effort or None)
+                except Exception:
+                    pass
+                msgs = plan_q + [{'role': 'assistant', 'content': plan}, {'role': 'user', 'content': 'Now write the whole theorem with its proof in one ```lean block.'}]
             ans = {'kind': 'lean', 'statement': p['statement'], 'preamble': p['prefix']}
             tries = []
             for r in range(a.rounds if have_lean else 1):
@@ -107,7 +114,7 @@ def main(argv=None):
             out.write(json.dumps(rec, ensure_ascii=False) + '\n'); out.flush()
             print(f"{i + 1}/{len(probs)} {p['bucket']:8} first={rec['first']} final={rec['final']} {p['name']}", flush=True)
     rows = [json.loads(l) for l in open(os.path.join(a.out, 'answers.jsonl'), encoding='utf-8')]
-    lines = ['# Lean trial', '', f'Problems: {len(rows)}. Checked with Lean: {"yes" if have_lean else "no"}. Rounds: {a.rounds}. reasoning_effort: plan {a.plan_effort or "(none sent)"}, doing {a.effort or "(none sent)"}.', '',
+    lines = ['# Lean trial', '', f'Problems: {len(rows)}. Checked with Lean: {"yes" if have_lean else "no"}. Rounds: {a.rounds}. Effort: {a.level.capitalize()} (reasoning_effort {"plan " + (a.plan_effort or "default") + ", " if a.level == "medius" else ""}doing {a.effort or "default"}).', '',
              '| Bucket | Problems | Right first try | Right after Lean feedback |', '|---|---|---|---|']
     for b in BUCKETS:
         rs = [r for r in rows if r['bucket'] == b]
