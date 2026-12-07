@@ -10,19 +10,43 @@
         "parameters": {
           "type": "object",
           "properties": {
-            "language": { "type": "string", "enum": ["python", "javascript", "lean"], "description": "python for maths and science; javascript for web code; lean for proofs and Lean programs (Mathlib is ready)." },
-            "code": { "type": "string", "description": "The whole program. Print the results you need to see." },
-            "tests": { "type": "string", "description": "Optional. Extra code run after it, such as asserts or Lean #eval and example lines, to check the program." }
+            "language": {
+              "type": "string",
+              "enum": [
+                "python",
+                "javascript",
+                "lean"
+              ],
+              "description": "python for maths and science; javascript for web code; lean for proofs and Lean programs (Mathlib is ready)."
+            },
+            "code": {
+              "type": "string",
+              "description": "The whole program. Print the results you need to see."
+            },
+            "tests": {
+              "type": "string",
+              "description": "Optional. Extra code run after it, such as asserts or Lean #eval and example lines, to check the program."
+            }
           },
-          "required": ["language", "code"]
+          "required": [
+            "language",
+            "code"
+          ]
         }
       }
     }
   ],
   "results": {
-    "ok": "Printed output, cut to the last 4,000 characters.",
-    "error": "Starts with \"Error:\" then the error text, cut to the last 2,000 characters.",
-    "lean_ok": "\"Lean accepts it.\" plus any #eval output. A proof with sorry or a new axiom is an error, never accepted.",
-    "time_limit": "Error: it ran past 60 seconds (Lean: 300 seconds) and was stopped."
+    "ok": "Printed output, cut to the last 4,000 characters. \"(It printed nothing.)\" when it printed nothing.",
+    "error": "\"Error: \" then the error text, cut to the last 2,000 characters. With no error text: \"Error: it stopped with exit code N.\"",
+    "lean_ok": "\"Lean accepts it.\" plus any #eval output.",
+    "lean_sorry": "Error: the proof uses sorry, so Lean doesn't accept it. (then Lean's output)",
+    "lean_axiom": "Error: it adds an axiom of its own, so Lean doesn't accept it.",
+    "time_limit": "Error: it ran past 60 seconds and was stopped. (Lean: 300 seconds)",
+    "bad_language": "Error: <language> isn't a language I can run. Use python, javascript or lean.",
+    "no_code": "Error: there is no code to run.",
+    "setting_up": "Error: Python is being set up for the first time (its libraries are downloading). This takes a few minutes; try again shortly. (JavaScript / Lean with Mathlib the same)",
+    "not_installed": "Error: <what> isn't installed on this computer. (Lightsmith's exact text per language, e.g. \"Python 3 isn't installed on this computer.\")",
+    "_source": "Matches Lightsmith PR 56 (brain/src/agent/run_code.rs), 7 Dec 2026."
   }
 }

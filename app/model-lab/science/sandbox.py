@@ -44,9 +44,11 @@ def _cmd(language, path):
 
 
 def run(language, code, tests='', limit=None, net=False):
+    if not str(code or '').strip():
+        return False, 'Error: there is no code to run.'
     ext = {'python': '.py', 'javascript': '.js', 'lean': '.lean'}.get(language)
     if not ext:
-        return False, f'Error: language {language!r} is not one run_code takes (python, javascript, lean)'
+        return False, f"Error: {language} isn't a language I can run. Use python, javascript or lean."
     work = tempfile.mkdtemp(prefix='runcode-')
     try:
         path = os.path.join(work, 'main' + ext)
@@ -72,17 +74,20 @@ def run(language, code, tests='', limit=None, net=False):
             except Exception:
                 p.kill()
             p.communicate()
-            what = 'Lean: ' if language == 'lean' else ''
-            return False, f'Error: it ran past {limit} seconds ({what}stopped).'
+            return False, f'Error: it ran past {limit} seconds and was stopped.'
         if language == 'lean':
             text = (out + err).replace(path, 'main.lean')
-            bad = re.search(r"declaration uses 'sorry'|\berror:", text)
-            if p.returncode != 0 or bad:
-                return False, 'Error: ' + text[-ERR_MAX:].strip()
+            if re.search(r"declaration uses 'sorry'", text):
+                return False, ('Error: ' + "the proof uses sorry, so Lean doesn't accept it.\n" + text.strip())[:ERR_MAX + 7]
+            if re.search(r'^\s*axiom\s', code + '\n' + tests, re.M):
+                return False, "Error: it adds an axiom of its own, so Lean doesn't accept it."
+            if p.returncode != 0 or re.search(r'\berror:', text):
+                return False, 'Error: ' + (text[-ERR_MAX:].strip() or f'it stopped with exit code {p.returncode}.')
             return True, ('Lean accepts it.\n' + text.strip())[:OUT_MAX].strip()
         if p.returncode != 0:
-            return False, 'Error: ' + (err or out)[-ERR_MAX:].strip().replace(path, 'main' + ext)
-        return True, (out[-OUT_MAX:] if out else '(nothing printed)').rstrip()
+            said = (err or out)[-ERR_MAX:].strip().replace(path, 'main' + ext)
+            return False, 'Error: ' + (said or f'it stopped with exit code {p.returncode}.')
+        return True, (out[-OUT_MAX:].rstrip() if out.strip() else '(It printed nothing.)')
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

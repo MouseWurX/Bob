@@ -76,6 +76,8 @@ class Checks(unittest.TestCase):
 class Sandbox(unittest.TestCase):
     def test_python_ok_and_error(self):
         self.assertEqual(sandbox.run('python', 'print(6*7)'), (True, '42'))
+        self.assertEqual(sandbox.run('python', 'x = 1'), (True, '(It printed nothing.)'))
+        self.assertEqual(sandbox.run('python', '  '), (False, 'Error: there is no code to run.'))
         ok, out = sandbox.run('python', 'raise ValueError("bad")')
         self.assertFalse(ok); self.assertTrue(out.startswith('Error:') and 'bad' in out)
 
@@ -84,7 +86,7 @@ class Sandbox(unittest.TestCase):
 
     def test_timeout_kills(self):
         ok, out = sandbox.run('python', 'import time\nwhile True: time.sleep(1)', limit=2)
-        self.assertFalse(ok); self.assertIn('ran past 2 seconds', out)
+        self.assertEqual((ok, out), (False, 'Error: it ran past 2 seconds and was stopped.'))
 
     def test_bad_language(self):
         self.assertFalse(sandbox.run('cobol', 'x')[0])

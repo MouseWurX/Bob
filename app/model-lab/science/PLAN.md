@@ -30,6 +30,9 @@ done well, right answer) without anyone judging it by hand.
 | coding (more) | Python, Java and JavaScript projects to even the set out | `code`: hidden tests pass (existing coding jobs, PR #439) |
 | model making | explain and plan cuts, quantization, architecture, merges; work out sizes | `facts` for explanations, `number` for sizes and bits |
 
+Lightsmith (7 Dec, ask A2): the assistant has no Lab tools yet (Lightsmith `docs/lab-tools.md`), so model-making lessons
+explain and work things out with `run_code`; they never teach Lab tool calls until Lightsmith lists them.
+
 ## 3. Where the problems come from
 
 - **Lean proofs:** DeepMind's formal-papers (Apache-2.0), about 27,900 AI-written Lean files of research papers.
@@ -58,7 +61,8 @@ done well, right answer) without anyone judging it by hand.
 
 `tools.json` is the contract: one tool, `run_code`, with `language` python, javascript or lean, `code`, and optional
 `tests`. Lessons are written against exactly this, so Lightsmith must offer the same name, inputs and result wording
-(`results` in the file). Python comes with numpy, scipy, sympy, pint, rdkit, biopython and qutip; Lean comes with
+(`results` in the file). Lightsmith built it to match in PR 56, behind its Code sandbox setting; its two additions
+(the empty-output text and the setting-up and not-installed errors) are in `results` too. Python comes with numpy, scipy, sympy, pint, rdkit, biopython and qutip; Lean comes with
 Mathlib. If Lightsmith needs a different name or shape, change the contract first, then the lessons.
 
 For lesson making on a pod, `sandbox.py` runs the tool the same way (scratch folder, time limit, process group killed
