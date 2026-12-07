@@ -24,6 +24,8 @@
   trellis format gave a 4B model a median drift of 0.562 under a NariQ-style plan and 0.172 under our WickTrim planner.
   WickBook keeps the planner, makes it finer (128-row blocks instead of whole tensors), and swaps the trellis for a format
   that is ours end to end and should be cheap to decode.
+- **WickTrim and WickBook.** WickTrim is the planner; it wrote its files in trellis codes, one width per tensor.
+  WickBook is a new format with that planner made finer: a width per 128 rows, and a lookup table instead of a trellis.
 - **Where it stands.** The format, a reference decoder and a test file are done and checked. The quality study on a real
   model runs tonight. A fast kernel in our engine (Lamplight) does not exist yet, so speed is unmeasured.
 - **The honest risk.** On random numbers, our 4-weight tables lose to trellis codes at 2 bits (error 0.098 against
@@ -206,6 +208,33 @@ close to Gaussian, so this gap does not simply vanish on real models. WickBook's
 not have: tile-level bit allocation, books learned on each part's real shape (which is never exactly Gaussian), and a
 cheaper decode. Whether those win the gap back is tonight's question.
 
+### 5.2 WickTrim and WickBook: what differs
+
+WickTrim came first and WickBook is built on it, so they are easy to mix up. WickTrim is a **planner**: it decides how
+many bits (and, on mixture-of-experts models, how many experts) each part gets under one byte budget, and writes the
+result in an existing format, trellis codes. WickBook is a **format plus that planner**, made finer.
+
+| | **WickTrim** (WICK-2 and friends) | **WickBook** |
+|---|---|---|
+| What it is | a planner over trellis codes | its own format, with WickTrim's planner at a finer grain |
+| How weights are stored | trellis codes (QTIP-style), Lamplight types TRL1 to TRL6 | int8 index into a learned 4- or 2-weight book |
+| Rotation | Hadamard + random signs, both sides | Hadamard + random signs, input side only |
+| Rounding | YAQA (input and output side) | LDLQ (input side); YAQA not yet |
+| Width chosen per | part (whole tensor) | 128-row tile |
+| Widths | 1 to 6 bits a weight | 1.5 to 6 bits, 13 steps |
+| Expert cuts (MoE) | yes: 0 bits is a choice, scored from REAP | not in version 1 (experts keep the base type) |
+| Statistics | masked: tokens the model chose itself, half tool work | the same |
+| Heal | scales and norms | scales and norms, then book values (planned, not built) |
+| Decode | shift, multiply, add per weight | one table read per 4 weights |
+| Runs in Lamplight | yes, every back end | not yet (reference decoder only) |
+| Measured | 4B at two sizes, KLD and held-out jobs | nothing on a real model yet (pending) |
+| Can load in stock llama.cpp | no (Lamplight only) | no (Lamplight only, once the kernel exists) |
+
+The planner code is shared (`bits_pick`'s convex-hull pick), and so are the masked statistics. What WickBook changes is
+the unit the planner spends bytes on (a 128-row tile instead of a tensor) and the code those bytes buy (a learned table
+instead of a trellis). The two can combine later: WickTrim's expert cuts with WickBook's tiles for a mixture-of-experts
+model.
+
 ## 6. Decode and kernel cost
 
 No WickBook kernel exists yet; FORMAT.md is with Lamplight. What follows is the cost model, not a measurement.
@@ -279,7 +308,37 @@ against it, with that caveat.
 These are fake-quant numbers: coded weights stored back as BF16, so they show the format's quality, not its speed. They
 are the best case for the rotation (the real kernel adds one fp16 rounding of the rotated input).
 
-### 7.3 What we expect, stated before the result
+### 7.3 Healed against unhealed
+
+A heal tunes only a coded file's scales and norms (never its codes) toward the full model's odds, on chats from tuning
+jobs the model passed (never the held-out jobs). *Measured* on WickTrim, Qwen3.5 4B Heretic (rental: source
+`4b-wicktrim-kld.tsv`; jobs: `4b-wicktrim-jobs-vs-frame.md`; home PC: 3 December runs):
+
+| Measure | WICK, size 2 | HEAL-WICK, size 2 | Change | WICK, size 1.6 | HEAL-WICK, size 1.6 | Change |
+|---|---|---|---|---|---|---|
+| Mean KLD, wikitext (rental) | 0.336 | 0.321 | -4.5% | 0.606 | 0.566 | -6.6% |
+| Median KLD, wikitext (rental) | 0.172 | 0.178 | +3.5% | 0.334 | 0.331 | -0.9% |
+| Same top word (rental) | 75.6% | 76.0% | +0.4 pt | 68.2% | 69.3% | +1.1 pt |
+| Mean KLD, tool work (rental) | 0.781 | 0.613 | -21.5% | 1.005 | 0.786 | -21.8% |
+| Mean KLD, wikitext (home PC) | 0.337 | 0.323 | -4.2% | | | |
+| Mean KLD, tool work (home PC) | 0.782 | 0.619 | -20.8% | | | |
+| Held-out jobs passed, of 65 (one round) | 19 | 23 | +4 | | 4 of 50 run | |
+
+What this says, and what it does not:
+
+- **The heal helps most on what it practised.** It was healed on tool-work chats, and drift on tool work fell by about
+  a fifth at both sizes, against about 5% on wikitext. The earlier Qwen3-4B heals showed the same pattern.
+- **It moves the tail, not the middle.** The mean fell while the size 2 median rose slightly (0.172 to 0.178). The heal
+  seems to fix the tokens that were worst, at a small cost to typical ones. That reading is ours, from two numbers; the
+  per-token spread has not been studied.
+- **The job gain is inside the noise.** One round of 65 jobs swings by up to 9 between identical runs, so 19 against
+  23 is a hint, not a result.
+- **Rental and home PC agree** on the size 2 pair to within 0.002 on wikitext and 0.006 on tool work.
+- **PENDING:** tonight's run measures HEAL-WICK-2 against WICK-2 again, chunk by chunk (32 paired chunks, mean
+  difference and its standard error), which says whether the wikitext gap is larger than the noise between chunks.
+  WickBook has no heal yet, so it is compared unhealed against unhealed, and against HEAL-WICK-2 as the shipping bar.
+
+### 7.4 What we expect, stated before the result
 
 Written before the run, so the result can prove it wrong:
 
@@ -294,6 +353,9 @@ Written before the run, so the result can prove it wrong:
 - **No kernel, so no speed.** All of section 6 is a cost model.
 - **One small dense model.** Every planned number is on a 4B dense model. Mixture-of-experts experts keep the base type
   in version 1; per-expert tiles come with Qwen 4 35B.
+- **No full WickTrim ladder yet.** WickTrim has been measured at two sizes only (IQ2_XXS's and IQ1_M's bytes). The
+  rental tree run of 3 to 4 December measured every stock type but made no WickTrim files (its heal step had no lesson
+  text). A full WickTrim ladder, healed and unhealed, is planned so the release can list both ladders side by side.
 - **LDLQ, not YAQA.** In our 0.6B tests YAQA beat LDLQ by 10 to 21% once it had enough text and damping. WickBook does
   not use it yet.
 - **Books are not healed yet.** The design trains book values during the heal (indices fixed). The format stores books
@@ -350,6 +412,7 @@ statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al.
 | Claim | Source |
 |---|---|
 | Section 1 table (means, medians, tool work) | `4b-wicktrim-kld.tsv`, quoted in docs/papers/quantization-on-a-budget.md table 5 (branch claude/project-thread-c57oul) and specs/kld.md |
+| Section 7.3 heal table | `4b-wicktrim-kld.tsv` (table 5 of the budget paper), `4b-wicktrim-jobs-vs-frame.md`, home PC runs of 3 December |
 | Section 7.1 stock ladder, coded bytes | `wick-tree-stock__summary.txt` (Models project files) |
 | Home PC means (WICK-2, HEAL-WICK-2, IQ2_XXS, Q3_K_M) | dissertation 6.11; Models notes of 3 December |
 | 5070 Ti read speeds | dissertation 6.11 |
