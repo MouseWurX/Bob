@@ -65,7 +65,7 @@ export function createAgentsSection({ sec, list, badge, seen, isOpen, placed = (
     if (badge) { const t = badgeText(s); badge.textContent = t; badge.hidden = !t; badge.classList.toggle('needs', s.needsYou > 0); }
     if (!show) return;
     const agents = s.agents || [];
-    list.innerHTML = (!agents.length && !(s.outside || []).length ? '<li class="titem muted">No coding agents yet. Add one in Settings, Agents.</li>' : '')
+    list.innerHTML = (!agents.length && !(s.outside || []).length ? '<li class="titem muted">No coding agents yet. Add one in Settings, Connectors.</li>' : '')
       + agents.map((a) => agentRow(a, agents, open)).join('') + (s.outside || []).map(outsideRow).join('')
       + (msg ? `<li class="titem muted" role="status">${esc(msg)}</li>` : '');
   };
@@ -106,7 +106,7 @@ export function createAgentsSection({ sec, list, badge, seen, isOpen, placed = (
 
 // ---- Settings ----
 // kind '' (Settings, Other apps): the switches every agent shares, and "Another program".
-// kind 'claude', 'codex', ... (1.5.228, Settings, Agents, that company's section): its program, its agents, Add.
+// kind 'claude', 'codex', ... (1.5.228, Settings, Connectors, that company's section): its program, its agents, Add.
 export function agentsSettingsHtml(kind = '') {
   return `<div class="coding-agents-box" data-kind="${esc(kind)}"><strong>Coding agents</strong><p class="muted">Loading…</p></div>`;
 }
@@ -135,7 +135,7 @@ export async function mountAgentsSettings(box) {
         <label class="pick"><strong>Whose</strong> <input type="text" maxlength="30" data-ag-owner placeholder="like Sam" value="${esc(draft.owner)}" autocomplete="off"></label></div>
       <label class="switch"><input type="checkbox" data-ag-edits-new ${draft.edits ? 'checked' : ''}><span><strong>May change files</strong><br><span class="muted">Off to start with: it only reads and answers. On: it may edit files in its own folder, through its program's own "edit" mode. Bob never turns off a program's own checks.</span></span></label>
       <button type="button" class="get" data-ag-add>Add this agent</button>`;
-  // 1.5.228 one company's part (Settings, Agents): the same controls, only for its own program.
+  // 1.5.228 one company's part (Settings, Connectors): the same controls, only for its own program.
   const drawCompany = () => {
     const k = v.kinds.find((x) => x.id === only) || { id: only, name: only };
     const mine = v.agents.filter((a) => a.kind === only);

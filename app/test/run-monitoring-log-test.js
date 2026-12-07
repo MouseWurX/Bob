@@ -181,7 +181,7 @@ const T0 = Date.UTC(2026, 10, 16, 18, 42, 7, 120);
 // ---------- settings page, Help, glossary, FAQ ----------
 {
   const cellar = read('public/cellar.js'), help = read('public/help-content.js'), inv = read('docs/SETTINGS-INVENTORY.md'), css = read('public/style.css');
-  check('the panel is in This replicant matrix, in both views', GROUPS.find(([g]) => g === 'This replicant matrix')[1].includes('adv-tracelog') && CARDS.find((c) => c.id === 'pc').topics.includes('adv-tracelog'));
+  check('the panel is in Advanced, and on a card', GROUPS.find(([g]) => g === 'Advanced')[1].includes('adv-tracelog') && CARDS.find((c) => c.id === 'pc').topics.includes('adv-tracelog'));
   check('the panel is drawn and mounted', /\['tracelog', '📈 Monitoring log'/.test(cellar) && /mountTraceLog\(dlg\.querySelector\('\.trace-log-box'\)\)/.test(cellar));
   check('Help has the settings entry, in Bob\'s voice, with the platforms', /id: 'settings-tracelog'/.test(help) && /When it's on, I write down every turn's steps/.test(help) && /Works on Windows, Mac and Linux/.test(help) && /Android app/.test(help.slice(help.indexOf("id: 'settings-tracelog'"), help.indexOf("id: 'faq-slow-step'"))));
   check('FAQ entries', ['faq-slow-step', 'faq-monitoring-private', 'faq-jaeger', 'faq-monitoring-old'].every((id) => help.includes(`id: '${id}', group: 'FAQ'`)));

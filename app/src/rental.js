@@ -657,7 +657,7 @@ export class Rentals {
   }
 
   // Dec 6 2026 (head-chat.js): a Claude, OpenAI or Gemini chat head on the owner's own key. Its only guard is that
-  // company's monthly limit (Settings, Agents); the rental limits and the Hire it card are for hired machines.
+  // company's monthly limit (Settings, Connectors); the rental limits and the Hire it card are for hired machines.
   headSpent(id) { return headSpent(this.ledger.load(), id, this.now()); }
   headCheck(rental) { return headReady(this.cfg, rental.head, { env: this.env(), spent: this.headSpent(rental.head) }); }
   async headChat(rental, { messages, tools, signal, onToken, onThink, think, job, emit }) {

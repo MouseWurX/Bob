@@ -28,7 +28,7 @@ check('with no model picked, a sensible one', headRental({}, 'claude').model ===
 const now = new Date(2026, 11, 15).getTime();
 const rows = [{ rental: 'headclaude', usd: 3, at: now - 1000 }, { rental: 'headclaude', usd: 9, at: new Date(2026, 10, 30).getTime() }, { rental: 'abc123', usd: 50, at: now }];
 check('spending counts only this head, this month', headSpent(rows, 'claude', now) === 3);
-check('no key: a plain line where to paste it', /Paste it in Settings, Agents, Claude/.test(headReady({}, 'claude', { env: {} }).why));
+check('no key: a plain line where to paste it', /Paste it in Settings, Connectors, Claude/.test(headReady({}, 'claude', { env: {} }).why));
 check('key and room: ready', headReady({}, 'claude', { env: { ANTHROPIC_API_KEY: KEY }, spent: 1 }).ok === true);
 check('limit reached: stops and says so', /reached this month's limit/.test(headReady({ headLimits: { claude: 2 } }, 'claude', { env: { ANTHROPIC_API_KEY: KEY }, spent: 2 }).why));
 const hv = headsView(cfg, { env: { GEMINI_API_KEY: KEY }, rows });
@@ -86,7 +86,7 @@ check('usage counts cached words too', out.usage.in === 120 && out.usage.out ===
 check('it calls /v1/messages with the key in x-api-key and the fallback beta', seen[0].url === 'https://api.anthropic.com/v1/messages' && seen[0].opts.headers['x-api-key'] === KEY && seen[0].opts.headers['anthropic-beta'] === 'server-side-fallback-2026-07-01');
 let err = '';
 try { await chatAnthropic({ key: KEY, model: 'claude-opus-5-5', messages: hist, fetchImpl: fake(401, 'bad key ' + KEY), scrub: (s) => s.split(KEY).join('[key]') }); } catch (e) { err = e.message; }
-check('a refused key says where to paste a new one, and never shows the key', /Settings, Agents, Claude/.test(err) && !err.includes(KEY));
+check('a refused key says where to paste a new one, and never shows the key', /Settings, Connectors, Claude/.test(err) && !err.includes(KEY));
 
 // ---- Rentals: the head chat runs without the Hire it card or the rental limits, and keeps its own ----
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-head-'));

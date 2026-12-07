@@ -1,4 +1,4 @@
-// 1.5.228 Settings, Agents: the companies that get a section of their own (the owner, Nov 14: "all the big company
+// 1.5.228 Settings, Connectors: the companies that get a section of their own (the owner, Nov 14: "all the big company
 // agents should get their whole section"). Shared by the server (src/net-overlay.js chat heads) and Settings.
 // kind: that company's coding agent program (src/coding-agents.js KINDS). cloud: its Cloud helper
 // (src/cloud.js CLOUD_PROVIDERS), '' when it has none.

@@ -154,7 +154,7 @@ const quiet = cleanPreset({ id: 'pa1a1a1a1', name: 'Just talk', tools: 'none', b
 
 // ---------- Pages, phone and Help ----------
 {
-  check('the Settings panel is in the map (Bob card and side list)', GROUPS.find(([g]) => g === 'Bob')[1].includes('adv-presets') && CARDS.find((c) => c.id === 'bob').topics.includes('adv-presets'));
+  check('the Settings panel is in the map (Bob card and Personalization)', GROUPS.find(([g]) => g === 'Personalization')[1].includes('adv-presets') && CARDS.find((c) => c.id === 'bob').topics.includes('adv-presets'));
   const cellar = publicText('cellar.js');
   check('the Settings panel mounts the editor', /\['presets', '🎭 Assistant presets'/.test(cellar) && /mountPresets\(dlg\.querySelector\('\.presets-box'\)\)/.test(cellar));
   const page = read('public/presets.js');

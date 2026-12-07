@@ -12,7 +12,7 @@ const ui = publicText('cellar.js'), hands = read('public/hands.js'), css = read(
 // 7. Updates first, closed, Check for updates on its line.
 const every = ui.slice(ui.indexOf('function everydayHtml'), ui.indexOf('\n  }\n', ui.indexOf('function everydayHtml')));
 const order = [...every.matchAll(/panel\('(ev-[a-z]+)'/g)].map((m) => m[1]);
-check('Everyday order: updates first, then Bob himself, How Bob works, then the extras', order.join(',') === 'ev-pc,ev-bob,ev-how', order.join(','));
+check('Everyday order (Dec 7, Lightsmith sections): General first, then Appearance, Personal touches, Voice, Chat, How Bob works, Web and tools, Models', order.join(',') === 'ev-pc,ev-bob,ev-persona,ev-voice,ev-chat,ev-how,ev-tools,ev-models', order.join(','));
 const extras = [...ui.slice(ui.indexOf('const EVERY_EXTRA'), ui.indexOf('function everydayHtml')).matchAll(/\['(ev-[a-z]+)'/g)].map((m) => m[1]);
 check('…Projects, Bob\'s home folder, Locked secrets, 🔒 Passcode lock, Save folder, Back up and move, How-tos', extras.join(',') === 'ev-projects,ev-home,ev-lock,ev-secrets,ev-save,ev-backup,ev-howtos', extras.join(','));
 check('the updates line carries the version and a working Check for updates button, and stays while open', /<button type="button" class="mini" data-checkupdate>Check for updates<\/button> <span class="update-out"><\/span>/.test(every) && /'', true\)\}\$\{panel\('ev-bob'/.test(every) && /\.spanel\[open\] \.spanel-note\.keep \{ display: block; \}/.test(css));
@@ -25,7 +25,7 @@ check('updates is closed to start with (only Bob himself opens)', /new Set\(\['e
 check('the page strip is two labelled rows: Get models and Set up (Brains, Style, Settings)', /class="tabs-label" aria-hidden="true">Get models:<\/span>/.test(ui) && /class="tabs-label" aria-hidden="true">Set up:<\/span>\$\{tabs\.filter\(\(c\) => setup\.has\(c\.id\)\)/.test(ui) && /const setup = new Set\(\['roles', 'style', 'settings'\]\);/.test(ui) && /\.tabs \.tabs-row \{ display: flex/.test(css));
 
 // 5. The subheadings show as headings.
-check('How Bob works has its three subheadings, styled as headings inside a panel', /<h4 class="ssub">How he works<\/h4>/.test(every) && /<h4 class="ssub">Starting and closing<\/h4>/.test(every) && /<h4 class="ssub">Going online<\/h4>/.test(every) && /\.spanel-body \.ssub, \.hands-box \.ssub \{ color: inherit; font-size: 14px/.test(css));
+check('General and Web and tools have subheadings, styled as headings inside a panel', /<h4 class="ssub">Updates<\/h4>/.test(every) && /<h4 class="ssub">Starting and closing<\/h4>/.test(every) && /<h4 class="ssub">Documents<\/h4>/.test(every) && /\.spanel-body \.ssub, \.hands-box \.ssub \{ color: inherit; font-size: 14px/.test(css));
 
 // 1. Folds.
 check('the menu\'s 26px fold button style never squeezes the Brains folds (both use class "fold")', /^button\.fold \{[^}]*width: 26px/m.test(css) && !/^\.fold \{/m.test(css));
