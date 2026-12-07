@@ -200,7 +200,7 @@ check('a robot check is seen for what it is', blockedPage(202, DDG_BLOCK) && blo
   check('Help: a page, an FAQ and a glossary entry', /id: 'settings-search'/.test(help) && /id: 'faq-search-blocked'/.test(help) && /<dt>Backup search<\/dt>/.test(help));
   check('…with the platforms', /Works on Windows, Mac and Linux\. The Android app doesn't have it yet\./.test(help));
   const map = read('public/settings-map.js');
-  check('its own Settings page, Search API keys, in the map under Connections', /\['search', '🔎 Search API keys'/.test(cellar) && /mountSearchBackup\(dlg\.querySelector\('\.search-backup-box'\)\)/.test(cellar) && /\['Connections', \[[^\]]*'adv-search'/.test(map) && /topics: \['adv-online', 'adv-search'/.test(map));
+  check('its own Settings page, Search API keys, in the map under Tools and permissions', /\['search', '🔎 Search API keys'/.test(cellar) && /mountSearchBackup\(dlg\.querySelector\('\.search-backup-box'\)\)/.test(cellar) && /\['Tools and permissions', \[[^\]]*'adv-search'/.test(map) && /topics: \['adv-online', 'adv-search'/.test(map));
   check('each service has its switch, sign-up link, key box, Test, cap and count', /data-sb-use/.test(ui) && /Get a key<\/a>/.test(ui) && /data-sb-test/.test(ui) && /data-sb-cap/.test(ui) && /used this month/.test(ui));
   check('the key box is a password box', /type="password"[^>]*data-sb-keybox/.test(ui));
   check('the route is for this computer only and logs no key', /if \(!isLocal\) return send\(res, 403/.test(routes) && /log\('settings', `\$\{SERVICES\[id\]\.name\} key \$\{v \? 'saved \(locked\)' : 'removed'\}`\)/.test(routes));

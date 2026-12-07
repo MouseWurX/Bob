@@ -1268,14 +1268,14 @@ const server = http.createServer(async (req, res) => {
           if ('setupDone' in b) { saveSettings(cfg, { setupDone: b.setupDone === true }); out.setupDone = cfg.setupDone; }
           if ('wantsAsked' in b) { saveSettings(cfg, { wantsAsked: b.wantsAsked === true }); out.wantsAsked = cfg.wantsAsked === true; } // public/wants.js
           if (b.cloudHelpers && typeof b.cloudHelpers === 'object') { saveSettings(cfg, { cloudHelpers: b.cloudHelpers }); out.cloud = cloudStatus(cfg); }
-          // Dec 6 2026: an API key pasted in Settings, Agents (Claude, Gemini, OpenAI) or Online services, kept in the
+          // Dec 6 2026: an API key pasted in Settings, Connectors (Claude, Gemini, OpenAI) or Online services, kept in the
           // locked store. Never logged or sent back; only whether one is saved.
           if (b.cloudKey && typeof b.cloudKey === 'object') {
             const r = saveCloudKey(cfg, String(b.cloudKey.id || ''), String(b.cloudKey.key ?? ''));
             if (r.error) out.error = r.error; else brain.log('settings', `${r.name}: API key ${r.saved ? 'saved (locked)' : 'removed'}`);
             out.cloud = cloudWithHeads();
           }
-          // Dec 6 2026 (head-chat.js): a chat head's monthly limit, beside its key in Settings, Agents.
+          // Dec 6 2026 (head-chat.js): a chat head's monthly limit, beside its key in Settings, Connectors.
           if (b.headLimits && typeof b.headLimits === 'object') { saveSettings(cfg, { headLimits: { ...(cfg.headLimits || {}), ...cleanHeadLimits(b.headLimits) } }); out.cloud = cloudWithHeads(); }
           if (typeof b.look === 'string' && LOOK_ID_RE.test(b.look)) {
             const from = cfg.look || 'sysop';
@@ -1373,7 +1373,7 @@ const server = http.createServer(async (req, res) => {
           if (typeof b.computerLab === 'boolean') { if (b.computerLab && !labRoom().ok) out.computerLabWhy = labRoom().why; else saveSettings(cfg, { computerLab: b.computerLab }); out.computerLab = labOn(cfg); } // 1.5.141
           // Voice, phone and Bob-Net (items 133 to 142): off unless turned on.
           for (const k of ['talkOver', 'readDocs', 'netVoices', 'carryIn', 'phoneGlance', 'netOverlay', 'netFiles']) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; }
-          if (b.chatHeads && typeof b.chatHeads === 'object' && !Array.isArray(b.chatHeads)) { replaceSettings(cfg, { chatHeads: cleanChatHeads({ ...cleanChatHeads(cfg.chatHeads), ...b.chatHeads }) }); out.chatHeads = cleanChatHeads(cfg.chatHeads); } // 1.5.228 Settings, Agents: one chat head per company
+          if (b.chatHeads && typeof b.chatHeads === 'object' && !Array.isArray(b.chatHeads)) { replaceSettings(cfg, { chatHeads: cleanChatHeads({ ...cleanChatHeads(cfg.chatHeads), ...b.chatHeads }) }); out.chatHeads = cleanChatHeads(cfg.chatHeads); } // 1.5.228 Settings, Connectors: one chat head per company
           if (b.netVoiceMap && typeof b.netVoiceMap === 'object') { saveSettings(cfg, { netVoiceMap: b.netVoiceMap }); out.netVoiceMap = cfg.netVoiceMap || {}; }
           if (typeof b.howtos === 'boolean') { saveSettings(cfg, { howtos: b.howtos }); out.howtos = cfg.howtos === true; }
           if (typeof b.skills === 'boolean') { saveSettings(cfg, { skills: b.skills }); out.skills = cfg.skills !== false; } // Dec 6 2026 Skills

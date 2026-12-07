@@ -206,7 +206,7 @@ function fakeEngine() {
 // ---------- the words for people ----------
 {
   const help = read('public/help-content.js'), ui = read('public/harness.js');
-  check('Help says it is on by default', /Per-chat engine cache<\/strong> \(Settings, How Bob works, 💬 Chat extras; on unless you turn it off\)/.test(help));
+  check('Help says it is on by default', /Per-chat engine cache<\/strong> \(Settings, Chat, 💬 Chat extras; on unless you turn it off\)/.test(help));
   check('Settings line says 8 chats and 16 GB', /Up to 8 chats and 16 GB/.test(ui));
   check('the FAQ and the glossary are there', /faq-slow-switch/.test(help) && /<dt>Chat place<\/dt>/.test(help));
   check('the engine test is listed beside the patch', /0121-prompt-cache-ram-floor\.patch/.test(read('engine/README.md')) && /tests\/prompt-cache\.py/.test(read('engine/README.md')));

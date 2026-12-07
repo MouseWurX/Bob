@@ -1,4 +1,4 @@
-// Dec 6 2026: Claude's own door for a chat head (Settings, Agents, Claude). The owner pastes his Anthropic key once and
+// Dec 6 2026: Claude's own door for a chat head (Settings, Connectors, Claude). The owner pastes his Anthropic key once and
 // the Claude head chats like any brain: streamed words, tool calls, thinking shown in the bubble. Bob speaks to the
 // Messages API (POST /v1/messages) directly, not through an OpenAI-style shim, so tools and thinking behave as Anthropic
 // documents them. Same answer shape as rental.js chatOpenAI: { reply: { role, content, tool_calls }, usage }.
@@ -111,7 +111,7 @@ export async function chatAnthropic({ url = 'https://api.anthropic.com/v1', key,
   catch (e) { throw new Error(`couldn't reach Claude (${scrub(e.message)})`); }
   if (!res.ok) {
     const text = scrub((await res.text().catch(() => '')).slice(0, 300));
-    const e = new Error(res.status === 401 ? 'Claude didn\'t accept the key. Paste a new one in Settings, Agents, Claude.' : `Claude answered ${res.status}: ${text}`);
+    const e = new Error(res.status === 401 ? 'Claude didn\'t accept the key. Paste a new one in Settings, Connectors, Claude.' : `Claude answered ${res.status}: ${text}`);
     e.status = res.status;
     throw e;
   }

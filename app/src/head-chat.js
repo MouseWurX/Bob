@@ -1,6 +1,6 @@
 // Dec 6 2026 (the owner: "I got the chat head to work but I can't add the API"; card answered: one monthly limit, no
 // cards). Chat heads for Claude, OpenAI and Gemini that just work on your own key:
-// - Settings, Agents, <company>: paste the key once (saved locked, cloud.js saveCloudKey), turn the chat head on.
+// - Settings, Connectors, <company>: paste the key once (saved locked, cloud.js saveCloudKey), turn the chat head on.
 // - Click the head: its own chat opens (session head-<company>). Everything typed there is answered by that company's
 //   model with your key; Bob's tools still run here, as with any rented brain.
 // - One guard: a monthly limit per company, in dollars, beside the key (starts at $20). No Hire cards, no other limits.
@@ -61,9 +61,9 @@ export function headSpent(rows, id, now = Date.now()) {
 export function headReady(cfg, id, { env = {}, spent = 0 } = {}) {
   const h = HEADS[id];
   if (!h) return { ok: false, why: 'Unknown chat head.' };
-  if (!env[keyNameOf(id)]) return { ok: false, why: `No ${h.name} key yet. Paste it in Settings, Agents, ${h.name}.` };
+  if (!env[keyNameOf(id)]) return { ok: false, why: `No ${h.name} key yet. Paste it in Settings, Connectors, ${h.name}.` };
   const limit = headLimit(cfg, id);
-  if (spent >= limit) return { ok: false, why: `${h.name} reached this month's limit ($${limit.toFixed(2)}). Raise it in Settings, Agents, ${h.name}, or wait for the 1st.` };
+  if (spent >= limit) return { ok: false, why: `${h.name} reached this month's limit ($${limit.toFixed(2)}). Raise it in Settings, Connectors, ${h.name}, or wait for the 1st.` };
   return { ok: true };
 }
 
