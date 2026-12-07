@@ -88,8 +88,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quiet tools '));
   const src = path.join(tmp, 'uv', 'crates', 'uv-client', 'src');
   fs.mkdirSync(src, { recursive: true });
   fs.writeFileSync(path.join(src, 'base_client.rs'), 'use crate::linehaul::LineHaul;\nfn x() {\n        let mut user_agent_string = format!("uv/{}", version());\n\n        // Add linehaul metadata.\n        let linehaul = LineHaul::new(self.markers, self.platform, self.subcommand.clone());\n        if let Ok(output) = serde_json::to_string(&linehaul) {\n            let _ = write!(user_agent_string, " {output}");\n        }\n\n        let y = 1;\n}\n');
-  const py = process.platform === 'win32' ? 'python' : 'python3';
-  const r = spawnSync(py, ['-I', path.join(app, 'installer', 'quiet-uv', 'trim-uv.py'), path.join(tmp, 'uv')], { encoding: 'utf8' });
+  // A Python that really runs (Windows may only have the Store's stand-in, which exits 9009 without running anything).
+  const py = (process.platform === 'win32' ? ['py', 'python'] : ['python3', 'python']).find((p) => spawnSync(p, ['-c', 'print(1)'], { encoding: 'utf8' }).stdout?.trim() === '1');
+  const r = py ? spawnSync(py, ['-I', path.join(app, 'installer', 'quiet-uv', 'trim-uv.py'), path.join(tmp, 'uv')], { encoding: 'utf8' }) : { error: true };
   if (r.error) console.log('SKIP uv trim (no Python here; the Quiet uv build runs it)');
   else {
     const out = fs.readFileSync(path.join(src, 'base_client.rs'), 'utf8');
