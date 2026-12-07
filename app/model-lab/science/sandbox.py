@@ -57,13 +57,18 @@ def run(language, code, tests='', limit=None, net=False):
         except RuntimeError as e:
             return False, f'Error: {e}'
         limit = limit or LIMITS[language]
-        p = subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                             start_new_session=True, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
+        win = os.name == 'nt'
+        p = subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
+                             errors='replace', env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+                             **({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if win else {'start_new_session': True}))
         try:
             out, err = p.communicate(timeout=limit)
         except subprocess.TimeoutExpired:
             try:
-                os.killpg(p.pid, signal.SIGKILL)
+                if win:
+                    subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
+                else:
+                    os.killpg(p.pid, signal.SIGKILL)
             except Exception:
                 p.kill()
             p.communicate()

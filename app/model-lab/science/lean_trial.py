@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""See how a brain does on a held-out Lean sample (7 Dec 2026; the owner: "Get my Bob to try to do them").
+
+  python -I lean_trial.py --url http://127.0.0.1:8080 --sample sample.jsonl --out trial [--rounds 3] [--max-tokens 6000]
+
+Needs: a running OpenAI-style chat server for the brain, and LEAN_PROJECT set to a Lake project that has the
+formal-papers Mathlib (see PLAN.md); without LEAN_PROJECT the answers are saved but not checked.
+For each problem the brain gets the Lean file up to the theorem and is asked for the theorem with its proof.
+With --rounds above 1, a failed proof is sent back with Lean's error, as the run_code tool would return it.
+Writes trial/answers.jsonl (every reply and check) and trial/RESULT.md (pass rate by bucket, first try and after
+feedback). Only the standard library, so it runs on any computer with Python. Nothing here becomes a lesson.
+"""
+import argparse, json, os, re, sys, time, urllib.request
+from collections import Counter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import checkers, sandbox  # noqa: E402
+
+SYSTEM = ('You are an expert in Lean 4 and Mathlib. Complete the proof of the last theorem in the file. Keep its '
+          'name and statement exactly as given. Do not use sorry, admit, native_decide or new axioms. Reply with the '
+          'whole theorem, statement and proof, in one ```lean code block at the end.')
+BUCKETS = ('easy', 'medium', 'hard', 'disprove')
+
+
+def ask(url, messages, max_tokens, timeout_connect=30):
+    body = json.dumps({'messages': messages, 'max_tokens': max_tokens, 'temperature': 0.2}).encode()
+    req = urllib.request.Request(url.rstrip('/') + '/v1/chat/completions', body, {'Content-Type': 'application/json'})
+    # connect time limit only, never a whole-request limit (Lightsmith rule for model servers)
+    with urllib.request.urlopen(req, timeout=None) as r:
+        m = json.load(r)['choices'][0]['message']
+    return m.get('content') or '', m.get('reasoning_content') or ''
+
+
+def prompt(p):
+    task = 'disprove' if p['bucket'] == 'disprove' else 'prove'
+    note = ' This theorem says a claim is false: find the counterexample and prove the negation.' if task == 'disprove' else ''
+    return f"Here is a Lean 4 file. Finish the last theorem.{note}\n\n```lean\n{p['prefix'].rstrip()}\n\n{p['statement']} := by\n  sorry\n```"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--url', required=True); ap.add_argument('--sample', required=True); ap.add_argument('--out', required=True)
+    ap.add_argument('--rounds', type=int, default=3); ap.add_argument('--max-tokens', type=int, default=6000)
+    ap.add_argument('--limit', type=int, default=0)
+    a = ap.parse_args(argv)
+    os.makedirs(a.out, exist_ok=True)
+    probs = [json.loads(l) for l in open(a.sample, encoding='utf-8') if l.strip()]
+    if a.limit: probs = probs[:a.limit]
+    have_lean = bool(os.environ.get('LEAN_PROJECT'))
+    done = {json.loads(l)['id'] for l in open(os.path.join(a.out, 'answers.jsonl'), encoding='utf-8')} if os.path.exists(os.path.join(a.out, 'answers.jsonl')) else set()
+    with open(os.path.join(a.out, 'answers.jsonl'), 'a', encoding='utf-8') as out:
+        for i, p in enumerate(probs):
+            if p['id'] in done:
+                continue
+            msgs = [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': prompt(p)}]
+            ans = {'kind': 'lean', 'statement': p['statement'], 'preamble': p['prefix']}
+            tries = []
+            for r in range(a.rounds if have_lean else 1):
+                t0 = time.time()
+                try:
+                    reply, think = ask(a.url, msgs, a.max_tokens)
+                except Exception as e:
+                    tries.append({'error': f'{type(e).__name__}: {e}'}); break
+                ok, why = checkers.check(ans, reply, sandbox.run) if have_lean else (None, 'not checked: no LEAN_PROJECT')
+                tries.append({'reply': reply, 'thinking_words': len(think.split()), 'secs': round(time.time() - t0, 1), 'pass': ok, 'why': why})
+                if ok or not have_lean:
+                    break
+                msgs += [{'role': 'assistant', 'content': reply}, {'role': 'user', 'content': f'Lean says: {why}\nFix the proof and reply with the whole theorem in one ```lean block.'}]
+            rec = {'id': p['id'], 'bucket': p['bucket'], 'paper': f"{p['period']}/{p['paper']}", 'name': p['name'],
+                   'ref_lines': p['ref_lines'], 'first': tries[0].get('pass') if tries else None,
+                   'final': any(t.get('pass') for t in tries), 'tries': tries}
+            out.write(json.dumps(rec, ensure_ascii=False) + '\n'); out.flush()
+            print(f"{i + 1}/{len(probs)} {p['bucket']:8} first={rec['first']} final={rec['final']} {p['name']}", flush=True)
+    rows = [json.loads(l) for l in open(os.path.join(a.out, 'answers.jsonl'), encoding='utf-8')]
+    lines = ['# Lean trial', '', f'Problems: {len(rows)}. Checked with Lean: {"yes" if have_lean else "no"}. Rounds: {a.rounds}.', '',
+             '| Bucket | Problems | Right first try | Right after Lean feedback |', '|---|---|---|---|']
+    for b in BUCKETS:
+        rs = [r for r in rows if r['bucket'] == b]
+        if rs:
+            lines.append(f"| {b} | {len(rs)} | {sum(1 for r in rs if r['first'])} | {sum(1 for r in rs if r['final'])} |")
+    why = Counter((r['tries'][-1].get('why') or r['tries'][-1].get('error') or '')[:50] for r in rows if r['tries'] and not r['final'])
+    lines += ['', 'Most common last failure:', ''] + [f'- {n} x {w}' for w, n in why.most_common(6)]
+    open(os.path.join(a.out, 'RESULT.md'), 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+    print('\n'.join(lines))
+
+
+if __name__ == '__main__':
+    main()
