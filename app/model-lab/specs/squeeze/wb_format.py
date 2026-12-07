@@ -20,15 +20,9 @@ SUFFIX = (".wb_idx", ".wb_book", ".wb_book_scale", ".wb_row_scale", ".wb_sign")
 
 def pack_bits(vals, bits):
     """unsigned ints < 2^bits -> bytes, little-endian bit stream: value i holds bits [i*bits, (i+1)*bits)"""
-    v = np.asarray(vals, dtype=np.uint64).reshape(-1)
-    pos = np.arange(v.size, dtype=np.uint64) * np.uint64(bits)
-    nbits = int(v.size) * bits
-    out = np.zeros((nbits + 7) // 8 + 8, dtype=np.uint8)
-    for k in range(bits):  # bit k of every value
-        b = ((v >> np.uint64(k)) & np.uint64(1)).astype(np.uint8)
-        p = pos + np.uint64(k)
-        np.bitwise_or.at(out, (p >> np.uint64(3)).astype(np.int64), (b << (p & np.uint64(7)).astype(np.uint8)).astype(np.uint8))
-    return out[:(nbits + 7) // 8]
+    v = np.asarray(vals).astype(np.uint32, copy=False).reshape(-1)
+    # each value's bits, lowest first, end to end; packbits(little) puts bit 0 of the stream in bit 0 of byte 0
+    return np.packbits(((v[:, None] >> np.arange(bits, dtype=np.uint32)) & 1).astype(np.uint8).reshape(-1), bitorder="little")
 
 
 def unpack_bits(buf, bits, count):

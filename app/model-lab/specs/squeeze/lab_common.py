@@ -215,10 +215,11 @@ def run(cmd, what):
     if p.wait() != 0: fail(f"{what} stopped (code {p.returncode}): " + " | ".join(tail[-3:]))
 
 
-def make_base(quantize, full, out, match, part_type, base_type):
-    """llama-quantize: tensors matching `match` at part_type, the rest at base_type"""
+def make_base(quantize, full, out, match, part_type, base_type, imatrix=""):
+    """llama-quantize: tensors matching `match` at part_type, the rest at base_type (with the importance matrix, when
+    given: the low IQ types need one)"""
     if os.path.exists(out) and os.path.getsize(out) > 0: log("base file already made:", out); return
-    run([quantize, "--tensor-type", f"{match}={part_type}", full, out + ".part", base_type], "llama-quantize")
+    run([quantize] + (["--imatrix", imatrix] if imatrix else []) + ["--tensor-type", f"{match}={part_type}", full, out + ".part", base_type], "llama-quantize")
     os.replace(out + ".part", out)
 
 
