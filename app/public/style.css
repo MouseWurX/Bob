@@ -730,6 +730,9 @@ button.big { padding: 9px 18px; font-size: 15px; min-height: 40px; }
 .hands-mcp li.mcp-app { border-bottom: 1px solid var(--line); padding: 6px 0; }
 .hands-mcp ul.mcp-tools { margin: 4px 0 0 1.2em; }
 .hands-mcp .mcp-starts code { white-space: normal; overflow-wrap: anywhere; }
+.hands-mcp .mcp-3d { margin: 8px 0; }
+.hands-mcp .mcp-3d label { margin-left: 12px; }
+.hands-mcp .mcp-3d p { margin: 4px 0 0; }
 .hands-mcp.dim { opacity: 0.7; }
 .hands-mcp textarea, .hands-mcp .pick input { width: 100%; }
 .hands-card tr.blocked td { opacity: 0.6; }

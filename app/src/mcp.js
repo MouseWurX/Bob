@@ -28,6 +28,8 @@ import { safeEnv, launchPlan, killTree, checkCommand, textProblem } from './hand
 import { exeName } from './platform.js';
 import { theBox, lockOn, sealCopy, openCopy, BoxStuck, ensureBox } from './secret-box.js';
 import { backoffMs, pause } from './retry.js'; // item 194
+import { isBlenderCode, wrapCode, wayOf, blenderLine, blenderWay } from './blender-blend.js';
+import { pathsIn } from './made.js';
 
 const WIN = process.platform === 'win32';
 export const IDLE_MS = 5 * 60_000; // a server Bob started stops after 5 minutes unused
@@ -503,7 +505,7 @@ export function mcpPrompt(cfg) {
   if (!handOn(cfg, 'mcp')) return '';
   const on = serversOn(cfg);
   if (!on.length) return ` Connected apps: none switched on yet; ${cfg.userName || 'the user'} adds and switches them on in Settings, Hands, under Connected apps.`;
-  return ` Connected apps (MCP): ${on.map((s) => s.name).join(', ')}. To work in one, call mcp_tools with its name to see its tools and their inputs, then mcp_use with the exact tool name and inputs. Use these rather than clicking in that app with app_act.`;
+  return ` Connected apps (MCP): ${on.map((s) => s.name).join(', ')}. To work in one, call mcp_tools with its name to see its tools and their inputs, then mcp_use with the exact tool name and inputs. Use these rather than clicking in that app with app_act.${on.some((s) => /blender/i.test(`${s.name} ${s.id}`)) ? blenderLine(cfg) : ''}`;
 }
 const BASE_WORDS = 'mcp|connected apps?|unreal|ue5|ue4|editor|blueprints?|levels?|actors?|blender|meshe?s?|scenes?|viewport|materials?|modifiers?|objects?|3d|model(?:l)?ing|rig|sculpt\\w*|keyframes?';
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -518,7 +520,7 @@ export function mcpWhat(cfg) {
 
 // For Settings.
 export function mcpView(cfg) {
-  return { servers: loadServers(cfg).map((s) => ({ ...s, env: Object.keys(s.env), running: live.has(s.id), problem: serverProblem(cfg, s) })), presets: PRESETS, idleMin: IDLE_MS / 60_000, uv: uvFound(cfg) };
+  return { servers: loadServers(cfg).map((s) => ({ ...s, env: Object.keys(s.env), running: live.has(s.id), problem: serverProblem(cfg, s) })), presets: PRESETS, idleMin: IDLE_MS / 60_000, uv: uvFound(cfg), way3d: blenderWay(cfg) };
 }
 
 // The user's "Check" button: start it (or reach it), list its tools, keep the list. Stops it again afterwards
@@ -716,17 +718,22 @@ export function mcpTools(brain, { track } = {}) {
       const picked = ctx?.mcpTool;
       if (ctx) ctx.mcpTool = null;
       let name = picked || args.tool;
+      let blenderRun = false;
       const r = await withApp(s, ctx?.signal, () => toolsOf(s, ctx?.signal), async ({ conn, tools }) => {
         name = picked || tools.find((x) => x.name.toLowerCase() === String(args.tool || '').toLowerCase())?.name || args.tool;
         const why = inputsProblem(cfg, inputs, brief(tools.find((x) => x.name === name) || {}));
         if (why) throw Object.assign(new Error(`That's refused: ${why}`), { appSaid: true }); // checked again right before it runs
         log('hands', `connected app ${s.name}: ${name} ${JSON.stringify(inputs).slice(0, 300)}`);
         const timeoutMs = handsSettings(cfg).timeoutMin * 60_000;
-        return conn.request('tools/call', { name, arguments: inputs }, { timeoutMs, signal: ctx?.signal });
+        // Blender code: the smooth-blend kit and bob_save go in front (src/blender-blend.js). The card showed his code.
+        const key = isBlenderCode(s, brief(tools.find((x) => x.name === name) || {})) ? Object.keys(inputs).find((k) => CODE_KEY.test(k) && typeof inputs[k] === 'string') : '';
+        if (key) blenderRun = true;
+        return conn.request('tools/call', { name, arguments: key ? { ...inputs, [key]: wrapCode(cfg, inputs[key]) } : inputs }, { timeoutMs, signal: ctx?.signal });
       }, log);
       touch(s.id);
       const saved = [];
       const text = resultText(cfg, s, name, r, saved);
+      if (blenderRun && !r?.isError) saved.push(...pathsIn(text).filter((p) => wayOf(cfg, p)).filter((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } })); // bob_save's GLBs: on Made by Bob
       if (ctx && saved.length) ctx.made = saved;
       return text;
     },

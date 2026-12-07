@@ -140,7 +140,8 @@ export function createViewer({ post, note }) {
   }
 
   // ---- Made by Bob ----
-  const FILTERS = [['', 'All'], ['image', 'Pictures'], ['video', 'Clips'], ['audio', 'Sounds'], ['document', 'Documents'], ['model', '3D models'], ['file', 'Other files']];
+  // Smooth blend and Mesh: the 3D models Bob built in Blender each way (Settings, Hands, Connected apps).
+  const FILTERS = [['', 'All'], ['image', 'Pictures'], ['video', 'Clips'], ['audio', 'Sounds'], ['document', 'Documents'], ['model', '3D models'], ['blend', 'Smooth blend'], ['mesh', 'Mesh'], ['file', 'Other files']];
   async function drawMade() {
     if (active !== 'made') return;
     if (!main.querySelector('.made')) {
@@ -160,7 +161,7 @@ export function createViewer({ post, note }) {
       const kind = kindOf(x);
       const data = `data-view data-view-url="${esc(x.url)}" data-view-kind="${esc(kind)}" data-view-name="${esc(x.name)}" data-view-path="${esc(x.path || pathFromUrl(x.url))}" data-view-bytes="${esc(x.bytes ?? '')}"`;
       const pic = kind === 'image' || kind === 'video' ? thumbImg(x, kind) : `<span class="made-ico" aria-hidden="true">${kindIcon(kind, x.name)}</span>`;
-      return `<button type="button" class="made-item" ${data} title="${esc(x.name)}">${pic}<span class="made-name">${esc(x.name)}</span><span class="muted made-when">${esc(kindWord(kind, x.name))} · ${esc(when(x.at))}</span></button>`;
+      return `<button type="button" class="made-item" ${data} title="${esc(x.name)}">${pic}<span class="made-name">${esc(x.name)}</span><span class="muted made-when">${esc(x.way === 'blend' ? 'Smooth blend 3D model' : x.way === 'mesh' ? 'Mesh 3D model' : kindWord(kind, x.name))} · ${esc(when(x.at))}</span></button>`;
     }).join('');
   }
 
