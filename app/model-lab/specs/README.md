@@ -10,6 +10,7 @@ no Lab code here.
 | [lesson-scorer/RULES.md](lesson-scorer/RULES.md): the lesson filter (clean tool calls, job done well, right answer) and its guards (never-train list, held-out jobs), with 30 pass/fail examples. Reference scorer `../lesson-scorer.mjs`, test `../../test/run-lesson-scorer-test.js` | 7, 9 |
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
+| [open-sets.md](open-sets.md): lessons and heal text from open sets (The Stack v2 code, PubMed Central open access, Common Pile), licence rules, job kinds, canary cost | 7, 11 |
 
 ## heal.json and wicktrim.json
 
