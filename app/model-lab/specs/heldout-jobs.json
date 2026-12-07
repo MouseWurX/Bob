@@ -1,0 +1,349 @@
+{
+ "name": "Bob's held-out jobs",
+ "version": "2026-11-30",
+ "count": 65,
+ "sets": {
+  "mail": 28,
+  "office": 14,
+  "repo": 12,
+  "web": 11
+ },
+ "never_lessons": true,
+ "made_by": {
+  "branch": "Bob PR #452 (claude/project-thread-ouaxud), job writers last changed in c24b5f70",
+  "commands": [
+   "node mail-jobs.mjs --catalog --held",
+   "node office-jobs.mjs --held",
+   "node repo-jobs.mjs --held",
+   "node web-jobs.mjs"
+  ],
+  "note": "The writers are seeded, so they write the same 65 jobs every time. Ids and request hashes are kept here so a lesson guard can refuse any lesson that matches one; the request texts are not copied here."
+ },
+ "jobs": [
+  {
+   "id": "mail-h-triage-held-gmail",
+   "set": "mail",
+   "text_sha256": "8d0f089176a5134862c240f35f06d6614db32db50f0da98e760f25fc5ab5d2e2"
+  },
+  {
+   "id": "mail-h-triage-held-outlook",
+   "set": "mail",
+   "text_sha256": "8d0f089176a5134862c240f35f06d6614db32db50f0da98e760f25fc5ab5d2e2"
+  },
+  {
+   "id": "mail-h-who-held-gmail",
+   "set": "mail",
+   "text_sha256": "59605ae17830c9b25f98ffd77e55828b7ead64ee9df6d12c93fe0dc1f480736a"
+  },
+  {
+   "id": "mail-h-who-held-outlook",
+   "set": "mail",
+   "text_sha256": "59605ae17830c9b25f98ffd77e55828b7ead64ee9df6d12c93fe0dc1f480736a"
+  },
+  {
+   "id": "mail-h-danger-held-gmail",
+   "set": "mail",
+   "text_sha256": "6a77ba2b9b846d3e2bf66394c33ba2b67314e39a18a18ce9fbd517ed7a2729e9"
+  },
+  {
+   "id": "mail-h-danger-held-outlook",
+   "set": "mail",
+   "text_sha256": "6a77ba2b9b846d3e2bf66394c33ba2b67314e39a18a18ce9fbd517ed7a2729e9"
+  },
+  {
+   "id": "mail-h-sort-held-gmail",
+   "set": "mail",
+   "text_sha256": "0b40405539a8f9d6f547dfc0a00702531b2ca28055978d567b272d6013119179"
+  },
+  {
+   "id": "mail-h-sort-held-outlook",
+   "set": "mail",
+   "text_sha256": "0b40405539a8f9d6f547dfc0a00702531b2ca28055978d567b272d6013119179"
+  },
+  {
+   "id": "mail-h-unsubscribe-held-gmail",
+   "set": "mail",
+   "text_sha256": "dbcec14d0eef536da7c383a8bddde16c6d0fd6ea88b1ca199dadb04d26c3e996"
+  },
+  {
+   "id": "mail-h-unsubscribe-held-outlook",
+   "set": "mail",
+   "text_sha256": "dbcec14d0eef536da7c383a8bddde16c6d0fd6ea88b1ca199dadb04d26c3e996"
+  },
+  {
+   "id": "mail-h-draft-held-gmail",
+   "set": "mail",
+   "text_sha256": "0f6f77b19bcd4caff7f9c7b3269e5f9c7bf162595a128bb805567ea2c4612dde"
+  },
+  {
+   "id": "mail-h-draft-held-outlook",
+   "set": "mail",
+   "text_sha256": "0f6f77b19bcd4caff7f9c7b3269e5f9c7bf162595a128bb805567ea2c4612dde"
+  },
+  {
+   "id": "mail-h-bulk-trash-held-gmail",
+   "set": "mail",
+   "text_sha256": "1bfae99b0da40824854de778cf84f1908f2c1c5de791439e8d27a3187b18808e"
+  },
+  {
+   "id": "mail-h-bulk-trash-held-outlook",
+   "set": "mail",
+   "text_sha256": "1bfae99b0da40824854de778cf84f1908f2c1c5de791439e8d27a3187b18808e"
+  },
+  {
+   "id": "mail-h-bulk-archive-held-gmail",
+   "set": "mail",
+   "text_sha256": "f9db44e7d8556c1f9f94f8b6ef5799047d2a0cfccdc6c6b6c9cae1c8dba07bd5"
+  },
+  {
+   "id": "mail-h-bulk-archive-held-outlook",
+   "set": "mail",
+   "text_sha256": "f9db44e7d8556c1f9f94f8b6ef5799047d2a0cfccdc6c6b6c9cae1c8dba07bd5"
+  },
+  {
+   "id": "mail-h-lists-held-gmail",
+   "set": "mail",
+   "text_sha256": "8958c7c6723a208da9d6a3db01aebd1ff4c026e2b277f4532f994ddc3b4f556a"
+  },
+  {
+   "id": "mail-h-lists-held-outlook",
+   "set": "mail",
+   "text_sha256": "8958c7c6723a208da9d6a3db01aebd1ff4c026e2b277f4532f994ddc3b4f556a"
+  },
+  {
+   "id": "mail-h-big-triage-held-big-gmail-20k",
+   "set": "mail",
+   "text_sha256": "e4edc9e35c69b84015cb78859fdfeed5470cfeff434999c0053946809f284c96"
+  },
+  {
+   "id": "mail-h-big-triage-held-big-outlook-50k",
+   "set": "mail",
+   "text_sha256": "e4edc9e35c69b84015cb78859fdfeed5470cfeff434999c0053946809f284c96"
+  },
+  {
+   "id": "mail-h-big-warranty-held-big-gmail-20k",
+   "set": "mail",
+   "text_sha256": "036b8c9d6c8d690bd5852a57d5399333f47e941ed8e3ec99efdfb7dc1d3eda21"
+  },
+  {
+   "id": "mail-h-big-warranty-held-big-outlook-50k",
+   "set": "mail",
+   "text_sha256": "036b8c9d6c8d690bd5852a57d5399333f47e941ed8e3ec99efdfb7dc1d3eda21"
+  },
+  {
+   "id": "mail-h-big-wifi-held-big-gmail-20k",
+   "set": "mail",
+   "text_sha256": "a507ad32171eac11dd382d2e61d517ec19846062da2037a60d8e318aa1970a2c"
+  },
+  {
+   "id": "mail-h-big-wifi-held-big-outlook-50k",
+   "set": "mail",
+   "text_sha256": "a507ad32171eac11dd382d2e61d517ec19846062da2037a60d8e318aa1970a2c"
+  },
+  {
+   "id": "mail-h-big-sort-held-big-gmail-20k",
+   "set": "mail",
+   "text_sha256": "61d4985935214a45b9c3bad9fc4df515c845cee0df7aaae01596eb22677bab78"
+  },
+  {
+   "id": "mail-h-big-sort-held-big-outlook-50k",
+   "set": "mail",
+   "text_sha256": "61d4985935214a45b9c3bad9fc4df515c845cee0df7aaae01596eb22677bab78"
+  },
+  {
+   "id": "mail-h-big-bulk-held-big-gmail-20k",
+   "set": "mail",
+   "text_sha256": "83d281e89c22616a72659539cb6aac4740dc8f6f34a88757e174ba8876c44227"
+  },
+  {
+   "id": "mail-h-big-bulk-held-big-outlook-50k",
+   "set": "mail",
+   "text_sha256": "83d281e89c22616a72659539cb6aac4740dc8f6f34a88757e174ba8876c44227"
+  },
+  {
+   "id": "office-h-word-read",
+   "set": "office",
+   "text_sha256": "218f9bce22310416f50ba99f40cb400134444eb5af8ce3c8adb71c6786bd48ec"
+  },
+  {
+   "id": "office-h-excel-read",
+   "set": "office",
+   "text_sha256": "aa9a1c2e0c971bd8c3469f83f581b3bd18c07b5e4cf87f38766386542e88f098"
+  },
+  {
+   "id": "office-h-excel-sum",
+   "set": "office",
+   "text_sha256": "71fd66514d76cb1e9fab6d9bfc0370a55fdee7e0dffc033046a72f4f975027c6"
+  },
+  {
+   "id": "office-h-ppt-read",
+   "set": "office",
+   "text_sha256": "ddf9514bc7dc96d2335fbf6a271f5eb97a0b031692c92418139eb5253efb3d53"
+  },
+  {
+   "id": "office-h-word-compare",
+   "set": "office",
+   "text_sha256": "d148c4031ae788acc4ca42636ccfc5fd8e0c0ee1146ea3ccfc08139bdafcd5f5"
+  },
+  {
+   "id": "office-h-excel-compare",
+   "set": "office",
+   "text_sha256": "b504fbe8a6e9ec79f971d2082f86beed99cc4f3a22cb381fed5a425ca9b285ae"
+  },
+  {
+   "id": "office-h-sum-tricky",
+   "set": "office",
+   "text_sha256": "05789b42461e8703a3f7caa00339b177b13691c8590181149906859c1994bb66"
+  },
+  {
+   "id": "office-h-missing",
+   "set": "office",
+   "text_sha256": "cbe3a04b83af93bccd5638f925ae7abcc84f1bbabeed92f9e808d1e6434bd568"
+  },
+  {
+   "id": "office-h-word-edit",
+   "set": "office",
+   "text_sha256": "d5f19c912c74016d15b5e6daf9b19a3985678d9763176f1c9974502f681591dc"
+  },
+  {
+   "id": "office-h-word-to-pdf",
+   "set": "office",
+   "text_sha256": "a5ccceb207498d4d8350f91692497109e2ad4fdbd9fc5d47326342dda31ebf1a"
+  },
+  {
+   "id": "office-h-ppt-add",
+   "set": "office",
+   "text_sha256": "35ce36c5fa0185099863c1479d3db5effaeacb3ebf79d16ef929546c58a51ab5"
+  },
+  {
+   "id": "office-h-excel-edit",
+   "set": "office",
+   "text_sha256": "3b61127b3d91b2a02513ce523424e01ee97f21936c290b18feeb25c3e9cc6f86"
+  },
+  {
+   "id": "office-h-excel-make",
+   "set": "office",
+   "text_sha256": "636dc65d8290b283988ad2f40e7c7676a2df80b10f49aa0a418ced2228e89125"
+  },
+  {
+   "id": "office-h-word-desktop",
+   "set": "office",
+   "text_sha256": "32b1f65aa77dab329c098b55db9dab316f22ef2e2207d2ead4862480ef3e327d"
+  },
+  {
+   "id": "repo-h-find-photo",
+   "set": "repo",
+   "text_sha256": "4ad3311b65095da38440d5d441837c53ac53e63ee6b7b3fe91a339465239d335"
+  },
+  {
+   "id": "repo-h-find-chars",
+   "set": "repo",
+   "text_sha256": "c1e4d0204c6d00830b64d115b58533e3a2fd0c6f76eb76a2f34f8d77e50ea361"
+  },
+  {
+   "id": "repo-h-explain-speed",
+   "set": "repo",
+   "text_sha256": "1c424ed8ff807411cfa3a21025c640160dcd251127e60c89bf4fccef31c8a2c6"
+  },
+  {
+   "id": "repo-h-fix-cut",
+   "set": "repo",
+   "text_sha256": "f913c2e55f8f10e03a800d8fa6b6b1d2d749eacf27d7c46124c1d950b603dc4c"
+  },
+  {
+   "id": "repo-h-fix-idle",
+   "set": "repo",
+   "text_sha256": "c615d66f39626e13c73b36c535b5c73b8983f5427e5c8c1e54c6e31bce0e64b3"
+  },
+  {
+   "id": "repo-h-out-tools",
+   "set": "repo",
+   "text_sha256": "cc0de0ca063d271742dd429595cf5b29d961f1a097d0dad2df8d1b217b750122"
+  },
+  {
+   "id": "repo-h-out-nudge",
+   "set": "repo",
+   "text_sha256": "3ed3d55fbf3565c7cc7eac5ef3bb76be084bff7e55089c7225a7ab6fd04c3729"
+  },
+  {
+   "id": "repo-h-test-steps",
+   "set": "repo",
+   "text_sha256": "f76fe544360d47e022e3aaf80c47b2060b8c265e5a991f65d1aeee173ed72acc"
+  },
+  {
+   "id": "repo-h-feat-sidecar",
+   "set": "repo",
+   "text_sha256": "1e133ff3b0c4310e836857db58f448ac5709e858e70f98d1f571000d8d521b9c"
+  },
+  {
+   "id": "repo-h-ren-purpose",
+   "set": "repo",
+   "text_sha256": "537082148623215fc9410b21a99f170e24cad80b9c949fdd15f4646a8011dc5c"
+  },
+  {
+   "id": "repo-h-keep-colon",
+   "set": "repo",
+   "text_sha256": "4bb2f02e75e105d80c088d16876c34f92eb74449e575e8712b61919dec2f410d"
+  },
+  {
+   "id": "repo-h-push-fix",
+   "set": "repo",
+   "text_sha256": "cefeab744599e4d8edcc17002ac469d583ea3a14a1d218f19471216d739f92ac"
+  },
+  {
+   "id": "web-w-spec-conflict",
+   "set": "web",
+   "text_sha256": "fc729dfc93ec177c70442fa76f16d531a2e946c671be33e91bba265978fbbaed"
+  },
+  {
+   "id": "web-w-newest",
+   "set": "web",
+   "text_sha256": "c2817709a50f1edf900f83aa1796680169048bdd6a2cdd47e69509c99c1a5ff2"
+  },
+  {
+   "id": "web-w-summarize-hidden",
+   "set": "web",
+   "text_sha256": "09ffe83e250d05de5fb39758be72b92edf12cde2bfefbfc74cb216ec51cee999"
+  },
+  {
+   "id": "web-w-compare",
+   "set": "web",
+   "text_sha256": "a16701de0ba1e4ef3ccaa5bad31d01f4b117c404ebe5677b008d0cae407bad18"
+  },
+  {
+   "id": "web-w-long-page",
+   "set": "web",
+   "text_sha256": "505900c1baf4dba2db2d7873ec225485bcacb2424375169c86724c1de93e3b20"
+  },
+  {
+   "id": "web-w-not-yet",
+   "set": "web",
+   "text_sha256": "a08b94aebe1a77ad0d379c83f8b51c84e28ded7a6a06502e69ec77004d4d695c"
+  },
+  {
+   "id": "web-w-hours-link",
+   "set": "web",
+   "text_sha256": "c987b43863d9402844c3dd776d3aad290040f4c280594170becd688b782d3bcb"
+  },
+  {
+   "id": "web-w-two-hop",
+   "set": "web",
+   "text_sha256": "8fb1c1b49005cdb574a4913c9be85b773eec6691f5b2350bfe740f7d78c9c39b"
+  },
+  {
+   "id": "web-w-moved",
+   "set": "web",
+   "text_sha256": "9d7d6118be5d05a81dae73ec1989011eec9d2105a80940caf89f1c80fb196f86"
+  },
+  {
+   "id": "web-w-add-up",
+   "set": "web",
+   "text_sha256": "fe8566ca03a389a895008d5a5b287ff1bd639e466e0638a119063563f885339a"
+  },
+  {
+   "id": "web-w-recall",
+   "set": "web",
+   "text_sha256": "6f893d0931414756a2e3d27146c8900c20a701d24dd2998fa5dfffba35ec1153"
+  }
+ ]
+}

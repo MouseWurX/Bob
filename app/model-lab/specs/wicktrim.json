@@ -1,0 +1,41 @@
+{
+  "id": "wicktrim",
+  "ready": false,
+  "version": "2026-12-07",
+  "waiting": "The WickTrim program for the Lab is not built yet. Today WickTrim runs only on a rented card, from the Models project's kits: a 4B needs about 160 GB of disk and a 48 GB card. You can set up a WickTrim job now; Start opens once the program arrives.",
+  "stepLabel": "Plan cuts and bits, write WQH files",
+  "lessons": "optional",
+  "card": true,
+  "program": { "path": "lab-wicktrim.py", "with": "python" },
+  "args": ["--model", "{model}", "--size", "{size}", "--budget-bytes", "{budgetBytes}", "--against", "{against}",
+           "--cuts", "{cuts}", ["--lessons", "{lessons}"], "--heal", "{heal}", "--work", "{work}", "--out", "{out}",
+           "--report", "{report}"],
+  "settings": [
+    { "id": "size", "label": "Size", "kind": "choice", "default": "WQH2_XXS",
+      "hint": "Each WQH size spends the bytes of the stock file named beside it, so the two can be compared fairly. Budget uses the size you typed above.",
+      "choices": [
+        { "id": "WQH1_M", "label": "WQH1_M (size of IQ1_M)" },
+        { "id": "WQH2_XXS", "label": "WQH2_XXS (size of IQ2_XXS)" },
+        { "id": "WQH2_XS", "label": "WQH2_XS (size of IQ2_XS)" },
+        { "id": "WQH2_S", "label": "WQH2_S (size of IQ2_S)" },
+        { "id": "WQH2_M", "label": "WQH2_M (size of IQ2_M)" },
+        { "id": "WQH2_L", "label": "WQH2_L (size of Q2_K)" },
+        { "id": "WQH3_S", "label": "WQH3_S (size of IQ3_XXS)" },
+        { "id": "WQH3_M", "label": "WQH3_M (size of IQ3_S)" },
+        { "id": "WQH3_L", "label": "WQH3_L (size of IQ3_M)" },
+        { "id": "WQH3_XL", "label": "WQH3_XL (size of Q3_K_L)" },
+        { "id": "WQH4_S", "label": "WQH4_S (size of IQ4_XS)" },
+        { "id": "WQH4_M", "label": "WQH4_M (size of Q4_K_M)" },
+        { "id": "budget", "label": "Budget" }
+      ] },
+    { "id": "heal", "label": "Heal after", "kind": "switch", "default": false,
+      "hint": "Runs our heal on each file with the lesson set picked above. Needs a lesson set." }
+  ],
+  "notes": [
+    "Spends one byte budget across expert cuts and bits per part, wherever the measured drift costs least, and writes WQH files. Drift is measured on the model's own words only.",
+    "A size is kept only if it drifts less than the stock file of the same size. Speed is shown beside it; a smaller file that is slower is not a win.",
+    "Better than stock only after the 65 held-out jobs, 3 rounds: more than 5 jobs a round ahead, and no job family more than 1 a round behind.",
+    "WQH files run only on Lamplight. Stock llama.cpp can't load them.",
+    "Measured: Qwen3.5 4B at the IQ2_XXS size drifted 0.172 against stock's 0.348."
+  ]
+}

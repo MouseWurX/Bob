@@ -1,0 +1,26 @@
+{
+  "id": "heal",
+  "ready": false,
+  "version": "2026-12-07",
+  "waiting": "The heal program for the Lab is not built yet. Today our heal runs only on a rented card, from the Models project's kits. It also needs a WickTrim or trellis file and the full model as Hugging Face BF16 weights. You can set up a heal now; Start opens once the program arrives.",
+  "stepLabel": "Heal scales",
+  "lessons": "required",
+  "card": true,
+  "program": { "path": "lab-heal.py", "with": "python" },
+  "args": ["--squeezed", "{squeezed}", "--full", "{full}", "--lessons", "{lessons}", "--neutral-share", "{wikiShare}",
+           "--ceiling", "{ceiling}", "--norms", "{norms}", "--work", "{work}", "--out", "{out}", "--report", "{report}"],
+  "settings": [
+    { "id": "wikiShare", "label": "Neutral text share", "kind": "share", "min": 0, "max": 0.5, "step": 0.05, "default": 0.25,
+      "hint": "Plain encyclopedia text mixed in with the lessons, so the heal does not lean the model toward one kind of task." },
+    { "id": "ceiling", "label": "Plain-text drift limit", "kind": "number", "min": 1.0, "max": 1.5, "step": 0.05, "default": 1.1, "unit": "x",
+      "hint": "The heal is thrown away if drift on plain text rises more than this. 1.1 means at most 10% worse." },
+    { "id": "norms", "label": "Also tune norms", "kind": "switch", "default": false,
+      "hint": "Off by default. Unproven in our lab, as we have yet to test it." }
+  ],
+  "notes": [
+    "Tunes only the squeezed file's scale vectors toward the full model's next-word odds. The codes stay as they are, so the healed file has the same size and speed.",
+    "Kept only if drift on held-back lessons goes down and plain-text drift stays under the limit. Otherwise the file is left as it was, and the report says why.",
+    "Judged by the 65 held-out jobs, 3 rounds, not by drift. Job gains so far are inside the noise.",
+    "Works on WickTrim and trellis files only. Stock types such as Q4_K_M have no scale vectors this can tune."
+  ]
+}

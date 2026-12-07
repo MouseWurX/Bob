@@ -74,6 +74,7 @@ preference training on the Forge.
 
 - **The full lesson filter.** Clean drops made-up tool calls and repeats, and uses the hand review. Nothing checks
   that the job was done well or the answer is right (a scorer), so "scorer-passed" lessons can't be made in the app.
+  The rules for it: [`../specs/lesson-scorer/RULES.md`](../specs/lesson-scorer/RULES.md).
 - **A block on poisoned sets and held-out jobs.** No list of banned sets, no check that a lesson matches a held-out
   test job, no "never train" mark on a set.
 - **The hand review itself.** Clean reads a hand review, but there is no page to read lessons and mark them right or
