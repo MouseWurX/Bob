@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { killTree as stopGroup, groupSpawnOptions } from './platform.js';
+import { quietOfficeProfile } from './quiet-tools.js'; // Dec 7 2026: no update check from Bob's LibreOffice
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const UNO_SCRIPT = path.join(here, 'office-uno.py');
@@ -168,6 +169,7 @@ export function officeJob(cfg, job, { signal, timeoutMs = 180_000, office = find
   return oneAtATime(() => new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Stopped.'));
     const profile = path.join(cfg.agentDir || os.tmpdir(), 'office-profile');
+    quietOfficeProfile(profile); // Dec 7 2026: LibreOffice's update check and usage collection off in Bob's profile
     const env = { ...process.env, BOB_SOFFICE: office.soffice, BOB_OFFICE_PROFILE: profile, PYTHONIOENCODING: 'utf-8' };
     // LibreOffice's own Python needs its program folder first; a stray PYTHONHOME from another Python breaks it.
     delete env.PYTHONHOME; delete env.PYTHONPATH;

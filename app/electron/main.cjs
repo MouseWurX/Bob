@@ -500,6 +500,10 @@ function zoomKey(wc, ev, input) {
 
 async function start() {
   Menu.setApplicationMenu(MAC ? macMenu() : null);
+  // Dec 7 2026 Quiet tools: Chromium's spell check fetches its word lists from Google. Off in every one of Bob's
+  // windows (sessions made later too), and pointed at nowhere so a page that asks for it still can't fetch them.
+  const quietSpell = (ses) => { try { ses.setSpellCheckerEnabled(false); ses.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/'); } catch {} };
+  try { const { session } = require('electron'); quietSpell(session.defaultSession); app.on('session-created', quietSpell); } catch {}
   // 1.5.230 Zoom keys on Windows and Linux too (only a Mac has a menu that carries them): Ctrl and + (or =) zooms in,
   // Ctrl and - zooms out, Ctrl and 0 puts it back, in every one of Bob's windows. An accessibility must.
   if (!MAC) app.on('web-contents-created', (_e, wc) => wc.on('before-input-event', (ev, input) => zoomKey(wc, ev, input)));
@@ -524,7 +528,7 @@ async function start() {
     title: 'Bob', icon: path.join(root, 'public', 'icons', process.platform === 'win32' ? 'bob.ico' : 'bob-512.png'),
     backgroundColor: '#121212', autoHideMenuBar: true, show: !process.argv.includes('--hidden'),
     // plugins: the built-in PDF viewer, so "Documents in the side panel" can show a PDF's pages (no other plugins exist).
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, plugins: true, preload: PRELOAD }
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, plugins: true, preload: PRELOAD, spellcheck: false }
   });
   const base = `http://127.0.0.1:${home.port}`;
   // Nov 16 (electron/preload.cjs): Bob's own pages ask his window for the file picker directly, not over the web, so

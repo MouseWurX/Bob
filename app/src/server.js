@@ -141,6 +141,8 @@ import { changedTurns, undoTurn, undoLine, pruneTurns } from './turn-changes.js'
 import { startWatchdog, frozeLine } from './hang-guard.js'; // item 214: a watchdog for Bob himself
 
 const cfg = loadConfig();
+// Dec 7 2026 Quiet tools (quiet-tools.js): every program Bob starts inherits its makers' "send no usage data" switches.
+try { quietProcess(cfg.dataDir); } catch (e) { console.error(`Quiet tools: ${e.message}`); }
 import { howtosRoute } from './howtos-routes.js';
 import { ownModelsRoute } from './own-models-routes.js';
 import { netFilesRoute } from './net-files-routes.js'; // Nov 14 Bob-Net file sharing and Brain Copying
@@ -148,6 +150,7 @@ import { Outbox, Inbox } from './bob-net-files.js';
 import { saveRoute } from './save-routes.js';
 import { voiceRoute } from './voice-routes.js';
 import { privacyGate, PRIVACY_PATHS } from './privacy-services.js';
+import { quietProcess } from './quiet-tools.js'; // Dec 7 2026: no tool Bob starts reports back to its maker
 import { NetLog, installNetLog } from './net-log.js'; // Nov 23 2026: Where Bob connected // Nov 23 2026: a privacy card before a service goes on
 import { searchBackupRoute } from './search-backup-routes.js'; // Nov 16: Backup search with a key
 import { cleanFactsFirst } from './facts-first.js'; // Nov 16: Facts first
