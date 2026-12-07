@@ -49,6 +49,7 @@ from bits_pick import clean_ladder, hull  # noqa: E402
 TILE = 128
 # (dim, index bits): bits a weight = bits / dim
 OPTIONS = [(4, b) for b in range(6, 13)] + [(2, b) for b in range(7, 13)]  # 7 Dec: 2-weight books up to 12 bits (6 bits a weight), the owner asked for 4 and 6
+ALIGNED = [(4, 8), (4, 12), (2, 8), (2, 12)]  # 7 Dec: byte-aligned widths only (2, 3, 4, 6 bits), arm A: what aligned-only costs
 SCALAR2 = (1, 2)
 SCALAR3 = (1, 3)  # S2's one step up, so S2 can spend the same bytes as the other arms
 FIXED = {"U2": [(4, 8), (4, 9)], "S2": [SCALAR2, SCALAR3]}  # the arm's width, then the one its left-over bytes buy
@@ -364,10 +365,10 @@ def cmd_plan(a):
             parts = {}       # the pick may differ a little (a book used by one tile is still a whole book), so the
             for r in recs:   # budget shrinks by the difference until the plan fits
                 tiles = len(r["opts"]["d4b8"])
-                units = range(tiles) if a.arm == "R" else [None]
+                units = range(tiles) if a.arm in ("R", "A") else [None]
                 for t in units:
                     ladder = []
-                    for o in OPTIONS:
+                    for o in (ALIGNED if a.arm == "A" else OPTIONS):
                         on = opt_name(o)
                         if t is None:
                             ladder.append({"type": on, "bytes": opt_bytes(r["N"], r["K"], o) + book_bytes(o), "err": sum(r["opts"][on])})
@@ -539,7 +540,7 @@ def main():
     ap.add_argument("cmd", choices=["ladder", "plan", "write", "compact", "paired", "frame-types", "frame-check"])
     ap.add_argument("--weights"); ap.add_argument("--hess"); ap.add_argument("--out")
     ap.add_argument("--match", default=r"^blk\.\d+\.(attn_(q|k|v|qkv|output|gate)|ssm_out|ffn_(gate|up|down))\.weight$")
-    ap.add_argument("--arm", default="R", choices=["R", "T", "U2", "S2"]); ap.add_argument("--bpw", type=float, default=2.0625)
+    ap.add_argument("--arm", default="R", choices=["R", "T", "U2", "S2", "A"]); ap.add_argument("--bpw", type=float, default=2.0625)
     ap.add_argument("--gguf"); ap.add_argument("--refine", type=int, default=1)
     ap.add_argument("--expect", type=int, default=0, help="ladder: the coded tensors this brain must have (the 4B: 152)")
     ap.add_argument("--keep-full", action="store_true", help="compact: keep the whole H_out as well (true drift at write)")
