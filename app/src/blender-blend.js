@@ -1,4 +1,4 @@
-// 3D in Blender: smooth blend (the default, Squeak Dec 2026) or mesh. One plain choice in Settings, Hands,
+// 3D in Blender: smooth blend (the default since Dec 2026) or mesh. One plain choice in Settings, Hands,
 // Connected apps. Smooth blend = simple shapes that melt into each other, carve or trim (src/blender-blend.py);
 // it won the dog and the head in the Qwen 4 test (docs/papers/smooth-blend-3d-for-models.md), mesh won the tree.
 // Every Blender code run gets the kit in front (blend.* and bob_save), so it works with any Blender MCP add-on

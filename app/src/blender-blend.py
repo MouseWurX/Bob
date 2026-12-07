@@ -3,7 +3,7 @@
 # or trim to an overlap (keep). The kit samples the distance to the surface on a grid and wraps a mesh around it
 # (surface nets, numpy only: Blender ships numpy, nothing to install). bob_save() saves what was made as a GLB in
 # Bob's 3D folder, sorted into smooth-blend\ or mesh\ by how it was built, so Made by Bob can show either kind.
-# Idea and test: docs/papers/smooth-blend-3d-for-models.md (blend won the dog and the head; Squeak, Dec 2026).
+# Idea and test: docs/papers/smooth-blend-3d-for-models.md (blend won the dog and the head).
 import bpy as _bpy
 import numpy as _np
 import os as _os
