@@ -11,6 +11,7 @@ import { mcpTools, addServer, setServerOn, mcpPrompt, mcpView, stopAllServers, q
 import { track } from '../src/hands.js';
 import { Made } from '../src/made.js';
 import { HELP } from '../public/help-content.js';
+import { blenderConfigRoot, blenderVersions, findBlender, installLink, LINK_URL, ADDON } from '../src/blender-link.js';
 import { CARDS } from '../public/settings-map.js';
 
 let pass = 0, fail = 0;
@@ -92,6 +93,31 @@ check("Blender MCP's usage ping is turned off when Bob starts it", quietPing({ c
   check('3D models still shows all of them', names('model') === 'dog.glb,part.stl,tree.glb', names('model'));
   const ui = read('public/viewer.js');
   check('the side panel has Smooth blend and Mesh buttons and says which kind', /\['blend', 'Smooth blend'\], \['mesh', 'Mesh'\]/.test(ui) && /Smooth blend 3D model/.test(ui) && /Mesh 3D model/.test(ui));
+}
+
+// ---------- Bob's own Blender link (no third-party add-on, nothing online) ----------
+{
+  const addon = read('src/bob_blender_link.py');
+  check('the add-on has nothing that reaches out (no web calls, no update check, no usage counts)', !/urllib|requests|http\.client|socket\.create_connection|urlopen|telemetry|github|supabase|polyhaven|sketchfab/i.test(addon), (addon.match(/urllib|requests|http\.client|urlopen|telemetry|github|supabase/gi) || []).join());
+  check('it listens on this computer only and turns away web pages', /HOST = "127\.0\.0\.1"/.test(addon) && /not origin/.test(addon) && /return self\._send\(403\)/.test(addon));
+  check('it offers run code, scene info and a picture of the 3D view', ['run_blender_code', 'scene_info', 'viewport_screenshot'].every((n) => addon.includes(`"name": "${n}"`)));
+  check('Bob\'s Blender preset points at it, not at the third-party add-on', LINK_URL === 'http://127.0.0.1:9877/mcp' && /url: 'http:\/\/127\.0\.0\.1:9877\/mcp'/.test(read('src/mcp.js')) && !/args: \['blender-mcp'\]/.test(read('src/mcp.js')));
+  check('Blender\'s settings folder on each system', blenderConfigRoot({ platform: 'win32', env: { APPDATA: 'C:\\U\\AppData\\Roaming' } }).endsWith(path.join('Blender Foundation', 'Blender')) && blenderConfigRoot({ platform: 'darwin', home: '/Users/s' }) === path.join('/Users/s', 'Library', 'Application Support', 'Blender') && blenderConfigRoot({ platform: 'linux', env: {}, home: '/home/s' }) === path.join('/home/s', '.config', 'blender'));
+  const fakeDir = () => ['4.5', 'config', '5.2', '10.0'];
+  check('versions newest first, other folders ignored', blenderVersions({ platform: 'linux', env: {}, home: '/h' }, { readdir: fakeDir }).join() === '10.0,5.2,4.5');
+  const win = findBlender({ platform: 'win32', env: { ProgramFiles: 'C:\\Program Files' }, readdir: () => ['Blender 4.5', 'Blender 5.2'], exists: (f) => /Blender 5\.2/.test(f) || /Blender 4\.5/.test(f) });
+  check('finds the newest Blender on Windows', /Blender 5\.2[\\/]blender\.exe$/.test(win), win);
+  check('finds Blender on the PATH on Linux', findBlender({ platform: 'linux', env: { PATH: '/opt/b:/usr/bin' }, exists: (f) => f === path.join('/opt/b', 'blender') }) === path.join('/opt/b', 'blender'));
+  const copied = [];
+  const opts = { platform: 'linux', env: {}, home: '/h' };
+  const on = await installLink(opts, { readdir: () => ['5.2', '4.5'], copy: (a, b) => copied.push(b), find: () => '/usr/bin/blender', run: async (exe, args) => ({ out: args.includes('-b') && !args.includes('--factory-startup') && /addon_utils\.enable\("bob_blender_link"/.test(args.join(' ')) ? 'BOB_LINK_ON' : '' }) });
+  check('puts it in every Blender version and switches it on, keeping the user\'s own Blender settings', on.ok && on.on && copied.length === 2 && copied.every((c) => c.endsWith(path.join('scripts', 'addons', `${ADDON}.py`))) && /switched on/.test(on.note), JSON.stringify(on));
+  const noExe = await installLink(opts, { readdir: () => ['5.2'], copy: () => {}, find: () => '', run: async () => ({ out: '' }) });
+  check('no Blender program found: says where to tick it', noExe.ok && !noExe.on && /Bob's Blender link/.test(noExe.note));
+  const none = await installLink(opts, { readdir: () => { throw new Error('none'); }, copy: () => {}, find: () => '', run: async () => ({}) });
+  check('no Blender at all: says so plainly', !none.ok && /open it once/.test(none.note));
+  check('the button and its route are there, and the route adds Blender switched on', /data-hblenderlink/.test(read('public/hands.js')) && /Put Bob's add-on in Blender/.test(read('public/hands.js')) && /b\.blenderLink/.test(read('src/hands-routes.js')) && /setServerOn\(cfg, s\.id, true\)/.test(read('src/hands-routes.js')));
+  check('Help says it is Bob\'s own and nothing goes online', /Put Bob's add-on in Blender/.test(HELP.find((e) => e.id === 'hands-mcp').html) && /nothing that goes online/.test(HELP.find((e) => e.id === 'hands-mcp').html));
 }
 
 // ---------- Settings and Help ----------

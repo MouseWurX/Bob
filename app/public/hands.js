@@ -221,6 +221,8 @@ function mcpHtml(m, on) {
     <div class="mcp-3d" role="radiogroup" aria-label="3D in Blender"><strong>3D in Blender</strong>
       <label><input type="radio" name="h3d" data-h3d="blend" ${m.way3d !== 'mesh' ? 'checked' : ''}> Smooth blend</label>
       <label><input type="radio" name="h3d" data-h3d="mesh" ${m.way3d === 'mesh' ? 'checked' : ''}> Mesh</label>
+      <button type="button" data-hblenderlink>Put Bob's add-on in Blender</button>
+      <p class="muted">Bob's own Blender add-on: it only talks to this computer, and nothing goes online. Press it once, then open Blender.</p>
       <p class="muted">Smooth blend: Bob builds from simple shapes that melt together. Best for animals, faces and anything rounded. Mesh: he places every point himself. Lighter files and crisp edges. Made by Bob keeps each kind under its own button.</p></div>
     ${on ? `<details class="more"><summary>More</summary>    <details class="mcp-add"><summary>Add a connected app</summary>
       <div class="row"><button type="button" data-hmcppreset="blender">Fill in for Blender</button><button type="button" data-hmcppreset="unreal">Fill in for Unreal Engine</button></div>
@@ -546,6 +548,7 @@ export async function mountHandsSettings(box) {
       if (b.dataset.hmcpcheck) { b.disabled = true; say('Checking (the first time can take a minute while it gets ready)…'); const r = await post('/api/hands/mcp', { id: b.dataset.hmcpcheck, check: true }); v = r; draw(); return say(r.note); }
       if (b.dataset.hmcptools) { const ul = b.closest('li').querySelector('.mcp-tools'); ul.hidden = !ul.hidden; b.textContent = ul.hidden ? 'Show tools' : 'Hide tools'; return; }
       if (b.dataset.hmcpdel) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Click again to remove'; return; } const r = await post('/api/hands/mcp', { id: b.dataset.hmcpdel, remove: true }); v = r; draw(); return say(r.note); }
+      if ('hblenderlink' in b.dataset) { b.disabled = true; say('Putting Bob\'s add-on in Blender…'); const r = await post('/api/hands/mcp', { blenderLink: true }); v = r; draw(); return say(r.note); }
       if (b.dataset.hmcppreset) {
         const pr = v.mcp?.presets?.[b.dataset.hmcppreset];
         if (!pr) return;

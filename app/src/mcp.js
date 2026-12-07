@@ -50,7 +50,9 @@ const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 // Ready-made starting points for the two apps people ask about most. They only fill the form in; the user checks
 // them against their add-on's own instructions and saves.
 export const PRESETS = {
-  blender: { name: 'Blender', cmd: 'uvx', args: ['blender-mcp'], note: 'Needs the Blender MCP add-on switched on in Blender (its panel: Connect), and uv (Bob can get it).', needsUv: true },
+  // Bob's own Blender link (src/bob_blender_link.py, src/blender-link.js): this computer only, nothing online. The
+  // third-party Blender MCP add-on checked GitHub on every start and sent usage pings (owner, Dec 2026: no data out).
+  blender: { name: 'Blender', url: 'http://127.0.0.1:9877/mcp', note: 'Bob\'s own Blender add-on. Press "Put Bob\'s add-on in Blender" (under 3D in Blender), then open Blender. It only talks to this computer; nothing goes online.' },
   unreal: { name: 'Unreal Engine', url: 'http://127.0.0.1:8000/mcp', note: 'Needs the editor open with its MCP plugin running. Use the address (or program) from your Unreal MCP plugin\'s own instructions; this one is a common default.' }
 };
 
