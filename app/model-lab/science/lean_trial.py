@@ -22,8 +22,13 @@ SYSTEM = ('You are an expert in Lean 4 and Mathlib. Complete the proof of the la
 BUCKETS = ('easy', 'medium', 'hard', 'disprove')
 
 
-def ask(url, messages, max_tokens, timeout_connect=30):
-    body = json.dumps({'messages': messages, 'max_tokens': max_tokens, 'temperature': 0.2}).encode()
+def ask(url, messages, max_tokens, effort=None):
+    # Qwen 4 reads a top-level reasoning_effort (off, low, high, xhigh); Bob's model-family.js does the same.
+    # Inside chat_template_kwargs alone the engine answers HTTP 500, so it goes at the top of the request.
+    req = {'messages': messages, 'max_tokens': max_tokens, 'temperature': 0.2}
+    if effort:
+        req['reasoning_effort'] = effort
+    body = json.dumps(req).encode()
     req = urllib.request.Request(url.rstrip('/') + '/v1/chat/completions', body, {'Content-Type': 'application/json'})
     # connect time limit only, never a whole-request limit (Lightsmith rule for model servers)
     with urllib.request.urlopen(req, timeout=None) as r:
@@ -42,6 +47,8 @@ def main(argv=None):
     ap.add_argument('--url', required=True); ap.add_argument('--sample', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--rounds', type=int, default=3); ap.add_argument('--max-tokens', type=int, default=6000)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--effort', default='low', help="reasoning_effort sent to the brain (Qwen 4: off, low, high, xhigh); '' sends none")
+    ap.add_argument('--check-effort', action='store_true', help='before the run, ask one small question with --effort and with xhigh; stop unless --effort thinks clearly less')
     ap.add_argument('--validate', help='refs.jsonl: check each reference proof with Lean first (no brain); writes valid-ids.txt and stops')
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
@@ -58,6 +65,12 @@ def main(argv=None):
         open(os.path.join(a.out, 'valid-ids.txt'), 'w').write('\n'.join(good) + '\n')
         print(f'{len(good)} of {len(probs)} reference proofs pass')
         return
+    if a.check_effort:
+        q = [{'role': 'user', 'content': 'Is 1001 a prime number? Answer yes or no.'}]
+        lo = ask(a.url, q, 4000, a.effort or None)[1]; hi = ask(a.url, q, 4000, 'xhigh')[1]
+        print(f'effort check: {a.effort or "(none)"} thinks {len(lo.split())} words, xhigh thinks {len(hi.split())} words', flush=True)
+        if len(lo.split()) >= len(hi.split()):
+            sys.exit('effort check failed: the brain thinks as much at --effort as at xhigh; the setting is not taking effect')
     valid = os.path.join(a.out, 'valid-ids.txt')
     if os.path.exists(valid):
         keep = set(open(valid).read().split())
@@ -73,7 +86,7 @@ def main(argv=None):
             for r in range(a.rounds if have_lean else 1):
                 t0 = time.time()
                 try:
-                    reply, think = ask(a.url, msgs, a.max_tokens)
+                    reply, think = ask(a.url, msgs, a.max_tokens, a.effort or None)
                 except Exception as e:
                     tries.append({'error': f'{type(e).__name__}: {e}'}); break
                 ok, why = checkers.check(ans, reply, sandbox.run) if have_lean else (None, 'not checked: no LEAN_PROJECT')
@@ -87,7 +100,7 @@ def main(argv=None):
             out.write(json.dumps(rec, ensure_ascii=False) + '\n'); out.flush()
             print(f"{i + 1}/{len(probs)} {p['bucket']:8} first={rec['first']} final={rec['final']} {p['name']}", flush=True)
     rows = [json.loads(l) for l in open(os.path.join(a.out, 'answers.jsonl'), encoding='utf-8')]
-    lines = ['# Lean trial', '', f'Problems: {len(rows)}. Checked with Lean: {"yes" if have_lean else "no"}. Rounds: {a.rounds}.', '',
+    lines = ['# Lean trial', '', f'Problems: {len(rows)}. Checked with Lean: {"yes" if have_lean else "no"}. Rounds: {a.rounds}. reasoning_effort: {a.effort or "(none sent)"}.', '',
              '| Bucket | Problems | Right first try | Right after Lean feedback |', '|---|---|---|---|']
     for b in BUCKETS:
         rs = [r for r in rows if r['bucket'] == b]
