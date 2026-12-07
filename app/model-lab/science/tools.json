@@ -1,0 +1,28 @@
+{
+  "_about": "The tool contract shared by the Models project (lessons) and Lightsmith (the app). Lessons are written with exactly these names and inputs, so the model learns the tools the app really has. Change it only in step with Lightsmith; see PLAN.md, part 4.",
+  "version": 1,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "run_code",
+        "description": "Run a short program and get back what it prints. Use it to work out maths, science and engineering answers exactly, to test code you wrote, and to check a Lean proof or Lean program. Python has numpy, scipy, sympy, pint (units), rdkit (chemistry), biopython (biology) and qutip (quantum) ready. No internet; files written go to a scratch folder.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "language": { "type": "string", "enum": ["python", "javascript", "lean"], "description": "python for maths and science; javascript for web code; lean for proofs and Lean programs (Mathlib is ready)." },
+            "code": { "type": "string", "description": "The whole program. Print the results you need to see." },
+            "tests": { "type": "string", "description": "Optional. Extra code run after it, such as asserts or Lean #eval and example lines, to check the program." }
+          },
+          "required": ["language", "code"]
+        }
+      }
+    }
+  ],
+  "results": {
+    "ok": "Printed output, cut to the last 4,000 characters.",
+    "error": "Starts with \"Error:\" then the error text, cut to the last 2,000 characters.",
+    "lean_ok": "\"Lean accepts it.\" plus any #eval output. A proof with sorry or a new axiom is an error, never accepted.",
+    "time_limit": "Error: it ran past 60 seconds (Lean: 300 seconds) and was stopped."
+  }
+}
