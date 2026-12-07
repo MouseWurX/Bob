@@ -4,6 +4,7 @@ Everything the guides marked **Not in the tools yet**, in one list. The Lab's co
 block below is written for the Lightsmith project. Copy it whole.
 
 Found on 7 December 2026 against Bob 1.5.256 and Lightsmith main (Lab page). Each item says where the guide is.
+Specs for items 1, 11 and 12 (inputs, steps, outputs, costs, gates): [../recipes/](../recipes/README.md).
 
 ```text
 From the Models project: what our model work needs in the Lab, found while writing the click-by-click guides
