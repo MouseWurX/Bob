@@ -4,6 +4,7 @@ Everything the guides marked **Not in the tools yet**, in one list. The Lab's co
 block below is written for the Lightsmith project. Copy it whole.
 
 Found on 7 December 2026 against Bob 1.5.256 and Lightsmith main (Lab page). Each item says where the guide is.
+Specs for items 1, 11 and 12 (inputs, steps, outputs, costs, gates): [../specs/](../specs/README.md).
 
 Model-side specs for these items are in [`../specs/`](../specs/README.md). Items 7 and 9 (lesson filter and guards):
 [`../specs/lesson-scorer/RULES.md`](../specs/lesson-scorer/RULES.md).
