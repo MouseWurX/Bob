@@ -11,6 +11,7 @@ no Lab code here.
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
 | [open-sets.md](open-sets.md): lessons and heal text from open sets (The Stack v2 code, PubMed Central open access, Common Pile), licence rules, job kinds, canary cost | 7, 11 |
+| [ergo/README.md](ergo/README.md): Wicked Ergo (Ergo 1.1T: twin merges, idle-expert cuts, WickBook bits, heal), shapes, sizes, steps and rental cost | 1, 11 |
 
 ## heal.json and wicktrim.json
 
