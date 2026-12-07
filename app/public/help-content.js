@@ -4246,7 +4246,7 @@ export const FOLD = {
   'faq-built-in-graphics': 'start', 'faq-apu-memory': 'start', 'faq-undo': 'hands', 'faq-checkins-games': 'checkins', 'faq-checkins-quiet': 'checkins',
   'faq-stop': 'chatting', 'faq-stuck': 'watching-myself', 'faq-commercial': 'pictures', 'faq-laptop': 'start', 'faq-install-guides': 'start', 'faq-where': 'settings-home',
   'faq-save-elsewhere': 'settings-home', 'faq-own-tools': 'howtos', 'faq-own-kit': 'howtos', 'faq-browser': 'hands', 'faq-apps-mac-linux': 'hands',
-  'faq-unreal-blender': 'hands', 'faq-tool-packs': 'hands', 'faq-routines': 'hands', 'faq-routines-n8n': 'hands', 'faq-song-where': 'songs', 'faq-smart-app-control-off': 'trouble',
+  'faq-unreal-blender': 'hands', 'faq-smooth-blend': 'hands', 'faq-tool-packs': 'hands', 'faq-routines': 'hands', 'faq-routines-n8n': 'hands', 'faq-song-where': 'songs', 'faq-smart-app-control-off': 'trouble',
   'faq-smart-app-control': 'trouble', 'faq-setup-size': 'wants', 'faq-python': 'settings-engines', 'faq-settings-moved': 'settings-everyday',
   'faq-card-busy': 'trouble', 'faq-judge': 'lab-teach', 'faq-squeeze-aware': 'lab-teach', 'faq-text-size': 'everyday',
   'faq-profiles': 'everyday', 'faq-users-email': 'everyday', 'faq-receipts': 'everyday', 'faq-focus': 'everyday', 'faq-cube-colour': 'style', 'faq-iphone': 'settings-bobnet',
