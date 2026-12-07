@@ -1,6 +1,6 @@
 # KLD and "same top word" in the Lab: spec
 
-For the Lab screens in Lightsmith (gap 3 in [tutorials/gaps.md](tutorials/gaps.md)). Written 7 December 2026 by the
+For the Lab screens in Lightsmith (gap 3 in [tutorials/gaps.md](../tutorials/gaps.md)). Written 7 December 2026 by the
 Models project. This says what to measure, how Lamplight measures it, and which numbers a correct screen should show
 on a model we have already measured. No Lab code here.
 

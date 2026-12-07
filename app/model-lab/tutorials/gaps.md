@@ -16,7 +16,7 @@ Quantize (guide 1)
  2. More squeeze methods at the same size: GPTQ rounding, trellis codes, bits by part, Q2_0 for odd shapes, the
     busy/rare expert split (needs Lamplight 0172). The Lab makes stock types only (Q8_0 to Q3_K_M, Q2_K on the ladder).
  3. KLD (drift of next-word odds from BF16 or Q8_0, say which) and "same top word" on the ladder and on every
-    made model, beside Surprise (perplexity). Spec: Bob app/model-lab/kld-spec.md.
+    made model, beside Surprise (perplexity). Spec: Bob app/model-lab/specs/kld.md.
  4. Make running files on a rented card from the Lab (started in Bob draft PR #450, the Lab Workbench).
 
 Cut experts (guide 2)
