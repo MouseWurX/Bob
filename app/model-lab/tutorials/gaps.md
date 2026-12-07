@@ -44,8 +44,9 @@ Train and heal (guide 4)
 
 Check results (guide 5)
 16. The 65 held-out Bob jobs, three rounds, as one test in Challenges, with the round-to-round swing shown.
+    Spec: app/model-lab/specs/heldout-jobs-pack.md.
 17. Apply our quality bar for you: one level down passes at most 3% worse Surprise; 3 to 5% only after a jobs check;
-    over 5% fails.
+    over 5% fails. Spec: app/model-lab/specs/quality-bar.md.
 18. Side-by-side run comparison with lineage: parent model, lesson set and its hash, method, cost.
 
 Ask Bob (guide 6)
