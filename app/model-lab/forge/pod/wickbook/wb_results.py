@@ -66,6 +66,12 @@ if a and b and b.get("prompt"):
              f"write {a.get('write', 0):.0f} vs {b.get('write', 0):.0f} t/s; q8 prompt path {aq.get('prompt', 0):.0f} t/s)")
 else: v.append("speed gate: no bench numbers")
 for k, x in sorted(speed.items()): v.append(f"speed {k}: prompt {x.get('prompt', 0):.0f} t/s, write {x.get('write', 0):.0f} t/s")
+# 7 Dec (canary: two coded layers took the median KLD from 0.34 to 4.9): at Q4_K_M's size WickBook must land near the
+# stock file; far worse means the coding is broken, and a full run must not start
+wq, sq = get.get("WB-R-Q4_K_M"), get.get("STOCK-Q4_K_M")
+if wq and sq:
+    a_, b_ = float(wq[5]), float(sq[5])
+    v.append(f"coding sanity (WB-R-Q4_K_M median wiki KLD at most 2x stock + 0.01): {'PASS' if a_ <= 2 * b_ + 0.01 else 'FAIL'} ({a_:.4f} vs {b_:.4f})")
 v.append("heal gate (0.13 after heal): not run on this rental (no heal)")
 open(os.path.join(out, "verdict.txt"), "w", encoding="utf-8").write("\n".join(v) + "\n")
 print("\t".join(head)); [print("\t".join(str(x) for x in r)) for r in rows]; print("\n".join(v))

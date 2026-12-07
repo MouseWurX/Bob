@@ -155,6 +155,7 @@ for T in $STOCKS; do [ -s "$W/STOCK-$T.gguf" ] || echo "$T"; done | xargs -P 3 -
   '"$0" --imatrix "$1/imatrix.gguf" "$2" "$1/STOCK-{}.gguf" {} 8 > "$3/quant-{}.log" 2>&1 || echo "quant {} failed" >> "$3/summary.txt"' "$B/llama-quantize" "$W" "$REF" "$OUT"
 wait $BW $BT; [ -s "$W/base-wiki.kld" ] && [ -s "$W/base-tools.kld" ] || fail "reference logits"
 wait $HESS || { tail -5 "$OUT/hess.log"; fail hessians; }
+grep -hE "input columns|kept at the base type|parts to code" "$OUT/hess.log" | sed 's/^/hessians: /' >> "$S"
 kc_job_saved "$OUT" hessians
 
 step "the ladder: every width of every part, split over $NGPU cards"
@@ -247,7 +248,9 @@ def get(p):
     k = re.search(r"Mean\s+KLD:\s+([-0-9.e]+)", t); s = re.search(r"Same top p:\s+([0-9.]+)", t)
     return (float(k.group(1)) if k else None), (float(s.group(1)) if s else None)
 wk, ws = get(sys.argv[1]); sk, ss = get(sys.argv[2])
-ok = wk is not None and ws is not None and wk <= max(3 * (sk or 0), 0) + 2e-3 and ws >= min(ss or 100, 100) - 1.0
+# 7 Dec canary: a damaged file has near-ties everywhere, so its same-top moves more; the KLD decides, same-top only
+# catches a gross break (5 points under the stock file's own CUDA-vs-processor agreement)
+ok = wk is not None and ws is not None and wk <= max(3 * (sk or 0), 0) + 2e-3 and ws >= min(ss or 100, 100) - 5.0
 print(("PASS" if ok else "FAIL") + f" WickBook CUDA vs processor: KLD {wk}, same top {ws}%; stock IQ2_XXS CUDA vs processor: KLD {sk}, same top {ss}%")
 PY
 )

@@ -44,6 +44,16 @@ PARTS = {
 }
 
 
+def col_order(config, n):
+    """the input-column order Lamplight's converter gives a linear-attention out_proj (V heads from grouped by K head to
+    tiled, _reorder_v_heads on dim -1), or None. From the WickTrim kit's hess_hf.py (1 Dec, canary 2)."""
+    import torch
+    cfg = getattr(config, "text_config", None) or config
+    nk, nv = getattr(cfg, "linear_num_key_heads", None), getattr(cfg, "linear_num_value_heads", None)
+    if not nk or not nv or nv == nk or nv % nk or n % nv: return None
+    return torch.arange(n).reshape(nk, nv // nk, n // nv).permute(1, 0, 2).reshape(n)
+
+
 def atomic_json(path, obj):
     with open(path + ".part", "w", encoding="utf-8") as f: json.dump(obj, f)
     os.replace(path + ".part", path)
@@ -116,11 +126,35 @@ def main():
             return len(ne) == 2 and ne[0] % 128 == 0 and tf[g].tensor_type in FLOAT
         cand = {g for g in tf if re.search(match, g) and (not a.only or re.search(a.only, g))}
         want = {hf: g for hf, g in names.items() if g in cand and fits(g)}
+        # 7 Dec (canary: median KLD 0.34 -> 4.9 with two layers coded): a converter may reorder a weight's input columns
+        # (qwen35's linear-attention out_proj: V heads grouped by K head -> tiled), and a shape match can't see it, so
+        # each part's Hessian would describe other inputs. Check the columns against the file; reorder H to match, or
+        # leave the part at the base type.
+        mods = dict(m.named_modules()); perm = {}
+        for hf, g in list(want.items()):
+            ne = [int(x) for x in tf[g].shape]
+            Wg = torch.from_numpy(np.array(dequantize(tf[g].data, tf[g].tensor_type), np.float32).reshape(ne[1], ne[0]))
+            Wh = mods[hf].weight.detach().float().cpu()
+            cg, ch = Wg.norm(dim=0), Wh.norm(dim=0)
+            ok = lambda c: bool(torch.allclose(c, cg, rtol=2e-2, atol=1e-6))
+            if ok(ch): continue
+            idx = col_order(m.config, Wh.shape[1])
+            if idx is not None and ok(ch[idx]): perm[g] = idx; continue
+            L.log(f"wickbook: {g}: its input columns don't match the model's {hf}; kept at the base type")
+            del want[hf]
+        if perm: L.log(f"wickbook: input columns reordered to the file's order for {len(perm)} parts ({', '.join(sorted(perm)[:3])}...)")
         skipped = sorted(cand - set(want.values()))
         if not want: L.fail(f"No part of this model can be coded that PyTorch can name (architecture {arch}).")
         del rf, tf
         L.step("Measure each part on the lesson text", 0.08, 0.30)
         L.hessians(m, want, chunks, hdir, dev, a.hess_gb)
+        for g, idx in perm.items():  # H in the file's column order
+            f = os.path.join(hdir, g + ".pt")
+            if not os.path.exists(f): continue
+            h = torch.load(f, map_location="cpu")
+            if h.get("perm"): continue
+            h["H"] = h["H"][idx][:, idx].contiguous(); h["perm"] = True
+            torch.save(h, f + ".part"); os.replace(f + ".part", f)
         del m
         if dev.startswith("cuda"): torch.cuda.empty_cache()
         todo = [g for g in sorted(want.values()) if os.path.exists(os.path.join(hdir, g + ".pt"))]
