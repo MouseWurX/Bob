@@ -58,6 +58,11 @@ check("a second save never writes over the first", ns2["p"] != ns["p"] and os.pa
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ns3 = run('bpy.ops.mesh.primitive_cube_add(size=1)\np = bob_save("my cube!")')
 check("a plain bpy mesh goes to mesh, name made safe", ns3["p"] == os.path.join(OUT, "mesh", "my-cube.glb") and os.path.exists(ns3["p"]), ns3["p"])
+bpy.ops.wm.read_factory_settings(use_empty=True)
+ns4 = run('bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 1))\nfor x in (-1, 1):\n    for y in (-1, 1):\n        bpy.ops.mesh.primitive_cylinder_add(radius=0.05, depth=1, location=(x * 0.4, y * 0.4, 0.5))\np = bob_save("table")')
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=ns4["p"])
+check("a mesh made of several parts saves every part (top and four legs), not only the last one", len([o for o in bpy.context.scene.objects if o.type == "MESH"]) == 5, [o.name for o in bpy.context.scene.objects])
 try:
     run('blend.build("X", [dict(op="add", shape=blend.sphere((5, 5, 5), 0.1))], bounds=((-1, -1, -1), (1, 1, 1)))')
     check("a shape outside the box says so plainly", False)

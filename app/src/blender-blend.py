@@ -13,6 +13,7 @@ import types as _types
 
 _BOB_3D = {"blend": _os.path.join(BOB_3D_DIR, "smooth-blend"), "mesh": _os.path.join(BOB_3D_DIR, "mesh")}
 _BOB_MADE = []
+_BOB_BEFORE = set(o.name for o in _bpy.data.objects)  # what was there before this run, so bob_save knows what is new
 
 
 def _v(a):
@@ -218,9 +219,12 @@ blend = _types.SimpleNamespace(sphere=_sphere, ellipsoid=_ellipsoid, box=_box, c
 
 def bob_save(name, objects=None):
     """Save 3D work as a GLB in Bob's 3D folder (Made by Bob shows it). objects: names or objects; left out: what
-    blend.build made in this run, else the selected objects, else every mesh in the scene."""
+    blend.build made in this run, else every mesh made in this run (all the parts, not only the last one, which is
+    all Blender keeps selected), else the selected objects, else every mesh in the scene."""
     if objects is None:
-        obs = [_bpy.data.objects[n] for n in _BOB_MADE if n in _bpy.data.objects] or list(_bpy.context.selected_objects) or [o for o in _bpy.context.scene.objects if o.type == "MESH"]
+        made = [_bpy.data.objects[n] for n in _BOB_MADE if n in _bpy.data.objects]
+        new = [o for o in _bpy.context.scene.objects if o.type == "MESH" and o.name not in _BOB_BEFORE]
+        obs = made or new or list(_bpy.context.selected_objects) or [o for o in _bpy.context.scene.objects if o.type == "MESH"]
     else:
         obs = [(_bpy.data.objects[o] if isinstance(o, str) else o) for o in ([objects] if isinstance(objects, (str, _bpy.types.Object)) else objects)]
     obs = [o for o in obs if o is not None]
