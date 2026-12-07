@@ -25,6 +25,13 @@ catastrophic loss in quality."). Run the held-out pack ([heldout-jobs-pack.md](h
 most 2 fewer a round** than the level up (at most 6 fewer over the three rounds). The check is there to catch a
 catastrophic drop, not to rank close files. Show both files' rounds and swings beside the verdict.
 
+- **Quality of the answer, not the same words** (the owner, 7 December: "Different answers are OK as long as the
+  quality of the answer doesn't drop."). Each set's scorer judges whether the job was done right, never whether the
+  words match the bigger file. KLD and "same top word" are screens only and never fail a file.
+- **Coding counts most** (the owner: "Coding and code fixing is where this matters most"). The repo set (12 coding and
+  code-fixing jobs) must also not drop by more than 1 job a round on average against the level up, the same per-family
+  margin the WickTrim gate uses. Show the repo line first.
+
 **A second rule on top** (also the owner's): brains under 35B stay at Q4. A Q3 file of a small brain can pass the
 3% step and still not be offered. 35B and up may go lower, after the check.
 
