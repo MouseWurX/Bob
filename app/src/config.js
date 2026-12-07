@@ -164,6 +164,7 @@ export function loadConfig() {
     cfg.settingsFixed = fixed;
     if (fixed.length) { try { writeJsonAtomic(cfg.settingsFile, kept, 2); } catch {} } // fixed once, not at every start
     const applied = [];
+    if (keepListCheck(kept)) { try { writeJsonAtomic(cfg.settingsFile, kept, 2); } catch {} } // Dec 7 2026, once: a Bob already set up keeps his daily brain-list check
     if (newDefaults(kept, applied)) { try { writeJsonAtomic(cfg.settingsFile, kept, 2); } catch {} } // once per new default, below
     // 1.5.232: Bob-Net's own settings live in config.json, not settings.json, so a new default for one of them
     // (share.x) is dropped there too, once, at the same moment.
@@ -353,7 +354,7 @@ function clean(patch) {
   if ('quantPicker' in out) out.quantPicker = out.quantPicker === true; // Nov 19 2026 "Pick a quant level", off unless switched on
   if ('naughtyList' in out) out.naughtyList = out.naughtyList === true; // 1.5.132 "Show the naughty list", off unless switched on
   if ('hfGated' in out) out.hfGated = out.hfGated === true; // Nov 22 2026 "Download brains that need a Hugging Face account", off unless switched on
-  if ('catalogUpdates' in out) out.catalogUpdates = out.catalogUpdates !== false; // 1.5.137 "Auto-update the brain list"; on unless switched off since Nov 30 2026 (was off)
+  if ('catalogUpdates' in out) out.catalogUpdates = out.catalogUpdates === true; // 1.5.137 "Auto-update the brain list"; Dec 7 2026: off unless switched on (first-time setup asks); Bobs already set up keep it on (keepListCheck)
   if ('ownModels' in out) out.ownModels = cleanOwnModels(out.ownModels); // 1.5.135 brains of your own (GGUF files on this replicant matrix)
   if ('computerLab' in out) out.computerLab = out.computerLab !== false; // 1.5.172 "Show the Lab", on unless switched off (was off until 1.5.171)
   if ('labConsole' in out) out.labConsole = out.labConsole === true; // 15 Nov "Let the Lab run commands here", off unless switched on
@@ -747,6 +748,15 @@ export function shareDefaults(cfg, applied = []) {
   try { const raw = readConfigFile(cfg); if (raw.share && typeof raw.share === 'object') { for (const k of keys) delete raw.share[k]; writeConfigFile(cfg, raw); } } catch {}
   return true;
 }
+// Dec 7 2026, the owner: "Auto-update the brain list" is off for a new Bob (nothing goes online by itself; first-time
+// setup asks, on its Privacy page). A Bob that was already set up had it on (Nov 30 to Dec 7: on unless switched
+// off), so it stays on there, written down once. True when settings.json changed.
+export function keepListCheck(kept) {
+  if (!kept || kept.setupDone !== true || 'catalogUpdates' in kept) return false;
+  kept.catalogUpdates = true;
+  return true;
+}
+
 export function newDefaults(kept, applied = []) {
   const seen = Array.isArray(kept.defaultsSeen) ? kept.defaultsSeen.filter((x) => typeof x === 'string') : [];
   let changed = !Array.isArray(kept.defaultsSeen) && 'defaultsSeen' in kept;

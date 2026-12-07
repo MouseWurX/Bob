@@ -15,7 +15,7 @@ import { checkList, overlay, badModel, CatalogUpdates, LIST_URL, MAIN_URL, onFor
 import { publishPlan } from '../installer/publish-catalog.mjs';
 import { cleanAbilities, helloFor, bobNetRooms } from '../src/share-brains.js';
 import { rentAsOf, fileLabel } from '../src/models.js';
-import { mergeSettings } from '../src/config.js';
+import { mergeSettings, keepListCheck } from '../src/config.js';
 import { HELP } from '../public/help-content.js';
 
 let pass = 0, fail = 0;
@@ -130,7 +130,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
   const pin = (n) => ({ role: 'gguf', url: `https://huggingface.co/o/r/resolve/${'a'.repeat(40)}/f${n}.gguf`, bytes: 10, sha256: 'b'.repeat(64) });
   const nb = { id: 'shiny-9b', name: 'Shiny 9B', family: 'Qwen', category: 'llm', jobs: ['bob'], published: '2026-12-01', files: [pin(1)], vramGB: 7, sizeGB: 6, license: 'Apache 2.0', trial: true };
   const later = { updated: '2099-12-02', models: [nb, { ...byId('qwen3-4b'), status: undefined, what: 'Updated words.' }], bigBrains: [] };
-  check('Nov 30 2026: the switch is on unless switched off (the owner\'s call)', onFor({}) && onFor(mergeSettings({}, {})) && mergeSettings({}, { catalogUpdates: true }).catalogUpdates === true && mergeSettings({}, { catalogUpdates: false }).catalogUpdates === false && !onFor({ catalogUpdates: false }));
+  check('Dec 7 2026: the switch is off unless switched on (the owner\'s call)', !onFor({}) && !onFor(mergeSettings({}, {})) && mergeSettings({}, { catalogUpdates: true }).catalogUpdates === true && mergeSettings({}, { catalogUpdates: false }).catalogUpdates === false && !onFor({ catalogUpdates: false }) && onFor({ catalogUpdates: true }));
+  { const was = { setupDone: true }, fresh = {}, chose = { setupDone: true, catalogUpdates: false }; check('Dec 7 2026: a Bob already set up keeps it on, once; a new Bob and a choice made stay as they are', keepListCheck(was) && was.catalogUpdates === true && !keepListCheck(was) && !keepListCheck(fresh) && !('catalogUpdates' in fresh) && !keepListCheck(chose) && chose.catalogUpdates === false && /if \(keepListCheck\(kept\)\)/.test(read('src/config.js'))); }
   check('a list must be newer than the one Bob has', !checkList({ ...later, updated: '2026-11-01' }, { have: '2026-11-08' }).ok && checkList(later, { have: '2026-11-08' }).ok);
   check('every file must be pinned with size and sha256', badModel({ ...nb, files: [{ ...pin(1), url: 'https://huggingface.co/o/r/resolve/main/f.gguf' }] }) && badModel({ ...nb, files: [{ ...pin(1), sha256: '' }] }) && badModel({ ...nb, files: [{ ...pin(1), bytes: 0 }] }) && badModel({ ...nb, files: [{ ...pin(1), url: 'https://evil.example/o/r/resolve/' + 'a'.repeat(40) + '/f.gguf' }] }));
   check('no fetched brain may claim to be yours or Bob\'s own, or pick its own folder', badModel({ ...nb, own: true }) && badModel({ ...nb, madeByBob: true }) && badModel({ ...nb, into: 'x' }) && badModel({ ...nb, files: [{ ...pin(1), saveAs: '../x.gguf' }] }));
@@ -158,8 +159,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
   fs.rmSync(tmp, { recursive: true, force: true });
   const server = read('src/server.js'), cellar = publicText('cellar.js');
   check('the server merges it at start, checks once a day only when due, and Check now is this replicant matrix only', /shop\.catalog = mergeAdded\(listUpdates\.merge\(shop\.shipped\), cfg\)/.test(server) && /if \(listUpdates\.due\(\)\)/.test(server) && /p === '\/api\/catalog\/latest'\) \{\s*if \(!isLocal\)/.test(server));
-  check('Settings: "Auto-update the brain list" under Going online, on unless switched off, with Check now', /sswitch\('catalogUpdates', settings\.catalogUpdates !== false, 'Auto-update the brain list', keep\('On to start with\./.test(cellar) && /data-listcheck>Check now/.test(cellar) && /catalogUpdates: cfg\.catalogUpdates !== false/.test(server) && /version: VERSION\.label/.test(server));
-  check('Help says it is on to start with, and why a brain may wait for a newer Bob', /\$\{set\('Auto-update the brain list', 'On'/.test(publicText('help-content.js')) && /left out until you update me/.test(HELP.find((e) => e.id === 'faq-brain-list-updates').html) && /<dt>Brain list update<\/dt>/.test(HELP.find((e) => e.id === 'glossary').html));
+  check('Settings: "Auto-update the brain list" under Going online, off unless switched on, with Check now; first-time setup asks on its Privacy page', /sswitch\('catalogUpdates', settings\.catalogUpdates === true, 'Auto-update the brain list', keep\('Off to start with\./.test(cellar) && /data-listcheck>Check now/.test(cellar) && /catalogUpdates: cfg\.catalogUpdates === true/.test(server) && /version: VERSION\.label/.test(server) && /step === 'privacy'[\s\S]{0,1500}data-set="catalogUpdates" \$\{s\.catalogUpdates === true \? 'checked' : ''\}/.test(cellar));
+  check('Help says it is off to start with, and why a brain may wait for a newer Bob', /\$\{set\('Auto-update the brain list', 'Off'/.test(publicText('help-content.js')) && /left out until you update me/.test(HELP.find((e) => e.id === 'faq-brain-list-updates').html) && /<dt>Brain list update<\/dt>/.test(HELP.find((e) => e.id === 'glossary').html));
 
   // ---- Nov 30 2026: brains for a newer Bob, the published branch, and the publish step ----
   check('versions compare by number, not by letters', cmpVersion('1.5.99', '1.5.100') === -1 && cmpVersion('1.6.0', '1.5.300') === 1 && cmpVersion('1.5.255', '1.5.255') === 0);
@@ -173,14 +174,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
   const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-list2-'));
   const urls = [];
   const fetch404 = async (url) => { urls.push(url); return url === LIST_URL ? { ok: false, status: 404, text: async () => '' } : { ok: true, status: 200, text: async () => JSON.stringify(withFuture) }; };
-  const oldBob = new CatalogUpdates({ dataDir: tmp2 }, { fetch: fetch404, now: () => NOW, version: '1.5.255' });
+  const oldBob = new CatalogUpdates({ dataDir: tmp2, catalogUpdates: true }, { fetch: fetch404, now: () => NOW, version: '1.5.255' });
   const r2 = await oldBob.check(catalog);
   check('before the published branch exists, main\'s list is read instead', r2.ok && urls.join() === `${LIST_URL},${MAIN_URL}`);
   check('and the result says how many brains wait for a newer Bob', /2 more need a newer Bob\./.test(r2.why), r2.why);
   check('the older Bob\'s catalogue leaves them out', !oldBob.merge(catalog).models.some((m) => m.id === 'needs-new-bob'));
-  const newBob = new CatalogUpdates({ dataDir: tmp2 }, { fetch: fetch404, version: '1.5.300' });
+  const newBob = new CatalogUpdates({ dataDir: tmp2, catalogUpdates: true }, { fetch: fetch404, version: '1.5.300' });
   check('the saved list keeps them, so after an update they show up without waiting for a newer list', newBob.merge(catalog).models.some((m) => m.id === 'needs-new-bob'));
-  const down500 = new CatalogUpdates({ dataDir: tmp2 }, { fetch: async () => ({ ok: false, status: 500, text: async () => '' }), version: '1.5.255' });
+  const down500 = new CatalogUpdates({ dataDir: tmp2, catalogUpdates: true }, { fetch: async () => ({ ok: false, status: 500, text: async () => '' }), version: '1.5.255' });
   check('GitHub failing keeps the saved list, over the shipped one', !(await down500.check(catalog)).ok && down500.merge(catalog).models.some((m) => m.id === 'shiny-9b'));
   fs.rmSync(tmp2, { recursive: true, force: true });
   const pub1 = publishPlan(catalog, null);
@@ -218,7 +219,7 @@ check('a file Bob downloaded himself is just its name', fileLabel({ name: 'Qwen3
   const h = (id) => HELP.find((e) => e.id === id);
   check('Help explains New and Dated, in Bob\'s voice', /five newest release/.test(h('faq-new-dated')?.html || '') && /I don't take it off the list/.test(h('faq-new-dated')?.html || ''));
   check('Help says why a big brain went to Rented brains and how to pick it there', /Rented brains/.test(h('faq-too-big')?.html || '') && /Pick a brain from Bob's list/.test(h('faq-too-big')?.html || '') && /Find it on this service/.test(h('faq-too-big')?.html || ''));
-  check('Help explains the newest brain list: on to start with, pinned, never removes, nothing about you sent', /on to start with/.test(h('faq-brain-list-updates')?.html || '') && /pinned/.test(h('faq-brain-list-updates')?.html || '') && /never takes one away/.test(h('faq-brain-list-updates')?.html || '') && /Nothing about you is sent/.test(h('faq-brain-list-updates')?.html || ''));
+  check('Help explains the newest brain list: off for a new me, pinned, never removes, nothing about you sent', /off for a new me/.test(h('faq-brain-list-updates')?.html || '') && /pinned/.test(h('faq-brain-list-updates')?.html || '') && /never takes one away/.test(h('faq-brain-list-updates')?.html || '') && /Nothing about you is sent/.test(h('faq-brain-list-updates')?.html || ''));
   check('the catalogue page and the glossary mention New, Dated and the too-big line', /five newest releases/.test(h('catalogue').html) && /Dated/.test(h('catalogue').html) && /Rented brains/.test(h('catalogue').html) && /Really big brains/.test(h('glossary').html));
 }
 
