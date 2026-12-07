@@ -1,5 +1,8 @@
 # Bob model lab
 
+To do this work by hand in the app (Bob's Lab or Lightsmith's Lab page), with no scripts, follow the click-by-click
+guides in [tutorials/](tutorials/README.md).
+
 Step 0 of [Bob's own models](../docs/BOBS-OWN-MODELS.md): the free work done at home before anything is rented. Node only, no Python.
 It expects to sit next to Bob's source tree, llama.cpp and a `models` folder in one parent folder (or set `BOB_AGENT_DIR`). Everything it makes goes to `model-lab/out` (ignored by git).
 
