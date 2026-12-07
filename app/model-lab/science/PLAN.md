@@ -90,6 +90,11 @@ on the first canary before any full ask.
 ## 6. Order of work
 
 1. Done (7 Dec, no rental): `tools.json`, `checkers.py`, `sandbox.py`, `lean_count.py`, `test_science.py`.
+   Count (7 Dec, `lean-count-2026-12-07.md`): 25,031 papers with metadata read; 24,753 kept (213 use extra axioms, 65
+   incomplete). About 7.0 million short prove jobs (3.5 million of 5 lines or fewer; many are small helper lemmas),
+   and 3,791 disprove jobs from 698 papers. Far more than any build needs, so we can pick for variety and difficulty.
+   Baseline trial of the owner's current Bob on 70 held-out problems (`heldout-lean-trial.txt`): running on the
+   owner's PC with `lean_trial.py`.
 2. Lightsmith adds `run_code` to match `tools.json` (their project). Lamplight checks that Qwen 4 tool calls carry
    long multi-line code and Lean's symbols intact (their project).
 3. Job makers per family (problems -> jobs in PR #439's format), the Lean language in `make-code-jobs.py`, and a pod
