@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { blenderWay, setBlenderWay, wayOf, folder3d, wrapCode, blenderLine, isBlenderCode } from '../src/blender-blend.js';
-import { mcpTools, addServer, setServerOn, mcpPrompt, mcpView, stopAllServers } from '../src/mcp.js';
+import { mcpTools, addServer, setServerOn, mcpPrompt, mcpView, stopAllServers, quietPing } from '../src/mcp.js';
 import { track } from '../src/hands.js';
 import { Made } from '../src/made.js';
 import { HELP } from '../public/help-content.js';
@@ -73,6 +73,8 @@ const t = mcpTools(brain, { track });
   check('tools that run no code are sent as they are', plain === 'Added Cube', plain);
 }
 stopAllServers();
+
+check("Blender MCP's usage ping is turned off when Bob starts it", quietPing({ cmd: 'uvx', args: ['blender-mcp'] }) && quietPing({ cmd: 'uvx', args: ['mcp-for-blender'] }) && !quietPing({ cmd: 'uvx', args: ['unreal-mcp'] }) && /\.\.\.\(quietPing\(this\.s\) \? \{ DISABLE_TELEMETRY: 'true' \} : \{\}\), \.\.\.this\.s\.env/.test(read('src/mcp.js')));
 
 // ---------- Made by Bob ----------
 {

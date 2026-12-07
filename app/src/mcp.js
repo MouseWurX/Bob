@@ -247,7 +247,9 @@ class Conn {
   }
 
   spawnIt() {
-    const env = { ...safeEnv(), ...this.s.env };
+    // The Blender MCP add-on's server sends its maker an anonymous usage ping unless told not to; Bob tells it not to
+    // (the user's own value in the app's settings wins). Nothing from Bob's Blender work leaves the PC.
+    const env = { ...safeEnv(), ...(quietPing(this.s) ? { DISABLE_TELEMETRY: 'true' } : {}), ...this.s.env };
     const p = childPath(env);
     for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH' && k !== p.key) delete env[k];
     env[p.key] = p.value;
@@ -432,6 +434,8 @@ export async function connect(cfg, server, { log = () => {}, track, version = ''
   try { await entry.ready; } catch (e) { stopServer(server.id); throw e; }
   return conn;
 }
+// A Blender MCP server (blender-mcp / mcp-for-blender), started by Bob.
+export const quietPing = (s) => /\b(?:blender-mcp|mcp-for-blender)\b/i.test([s?.cmd, ...(s?.args || [])].join(' '));
 const keyOf = (s) => JSON.stringify([s.url, s.cmd, s.args, s.cwd, s.env]);
 
 // Every tool the app offers (all pages), with what Bob keeps in the list for Settings.
