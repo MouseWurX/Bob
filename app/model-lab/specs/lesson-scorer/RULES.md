@@ -51,12 +51,15 @@ lesson is never sent to a judge model.
   - marked `holdout: true` or `split: "holdout"`;
   - its `idea` falls in the Forge's held-out 5% (md5 of the idea, first 8 hex digits / 0xFFFFFFFF < 0.05;
     `isHoldout` in `lesson-ledger.mjs`);
+  - any user turn has the same sha256 as a held-out job's request (as written, or trimmed): the 65 held-out Bob jobs
+    are kept this way in [`../heldout-jobs.json`](../heldout-jobs.json);
   - any user turn is the same request as a held-out job (lower-cased, punctuation squeezed to spaces);
   - a held-out request of 6 words or more sits inside a longer user turn;
   - the first user turn is a near copy of a held-out request (word and word-pair overlap of 0.7 or more, the
     minhash in `lesson-ledger.mjs`).
 
-  The held-out list: the 65 held-out Bob jobs, every file in `forge/never-taught.json`, the quiz items
+  The held-out list: the 65 held-out Bob jobs (hashes in `../heldout-jobs.json`; for close wording, load their texts
+  from the job writers it names), every file in `forge/never-taught.json`, the quiz items
   (`quiz-items.mjs`), and any test set a plan names. A missing held-out file stops the run; it is never skipped.
   `never-gate.mjs` runs the same check again on everything a training plan would send, before anything is rented.
 - **G4 Not for training.** Fail if the answer was made by a cut, steered or masked model, or is evidence from a
@@ -137,6 +140,6 @@ have yet to test.
 
 ## Checking a scorer against this spec
 
-`examples.jsonl` holds 29 lessons, each `{ name, expect: { verdict, rule }, lesson }`, with held-out jobs in
+`examples.jsonl` holds 30 lessons, each `{ name, expect: { verdict, rule }, lesson }`, with held-out jobs in
 `examples-heldout.jsonl` and the never-train list in `never-train.json`. A scorer agrees with this spec when it
-gives the same verdict and rule for all 29. `app/test/run-lesson-scorer-test.js` runs the reference version on them.
+gives the same verdict and rule for all 30. `app/test/run-lesson-scorer-test.js` runs the reference version on them.

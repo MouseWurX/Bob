@@ -5,10 +5,11 @@
 // specs/lesson-scorer/examples.jsonl. It never calls a model: a judge's answer, a checker's result and a hand review come in as fields
 // on the lesson (judge, checked, review), and nothing here reads or writes a lesson file.
 //
-//   node lesson-scorer.mjs --lessons <lessons.jsonl> [--heldout <file,file,...>] [--never-train specs/lesson-scorer/never-train.json]
+//   node lesson-scorer.mjs --lessons <lessons.jsonl> [--heldout <file,file,...>] (specs/heldout-jobs.json is always read) [--never-train specs/lesson-scorer/never-train.json]
 //     prints passed / failed / unchecked counts by rule; writes nothing.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { callChecks, leaks, cutOff, TOOL_JOBS, CHAT_JOBS } from './audit-lessons.mjs';
 import { lessonFault, standinBad } from './lesson-checks.mjs';
@@ -39,13 +40,14 @@ export function neverTrainHit(l, entries) {
 
 // The held-out list, ready for G3: every request in the given rows (the 65 Bob jobs, forge/never-taught.json files, quiz items).
 export function heldoutIndex(rows) {
-  const ledger = new Ledger(), long = [];
+  const ledger = new Ledger(), long = [], hashes = new Set();
   for (const r of rows) {
+    if (r && r.text_sha256) { hashes.add(String(r.text_sha256).toLowerCase()); continue; } // specs/heldout-jobs.json keeps only hashes
     const t = typeof r === 'string' ? r : r.q || r.request || r.prompt || r.question || textOf((r.messages || []).find((m) => m.role === 'user')?.content);
     const fp = fingerprint({ q: t }); if (!fp.words) continue;
     ledger.put({ ...fp, from: r.from || 'held-out' }); const n = normText(t); if (fp.words >= MIN_INSIDE) long.push(n);
   }
-  return { ledger, long };
+  return { ledger, long, hashes };
 }
 
 // G3: does any user turn match a held-out job? Same request, a held-out request inside a longer turn, or a near copy (0.7).
@@ -55,6 +57,7 @@ export function heldoutHit(l, idx) {
   if (!idx) return '';
   const turns = (l.messages || []).filter((m) => m.role === 'user').map((m) => textOf(m.content));
   for (const [k, t] of turns.entries()) {
+    if (idx.hashes?.size && [t, t.trim()].some((x) => idx.hashes.has(crypto.createHash('sha256').update(x).digest('hex')))) return 'matches a held-out job (same text hash)';
     const fp = fingerprint({ q: t }); const n = normText(t);
     const f = idx.ledger.find(fp);
     if (f && (f.how === 'same' || k === 0)) return `matches a held-out job (${f.how}${f.how === 'near' ? ` ${f.sim.toFixed(2)}` : ''})`;
@@ -160,9 +163,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const { opts, readJsonl } = await import('./common.mjs');
   const o = opts({});
   if (!o.lessons) { console.error('--lessons <lessons.jsonl> is needed'); process.exit(1); }
-  const heldRows = String(o.heldout || '').split(',').filter(Boolean).flatMap((f) => readText(f).split('\n').filter((x) => x.trim()).map((x) => { try { return JSON.parse(x); } catch { return x; } }));
+  const readHeld = (f) => (f.endsWith('.json') ? JSON.parse(readText(f)).jobs || [] : readText(f).split('\n').filter((x) => x.trim()).map((x) => { try { return JSON.parse(x); } catch { return x; } }));
+  const heldRows = [path.join(here, 'specs', 'heldout-jobs.json'), ...String(o.heldout || '').split(',').filter(Boolean)].filter((f) => fs.existsSync(f)).flatMap(readHeld);
   const ctx = { never: loadNeverTrain(o['never-train'] ? String(o['never-train']) : undefined), heldout: heldRows.length ? heldoutIndex(heldRows) : null };
   const { counts, byRule } = scoreSet(readJsonl(String(o.lessons)), ctx);
   console.log(`${counts.pass} passed, ${counts.fail} failed, ${counts.unchecked} unchecked. By rule: ${JSON.stringify(byRule)}`);
-  if (!heldRows.length) console.log('no --heldout files given: G3 only checked the marked and Forge-5% held-out lessons');
+  if (!o.heldout) console.log('no --heldout files given: G3 checked specs/heldout-jobs.json hashes, marked lessons and the Forge 5% only');
 }

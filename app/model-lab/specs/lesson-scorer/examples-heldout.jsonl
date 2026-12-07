@@ -1,2 +1,3 @@
 {"q":"Rename every photo in my holiday folder by the date it was taken.","from":"example held-out job"}
 {"q":"What is the boiling point of water at the top of Mount Everest in celsius","from":"example held-out job"}
+{"id":"example-hash-only","text_sha256":"fb86ea20de2018b6be6dc1b21cc90fde9b8bf8d4241b7ef7765b63185c629057","from":"example held-out job, hash only (as in specs/heldout-jobs.json)"}

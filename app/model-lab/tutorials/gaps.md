@@ -19,7 +19,7 @@ Quantize (guide 1)
  2. More squeeze methods at the same size: GPTQ rounding, trellis codes, bits by part, Q2_0 for odd shapes, the
     busy/rare expert split (needs Lamplight 0172). The Lab makes stock types only (Q8_0 to Q3_K_M, Q2_K on the ladder).
  3. KLD (drift of next-word odds from BF16 or Q8_0, say which) and "same top word" on the ladder and on every
-    made model, beside Surprise (perplexity).
+    made model, beside Surprise (perplexity). Spec: Bob app/model-lab/specs/kld.md.
  4. Make running files on a rented card from the Lab (started in Bob draft PR #450, the Lab Workbench).
 
 Cut experts (guide 2)
@@ -47,8 +47,9 @@ Train and heal (guide 4)
 
 Check results (guide 5)
 16. The 65 held-out Bob jobs, three rounds, as one test in Challenges, with the round-to-round swing shown.
+    Spec: app/model-lab/specs/heldout-jobs-pack.md.
 17. Apply our quality bar for you: one level down passes at most 3% worse Surprise; 3 to 5% only after a jobs check;
-    over 5% fails.
+    over 5% fails. Spec: app/model-lab/specs/quality-bar.md.
 18. Side-by-side run comparison with lineage: parent model, lesson set and its hash, method, cost.
 
 Ask Bob (guide 6)
