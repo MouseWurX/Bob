@@ -92,3 +92,39 @@ tokens for rare experts, or reusing step 3's observations, may cut it. The canar
 Drift against the full Ergo on held text (KLD median and mean, same top word) from step 3's saved odds, then the
 quick screen (two-tier testing), then the 65 held-out jobs on a rented card if the quick screen passes. The full Ergo
 is the bar, not a stock quant: there is none yet.
+
+## Two-card target (added 7 December 2026, the owner's ask)
+
+For serverless on 2 x H200 (about 280 GB, about 240 GB for weights after context). With WickBook at a true 2.0 bits a
+weight (scales counted) and the always-used parts at about 13 GB, the routed experts can keep about 845B to 900B
+parameters: **about 200 to 215 experts a layer kept, a cut of only 15 to 22%**. At 1.75 bits almost nothing needs
+cutting (about 250 GB uncut, just over). First target: about 200 kept, WBH2_XXS, about 225 GB.
+
+### Community work to start from or beat (checked 7 December 2026)
+
+| Who | What | Size | Measured quality | Use for us |
+|---|---|---|---|---|
+| [nota-ai/Amazon-Ergo-Global-Pruned-15](https://huggingface.co/nota-ai/Amazon-Ergo-Global-Pruned-15) | 15% of experts cut, per-layer counts 200 to 256 (layers 1, 2, 62, 63 kept whole), MXFP4 kept bit-exact | 503 GiB | average 85.64 vs 88.18 full (-2.5); AIME -10, LiveCodeBench -5.5, GPQA -3 | Start point: about our cut. Skips our cut step. |
+| [goutam/Ergo-REAP-192E-MXFP4](https://huggingface.co/goutam/Ergo-REAP-192E-MXFP4) | REAP, 192 of 256 kept every layer, kept-expert list published | 482 GB | none given | Second start point, or its kept list as a check on ours |
+| [tedin7/ergo-compact-lab](https://github.com/tedin7/ergo-compact-lab) and [Tomd7/Ergo-1.0-Compact-GGUF](https://huggingface.co/Tomd7/Ergo-1.0-Compact-GGUF) | REAP + rarity weighting + SPARE per-layer budget, about 167.5 kept, IQ2_XXS experts | 207.5 GB | 81.3% vs 90.1% on its 364-task set (90% kept); HumanEval 86.6 vs 95.7 | The bar to beat at the same size. Runs on llama.cpp with PR 33735 (per-layer expert counts) or antirez/ds4. |
+| [r3352/Ergo-R192Fast-2x-DGX-Spark](https://github.com/r3352/Ergo-R192Fast-2x-DGX-Spark) | 192 kept, IQ2_XXS/IQ1_M experts | 194 GiB | no drift numbers | Another bar; shows a patched llama.cpp runs Ergo |
+
+None publish per-expert usage or REAP scores, so our observe step still runs, but shorter. The IQ-quantized GGUFs are
+not a start for WickBook (squeezing an already-squeezed file); the MXFP4 cuts are.
+
+### Cost for the two-card build (estimates, same 8 x H200 pod, about $42 an hour)
+
+| Step | Hours | Cost |
+|---|---|---|
+| Canary (2 layers, one H200) | 2 to 4 | $10 to $21 |
+| Download full Ergo MXFP4 (teacher) and the Nota 15% cut | 1.5 | about $65 |
+| Observe: usage, teacher top-32 odds, check Nota's cut against our scores | 2 to 3 | $85 to $130 |
+| Statistics (work grows with active size, about the same as before) | 10 to 24 | $420 to $1,020 |
+| WickBook codes (about 2.7 times more kept weights than the 87 GB plan) | 11 to 22 | $465 to $930 |
+| Heal | 3 to 6 | $130 to $255 |
+| Check, GGUF, private upload (about 225 GB) | 3 | about $130 |
+| **Total, without the canary** | **about 30 to 60 pod hours** | **about $1,295 to $2,530** |
+
+Cap $2,800 plus $25 for the canary. It costs more to make than the 87 GB build because far more experts are squeezed,
+but it keeps far more of them: the 15% cut alone measured -2.5 points against -8.8 for the 167-expert IQ2 cut.
+Lamplight: port the upstream llama.cpp Ergo support and PR 33735 (per-layer expert counts) rather than writing them.
