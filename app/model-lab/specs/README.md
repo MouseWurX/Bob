@@ -12,6 +12,7 @@ no Lab code here.
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
 | [open-sets.md](open-sets.md): lessons and heal text from open sets (The Stack v2 code, PubMed Central open access, Common Pile), licence rules, job kinds, canary cost | 7, 11 |
 | [ergo/README.md](ergo/README.md): Wicked Ergo (Ergo 1.1T: twin merges, idle-expert cuts, WickBook bits, heal), shapes, sizes, steps and rental cost | 1, 11 |
+| [ergo/lab-numbers.md](ergo/lab-numbers.md): Ergo numbers for Lightsmith PR 93 (heal headroom, similarity sample, counting text, LoRA ranks, merge grouping rule, heal fit) | 1, 11 |
 
 ## heal.json and wicktrim.json
 
