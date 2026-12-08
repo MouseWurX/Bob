@@ -8,7 +8,7 @@
 > WickBook's public release only if WickBook passes its gates (section 9). Every number marked *measured* comes from a
 > named result file. The first full 4B ladder through Lamplight's real kernel is in (section 7.2). **Gate status today:
 > the kernel is correct; quality passes at about 2 bits with byte-aligned widths only, not with the per-tile planner;
-> speed fails: after Lamplight's placement fix, writing is 0.57 times stock and prompts 0.85 times (gate 0.95).**
+> speed fails: after Lamplight's placement fix, writing is 0.57 times stock and prompts 0.96 times on the new int8 path (gate 0.95, a narrow pass).**
 > WickBook is not ready to publish. Sections still marked **PENDING** wait for more runs.
 ---
 
@@ -36,8 +36,9 @@
   - **Speed: too slow, but now understood.** The first run wrote words 45 times slower than stock. Our speed math
     (section 6.4) said a token should take about 9 ms, not 234, which pointed outside the multiply: Lamplight found the
     coded parts had been running on the processor and fixed it. Re-measured with the fix: writing 0.57 times stock and
-    prompts 0.85 times, both where the math said they would land. Prompts need a new kind of product to pass their gate
-    of 0.95 times stock; Lamplight has built it and it is being measured now (predicted 0.9 to 1.2 times).
+    prompts 0.85 times, both where the math said they would land. Prompts needed a new kind of product to pass their gate
+    of 0.95 times stock; Lamplight built it and it reads at 0.96 times, a narrow pass on the A40 (predicted 0.9 to 1.2).
+    Writing at 0.57 times is now the problem left.
 - **Next speed idea.** For phones and processors, a "lookup table" product: work out once per word what every table
   entry would contribute, then each group of weights costs one lookup and one add. Planned, not built.
 ---
@@ -315,6 +316,7 @@ so the gate must be checked on more than one card.
 | Prompt (pp512) | **2,175 t/s** (2,350 on the q8 path) against 7,321 (0.30 times; gate 0.95 times) |
 | **Recheck, parts on the card** (1 x A40, Lamplight `8e2f916a8`): writing | **108.7 t/s** against 191.3 (0.57 times) |
 | Recheck: prompt (pp512, default decode-then-multiply path) | **6,105 t/s** against 7,207 (0.85 times) |
+| Fused int8 prompt path (`f37a4c46`, MM=mmq, 3 runs) | **7,047 ± 145 t/s** against 7,338 ± 210 (0.96 times; gate 0.95) |
 | Recheck: second one-token kernel (`d013ff5c0`, now default), d4b8 / d2b12 | 159.9 / 145.4 us and 191.9 us: *slower* than the first kernel (99.9 / 139.0 and 186.9 us); IQ2_XXS 62.2 / 53.9 us |
 | One product, one token, d4b8 5,120 x 17,408 / 17,408 x 5,120 | 98.9 / 139.2 us (211 / 150 GB/s), against IQ2_XXS's 62.5 / 54.4 us |
 | d2b12, same shape | 185.9 us (336 GB/s) |
@@ -438,13 +440,17 @@ predicted 0.76 to 0.88. So, as predicted, with the placement fixed decode-then-m
 reads the indices directly inside the int8 tile loop, as stock's own quantized product does, with WickBook's lighter
 arithmetic per weight (6.1) as the hoped-for edge.
 
-**In progress (8 December):** Lamplight is rebuilding the WickBook prompt path that way: indices read straight into the
+**Built and measured (8 December):** Lamplight rebuilt the WickBook prompt path that way: indices read straight into the
 int8 tile loop, with no unpack step. Our predicted range for it, on the A40 at 512-token batches: the unpack traffic
 (18 to 44 us a token) goes away, the input transform adds under 1 us a token, and what is left is the tile loop itself.
 If that loop costs what stock IQ2_XXS's does, about 7,300 t/s (1.0 times); if a book lookup per 4 weights is as much
 lighter than IQ2_XXS's grid, sign and sub-block work as the trellis file was on the home PC (1.16 times), about 8,500
 t/s. So we expect **6,600 to 8,800 t/s, 0.9 to 1.2 times stock**: the 0.95 times gate sits near the low end, so it
-should pass unless the loop is slower than stock's; the 1.2 times stretch goal sits at the very top. The low end allows for 13 width code paths and bit reads that cross bytes. The predicted numbers
+should pass unless the loop is slower than stock's; the 1.2 times stretch goal sits at the very top. The low end allows for 13 width code paths and bit reads that cross bytes. *Measured* (A40, Lamplight `f37a4c46`, 3 runs
+each): fused int8 path **7,047 ± 145 t/s against stock's 7,338 ± 210, 0.96 times**: inside the predicted range at its low
+end, and over the 0.95 times gate by less than the run-to-run noise. The q8 decode path read 5,619 (0.77 times) and the
+default path 5,862 ± 705 (0.80 times), both inside the decode-then-multiply prediction. Output unchanged (KLD against the
+twin 0.00008, same top 99.43%). The prompt gate must still be checked on the home PC's 5070 Ti. The predicted numbers
 assume the ordinary product costs the same as stock's, and are unproven in our lab, as we have yet to test.
 
 **Lookup tables (6.3).** For a book of `2^b` entries of `d` weights and a part of `K` inputs and `N` outputs:
@@ -583,7 +589,7 @@ What this says, and what it does not:
 - **The planner that ran is not the designed one.** It lacked output-side weighting (section 4), so the per-tile idea
   itself is not yet fairly tested.
 - **Speed is short of its gate.** With Lamplight's placement fix, writing is 0.57 times and prompt reading 0.85 times
-  stock IQ2_XXS (gate 0.95). Both match section 6.4's predictions. The fused prompt path is being measured.
+  stock IQ2_XXS (gate 0.95). Both match section 6.4's predictions. The fused int8 prompt path reads at 0.96 times (A40), a narrow pass; writing is the gap left.
 - **Loses to stock from 3 bits up** in this run.
 - **One small dense model.** Every planned number is on a 4B dense model. Mixture-of-experts experts keep the base type
   in version 1; per-expert tiles come with Qwen 4 35B.
@@ -704,6 +710,7 @@ statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al.
 | Gaussian errors 0.098 / 0.095 / 0.069 | dissertation 6.12 (processor check, 4 December) |
 | Lloyd-Max 0.118, limit 0.0625 | textbook theory for a unit Gaussian at 2 bits, not measured |
 | Section 6.2 full-run table, 7.2, 7.4, 8.1 int8 check | `wickbook/results/full-run-2026-12-07.md` (Models project files), WickBook full run, 7 December |
+| Fused int8 prompt speeds (8 December) | `wickbook-speed2__8a9410c4.tgz` (Models project files): 1 x A40, Lamplight `f37a4c46`, 3 runs each |
 | Recheck speeds in 6.2 and 6.4 (8 December) | `wickbook-speed__c5ed0a06.tgz` (Models project files): 1 x A40, Lamplight `8e2f916a8`, Bob kit `c5ed0a06` |
 | Section 6.2 canary checks and speeds | WickBook canary 1 report (1 x L40S, Lamplight PR 79 at 5ece0ac8), relayed in the Models thread "Get WickBook running", 7 December |
 | Speed math in 6.4 | A40 data sheet (696 GB/s); op timings and token speeds from the full run; coded bytes from the WickTrim tree kit's size log; placement fault from Lamplight `8e2f916a8` |
