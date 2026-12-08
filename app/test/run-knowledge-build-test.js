@@ -195,13 +195,14 @@ stop(lab, j2.id);
 ok('Stop on a waiting job takes it out of the queue', fs.readdirSync(path.join(q, 'cancel')).length === 1 && jobView(lab, j2.id).state === 'stopped');
 
 // ---- the chat tool and the route ----
-const tool = knowledgeTool(lab);
+const tool = knowledgeTool(lab, { spawnFn: fakeSpawn }); // never a real process in a test
 ok('the chat tool is off until ticked', !chatOn(cfg) && /off/.test(await tool.run({ action: 'status' })));
 setChat(cfg, true);
 ok('ticked, Bob can say how the jobs are going', chatOn(cfg) && /Notes: stopped/.test(await tool.run({ action: 'status' })));
 setQueueDir(cfg, '');
 const said = await tool.run({ action: 'start', paths: [path.join(src, 'moe')], pack: 'Notes' });
 ok('Bob can start a job from chat, into an existing pack by its name', /Started/.test(said) && /"Notes"/.test(said), said);
+ok('every reader in this test was a fake', spawned.every((x) => x.exe && x.args.includes('--job')) && spawned.length === 2, String(spawned.length));
 const { jobsView } = await import('../src/knowledge-build.js');
 ok('a job started from chat carries its own go note', jobsView(lab).some((j) => j.pack === 'notes' && j.job.go.note.includes('chat')));
 const res = { code: 0, out: null };

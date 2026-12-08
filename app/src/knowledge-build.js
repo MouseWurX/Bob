@@ -296,7 +296,7 @@ export async function knowledgeRoute({ req, res, p, isLocal, lab, body, send, re
 
 // The chat tool: Bob queues folders through the same job (Lab on only).
 const say = (j) => `${j.packName}: ${j.state}${j.live.of ? `, ${j.live.done || 0} of ${j.live.of} passages read, ${j.live.facts || 0} facts` : ''}${j.queue?.where === 'waiting' ? `, ${j.queue.ahead} job(s) ahead in the queue` : ''}${j.live.error ? `. ${j.live.error}` : ''}`;
-export function knowledgeTool(labOrGet) {
+export function knowledgeTool(labOrGet, { spawnFn = spawn } = {}) { // spawnFn: tests pass a fake
   const L = () => (typeof labOrGet === 'function' ? labOrGet() : labOrGet);
   return {
     schema: { type: 'function', function: { name: 'build_knowledge', description: 'Turn {{USER}}\'s files or folders into a knowledge pack: a brain reads them and writes down the facts. A Lab job that may take hours. start needs paths and pack.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['start', 'status', 'stop'] }, paths: { type: 'array', items: { type: 'string' }, description: 'Full paths.' }, pack: { type: 'string', description: 'Pack name; an existing pack gets the new facts.' } }, required: ['action'] } } },
@@ -308,7 +308,7 @@ export function knowledgeTool(labOrGet) {
       if (action === 'stop') { const j = jobsView(lab).find((x) => x.active && (!pack || x.pack === packIdOf(pack) || x.packName === pack)); if (!j) return 'No knowledge job is going.'; return `Stopping. ${say(stop(lab, j.id))}. Resume it in the Lab (Workbench, Digest into knowledge).`; }
       if (action !== 'start') return 'action must be start, status or stop.';
       const existing = listPacks(lab.cfg).find((x) => x.name.toLowerCase() === String(pack).trim().toLowerCase() || x.id === packIdOf(pack));
-      const j = await start(lab, { roots: [].concat(paths || []), pack: existing?.id || '', packName: existing ? '' : pack }, { go: 'asked Bob in chat to build knowledge from these files' });
+      const j = await start(lab, { roots: [].concat(paths || []), pack: existing?.id || '', packName: existing ? '' : pack }, { go: 'asked Bob in chat to build knowledge from these files', spawnFn });
       return `Started. ${say(j)}. ${j.queue ? 'It waits its turn in the job queue.' : 'It runs here now.'} About ${guessMinutes(j.live.of, j.job.slots)} minutes. Facts go in the pack "${j.packName}" (folder ${path.join(knowledgeDir(lab.cfg), `${j.pack}-facts`)}).`;
     },
     summary: ({ action, pack }) => `knowledge: ${action}${pack ? ` ${pack}` : ''}`
