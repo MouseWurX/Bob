@@ -83,8 +83,8 @@ holds tiles of different widths.
 
 ## What the gates ask of the kernel
 
-From the owner's gates: a WickBook file must read (prompt speed) at least 1.2 times as fast as the same model at
-IQ2_XXS on the owner's PC (RTX 5070 Ti, Windows, CUDA), and the KLD gate is checked on our side with the preview file.
+From the owner's gates: a WickBook file must read (prompt speed) at least 0.95 times as fast as the same model at
+IQ2_XXS on the owner's PC (RTX 5070 Ti, Windows, CUDA), with over 1.2 times as a stretch goal (owner, 8 December), and the KLD gate is checked on our side with the preview file.
 Order of work we suggest: CPU reference product first (exact against `matvec_part`), then CUDA one-token GEMV, then a
 prompt-length product. Experts of a mixture of experts (Qwen 4 35B) come later: each expert is one part, the same
 layout `[K, N, n_expert]` as 0139's coded experts.

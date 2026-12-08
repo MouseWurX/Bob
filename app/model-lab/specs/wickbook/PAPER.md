@@ -36,7 +36,7 @@
     slower. Our speed math (section 6.4) said a token should take about 9 ms, not 234, which pointed outside the
     multiply: Lamplight found the coded parts had been running on the processor and has fixed it (not yet re-measured).
     The same math predicts about 0.6 to 0.95 times stock for writing once fixed, and that prompts need a new kind of
-    product to pass their gate; Lamplight is building that product now (predicted 0.9 to 1.2 times stock).
+    product to pass their gate of 0.95 times stock; Lamplight is building that product now (predicted 0.9 to 1.2 times).
 - **Next speed idea.** For phones and processors, a "lookup table" product: work out once per word what every table
   entry would contribute, then each group of weights costs one lookup and one add. Planned, not built.
 ---
@@ -283,8 +283,9 @@ measured; 6.3 is the lookup-table plan; 6.4 is the speed math we use to predict 
 - **Odd sizes.** Tiles are 128 rows; a part whose N is not a multiple of 128 has a short last tile. K must be a multiple
   of 128.
 
-**Gate:** a WickBook file must read prompts at least 1.2 times as fast as the same model at IQ2_XXS on the home PC
-(RTX 5070 Ti, Windows, CUDA). For reference, *measured* on that card: IQ2_XXS 10,726 tokens a second, trellis WICK-2
+**Gate** (owner, reset 8 December): a WickBook file must read prompts at least 0.95 times as fast as the same model at
+IQ2_XXS on the home PC; over 1.2 times is a stretch goal. The gate was 1.2 times until the speed math of 6.4 showed
+that to be the top of the predicted range. Home PC: RTX 5070 Ti, Windows, CUDA. For reference, *measured* on that card: IQ2_XXS 10,726 tokens a second, trellis WICK-2
 12,461 (1.16 times). On a rented L40S with an earlier build the same trellis file read at about half IQ2_XXS's speed,
 so the gate must be checked on more than one card.
 
@@ -310,7 +311,7 @@ so the gate must be checked on more than one card.
 | 4B file against its F32 twin, CUDA (8 chunks) | mean KLD 0.00008, same top 99.4%, same words |
 | Real kernel against the fake-quant twin, full ladder | mean KLD 0.6110 both, median 0.3078 against 0.3077 |
 | Writing (tg128) | **4.3 t/s** against stock IQ2_XXS's 191.7 (0.02 times) |
-| Prompt (pp512) | **2,175 t/s** (2,350 on the q8 path) against 7,321 (0.30 times; gate 1.2 times) |
+| Prompt (pp512) | **2,175 t/s** (2,350 on the q8 path) against 7,321 (0.30 times; gate 0.95 times) |
 | One product, one token, d4b8 5,120 x 17,408 / 17,408 x 5,120 | 98.9 / 139.2 us (211 / 150 GB/s), against IQ2_XXS's 62.5 / 54.4 us |
 | d2b12, same shape | 185.9 us (336 GB/s) |
 
@@ -326,7 +327,7 @@ so the gate must be checked on more than one card.
   In the canary, two coded layers out of 32 had cut writing speed 16-fold; most of that was likely the same placement
   fault. The one-token product (`wb_mv`) also read the rotated input `x'` again for every output row; Lamplight's fix
   (`52679634c`) loads `x'` into shared memory once per block of 64 rows, and the full run used it.
-- **Prompt speed is next.** 0.78 times IQ2_XXS in the canary, 0.30 times fully coded: far under the 1.2 times gate. The
+- **Prompt speed is next.** 0.78 times IQ2_XXS in the canary, 0.30 times fully coded: far under the 0.95 times gate. The
   0.30 is mostly the same placement fault. Section 6.4 shows why even a correctly placed decode-then-multiply prompt
   path should land near 0.8 to 0.9 times, short of the gate.
 - **The first canary's bad quality was our bug, not the kernel's.** With 2 layers coded, median KLD rose from 0.34 to
@@ -422,9 +423,10 @@ with W_coded = 2.81 billion weights. Stock IQ2_XXS reads its prompt at 7,321 t/s
 |---|---|---|---|---|
 | Decode to fp16 (2 bytes a weight) | 34 to 44 us | 5,540 to 5,870 | 0.76 to 0.80 | 2,175 (parts on the processor) |
 | Decode to q8_0 (1.06 bytes a weight) | 18 to 23 us | 6,250 to 6,470 | 0.85 to 0.88 | 2,350 (same fault) |
-| Gate | | 8,785 | 1.2 | |
+| Gate | | 6,955 | 0.95 | |
+| Stretch goal | | 8,785 | 1.2 | |
 
-So even with the placement fixed, decode-then-multiply cannot reach the 1.2 times gate. Passing it needs a product that
+So even with the placement fixed, decode-then-multiply falls short of the 0.95 times gate (by 7 to 20%). Passing it needs a product that
 reads the indices directly inside the int8 tile loop, as stock's own quantized product does, with WickBook's lighter
 arithmetic per weight (6.1) as the hoped-for edge.
 
@@ -433,8 +435,8 @@ int8 tile loop, with no unpack step. Our predicted range for it, on the A40 at 5
 (18 to 44 us a token) goes away, the input transform adds under 1 us a token, and what is left is the tile loop itself.
 If that loop costs what stock IQ2_XXS's does, about 7,300 t/s (1.0 times); if a book lookup per 4 weights is as much
 lighter than IQ2_XXS's grid, sign and sub-block work as the trellis file was on the home PC (1.16 times), about 8,500
-t/s. So we expect **6,600 to 8,800 t/s, 0.9 to 1.2 times stock**: the gate sits at the top of the range, not
-comfortably inside it. The low end allows for 13 width code paths and bit reads that cross bytes. The predicted numbers
+t/s. So we expect **6,600 to 8,800 t/s, 0.9 to 1.2 times stock**: the 0.95 times gate sits near the low end, so it
+should pass unless the loop is slower than stock's; the 1.2 times stretch goal sits at the very top. The low end allows for 13 width code paths and bit reads that cross bytes. The predicted numbers
 assume the ordinary product costs the same as stock's, and are unproven in our lab, as we have yet to test.
 
 **Lookup tables (6.3).** For a book of `2^b` entries of `d` weights and a part of `K` inputs and `N` outputs:
@@ -624,7 +626,8 @@ measured); gate 3 fails (0.30 times).
    and tool-work mean KLD. Passing means "worth a kernel and a heal", not "the format wins".
 2. **Quality after the heal.** At or below HEAL-WICK-2 (home PC means: 0.323 wiki / 0.619 tools). The design's earlier
    gate of 0.13 was set against the rental *median*; the home PC reports means, so the same-run controls decide.
-3. **Speed.** Prompt reading at least 1.2 times IQ2_XXS on the RTX 5070 Ti.
+3. **Speed.** Prompt reading at least 0.95 times IQ2_XXS on the RTX 5070 Ti (owner, 8 December); over 1.2 times is a
+   stretch goal, not a gate.
 4. **In the app.** A person runs a WickBook file in Lightsmith and says it works.
 
 ## 10. Next: mixture-of-experts models and other targets
