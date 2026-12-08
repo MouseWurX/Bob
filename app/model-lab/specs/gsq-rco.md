@@ -148,3 +148,21 @@ and the held-out jobs.
 WickBook is compared only at the same bytes as a GSQ-RCO file (same GB on the card, same word table), on the same card,
 by the same report. It is offered as a choice again only if it wins on both speed and quality. Until then the Lab's
 quant screens default to GSQ-RCO and show WickBook under research.
+
+## Planned: the deciding test against WickBook (held, 8 Dec)
+
+Question: does a GSQ-RCO-style file of Qwen3.5 4B Heretic at the stock IQ2_XXS bytes (2.10 bits) reach WickBook's median
+wiki KLD against BF16 (WB-A 0.166; stock IQ2_XXS 0.349, IQ2_S 0.188) at stock speed? If yes, WickBook stays research.
+
+No public tool writes a true GSQ-RCO file at 2.10 bits: GSQ refines only K-quant GGUFs (IST's Qwen3.5-4B file is GSQ on
+unsloth's Q2_K_XL, stock Qwen3.5-4B), and IST's I-quant writer is not public. RCO's planner is (IST-DASLab/RCO, commit
+9a1e09c0, Apache-2.0), and its search prices each option through `bitwidth_map` (bits times the tensor's share of
+parameters), so it can search over real GGUF types. So the test is RCO's plan over stock types with imatrix rounding;
+GSQ's learned rounding would only improve it. A pass is decisive; a miss is not final against IST's full method.
+
+Steps: (1) llama-quantize the 4B at IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S and IQ3_XXS with one imatrix, dequantize them into
+RCO's weight store (new adapter for `src/store.py`); (2) RCO search at 2.10 bits, KL objective, the WickBook calib text;
+(3) llama-quantize with one `--tensor-type` per tensor, bytes checked against stock IQ2_XXS; (4) median wiki KLD against
+BF16 with the WickBook ladder's settings, and llama-bench beside stock IQ2_XXS and IQ2_S. Where: one A40 rental (the
+WickBook card), about 1 to 1.5 hours, cap $2; not npc, because the search holds a copy per option in RAM (more than
+32 GB). Held until the owner's Claude usage resets (8 Dec).
