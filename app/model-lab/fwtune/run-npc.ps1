@@ -6,6 +6,7 @@
 param([Parameter(Mandatory)][string]$Ik,
       [Parameter(Mandatory)][string]$Src,
       [string]$Bin = "",
+      [string]$Python = "",  # a Python 3.10+ to make the venv from, when py / python are not on PATH
       [string]$Work = "")
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -15,22 +16,34 @@ if (-not $Work) { $Work = "$here\work" }
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 function Say($m) { $l = "$(Get-Date -Format 'HH:mm:ss') $m"; Write-Host $l; Add-Content -Path "$Work\steps.log" -Value $l }
 try {
-  $py = "$here\.venv\Scripts\python.exe"
-  if (-not (Test-Path $py)) {
-    $base = $null
-    foreach ($cs in "py -3.12", "py -3.11", "py -3", "python") {
-      $p = $cs.Split(" ")
-      try { $v = & $p[0] @($p | Select-Object -Skip 1) -c "import sys; print(sys.version_info >= (3, 10))" 2>$null; if ($v -eq "True") { $base = $p; break } } catch {}
+  $ErrorActionPreference = "Continue"  # PS 5.1: a native stderr line under Stop would end the run
+  if ($Python) {
+    # a given Python is used as it is, when it already has numpy and yaml (a conda base usually does)
+    $py = $Python
+    $chk = & $py -c "import sys, numpy, yaml; print(sys.version_info >= (3, 10))" 2>&1
+    Say "python $py`: $chk"
+    if ("$chk" -notmatch "True") { $py = "" }
+  } else { $py = "" }
+  if (-not $py) {
+    $py = "$here\.venv\Scripts\python.exe"
+    if (-not (Test-Path $py)) {
+      $base = $null
+      foreach ($cs in @($Python, "py -3.12", "py -3.11", "py -3", "python")) {
+        if (-not $cs) { continue }
+        if ($cs -eq $Python) { $p = [string[]]@($cs) } else { $p = [string[]]$cs.Split(" ") }  # a path with spaces stays whole
+        $v = & $p[0] @($p | Select-Object -Skip 1) -c "import sys; print(sys.version_info >= (3, 10))" 2>&1
+        Say "python candidate $cs`: $v"
+        if ("$v" -match "True") { $base = $p; break }
+      }
+      if (-not $base) { throw "no Python 3.10+ on this PC" }
+      Say "python venv ($($base -join ' '))"
+      & $base[0] @($base | Select-Object -Skip 1) -m venv "$here\.venv" 2>&1 | Out-File "$Work\venv.log"
+      & $py -m pip install -q numpy pyyaml 2>&1 | Out-File "$Work\pip.log"
+      if ($LASTEXITCODE -ne 0) { throw "pip failed; see $Work\pip.log" }
     }
-    if (-not $base) { throw "no Python 3.10+ on this PC" }
-    Say "python venv ($($base -join ' '))"
-    & $base[0] @($base | Select-Object -Skip 1) -m venv "$here\.venv"
-    & $py -m pip install -q numpy pyyaml 2>&1 | Out-File "$Work\pip.log"
-    if ($LASTEXITCODE -ne 0) { throw "pip failed; see $Work\pip.log" }
   }
   $o = "$Ik\kit\out"
   Say "forward tune: POST and PRE on STOCK-IQ2_XXS"
-  $ErrorActionPreference = "Continue"  # PS 5.1: a native stderr line under Stop would end the run
   & $py -I "$here\lab_fwtune.py" --bin $Bin --gguf-py "$Src\gguf-py" `
       --full "$Ik\Qwen3.5-4B-heretic-BF16.gguf" --squeezed "$o\STOCK-IQ2_XXS.gguf" `
       --calib "$Ik\kit\calib.txt" --check "$Ik\kit\calib-test.txt" --wiki "$o\wiki-test.txt" `
