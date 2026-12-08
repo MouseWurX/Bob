@@ -5,7 +5,9 @@ to watch this too, see where we lose quality on the model. It's a shame all of t
 test." Specs only: Lightsmith builds the screen and the jobs, Lamplight builds the engine pieces
 ([LAMPLIGHT.md](LAMPLIGHT.md)). Data formats: [setting.schema.json](setting.schema.json),
 [example-setting.json](example-setting.json), [example-pieces.json](example-pieces.json). The long job that fills
-the cache: [dials-cache.json](dials-cache.json) (Lightsmith recipe contract, `ready: false`).
+the cache: [dials-cache.json](dials-cache.json) (Lightsmith recipe contract, `ready: false`) and its draft program
+[dials_cache.py](dials_cache.py). The quick-drift text, scoring with experts cut before Lamplight's A4 (the server
+path, [cut_drift.py](cut_drift.py)) and what the assembler does with each piece: [SCORING.md](SCORING.md).
 
 Nothing here is measured yet. Every time and size below is an estimate from our earlier runs: unproven in our lab, as
 we have yet to test.
@@ -119,8 +121,9 @@ the widths the person asks for, and a dial that needs a missing piece says so an
       ladder/<part>.json          WickBook ladder errors: per width, the error of each 128-row tile (predicted map)
       pieces/stock/<TYPE>/<part>.bin           the part's bytes in that type, as llama-quantize wrote them
       pieces/trellis/<TRL2|3|4>/<part>.bin
-      pieces/wickbook/<d4b8 ...>/<part>.npz    the part's packed WickBook tensors at that width (wb_idx per tile,
-                                               wb_row_scale, wb_book, wb_book_scale, wb_sign) and its keys
+      wickbook/                lab_wickbook.py's work folder, kept whole: ladder/<part>.json (the error of each tile
+                               at each width), codes/<part>/<d4b8 ...>.pt (the codes; the assembler packs any tile
+                               plan from them with wb_format.pack_part)
       pieces/merge/<layer>-<from>-into-<to>/   a merged expert, coded on demand, laid out as pieces/ above
       pieces.json                 index of every piece: path, bytes, GGUF type, sha256 (example-pieces.json)
       ref/quick.kld               4-chunk reference (quick-check.md: sliced from the 32-chunk one when it exists)
@@ -137,8 +140,8 @@ Rules for the cache:
 - **Stock pieces come from whole-model llama-quantize runs**, one per type, with the same importance matrix, and the
   tensors are cut out of the result (the bytes of a tensor don't depend on its neighbours). That way a stock piece is
   byte for byte what a stock file has.
-- **WickBook pieces store each tile separately by width**, so "planned at N bits" (different widths per tile) is put
-  together from tiles of different widths without coding anything again. The planner reads only `ladder/*.json`.
+- **WickBook codes are kept per part and width**, so "planned at N bits" (different widths per tile) is put together
+  from tiles of different widths without coding anything again. The planner reads only `ladder/*.json`.
 - **Keep the ladder.** `lab_wickbook.py` deletes its `ladder/` and `codes/` folders when it finishes unless
   `--keep-work` is given. The cache job must pass it (or read the pieces out before cleanup).
 - **Disk, estimated for a 4B (4.2 billion coded weights):** every WickBook width is about 44 bits a weight in total
@@ -178,9 +181,9 @@ The same dials always give the same hash, so every measured result is found agai
 
 ## Scoring
 
-- **Quick drift**: `llama-perplexity -m ASSEMBLED.gguf -c 2048 --kl-divergence-base ref/quick.kld --kl-divergence`,
-  as in quick-check.md. With cuts on, the server path is used instead (load, set the expert mask, score), or, once A4
-  exists, the cut keep list is passed at load. Record mean KLD with its ±, same top %, and the drift of the bar file.
+- **Quick drift**: `llama-perplexity -m ASSEMBLED.gguf -f wiki.test.raw -c 2048 --kl-divergence-base ref/quick.kld
+  --kl-divergence` ([SCORING.md](SCORING.md) section 1). With cuts on, the server path (section 2) until Lamplight's
+  A4, then the keep list at load. Record mean KLD with its ±, same top %, and the drift of the bar file.
 - **Quick jobs**: the 12 quick-check jobs, knowledge lookup as the dial says, results kept by setting hash and lookup
   state. Same verdict rules as quick-check.md.
 - **Full checks**: from Save as file, the usual way (32-chunk drift, 65 held-out jobs, three rounds). Never from the
