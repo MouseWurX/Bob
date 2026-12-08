@@ -1,0 +1,96 @@
+{
+ "summary": [
+  "POST: check drift 1.1207 -> 1.0309; neutral drift 0.5585 -> 0.5346 (paired -0.0239 \u00b1 0.0031, a real gain)",
+  "PRE: clipping moved the full model too far (neutral drift 0.0169 > 0.005); dropped",
+  "took 47.3 min; full-model probe 0.0 min on the processor"
+ ],
+ "table": {
+  "head": [
+   "file",
+   "check drift",
+   "neutral drift",
+   "same top %",
+   "prompt t/s",
+   "write t/s"
+  ],
+  "rows": [
+   [
+    "squeezed (as made)",
+    "1.1207",
+    "0.5585",
+    "68.664",
+    "0",
+    "0.0"
+   ],
+   [
+    "forward tuned",
+    "1.0309",
+    "0.5346",
+    "68.964",
+    "0",
+    "0.0"
+   ]
+  ]
+ },
+ "verdict": {
+  "kept": true,
+  "check_kld_before": 1.120702,
+  "check_kld_after": 1.030926,
+  "wiki_kld_before": 0.558514,
+  "wiki_kld_after": 0.534582,
+  "wiki_paired_diff": -0.023929999999999896,
+  "wiki_paired_se": 0.0030797870226427467,
+  "wiki_same_top_before": 68.664,
+  "wiki_same_top_after": 68.964,
+  "prompt_ts_before": null,
+  "prompt_ts_after": null,
+  "write_ts_before": null,
+  "write_ts_after": null,
+  "probe_full_s": 0.0,
+  "fit_ngl": "0",
+  "rounds": [
+   {
+    "round": 1,
+    "edits": 97,
+    "skipped": [],
+    "probe_s": 0.0,
+    "fit_s": 17.0,
+    "gain_min": 0.8,
+    "gain_max": 1.25,
+    "gain_median": 0.9949465763603932,
+    "check_kld": 1.060061,
+    "paired_diff": -0.06064000000000003,
+    "paired_se": 0.023031114289222415,
+    "kept": true
+   },
+   {
+    "round": 2,
+    "edits": 97,
+    "skipped": [],
+    "probe_s": 28.6,
+    "fit_s": 44.0,
+    "gain_min": 0.8,
+    "gain_max": 1.25,
+    "gain_median": 0.9966724982114725,
+    "check_kld": 1.039835,
+    "paired_diff": -0.020219999999999905,
+    "paired_se": 0.008015417854803168,
+    "kept": true
+   },
+   {
+    "round": 3,
+    "edits": 97,
+    "skipped": [],
+    "probe_s": 44.7,
+    "fit_s": 64.2,
+    "gain_min": 0.8,
+    "gain_max": 1.25,
+    "gain_median": 0.9989827490846321,
+    "check_kld": 1.030926,
+    "paired_diff": -0.008910000000000196,
+    "paired_se": 0.0028356967412022354,
+    "kept": true
+   }
+  ]
+ }
+}

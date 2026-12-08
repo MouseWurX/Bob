@@ -309,8 +309,9 @@ def bench(a, model, tag):
     if not os.path.exists(out):
         run(tool(a.bin, "llama-bench"), ["-m", model, "-ngl", a.measure_ngl, "-fa", "1", "-p", "512", "-n", "128",
                                          "-r", a.bench_reps, "-o", "csv"], out)
-    rows = [l for l in open(out, encoding="utf-8", errors="replace").read().splitlines() if l.startswith('"')]
-    head = open(out, encoding="utf-8", errors="replace").read().splitlines()[0].split(",")
+    lines = open(out, encoding="utf-8", errors="replace").read().splitlines()
+    rows = [l for l in lines if l.startswith('"')]
+    head = next((l for l in lines if l.startswith("build_commit")), "").split(",")  # CUDA prints its card lines first
     pp = tg = None
     for l in rows:
         v = [x.strip('"') for x in re.findall(r'"[^"]*"|[^,]+', l)]
