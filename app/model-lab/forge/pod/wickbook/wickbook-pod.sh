@@ -193,7 +193,7 @@ while IFS=$'\t' read -r T b; do
 done < <(sort -t$'\t' -k2 -n "$W/stock-bits.tsv")
 for b in $LADDER; do echo -e "WB-R-${b}b\t$b\t$(nearest "$b")\tkernel\ttile\tfalse" >> "$J"; done
 awk -F'\t' -v m="$D2MAX" '!(m == 8 && $2 > 4.0)' "$J" > "$J.ok"; awk -F'\t' -v m="$D2MAX" '(m == 8 && $2 > 4.0)' "$J" | cut -f1 | sed 's/^/left out (kernel has no 2-weight books over 8 bits): /' >> "$S"; mv "$J.ok" "$J"
-[ -n "${JOBS_ONLY:-}" ] && { grep -E "^($JOBS_ONLY)\b" "$J" > "$J.ok" || true; mv "$J.ok" "$J"; }   # e.g. JOBS_ONLY='WB-(U2|F|A)-IQ2_XXS'
+[ -n "${JOBS_ONLY:-}" ] && { grep -E "^(WB-R-IQ2_XXS|$JOBS_ONLY)\b" "$J" > "$J.ok" || true; mv "$J.ok" "$J"; }   # e.g. JOBS_ONLY='WB-(U2|F|A)-IQ2_XXS'
 say "files to measure: $(wc -l < "$J") WickBook + $(wc -l < "$W/stock-bits.tsv") stock"
 
 step "write WickBook files ($WRITERS at a time on the processors) while every card measures"
@@ -230,7 +230,8 @@ worker() { local g=$1 n f
   done; }
 
 # CUDA against the processor on the IQ2_XXS-size file, before any rung counts (the kernel's first card run)
-write_one WB-R-IQ2_XXS "$(awk -F'\t' '$1=="WB-R-IQ2_XXS"{print $2}' "$J")" IQ2_XXS kernel tile f32   # an F32 twin: the kernel check compares like with like
+KW=${LADDER_WIDTHS:-all}; [ "$KW" = all ] && KW=kernel   # the check file may only use widths the ladder coded
+write_one WB-R-IQ2_XXS "$(awk -F'\t' '$1=="WB-R-IQ2_XXS"{print $2}' "$J")" IQ2_XXS "$KW" tile f32   # an F32 twin: the kernel check compares like with like
 [ -e "$W/f/WB-R-IQ2_XXS.ready" ] || fail "write WB-R-IQ2_XXS"
 sed -i '/^WB-R-IQ2_XXS\t/d' "$J"
 step "CUDA vs processor on WB-R-IQ2_XXS (2 chunks)"
