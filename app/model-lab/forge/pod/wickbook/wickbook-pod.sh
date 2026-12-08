@@ -139,6 +139,7 @@ cat "$OUT/texts.txt" >> "$S"
 LAB=(python3 "$SQ/lab_wickbook.py" --model "$SRC" --lessons "$W/lessons.jsonl" --quantize "$B/llama-quantize" --llamacpp "$LL"
      --parts wick --chunks "$CHUNKS" --ctx "$CTX" --work "$W/lab" --report "$OUT/reports/r.json" --out "$W/x.gguf")
 [ -n "$ONLY" ] && LAB+=(--only "$ONLY")
+LAB+=(--shared-signs "${SHARED_SIGNS:-false}")   # Dec 8 speed arm: one sign vector per shared input
 
 step "Hessians on card 0; the engine build, reference logits and imatrix beside it"
 mkdir -p "$W/lab"; ln -sf "$REF" "$W/lab/full-bf16.gguf"   # the Lab reuses the converted file
@@ -187,10 +188,12 @@ J=$W/jobs.tsv; : > "$J"
 while IFS=$'\t' read -r T b; do
   echo -e "WB-R-$T\t$b\t$T\tkernel\ttile\t$([ "$T" = IQ2_XXS ] && echo true || echo false)" >> "$J"
   echo -e "WB-A-$T\t$b\t$T\taligned\ttile\tfalse" >> "$J"
-  [ "$T" = IQ2_XXS ] && { echo -e "WB-T-$T\t$b\t$T\tkernel\tpart\tfalse" >> "$J"; echo -e "WB-U2-$T\t$b\t$T\td4b8\ttile\tfalse" >> "$J"; }
+  [ "$T" = IQ2_XXS ] && { echo -e "WB-T-$T\t$b\t$T\tkernel\tpart\tfalse" >> "$J"; echo -e "WB-U2-$T\t$b\t$T\td4b8\ttile\tfalse" >> "$J"
+    echo -e "WB-F-$T\t$b\t$T\td4b8,d2b8\ttile\tfalse" >> "$J"; }   # F: 8-bit indices only (the fast kernel's set)
 done < <(sort -t$'\t' -k2 -n "$W/stock-bits.tsv")
 for b in $LADDER; do echo -e "WB-R-${b}b\t$b\t$(nearest "$b")\tkernel\ttile\tfalse" >> "$J"; done
 awk -F'\t' -v m="$D2MAX" '!(m == 8 && $2 > 4.0)' "$J" > "$J.ok"; awk -F'\t' -v m="$D2MAX" '(m == 8 && $2 > 4.0)' "$J" | cut -f1 | sed 's/^/left out (kernel has no 2-weight books over 8 bits): /' >> "$S"; mv "$J.ok" "$J"
+[ -n "${JOBS_ONLY:-}" ] && { grep -E "^($JOBS_ONLY)\b" "$J" > "$J.ok" || true; mv "$J.ok" "$J"; }   # e.g. JOBS_ONLY='WB-(U2|F|A)-IQ2_XXS'
 say "files to measure: $(wc -l < "$J") WickBook + $(wc -l < "$W/stock-bits.tsv") stock"
 
 step "write WickBook files ($WRITERS at a time on the processors) while every card measures"

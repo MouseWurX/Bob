@@ -73,6 +73,9 @@ def main():
     ap.add_argument("--plan", default="tile", choices=["tile", "part"])
     ap.add_argument("--parts", default="all", choices=sorted(PARTS))
     ap.add_argument("--only", default="", help="also match this pattern on the part name (a canary: ^blk\\.(0|3)\\.)")
+    ap.add_argument("--shared-signs", default="false", choices=["true", "false"],
+                    help="parts that read the same input (q/k/v/qkv/gate, ffn gate/up) get the same rotation signs, so the "
+                         "engine can rotate and quantize that input once and run those parts in one launch (speed, Dec 8)")
     ap.add_argument("--seed", type=int, default=0); ap.add_argument("--refine", type=int, default=1)
     ap.add_argument("--stage", default="all", choices=["all", "hess", "ladder", "write"])
     ap.add_argument("--shard", default="0/1", help="ladder stage: this process codes parts i, i+n, ... (i/n)")
@@ -172,7 +175,10 @@ def main():
         W = torch.from_numpy(np.array(dequantize(tf[g].data, tf[g].tensor_type), np.float32).reshape(ne[1], ne[0])).to(dev)
         h = torch.load(os.path.join(hdir, g + ".pt"), map_location="cpu")
         return W, h["H"].float().to(dev)
-    def seed_of(g): return B.seed_of(g) + 7919 * a.seed
+    def seed_of(g):  # with --shared-signs, one seed (so one sign vector) for every part that reads the same input
+        if a.shared_signs == "true":
+            g = re.sub(r"attn_(q|k|v|qkv|gate)(\.weight)?$", "attn_in", re.sub(r"ffn_(gate|up)(\.weight)?$", "ffn_in", g))
+        return B.seed_of(g) + 7919 * a.seed
     def tile_err(D, H):  # drift per 128-row tile with every output row weighed the same: tr(D_t H D_t^T)
         P = D @ H
         return [float((P[r:r + B.TILE] * D[r:r + B.TILE]).sum()) for r in range(0, D.shape[0], B.TILE)]
