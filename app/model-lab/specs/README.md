@@ -14,6 +14,7 @@ no Lab code here.
 | [word-table.md](word-table.md): Qwen 4's word-pair table (36% of the 35B): count which rows are read, sweep the A11 row-mask dial to see where quality goes, row cuts lost (run 1); Q2_KV table saves 5.1 GB at KLD 0.054 (table-bits) | quality dials |
 | [knowledge-lookup/embedding.md](knowledge-lookup/embedding.md): which small embedding model for meaning-based lookup (EmbeddingGemma 2), how to blend with keyword search, measured | knowledge lookup |
 | [knowledge-lookup/lessons.md](knowledge-lookup/lessons.md): lessons that teach the model to use looked-up passages (answer from them, cite, say when they miss), scorer rules G5 and K1-K4 | knowledge lookup |
+| [merge-bits/README.md](merge-bits/README.md): fold experts and spend the freed bytes on more bits, against all experts at fewer bits (the owner's "two heads" idea), on Qwen3.6 35B; kit in `merge-bits/kit/`, run 1 results | WickTrim options (keep, cut, fold) |
 
 ## heal.json and wicktrim.json
 
