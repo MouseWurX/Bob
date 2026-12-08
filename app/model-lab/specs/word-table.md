@@ -86,6 +86,12 @@ From step 2: busy rows 3 to 4 bits, rare rows 1 to 2, never-read rows 0, under a
 Q2_0's 5.76 GB as the first two). Rounding: best-fit scale per block (a lookup table has no inputs, so GPTQ-style
 error spreading gains nothing); trellis only once Lamplight reads a trellis table.
 
+Step 3a (8 Dec, after run 1): every row at one smaller type first, since run 1 showed rows can't be dropped. Kit
+`app/model-lab/forge/pod/table-bits/`: the shipped UD-Q4_K_XL with only the table rewritten by Lamplight's own
+llama-quantize (every other tensor copied through a per-tensor type list). Arms: copy (pipeline check, drift must be near
+zero), Q3_0 (8.96 GB), Q2_KV (6.40 GB, best of four scales), Q2_0 (5.76 GB, stock rounding). Drift on the same two texts as
+run 1, plus llama-bench. One 48 GB card with 128 GB+ RAM, about 1 hour, cap $3. Results go here.
+
 ## Step 4: hot rows in RAM (Lamplight A13, PR 83, patch 0306)
 
 Speed only, same words: `LLAMA_TABLE_HOT=table-rank.u32` with `LLAMA_TABLE_HOT_MIB=1024` and `4096` (or
