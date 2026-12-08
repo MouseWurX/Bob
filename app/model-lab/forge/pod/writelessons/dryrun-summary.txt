@@ -1,0 +1,22 @@
+safety: cap $1, live pack every 90 s to /tmp/claude-0/wlw2-out.live.tgz, stall stop after 1800 s with nothing written
+teacher: inkh@write#1 = mradermacher/Inkling-2-Mini-Heretic-GGUF@acc19f8fa0e5 Inkling-2-Mini-Heretic.Q4_K_M.gguf (sha 5df3e717ba0d)
+tools: node v22.23.5, cargo 1.97.0 (c980f4866 2026-06-30), godot 4.5.1.stable.official.f62fdbde1, Python 3.13.18, javac 21.0.13.1, Blender 5.3.0; runner self-test: 16 pass
+sandbox: the teacher's code runs as nobody
+held-out asks never taught: 177
+lesson asks (shard 0/2): 46 written (blender 16, code-godot 2, code-js 3, code-python 5, code-rust 3, gdapi 5, office 12); dropped as close to a held-out job (177 held-out asks): 0; fewer than asked: {'code-python': '5 of 8', 'code-js': '3 of 4', 'code-java': '0 of 3', 'code-godot': '2 of 3', 'gdapi': '5 of 10', 'blender': '16 of 30', 'office': '12 of 30'}
+MOCK: no engine build, no download; a stand-in teacher answers
+teacher served: 8 answers at once, shared context 262144 ( -ngl 99 -fa on -ctk q8_0 -ctv q8_0 )
+speed test: 8 at once: 399 answer tokens/s, about 32065 answers and 26721 passed lessons an hour
+teacher served: 4 answers at once, shared context 262144 ( -ngl 99 -fa on -ctk q8_0 -ctv q8_0 )
+speed test: 4 at once: 296 answer tokens/s, about 17255 answers and 15817 passed lessons an hour
+speed test: running with 8 answers at once
+teacher served: 8 answers at once, shared context 262144 ( -ngl 99 -fa on -ctk q8_0 -ctv q8_0 )
+  blender: 16 passed of 16 answers
+  code-godot: 0 passed of 4 answers
+  code-js: 0 passed of 6 answers
+  code-python: 5 passed of 5 answers
+  code-rust: 0 passed of 6 answers
+  gdapi: 5 passed of 5 answers
+  office: 11 passed of 13 answers
+lessons: 37 passed (lessons-pass.jsonl) of 55 answers (lessons.jsonl); flags: none
+LESSONS DONE

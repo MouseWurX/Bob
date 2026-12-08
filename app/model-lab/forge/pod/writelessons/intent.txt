@@ -1,0 +1,3 @@
+# single-answer lessons kit: what every launch must be (kit-common prelaunch.py checks the teacher row against this)
+keep=write             # every answer is a lesson line; trainers and heals read only "verdict": "pass"
+cap_usd=40             # one L40S; a launch's CAP_USD may be lower, never higher
