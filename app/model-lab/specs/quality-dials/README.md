@@ -31,7 +31,7 @@ the whole model that the person picks (default Q8_0), so a fresh screen is a kno
 |---|---|---|---|
 | **Bits, per part** | method (stock, trellis, WickBook) and bits | swaps that part's piece | stock and trellis: nothing new; WickBook: 0304 (Lamplight PR 79) |
 | Bits, a whole group at once | the same, set on "all attention", "all feed-forward", "layer 12", ... | sets every part in the group; a part set on its own wins | as above |
-| **Bits, per expert** | the same, per expert of a mixture-of-experts layer | swaps that expert's slice | A3 (0307, stock and trellis); A2 (0309, WickBook, in progress) |
+| **Bits, per expert** | the same, per expert of a mixture-of-experts layer | swaps that expert's slice | A3 (0307, stock and trellis); A2 (0309, WickBook; not with A3 or A4 yet) |
 | **Cut expert** (0 bits) | on / off, per expert | the router never picks it | none for testing (0001 expert mask, live); A4 (Lamplight 0308) scores it exactly and saves the memory |
 | **Merge expert** | into: another expert of the same layer | the target's weights become the mass-weighted mean of both; the source is cut | none beyond cut; the merged piece is coded on demand |
 | **Word-pair table, by row tier** | method and bits per tier (busiest rows, middle, rare) | swaps each tier's rows | A5 (0310) |

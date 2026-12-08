@@ -5,17 +5,17 @@ For the Lamplight project. Background: [README.md](README.md). The Lab puts file
 Lamplight. These five asks fill the gaps, in the order we would use them. All new behaviour off by default, as your
 rules say. Nothing here is measured: unproven in our lab, as we have yet to test.
 
-## Where they stand (Lamplight's answer, 7 Dec 8:41 PM Edmonton; Lamplight PR 84, all off by default)
+## Where they stand (Lamplight's answers, 7 Dec 8:41 and 8:58 PM Edmonton; Lamplight PR 84, all off by default)
 
 | Ask | Patch | Key or writer | State |
 |---|---|---|---|
 | A3 expert groups | 0307 | `LAMPLIGHT_EXPERT_GROUPS=1`; tensors `blk.N.ffn_*_exps.g<g>.weight`, key `lamplight.expert_group.<il>`; writer `lamplight/expert-groups.py` (groups an imatrix too) | processor tests pass; replaces PR 46 (0172) |
 | A4 expert skip at load | 0308 | `LAMPLIGHT_EXPERT_SKIP=<keep.json>` (0001's keep shape) | processor tests pass: same words and odds as 0001's live mask, RAM drops by exactly the cut bytes |
 | A5 row tiers | 0310 | `LAMPLIGHT_ROW_TIERS=1`; tensors `<table>.t<k>.weight`, map `<table>.tier_map` (I32, slot << 2 \| tier); writer `lamplight/row-tiers.py`; `token_embd` and qwen4exp's `per_layer_token_embd` | processor tests pass |
-| A2 WickBook experts | 0309 | file format | in progress |
-| A1 mixed-file check | 0311 | test | in progress |
+| A2 WickBook experts | 0309 | file format: `wickbook.shape.<stem>` = [K, N, E]; `wb_idx` and `wb_book` hold every expert's bytes back to back; `wickbook.books` offsets into the whole `wb_book`; `wickbook.desc` lists every expert's tiles in expert order (offsets into the whole `wb_idx`, no gaps); `wb_book_scale` one a book; `wb_row_scale` F16 [N*E]; `wb_sign` I8 [K*E] | processor and CUDA; tiny 8-expert file: same words as its F32 twin, KLD 0. Vulkan falls back to the processor. Not yet with groups or skip (refused with a message) |
+| A1 mixed-file check | 0311 | `lamplight/tests/quality-mix.py` | passes: one tiny file with WickBook, TRL3, Q4_K and Q8_0 parts (dense and experts) writes its twin's words; KLD 0.00015 against the twin with stock parts kept, 0.0084 against an all-F32 twin (stock parts round the input to 8 bits) |
 
-None has run on a card yet. Speed with groups or tiers (each group or tier runs every pick): unproven in our lab, as we
+None has run on a card yet (first CUDA and Vulkan run queued for the night of 7 Dec). Speed with groups or tiers (each group or tier runs every pick): unproven in our lab, as we
 have yet to test.
 
 ## The asks as sent

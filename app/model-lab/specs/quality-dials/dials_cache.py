@@ -20,6 +20,9 @@ What it writes, under <cache>/<first 16 hex of the parent's sha256>/:
   wickbook/                lab_wickbook.py's own work folder, kept: hessians/, ladder/<part>.json (the predicted map),
                            codes/<part>/<width>.pt (the codes the assembler packs with wb_format.pack_part)
   pieces.json              the index: one entry a piece (method, type, part, expert, ggml type, bytes, sha256)
+Experts: stock pieces cover them (one piece an expert). WickBook and trellis expert pieces are not made yet: the Lab
+programs code only dense parts (an expert needs its own statistics from the tokens routed to it). Lamplight can run
+WickBook experts (0309, PR 84), so WickBook experts are the next stage to add here.
 Every stage skips what is already there, so it can be stopped and run again.
 
 GPL-3.0-or-later."""

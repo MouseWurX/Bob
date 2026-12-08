@@ -87,6 +87,11 @@ What the Lab's assembler does with each kind of piece:
   after another, in expert order; every expert of one tensor must share a type unless the file uses Lamplight's expert groups (A3, 0307): then the
   experts of each type go into their own group tensor `blk.N.ffn_*_exps.g<g>.weight` with `lamplight.expert_group.<il>`,
   as `lamplight/expert-groups.py` writes them, and the file loads only with `LAMPLIGHT_EXPERT_GROUPS=1`.
+- **WickBook experts** (A2, 0309): the experts' WickBook pieces back to back in one part, as LAMPLIGHT.md's A2 row
+  describes (each expert its own tile table, so its own widths). Until Lamplight lifts the limit, a layer with WickBook
+  experts can't also use expert groups (A3) or a skip list (A4): the Lab cuts its experts with the live mask or the
+  server path, and offers no per-group stock types in that layer. No Vulkan yet: on a Vulkan card, WickBook experts
+  run on the processor.
 - **word-pair and token table tiers**: rows grouped into tier tensors `<table>.t<k>.weight` plus `<table>.tier_map`, as
   `lamplight/row-tiers.py` writes them (A5, 0310); loads only with `LAMPLIGHT_ROW_TIERS=1`. Tier pieces are cut from
   the stock pieces of the whole table by rows (a row's bytes don't depend on other rows in the stock types).
