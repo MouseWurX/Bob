@@ -1,0 +1,6 @@
+# gsq-pod.sh's declared intent (PRELAUNCH=1 refuses a launch that differs).
+# 8 Dec 2026, the owner agreed GSQ-RCO becomes our default quant path ("agreed GSQ-RCO"); first a cheap real-card test.
+gsq_repo=ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF
+def_repo=unsloth/Qwen4-35B-A3B-GGUF
+# one RTX 5090 (about $0.70-1.00 an hour), about 75-90 minutes; standing approval covers up to $4
+cap_usd=3
