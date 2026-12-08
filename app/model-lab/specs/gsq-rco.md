@@ -43,6 +43,12 @@ architecture, `--ple` for the n-gram table and draft-mtp. No engine change is ne
 - **GSQ rounding: yes**, github.com/IST-DASLab/GSQ, Apache-2.0. It can refine a public GGUF K-quant file (their example:
   unsloth Qwen3-8B Q2_K) and write it back in the same K-quant type. I-quant write-back is not described. Big MoE runs
   need big cards (their notes: Qwen3-30B-A3B on 4 x H200).
+- **GGUF glue: partly.** github.com/IST-DASLab/gptq-gguf-toolkit packs GPTQ results into GGUF and stitches a file from a
+  per-tensor plan (`--bit_width_configuration` JSON, or an EvoPress search through `config_converter.py` and
+  `gguf_stitcher.py --config`). It writes K-quants only (Q2_K to Q6_K, plus Q4_0), and lists MoE experts as future work.
+  No licence named on the page we read; check before copying code.
+- **GPTQ-2D** (MIT, from the Lightwell scan of IST's repos): a small, cheap rounding method worth a Lab recipe of its
+  own. Unproven in our lab, as we have yet to test.
 - **Not public as far as we can see:** the step that turned RCO's plan into the GGUF types of IST's Qwen 4 files
   (I-quants, Q1_0 experts). We have their resulting per-tensor plan, which is enough to rebuild a file of the same types.
 
@@ -88,7 +94,8 @@ The full path: RCO's search for the plan, then GSQ rounding.
 
 Steps: (a) RCO `run_quantize.sh` builds the per-tensor database on the BF16 model; (b) `run_search_quant.sh` at the
 target bits writes `assignment.json`; (c) map each tensor's width to a GGUF type (the table below; this mapping is ours,
-since IST's is not public); (d) `llama-quantize` with those types and an imatrix; (e) GSQ refine where the type allows;
+since IST's is not public); (d) `llama-quantize` with those types and an imatrix (for dense models whose plan is all
+K-quants, gptq-gguf-toolkit's stitcher can do (d) with GPTQ rounding instead); (e) GSQ refine where the type allows;
 (f) quick check, then full checks.
 
 Width to type (ours, to be checked against IST's plans): 1 -> Q1_0 or IQ1_S, 1.5 -> IQ1_M, 2 -> IQ2_XXS, 2.3 -> IQ2_XS,
