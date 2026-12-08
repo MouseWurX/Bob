@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "parent": "0000000000000000000000000000000000000000000000000000000000000000",
+  "note": "Made-up example of pieces.json, the cache's index. One entry a piece; a WickBook piece lists its tiles so a planned part can take tiles of different widths.",
+  "pieces": [
+    { "part": "blk.3.ffn_down", "method": "stock", "type": "Q4_K", "path": "pieces/stock/Q4_K/blk.3.ffn_down.bin",
+      "ggml_type": "Q4_K", "shape": [9216, 2560], "bytes": 13271040, "sha256": "..." },
+    { "part": "blk.3.ffn_down", "method": "trellis", "type": "TRL3", "path": "pieces/trellis/TRL3/blk.3.ffn_down.bin",
+      "ggml_type": "TRL3", "shape": [9216, 2560], "bytes": 8847360, "sha256": "..." },
+    { "part": "blk.3.ffn_down", "method": "wickbook", "type": "d4b8", "path": "pieces/wickbook/d4b8/blk.3.ffn_down.npz",
+      "shape": [9216, 2560], "bits": 2.0, "tiles": 20, "tile_bytes": [294912],
+      "side_bytes": { "wb_row_scale": 5120, "wb_book": 1024, "wb_book_scale": 4, "wb_sign": 9216 },
+      "bytes": 5913604, "sha256": "..." },
+    { "part": "blk.12.ffn_down_exps", "expert": 5, "method": "stock", "type": "Q4_K",
+      "path": "pieces/stock/Q4_K/blk.12.ffn_down_exps.5.bin", "ggml_type": "Q4_K", "shape": [512, 2048], "bytes": 589824, "sha256": "..." }
+  ]
+}
