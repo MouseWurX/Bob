@@ -132,13 +132,21 @@ def check_code(ans, reply, run):
     return (True, '') if ok else (False, f'tests fail: {out[-200:]}')
 
 
+def lean_sig(s):
+    """A Lean statement for the "same statement" check: whitespace folded; attributes (@[simp]), private, protected
+    and noncomputable dropped; lemma read as theorem. None of these change what is proved (Lean trial, 8 Dec: 12 of 47
+    misses were only a dropped @[simp] or private, or lemma written as theorem)."""
+    s = re.sub(r'@\[[^\]]*\]', ' ', s)
+    s = re.sub(r'\b(?:private|protected|noncomputable)\s+', ' ', s)
+    s = re.sub(r'\blemma\b', 'theorem', s)
+    return re.sub(r'\s+', ' ', s).strip()
+
+
 def check_lean(ans, reply, run):
     body = _last_block(reply, {'lean', 'lean4'})
     if body is None:
         return False, 'no lean code block in the answer'
-    norm = lambda s: re.sub(r'\s+', ' ', s).strip()
-    st = norm(ans['statement'])
-    if st not in norm(body):
+    if lean_sig(ans['statement']) not in lean_sig(body):
         return False, 'the proof changed the statement it was asked to prove'
     if re.search(r'\b(sorry|admit|axiom)\b|native_decide', body):
         return False, 'uses sorry, admit, axiom or native_decide'

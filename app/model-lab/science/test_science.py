@@ -69,6 +69,18 @@ class Checks(unittest.TestCase):
         self.assertFalse(checkers.check(a, '```lean\ntheorem t : 1 = 1 := rfl\n```', fake_run(True))[0])
         self.assertFalse(checkers.check(a, '```lean\ntheorem t : 2 + 2 = 4 := by simp\n```', fake_run(False, 'error'))[0])
 
+    def test_lean_same_statement_ignores_attributes(self):
+        a = {'kind': 'lean', 'statement': '@[simp, grind =] private lemma t {n : ℕ} :\n    n + 0 = n'}
+        self.assertTrue(checkers.check(a, '```lean\ntheorem t {n : ℕ} : n + 0 = n := by simp\n```', fake_run(True))[0])
+        self.assertFalse(checkers.check(a, '```lean\ntheorem t {n : ℕ} : 0 + n = n := by simp\n```', fake_run(True))[0])
+
+    def test_statement_end_pattern_match(self):
+        spec = importlib.util.spec_from_file_location('lean_sample', os.path.join(HERE, 'lean_sample.py'))
+        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)
+        body = 'theorem v : ∀ k : ℕ, f k = k\n  | 0 => by simp\n  | k + 1 => by simp [f]'
+        self.assertEqual(body[:ls.statement_end(body)], 'theorem v : ∀ k : ℕ, f k = k')
+        self.assertEqual(ls.statement_end('theorem t : 1 = 1 := rfl'), 18)
+
     def test_unknown_kind(self):
         self.assertFalse(checkers.check({'kind': 'vibes'}, 'x')[0])
 

@@ -29,7 +29,7 @@ def problems_in(text, refuters):
             continue
         end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
         body = re.sub(r'/--(?:(?!-/)[\s\S])*-/\s*$', '', text[m.start():end]).rstrip()
-        k = body.find(':=')
+        k = statement_end(body)
         if k < 0:
             continue
         name = m.group(2).split('.')[-1]
@@ -38,6 +38,16 @@ def problems_in(text, refuters):
             out.append({'name': m.group(2), 'bucket': b, 'statement': body[:k].rstrip(), 'prefix': text[:m.start()],
                         'ref_lines': body.count('\n') + 1})
     return out
+
+
+def statement_end(body):
+    """Where a theorem's statement ends: its first ':=' or, for a theorem proved by pattern matching, its first
+    '| ...' arm (Lean trial, 8 Dec: 5 of 70 statements held their proof's arms)."""
+    k = body.find(':=')
+    arm = re.search(r'\n\s*\|', body)
+    if arm and (k < 0 or arm.start() < k):
+        return arm.start()
+    return k
 
 
 def main(argv=None):
