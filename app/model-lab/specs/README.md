@@ -13,6 +13,7 @@ no Lab code here.
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
 | [knowledge-lookup/embedding.md](knowledge-lookup/embedding.md): which small embedding model for meaning-based lookup (EmbeddingGemma 2), how to blend with keyword search, measured | knowledge lookup |
 | [knowledge-lookup/lessons.md](knowledge-lookup/lessons.md): lessons that teach the model to use looked-up passages (answer from them, cite, say when they miss), scorer rules G5 and K1-K4 | knowledge lookup |
+| [merge-bits/README.md](merge-bits/README.md): fold experts and spend the freed bytes on more bits, against all experts at fewer bits (the owner's "two heads" idea), on Qwen3.6 35B; kit in `merge-bits/kit/`, run 1 results | WickTrim options (keep, cut, fold) |
 
 ## heal.json and wicktrim.json
 
