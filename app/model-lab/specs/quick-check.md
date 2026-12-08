@@ -91,14 +91,29 @@ What we have so far:
 - Qwen3.5 4B trellis WQ3_M against BF16, owner's PC, 3 December
   ([quick-check/example-wq3m-kld.txt](quick-check/example-wq3m-kld.txt)): running drift 0.0645 after 2 chunks, **0.0809
   after 4**, 0.0814 after 8, 0.0843 after 32. Four chunks land within 4% of the full number; two chunks are 23% low.
-- Next: a cheap rental (one 24 GB+ card, about 45 minutes, cap $3), kit `../forge/pod/quick-check/`
-  (`quick-ladder-pod.sh`). Qwen3.5 4B Heretic at the commit of every 4B table above, Lamplight 49, imatrix on wikitext-2
-  train, one 32-chunk reference on wikitext-2 test, then 18 stock types (Q8_0 down to IQ1_M) and, when the pod has the
-  Hugging Face key, the private WickTrim files, each measured once against it and deleted. Its `summary.tsv` holds the
-  running drift after 1 to 32 chunks for every file; `--validate` reads it. The pod also cuts the reference to 4 chunks
-  and checks that Q4_K_M's 4-chunk run equals its running value after 4 chunks of the full run (the quick reference
-  works as this spec says). Cloud dry run with fake tools: passes, nothing left running. Until it has run, 4 chunks is
-  unproven in our lab beyond the one file above, as we have yet to test more.
+- **The ranking rental, 8 December** (RTX A5000, 109 minutes in all, kit `../forge/pod/quick-check/`): Qwen3.5 4B
+  Heretic against BF16, 32-chunk reference on wikitext-2 test, 18 stock types (imatrix on wikitext-2 train) and the 6
+  WickTrim and NariQ files. Every number: [quick-check/ladder-qwen35-4b-a5000.tsv](quick-check/ladder-qwen35-4b-a5000.tsv).
+
+  | Chunks | Rank agreement with 32 | Pairs in the wrong order | Worst gap from the 32-chunk number |
+  |---|---|---|---|
+  | 1 | 0.994 | 2 (IQ3_M / Q3_K_L, IQ4_NL / Q4_0) | 65% |
+  | 2 | 0.996 | 1 (IQ3_M / Q3_K_L) | 68% |
+  | **4** | **0.998** | **0** | 24% (Q8_0, 0.0021 vs 0.0027) |
+  | 8 | 0.998 | 0 | 29% |
+  | 16 | 0.998 | 0 | 30% |
+
+  (24 files; pairs the full run itself calls a tie, within 5%, are not counted.)
+
+  - **4 chunks puts every file in the same order as 32.** Its numbers run a little low (Q4_K_M 0.0237 against 0.0280),
+    the same way for every file, so a candidate and its bar file measured the same quick way compare fairly. Never mix
+    a quick number with a full one.
+  - **The quick reference works as written:** the 32-chunk reference cut to 4 chunks gave Q4_K_M 0.023653; the full
+    run's running value after 4 chunks was 0.02365. The quick run took 7 seconds (the full run 37 to 46 s a file).
+  - **WickTrim against stock at the same size, quick (4 chunks) and full (32):** WICK-2 0.337 / 0.337 against IQ2_XXS
+    0.531 / 0.539; WICK-1.6 0.608 / 0.608 against IQ1_M 1.021 / 1.024; NariQ-2 0.991 / 1.045. The full numbers repeat
+    round 1 (WICK-2 mean 0.337, median 0.173; round 1: 0.336 and 0.172).
+  - So `drift.chunks` stays **4**. On this card a quick drift takes seconds; the 12 jobs are the quick check's time.
 
 ## Tests Lightsmith can write without hardware
 
