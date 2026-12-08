@@ -84,7 +84,9 @@ else
     tar -xzf "$W/elan-dl/elan.tar.gz" -C "$W/elan-dl" && "$W/elan-dl/elan-init" -y --no-modify-path --default-toolchain none >"$OUT/lean-setup.log" 2>&1 || fail "elan install (see lean-setup.log)"
   fi
   rm -rf "$LP"; cp -r "$SCI/lean-check" "$LP"
-  ( cd "$LP" && elan toolchain install "$(cat lean-toolchain)" >>"$OUT/lean-setup.log" 2>&1 ) || fail "Lean toolchain (see lean-setup.log)"
+  # elan-init ran with --default-toolchain none, and sandbox.py runs lake from outside the project: set the default
+  # (rental run 1, 8 Dec: every check said "no default toolchain configured")
+  ( cd "$LP" && elan toolchain install "$(cat lean-toolchain)" >>"$OUT/lean-setup.log" 2>&1 && elan default "$(cat lean-toolchain)" >>"$OUT/lean-setup.log" 2>&1 ) || fail "Lean toolchain (see lean-setup.log)"
   ( cd "$LP" && timeout 1800 lake update >>"$OUT/lean-setup.log" 2>&1 ) || fail "lake update (see lean-setup.log)"   # kc-setup-timeout
   ( cd "$LP" && kc_download "$LP/.lake" lake exe cache get >>"$OUT/lean-setup.log" 2>&1 ) || fail "Mathlib cache download (see lean-setup.log)"
   ( cd "$LP" && timeout 1800 lake build >>"$OUT/lean-setup.log" 2>&1 ) || fail "lake build (see lean-setup.log)"   # kc-setup-timeout
