@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { FORMAT, RULES, parse, conflicts, promptFor, bodyFor, runJob, writePack, progressOf, readLines, validPackId, MAX_PER_PASSAGE, FAILS_IN_A_ROW, serverTries } from '../src/knowledge-worker.js';
-import { readPassages, packIdOf, defaultBrain, start, stop, resume, jobView, tick, setQueueDir, queueEntry, knowledgeTool, chatOn, setChat, knowledgeRoute, listPacks, check, knowledgeDir, jobsDir } from '../src/knowledge-build.js';
+import { readPassages, packIdOf, defaultBrain, start, stop, resume, jobView, tick, setQueueDir, queueEntry, knowledgeTool, chatOn, setChat, knowledgeRoute, listPacks, check, knowledgeDir, jobsDir, ramFor } from '../src/knowledge-build.js';
 import { TOOLS } from '../public/lab-bench.js';
 import { createKnowledge } from '../public/lab-knowledge.js';
 
@@ -44,11 +44,13 @@ fs.writeFileSync(path.join(src, 'notes.txt'), `${para(80, 'Box')}\n\n${para(80, 
 fs.writeFileSync(path.join(src, 'moe', 'cut.md'), `# Cut\n\n${para(60, 'Expert')}`);
 fs.writeFileSync(path.join(src, 'page.html'), `<html><script>x()</script><p>${para(30, 'Page')}</p></html>`);
 fs.writeFileSync(path.join(src, 'empty.txt'), '');
+fs.writeFileSync(path.join(src, 'short.txt'), 'Iron melts at 1538 C.\nLead: 327 C');
 fs.writeFileSync(path.join(src, 'old.doc'), 'binary');
 fs.writeFileSync(path.join(src, 'picture.png'), 'png');
 const got = await readPassages([src]);
-ok('text, Markdown and web pages become passages; pictures are skipped', got.files === 3 && got.passages.length >= 4, JSON.stringify({ files: got.files, n: got.passages.length }));
+ok('text, Markdown and web pages become passages; pictures are skipped', got.files === 4 && got.passages.length >= 4, JSON.stringify({ files: got.files, n: got.passages.length }));
 ok('an empty file and an old .doc are listed as unreadable, with why', got.unreadable.length === 2 && got.unreadable.every((u) => u.why), JSON.stringify(got.unreadable));
+ok('a short file is one passage, not called a scanned PDF', got.passages.some((p) => p.title === 'short.txt' && /1538/.test(p.text)) && !got.unreadable.some((u) => /scanned/.test(u.why)));
 ok('a passage\'s title is its file under the picked folder, and its source names the folder', got.passages.some((p) => p.title === 'moe/cut.md' && p.source === 'folder: papers: moe/cut.md'));
 ok('web page scripts are left out', !got.passages.some((p) => p.text.includes('x()')));
 ok('passage ids are unique', new Set(got.passages.map((p) => p.id)).size === got.passages.length);
@@ -144,7 +146,7 @@ const lab = { cfg, brains: () => brains, tools: () => ({ server: { path: path.jo
 const spawned = [];
 const fakeSpawn = (exe, args, o) => { spawned.push({ exe, args, o }); return { pid: process.pid, unref() {} }; };
 const c1 = await check(lab, { roots: [src], packName: 'My papers' });
-ok('Check counts files and passages and guesses the time', c1.ok && c1.files === 3 && c1.passages === got.passages.length && c1.minutes > 0 && c1.pack === 'my-papers', JSON.stringify(c1));
+ok('Check counts files and passages and guesses the time', c1.ok && c1.files === 4 && c1.passages === got.passages.length && c1.minutes > 0 && c1.pack === 'my-papers', JSON.stringify(c1));
 const c2 = await check(lab, { roots: [path.join(tmp, 'nope')], packName: '' });
 ok('Check says what\'s missing in plain words', !c2.ok && c2.problems.some((p) => /isn't there/.test(p)) && c2.problems.some((p) => /Name the pack/.test(p)));
 const j1 = await start(lab, { roots: [src], packName: 'My papers' }, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 15) });
@@ -169,6 +171,7 @@ const j2 = await start(lab, { roots: [path.join(src, 'notes.txt')], packName: 'N
 const qfiles = fs.readdirSync(path.join(q, 'jobs'));
 const qj = JSON.parse(read(path.join(q, 'jobs', qfiles[0])));
 ok('with a queue, Start writes one job file there and starts nothing itself', qfiles.length === 1 && spawned.length === 1 && /^\d{8}-\d{6}-knowledge-notes\.json$/.test(qfiles[0]), qfiles.join());
+ok('the queue holds 8 GB of RAM at most: the engine maps the brain\'s file, it doesn\'t keep it in memory', qj.ram_gb <= 8 && ramFor(31) === 8 && ramFor(2) === 4 && ramFor(0) === 2, String(qj.ram_gb));
 ok('the queue job has every field the queue needs', ['name', 'project', 'thread', 'command', 'workdir', 'ram_gb', 'disk_gb', 'max_minutes'].every((k) => qj[k] !== undefined && qj[k] !== '') && qj.gpu === true && qj.heartbeat_minutes > 0 && qj.project === 'Bob');
 ok('the go stamp: by, and a time with its offset', qj.go.by === 'owner' && /[+-]\d\d:\d\d$/.test(qj.go.at) && qj.go.note);
 ok('the command runs the reader in the job folder on its job file', qj.command.includes('knowledge-worker.mjs') && qj.command.includes('--job') && qj.workdir === path.join(jobsDir(cfg), j2.id));

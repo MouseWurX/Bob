@@ -96,8 +96,10 @@ export async function readPassages(roots, { list = listFiles, text = fileText, s
       try { t = text(f.path); } catch (e) { unreadable.push({ file: f.path, why: String(e.message || e).slice(0, 200) }); continue; }
       if (typeof t !== 'string') { unreadable.push({ file: f.path, why: 'Bob can\'t read the words out of this kind of file.' }); continue; }
       const rel = path.relative(String(root), f.path).split(path.sep).join('/') || f.name;
-      const parts = chunk(t);
-      if (!parts.length) { unreadable.push({ file: f.path, why: 'No words found (a scanned PDF is only pictures).' }); continue; }
+      let parts = chunk(t);
+      const flat = t.replace(/\s+/g, ' ').trim();
+      if (!parts.length && flat) parts = [{ text: flat }]; // a short file (a few lines, a list, a table) is one passage, however short
+      if (!parts.length) { unreadable.push({ file: f.path, why: /\.pdf$/i.test(f.path) ? 'No words found. A scanned PDF is only pictures of pages.' : 'The file is empty.' }); continue; }
       files++;
       parts.forEach((p, i) => passages.push({ id: `${key}-${i}`, title: rel, text: p.text, source: `folder: ${base}: ${rel}`, file: key, stamp }));
       await new Promise((r) => setImmediate(r)); // let Bob answer other things between files
@@ -147,6 +149,10 @@ export async function check(lab, b, { read = readPassages } = {}) {
 const localIso = (ms) => { const d = new Date(ms), off = -d.getTimezoneOffset(), s = off >= 0 ? '+' : '-', a = Math.abs(off); return `${new Date(ms + off * 60e3).toISOString().slice(0, 19)}${s}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
 const stamp14 = (ms) => { const d = new Date(ms + -new Date(ms).getTimezoneOffset() * 60e3).toISOString(); return `${d.slice(0, 4)}${d.slice(5, 7)}${d.slice(8, 10)}-${d.slice(11, 13)}${d.slice(14, 16)}${d.slice(17, 19)}`; };
 
+// RAM the queue holds for a job. The engine maps the brain's file instead of loading it, so the part that isn't on the card
+// is read from the drive as needed and Windows can drop it again: it isn't memory the job keeps. Lightsmith's same run on
+// a 31 GB Qwen 4 asked for 8 GB and ran; asking for the spill (23 GB) left it waiting forever on a 32 GB PC.
+export const ramFor = (gb = 0) => Math.max(2, Math.min(8, Math.ceil(Number(gb) || 0) + 2));
 // The queue's job file for one run of a job (README of the npc job queue). `go` is the owner's go, given once.
 export function queueEntry(job, dir, { node = nodeCmd(), now = Date.now(), todo = 0, gb = 0 } = {}) {
   const q = (s) => `"${String(s).replace(/%/g, '%%')}"`;
@@ -155,7 +161,7 @@ export function queueEntry(job, dir, { node = nodeCmd(), now = Date.now(), todo 
   return {
     name: `Bob: knowledge ${job.pack}`.slice(0, 80), project: 'Bob', thread: 'Lab: Digest into knowledge', queued_by: 'Bob (the app)',
     command: node.env?.ELECTRON_RUN_AS_NODE ? `set "ELECTRON_RUN_AS_NODE=1" & ${run}` : run,
-    workdir: dir, gpu: true, ram_gb: Math.ceil(Math.max(2, gb - 12)) + 4, disk_gb: 1,
+    workdir: dir, gpu: true, ram_gb: ramFor(gb), disk_gb: 1,
     est_minutes: est, max_minutes: Math.max(60, est * 3 + 20), heartbeat_minutes: 15,
     go: job.go, queued_at: localIso(now)
   };

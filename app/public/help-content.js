@@ -2524,7 +2524,7 @@ ${set('Check in now', 'A button', 'Does a round straight away and shows the resu
 <p><strong>If something goes wrong</strong></p>
 <ul><li><strong>The brain didn't load</strong>: usually not enough memory. Set Passages at once to 2 or 1, then Resume, or pick a smaller brain.</li>
 <li><strong>Passages in a row got no answer</strong>: the engine stopped answering, so the job stopped itself. Press Resume; if it happens again, try another brain.</li>
-<li><strong>No words found</strong>: a scanned PDF is only pictures; I can't read it here yet. An old .doc: save it as .docx first.</li>
+<li><strong>No words found</strong>: a scanned PDF is only pictures of pages; I can't read it here yet. A short file is fine (a line or two is one passage); only an empty one is skipped. An old .doc: save it as .docx first.</li>
 <li><strong>Stopped with no reason</strong> (the computer closed): press Resume. Nothing read is lost.</li></ul>
 <p>The same steps are in the docs as <a href="https://github.com/MouseWurX/Bob/blob/main/app/docs/KNOWLEDGE-BUILD.md" target="_blank" rel="noopener">Digest into knowledge, step by step</a>. Nothing here goes online. It works on Windows, Mac and Linux; a phone can watch but doesn't start jobs. How well each brain reads is unproven in our lab beyond that one trial, as we have yet to test more.</p>` },
   { id: 'faq-lab-council', group: 'FAQ', title: 'How do I teach a brain with parent brains?', words: 'faq teach with parents parent council parents child grade rank score judge preference pairs orpo dpo kto grpo reward minimax m4 claude gemini terms checks code tests lookups looking things up open the page made up facts cap money forge workbench pc computer laptop mac linux device machine',

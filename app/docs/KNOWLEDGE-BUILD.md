@@ -124,7 +124,8 @@ To go back to running here, empty **Job queue folder** and press **Save**.
 |---|---|
 | **The brain didn't load. The engine said: ...** | Usually not enough memory. Set **Passages at once** to 2 (or 1), press **Check**, then **Resume**. Or pick a smaller brain. |
 | **N passages in a row got no answer** | The engine stopped answering, so the job stopped itself. Press **Resume**. If it happens again, try another brain. |
-| **No words found (a scanned PDF is only pictures)** | That PDF is pictures of pages. Bob can't read it here yet. |
+| **No words found. A scanned PDF is only pictures of pages.** | That PDF is pictures of pages. Bob can't read it here yet. |
+| **The file is empty** | There's nothing in it to read. Short files are fine: a file with only a line or two is read as one passage. |
 | **An old .doc file is a closed format** | Save it as .docx in Word or LibreOffice, then add it again. |
 | **That folder has no "jobs" folder in it** | That isn't a job queue folder. Check the path, or leave it empty to run here. |
 | **A job is already reading into this pack** | Wait for it, or Stop it, then Start again. |
