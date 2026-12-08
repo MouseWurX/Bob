@@ -2,7 +2,7 @@
 # table-bits-pod.sh (8 Dec 2026): how much quality does Qwen 4 35B lose when its word-pair (n-gram) table gets fewer bits?
 # Word-table run 1 showed that dropping rows costs too much (keeping every row the counting text read: KLD 0.55 wiki), so
 # this tries smaller codes for every row instead. Spec: app/model-lab/specs/word-table.md, Step 3. Engine: Lamplight
-# PR 83 at 340700fc (run 1's build). One 48 GB card, about 1 hour, cap $3. Unproven in our lab, as we have yet to test.
+# PR 83 at c80fd76e (run 1's build plus the 0306 hot-row fix). One 48 GB card, about 1 hour, cap $3. Unproven in our lab, as we have yet to test.
 #
 # Base: the shipped UD-Q4_K_XL (table IQ4_NL, 11.52 GB). Each arm is that file with ONLY the table rewritten by
 # Lamplight's own llama-quantize (every other tensor copied unchanged through a per-tensor type list), so the drift is
@@ -14,7 +14,8 @@
 # The table is rewritten from its IQ4_NL values (no better copy in this file), so each arm carries IQ4_NL's error too.
 # Trellis tables are not here: Lamplight can't read one yet.
 # Steps: Lamplight (perplexity, bench, quantize; CUDA) -> model + texts (sha256 pinned) -> references on the shipped
-# file (wikitext-2 test, the lessons' drift half; 32 x 2048) -> per arm: write the file, drift on both texts,
+# file (wikitext-2 test, the lessons' drift half; 32 x 2048; they also count table rows) -> hot-row retest for Lamplight
+# handoff 7 -> per arm: write the file, drift on both texts,
 # llama-bench pp512/tg128, delete the file -> summary.tsv.
 # Pod: one 48 GB card, 128 GB+ RAM (the table is rewritten as 82 GB of floats), 120 GB+ disk. Run 1 had an A40, 503 GB RAM.
 # Pace: each step has an expected time from word-table run 1 (A40); past 2x the summary gets "PACE SLOW" (flag only).
@@ -25,7 +26,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); KC=${KC:-$HERE/kit-common}
 OUT=${OUT:-/workspace/tablebits-results}; W=${W:-/workspace/tablebits}; JOBS=${JOBS:-$(nproc)}
 CAP_USD=${CAP_USD:-3}
 HF_MODEL=unsloth/Qwen4-35B-A3B-GGUF; HF_REV=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c
-LAMPLIGHT_SHA=340700fc5996fff464f23ad53a3f9d0279c73e44
+LAMPLIGHT_SHA=c80fd76e4864c919fa7c81dc156bd5c71d92bae9
 CTX=2048; CHUNKS=32; ARMS=${ARMS:-"copy q3_0 q2_kv q2_0"}; DRY=${DRY:-0}
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then
@@ -80,6 +81,7 @@ SH
   cat > "$B/llama-perplexity" <<'SH'
 #!/usr/bin/env bash
 m=; base=; kl=0; for ((i=1;i<=$#;i++)); do case ${!i} in -m) j=$((i+1)); m=${!j};; --kl-divergence-base) j=$((i+1)); base=${!j};; --kl-divergence) kl=1;; --list-devices) echo "CUDA0: fake"; exit 0;; --help) echo "--table-keep FILE"; exit 0;; esac; done
+[ -n "${LLAMA_TABLE_COUNT:-}" ] && python3 -c "import numpy as np; r=np.random.default_rng(1); c=(r.zipf(1.3,1000000)%50000).astype('<u4'); c[r.random(1000000)<0.4]=0; c.tofile('$LLAMA_TABLE_COUNT')"
 if [ $kl = 0 ]; then printf '_logits_' > "$base"; echo "base written"; exit 0; fi
 t=$(cat "$m"); case $t in iq4_nl) k=0.0004;; q3_0) k=0.03;; q2_kv) k=0.09;; q2_0) k=0.4;; *) k=0;; esac
 printf 'Mean    KLD:   %s ±   0.001\nMedian  KLD:   %s\nSame top p: 90.000 ± 0.200 %%\n' $k $k
@@ -135,8 +137,20 @@ kc_job_saved "$OUT" texts
 for TX in wiki lessons; do
   F=$T/wiki.test.raw; [ "$TX" = lessons ] && F=$T/lessons-drift.txt
   step "reference: $TX on the shipped file, $CHUNKS x $CTX" 120
-  "$B/llama-perplexity" -m "$M" "${PP[@]}" -f "$F" --kl-divergence-base "$W/ref-$TX.kld" > "$OUT/ref-$TX.log" 2>&1 || fail "reference $TX"
+  LLAMA_TABLE_COUNT=$W/count-$TX.u32 "$B/llama-perplexity" -m "$M" "${PP[@]}" -f "$F" --kl-divergence-base "$W/ref-$TX.kld" > "$OUT/ref-$TX.log" 2>&1 || fail "reference $TX"
   kc_job_saved "$OUT" "ref-$TX"
+done
+
+# Lamplight handoff 7 (hot rows crashed at 4096 MiB, slow prompt at 1024 in word-table run 1): the same three benches
+# on the shipped file, hot rows ranked by the two references' row counts. A crash here is reported, not fatal.
+step "hot rows retest (handoff 7): llama-bench pp512 tg128 x3 at 0, 1024, 4096 MiB" 400
+python3 -c "import numpy as np,sys; (np.fromfile(sys.argv[1],dtype='<u4').astype(np.int64)+np.fromfile(sys.argv[2],dtype='<u4')).astype('<u4').tofile(sys.argv[3])" "$W/count-wiki.u32" "$W/count-lessons.u32" "$W/counts.u32" &&
+  python3 "$HERE/rank.py" "$W/counts.u32" "$W/rank.u32" "$OUT/rank-top.tsv" > "$OUT/rank.txt" || say "hot rows: no ranking (see rank.txt)"
+for H in 0 1024 4096; do
+  if [ "$H" = 0 ]; then "$B/llama-bench" -m "$M" -ngl 99 -fa 1 -p 512 -n 128 -r 3 > "$OUT/bench-hot-0.log" 2>&1
+  else LLAMA_TABLE_HOT="$W/rank.u32" LLAMA_TABLE_HOT_MIB=$H "$B/llama-bench" -m "$M" -ngl 99 -fa 1 -p 512 -n 128 -r 3 > "$OUT/bench-hot-$H.log" 2>&1; fi
+  say "hot $H MiB: $(grep -E 'pp512|tg128' "$OUT/bench-hot-$H.log" | awk -F'|' '{printf "%s %s  ", $(NF-2), $(NF-1)}')$(grep -q 'ggml_abort\|could not' "$OUT/bench-hot-$H.log" && echo ' CRASHED')"
+  kc_job_saved "$OUT" "bench-hot-$H"
 done
 
 for A in $ARMS; do

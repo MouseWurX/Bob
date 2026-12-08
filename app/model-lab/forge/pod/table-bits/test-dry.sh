@@ -11,6 +11,7 @@ grep -q 'TABLEBITS DONE' "$D/out/summary.txt" || { echo "FAIL: no TABLEBITS DONE
 grep -q 'copy check OK' "$D/out/summary.txt" || { echo "FAIL: copy check"; ok=0; }
 grep -q '^\^per_layer_token_embd\\.weight\$=q3_0$' "$D/w/types-q3_0.txt" && grep -q '^\^blk\\\.0\\\.attn_q\\\.weight\$=q4_k$' "$D/w/types-q3_0.txt" || { echo "FAIL: type list"; cat "$D/w/types-q3_0.txt"; ok=0; }
 grep -q 'SAFETY OK' "$D/log" || { echo "FAIL: safety check"; ok=0; }
+[ "$(grep -c "^hot " "$D/out/summary.txt")" = 3 ] || { echo "FAIL: hot-row lines"; ok=0; }
 D2=$(mktemp -d); DRY=1 DRY_FAIL_Q2_0=1 OUT=$D2/out W=$D2/w KC_SCAN=$D2 bash "$HERE/table-bits-pod.sh" > "$D2/log" 2>&1
 grep -q 'ARM q2_0 FAILED' "$D2/out/summary.txt" && grep -q 'TABLEBITS DONE' "$D2/out/summary.txt" || { echo "FAIL: a failed arm should be reported and skipped"; ok=0; }
 rm -rf "$D2"
