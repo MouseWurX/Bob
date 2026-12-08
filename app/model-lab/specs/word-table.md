@@ -70,6 +70,10 @@ approximates.
 
 ## Where it runs
 
+Kit: `app/model-lab/forge/pod/word-table/` (word-table-pod.sh; `PRELAUNCH=1` checks it, `test-dry.sh` runs it with fake
+tools). It pins Lamplight PR 83, the UD-Q4_K_XL files, wikitext-2 and the clean lessons by sha256.
+
+
 Not the owner's home PC for long runs (owner, Dec 7). On a rented card through the Lab or the Forge, with
 kit-common's safety (dollar cap only, live pack, stall watchdog). Estimate: one L40S, about 2.5 hours, about $3, cap $5
 (unproven: the 35B with the table on the processor at this card size has not been timed).
