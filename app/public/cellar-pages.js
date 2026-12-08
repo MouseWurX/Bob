@@ -4,12 +4,14 @@ import { esc } from './util.js';
 import { findTheme, DEFAULT_THEME, LAMPS, lampId } from './themes.js';
 import { LANGS, pickLang } from './i18n.js';
 import { dayWords, rentPicks, visibleModels } from './catalogue.js';
+import { rentPickHtml } from './rent-pick.js'; // Dec 6 Add a rental by picking
 import { appsDoorHtml } from './apps-door.js';
 import { claudeDoorHtml } from './claude-door.js';
 import { agentsSettingsHtml } from './coding-agents.js'; // Nov 13 Coding agents
 import { telegramHtml } from './telegram.js';
 import { discordHtml } from './discord.js';
-import { COMPANIES, COMPANY_CLOUDS } from './agent-companies.js'; // 1.5.228 Settings, Agents
+import { COMPANIES, COMPANY_CLOUDS } from './agent-companies.js';
+const KIND_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen Code', opencode: 'OpenCode' }; // Dec 6 2026 // 1.5.228 Settings, Agents
 import { phoneAccessHtml } from './phone-access.js';
 import { shareBrainsHtml } from './share-brains.js';
 import { netFilesHtml } from './net-files.js'; // Nov 14 Files and brains
@@ -17,8 +19,8 @@ import { TEXT_MIN, TEXT_MAX, TEXT_STEP } from './everyday.js';
 
 // now() hands over createCellar's own values as they are at the moment of each call; fresh() copies them in.
 export function createSettingsParts(now) {
-  let EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine;
-  const fresh = () => { ({ EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine } = now()); };
+  let EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick;
+  const fresh = () => { ({ EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick } = now()); };
   // "Work on repositories" (src/self-work.js): the switch, then (when on) the brain he uses, how much he keeps
   // in mind, and the list of repositories (his own first), each with its own code copy. Originals are never changed.
   const selfWorkHtml = () => {
@@ -78,11 +80,13 @@ export function createSettingsParts(now) {
 `)}${panel('ev-how', '⚡ How Bob works', howSum, `
       <h4 class="ssub">How he works</h4>
       ${sswitch('autoSession', settings.autoSession !== false, 'Auto session', 'Bob switches to the session that suits the job (Art, Coding, Office or Gaming) and returns to Normal after 2 quiet minutes. He stays in Gaming while a game uses the GPU. A session you pick is kept while you work.')}
+      ${sswitch('gameSwitch', settings.gameSwitch !== false, 'Switch to Gaming when a game starts', 'When a game takes the graphics card, Bob puts his job aside in Tasks, clears the card and RAM, and goes into Gaming. He carries on when the game closes.')}
       ${sswitch('oneBrain', settings.oneBrain, 'One brain', 'The main brain does every job, the Quick brain is off, and so is the Gaming brain. No swaps (about 20 seconds each). Other picks are kept, greyed on the Brains page.')}
       ${sswitch('soloEffort', settings.soloEffort === true, 'Effort on one brain', 'The Effort button changes how the main brain works, not which brain. Low: no thinking. Medium: thinks to plan. High: also checks his work and improves it once. Max: plans small jobs, checks the plan and the result.')}
       ${srow('Facts first', `<select data-set="factsFirst" aria-label="Facts first">${[['high', 'Magnus and Maximus'], ['all', 'Every level'], ['off', 'Off']].map(([v, n]) => `<option value="${v}" ${(settings.factsFirst || 'off') === v ? 'selected' : ''}>${n}</option>`).join('')}</select> ${tip('On a question of fact, Bob notes what he remembers, looks it up, answers from the source and says where the two differ. Chat and questions about your own files are left alone. Needs web search on.', 'Facts first')}`)}
       ${sswitch('readFirst', settings.readFirst === true, 'Read what you were given', 'Bob reads a file or folder you name before he answers or asks about it, and looks in his folders before asking which file. Off unless you turn it on.')}
       ${sswitch('planFirst', settings.planFirst === true, 'Plan before big jobs', keep('Before a multi-step job, or one that changes files or runs programs, Bob shows the steps on one card and waits for your OK.'))}
+      ${sswitch('skills', settings.skills !== false, 'Skills', 'Short know-how Bob reads before a kind of job he has got wrong in our tests (code work, looking things up, Office files, Blender, Godot). He reads it only when your request is about it, and the chat says so.')}
       ${sswitch('howtos', settings.howtos === true, 'Learn how-tos', 'After a multi-step job goes well, Bob offers to save the steps as a how-to and follows it for similar asks. Nothing is kept without your click. Your how-tos are in 🧰 Tools and how-tos below.')}
       ${sswitch('editOwn', settings.editOwn === true, 'Edit his own messages', 'Bob corrects his earlier message instead of sending a new one. It says edited; press that to see the original.')}
       ${sswitch('thinkBubble', settings.thinkBubble !== false, 'Thinking bubble', 'One folded bubble above the answer holds every step, draft and fix. Off: it all types out in the chat.')}
@@ -159,21 +163,24 @@ export function createSettingsParts(now) {
   // the big company agents should get their whole section"). Nothing new underneath: the Cloud helper, the coding agent
   // and Hands for Claude are the same settings as before, only shown here. Each part is off unless you turn it on.
   const cloudRow = (c) => `<div class="cloud row${c.keyFound ? '' : ' dim'}">
-          <label class="switch"><input type="checkbox" data-cloud="${esc(c.id)}" ${c.enabled ? 'checked' : ''} ${c.keyFound ? '' : 'disabled'}><span><strong>${esc(c.name)}</strong><br><span class="muted">${c.keyFound ? `Key found (${esc(c.apiKeyEnv)})` : `No key yet. Add a user variable named ${esc(c.apiKeyEnv)}.`}</span></span></label>
+          <label class="switch"><input type="checkbox" data-cloud="${esc(c.id)}" ${c.enabled ? 'checked' : ''} ${c.keyFound ? '' : 'disabled'}><span><strong>${esc(c.name)}</strong><br><span class="muted">${c.keyFound ? (c.keySaved ? 'Key saved (locked on this computer).' : `Key found (${esc(c.apiKeyEnv)})`) : 'No key yet. Paste one below.'}</span></span></label>
+          <div class="cloud-key row"><input type="password" data-cloudkey="${esc(c.id)}" autocomplete="off" spellcheck="false" aria-label="${esc(c.name)} API key" placeholder="${c.keySaved ? 'Paste a new key to replace it' : 'Paste your API key here'}"><button type="button" class="mini" data-cloudkeysave="${esc(c.id)}">Save key</button>${c.keySaved ? `<button type="button" class="link mini" data-cloudkeyforget="${esc(c.id)}">Remove key</button>` : ''}${c.keyPage ? ` <a href="${esc(c.keyPage)}" target="_blank" rel="noopener">Get a key</a>` : ''}</div>
           ${c.models.length ? `<select data-cloudmodel="${esc(c.id)}" aria-label="${esc(c.name)} model" ${c.keyFound ? '' : 'disabled'}>${c.models.map((m) => `<option ${m === c.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` : `<input data-cloudmodel="${esc(c.id)}" aria-label="${esc(c.name)} model" placeholder="model name" value="${esc(c.model)}" ${c.keyFound ? '' : 'disabled'}>`}
         </div>`;
   function agentSectionHtml(id) {
     const co = COMPANIES.find((c) => c.id === id);
     if (!co) return '';
-    const heads = settings.chatHeads || {};
     const helper = co.cloud ? cloud.find((c) => c.id === co.cloud) : null;
-    return `<p class="muted">Everything I do with ${esc(co.name)} (${esc(co.maker)}), in one place. Each part is off unless you turn it on.</p>
-      <h4 class="ssub">Chat head</h4>
-      ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s cube under mine`, `${co.name}'s own cube sits under my picture, with a dot for working, needs you or done. Click it to open its agents.`)}
-      ${helper ? `<h4 class="ssub">${esc(co.name)}'s brain for jobs</h4>
-      ${more(`A Cloud helper: I hand ${co.name} one job at a time, with an API key you pay per use. I ask every time, with the rough cost and exactly what text would leave this replicant matrix. I never store or see the key: you add it as an environment variable yourself.`)}
-      ${cloudRow(helper)}` : ''}
-      <h4 class="ssub">Coding agent</h4>
+    // Dec 6 2026 (the owner: "options hidden behind options behind options"): the thing people come here for is first.
+    // Paste the key, turn the head on, click it to chat. One spending guard: the monthly limit (src/head-chat.js).
+    const h = helper?.head;
+    const chat = helper ? `<h4 class="ssub">Chat with ${esc(co.name)}</h4>
+      <p class="muted">Paste your ${esc(co.maker)} API key and tick ${esc(co.name)}: its cube shows under my picture. Click it to chat. ${esc(co.name)} answers with your key; my tools still run here.</p>
+      ${cloudRow(helper)}
+      ${h ? `<label class="pick"><strong>Monthly limit</strong> $<input data-headlimit="${esc(h.id)}" inputmode="decimal" value="${esc(String(h.limit))}" aria-label="${esc(co.name)} monthly limit in dollars" style="width:6em"> <span class="muted">Spent this month: $${Number(h.spent || 0).toFixed(2)}. I stop and tell you when it's reached. Resets on the 1st.</span></label>` : ''}` : `<h4 class="ssub">Chat head</h4>
+      <p class="muted">${esc(co.name)}'s cube shows under my picture once an agent below is added, with a dot for working, needs you or done.</p>`;
+    return `${chat}
+      <h4 class="ssub">${esc(KIND_NAMES[co.kind] || co.name)} (the program)</h4>
       ${agentsSettingsHtml(co.kind)}
       ${co.id === 'claude' ? `<h4 class="ssub">Let Claude use my hands</h4>${claudeDoorHtml()}` : ''}`;
   }
@@ -184,9 +191,10 @@ export function createSettingsParts(now) {
     const r = rent || {};
     const caps = r.caps || {};
     const svc = (s) => {
-      const keyLine = s.id === 'other' ? 'You name the variable that holds each key when you add a rental.' : s.keyFound ? `Key found (${esc(s.keyEnv)})` : settings.platform === 'win32' ? `No key yet. Add a user variable named ${esc(s.keyEnv)}.` : `No key yet. Put a line ${esc(s.keyEnv)}=… in ~/.config/bob/env.`;
+      const keyLine = s.id === 'other' ? 'You name the variable that holds each key when you add a rental.' : s.keyFound ? 'Key saved.' : 'No key yet. Paste it below.';
       return `<div class="cloud row rent-service${s.keyFound === false ? ' dim' : ''}" data-rentsvc="${esc(s.id)}">
         <label class="switch"><input type="checkbox" data-rentenable="${esc(s.id)}" ${s.enabled ? 'checked' : ''} ${s.keyFound === false ? 'disabled' : ''}><span><strong>Let Bob hire from ${esc(s.name)}</strong><br><span class="muted">${esc(s.what)} ${keyLine}${s.keyPage ? ` <a href="${esc(s.keyPage)}" target="_blank" rel="noopener">Get a key</a>` : ''}</span></span></label>
+        ${s.id === 'other' ? '' : `<div class="key-paste row"><input type="password" data-keyval autocomplete="off" spellcheck="false" aria-label="${esc(s.name)} key" placeholder="${s.keyFound ? 'Paste a new key to replace it' : 'Paste your key here'}"><button type="button" class="mini" data-keysave="${esc(s.keyEnv)}">Save key</button></div>`}
         <div class="confirm rent-warn" hidden></div></div>`;
     };
     const rentalRow = (x) => `<li class="rent-row${x.id === r.current ? ' worn' : ''}"><strong>${esc(x.name)}</strong> <span class="muted">${esc(x.model)} on ${esc(x.serviceName)}${x.kind === 'answer' ? '' : `, ${esc(x.cardsText || `${x.card} GB card`)}`} · ${esc(x.price || '')}</span>${(x.cards || 1) > 1 ? '<span class="tag warn">Several cards: costs more</span>' : ''}${x.id === r.current ? '<span class="tag good">in the slot</span>' : ''}${x.ready?.ok ? '' : `<span class="tag warn">${esc(x.ready?.why || '')}</span>`}${x.running ? '<span class="tag">Running</span>' : ''}
@@ -216,7 +224,13 @@ export function createSettingsParts(now) {
       ${(r.services || []).map(svc).join('')}
       <h4 class="ssub">Rentals</h4>
       ${(r.rentals || []).length ? `<ul class="rent-list">${r.rentals.map(rentalRow).join('')}</ul>` : '<p class="muted">None yet.</p>'}
-      <details class="more rent-add"${rentPickOpen ? ' open' : ''}><summary>Add a rental</summary>
+      ${(() => { // Dec 6 (the owner: "a few drop down boxes ... a few buttons of radio buttons"): pick, don't type
+        const qs = (rch?.services || []).find((x) => x.id === setPick?.service);
+        const ready = setPick?.service && setPick.brain && (qs?.kind === 'answer' || setPick.card) && qs?.keyFound !== false;
+        return `<details class="more rent-quick-box"${rentPickOpen || !(r.rentals || []).length ? ' open' : ''}><summary>Add a rented brain</summary><div class="rent-quick" data-rentquick>${rentPickHtml(setPick || {}, rch, { prefix: 'set', spend: false })}
+          <p class="row"><button type="button" class="get" data-rentquickgo ${ready ? '' : 'disabled'}>Add this rental</button><span class="muted rent-quick-note">Picking a service switches it on. Nothing is hired until you use it.</span></p></div></details>`;
+      })()}
+      <details class="more rent-add"><summary>Or type it yourself (any model, or another service by its address)</summary>
         ${pickSel}
         <label class="pick"><strong>Service</strong><select data-rentadd="service" aria-label="Service">${svcOpts}</select></label>
         <label class="pick"><strong>Model</strong><input data-rentadd="model" placeholder="as the service lists it, e.g. qwen/qwen3.6-35b-a3b, or Owner/Repo/file.gguf" aria-label="Model name" style="width:24em"> <button type="button" class="mini" data-rentfind hidden>Find it on this service</button></label>

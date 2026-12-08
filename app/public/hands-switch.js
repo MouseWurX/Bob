@@ -3,7 +3,8 @@
 // cards are answered No, nothing new starts) and let them carry on again. It never turns a Hand on, and when Settings
 // has Hands off it has nothing to stop, so it just says so.
 // Whether Bob asks first shows on the 🔓 Autonomy button next to it (quick-switches.js), not here.
-// While "Work without asking" is on (and not stopped), a banner sits above the chat with its own Stop button.
+// Dec 6 (the owner: "I don't want the banner, ever"): no banner over the chat. 🔓 Autonomy says On, ✋ Stop Hands
+// sits in the bottom bar, and the Hands switch's tooltip says what he's let past.
 const $ = (id) => document.getElementById(id);
 // The banner grows with every check Bob is let past (the owner, 2026-11-09): working without asking, then using apps,
 // his browser, seeing the screen, and each hard limit switched off. Its Hide button (kept for new users, hideable for
@@ -49,9 +50,11 @@ export function createHandsSwitch({ note }) {
     if (banner) {
       const lines = free ? bannerLines(s, view) : [];
       const keys = lines.map((l) => l.key), hid = hiddenFor();
-      banner.hidden = !free || (hid !== null && keys.every((k) => hid.includes(k)));
+      // Dec 6 (the owner: "working without asking is redundant, get it out of the screen"): 🔓 Autonomy already says On,
+      // so the banner only shows for the bigger things he's let past (apps, his browser, the screen, a hard limit off)
+      banner.hidden = !free || !lines.length || (hid !== null && keys.every((k) => hid.includes(k)));
       banner.dataset.level = String(Math.min(3, lines.length)); // 0-3: bigger the more he's let past
-      if (bannerText) bannerText.innerHTML = `<strong>⚠ Bob is working without asking.</strong>${lines.length ? `<ul>${lines.map((l) => `<li>${l.text}</li>`).join('')}</ul>` : ''}<span class="free-banner-tail">${lines.some((l) => l.key.startsWith('limit:')) ? 'The other hard limits still apply.' : 'Hard limits still apply.'}</span>`;
+      if (bannerText) bannerText.innerHTML = `<strong>⚠ Working without asking, Bob can also:</strong>${lines.length ? `<ul>${lines.map((l) => `<li>${l.text}</li>`).join('')}</ul>` : ''}<span class="free-banner-tail">${lines.some((l) => l.key.startsWith('limit:')) ? 'The other hard limits still apply.' : 'Hard limits still apply.'}</span>`;
     }
     st.textContent = state === 'ready' ? 'On' : state === 'stopped' ? 'Stopped' : 'Off in Settings';
     btn.title = free ? 'Hands are on and Bob is working without asking. Click to stop him right away.'

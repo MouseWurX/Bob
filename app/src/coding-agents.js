@@ -453,12 +453,12 @@ export class CodingAgents {
   signInPlan(kind, account) {
     const k = KINDS[kind];
     if (!k || kind === 'custom') throw new Error('Pick which program.');
+    // Dec 6 2026: no account name = your usual sign-in (the program's own folder), so Sign in works without one.
     const dir = accountDir(this.cfg, kind, account);
-    if (!dir) throw new Error('Give the account a name first.');
     if (noInternetOn(this.cfg)) throw new Error(AGENTS_NO_INTERNET);
     const exe = this.find(k.cmd);
     if (!exe) throw new Error(`${k.name} isn't on this computer.`);
-    return { exe, args: k.signIn, env: accountEnv(kind, dir, { os_: this.os_ }), dir, name: k.name };
+    return { exe, args: k.signIn, env: dir ? accountEnv(kind, dir, { os_: this.os_ }) : {}, dir: dir || os.homedir(), name: k.name };
   }
 }
 
@@ -561,7 +561,9 @@ export async function agentsRoute({ req, res, p, isLocal, agents, body, send, pi
       if (b.claudeStatus === false) { agents.store.claudeStatus = false; agents.store.hookHash = ''; agents.outside.clear(); disconnectHooks(hooksFile); agents.save(); agents.log('settings', 'Claude Code status off'); }
       if (b.pick) { send(res, 200, { folder: await pick() }); return true; }
       if (b.signIn) { openWindow(agents.signInPlan(b.signIn.kind, b.signIn.account)); send(res, 200, { ok: true }); return true; }
-      if (b.add) { agents.add(b.add); }
+      // Dec 6 2026 (the owner: "options hidden behind options"): adding an agent is the go to run agents, so the
+      // separate Run coding agents switch (Settings, Other apps) turns on with it.
+      if (b.add) { agents.add(b.add); if (!agents.store.on) { agents.store.on = true; agents.log('settings', 'coding agents on (an agent was added)'); } }
       agents.setSettings(b);
       send(res, 200, { ...agents.view(), hooks: hooksConnected(hooksFile) }); return true;
     }

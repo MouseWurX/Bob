@@ -17,6 +17,9 @@ import { STEP_FORMS } from './lab-step-run.js';
 import { forgeDir } from './lab-forge.js';
 import { consoleRoute } from './lab-console.js'; // 15 Nov the Forge console
 import { lessonsRoute } from './lab-lessons.js'; // 15 Nov Learn > Lessons
+import { rentRoute } from './lab-rent.js'; // Dec 6 the Workbench's rented jobs
+import { councilRoute } from './lab-council.js'; // Dec 6 Teach with parents (the parent council)
+import { rentChoicesRoute } from './rent-choices.js'; // Dec 6 one rent-a-brain picker: drop-downs, linked cards
 
 // 1.5.164 One sandbox turn on Bob's loaded brain, with the person's own system prompt. Ordinary settings, not temperature 0:
 // the point is to see what the brain does in use.
@@ -38,6 +41,9 @@ export async function labRoute({ req, res, p, isLocal, lab, body, send }) {
   if (!p.startsWith('/api/lab')) return false;
   try {
     if (await consoleRoute({ req, res, p, isLocal, lab, body, send })) return true; // 15 Nov the Forge console
+    if (await rentRoute({ req, res, p, isLocal, lab, body, send })) return true; // Dec 6 Make quants on a rented card
+    if (await councilRoute({ req, res, p, isLocal, lab, body, send })) return true; // Dec 6 Teach with parents
+    if (await rentChoicesRoute({ req, res, p, isLocal, lab, body, send })) return true; // Dec 6 rent a brain by picking
     if (await recipesRoute({ req, res, p, isLocal, lab, body, send })) return true; // 1.5.154
     if (await sensesRoute({ req, res, p, isLocal, lab, body, send })) return true; // Give it eyes / Give it ears
     if (await pagesRoute({ req, res, p, isLocal, lab, body, send })) return true;

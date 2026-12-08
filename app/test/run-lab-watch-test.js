@@ -14,7 +14,9 @@ import { readGguf } from '../src/lab-gguf.js';
 import { readTrace, askTraced, tallyTrace, NO_TRACE, traceBuilt } from '../src/lab-peek.js';
 import { WATCH_SKILLS, PER_CHOICES, pickSkills, partsOf, clipOf, watchView, startWatch, readRecording, deleteRecording, listRecordings, watchRoute, cubeMap, cubeBrains, cubeShapes, CUBE_GROUPS, NO_HEADS, NO_DIALS, saveTargets, listTargets, readTargets, keepBeside, WATCH_WORDS, WATCH_WORDS_THINK, cleanKeep } from '../src/lab-watch.js';
 import { pagesRoute } from '../src/lab-pages.js';
-import { NAME, LONG_NAME, FORMAT, VERSION, cleanRecording, specialise, timeline, inWords, expertDetail, lookOf, SKILL_LOOKS, sideOf, LEANS, partOf, PART_LABEL, say, cutOf, cutEffect, keepList, setColour, resetColours, liveTrace, liveRecording, skillMap, mapLook, litSkills, coverKeep, cutSteps, EVEN_PICKS, findPatterns, PATTERN_CHOICES, hasFloors, floorScale, floorsAt, isHeads, LOAD_STYLES, UNLOAD_STYLES, loadStyle, unloadStyle, loadOrder, slosh, cleanDials, skillDials, dialWords, dialScale, dialKey, compareScans, compareWords, DIAL_MAX, movedBlocks, targetsOf, TARGET_FORMAT, keepMap, lineUp, pairUp, pairWords, videoName } from '../public/lab-watch-math.js';
+import { bitsMap, busyMap, shade as shadeW } from '../src/lab-weights.js';
+import { hotProfileOf } from '../src/lab-watch.js';
+import { NAME, LONG_NAME, FORMAT, VERSION, cleanRecording, specialise, timeline, inWords, expertDetail, lookOf, SKILL_LOOKS, sideOf, LEANS, partOf, PART_LABEL, say, cutOf, cutEffect, keepList, setColour, resetColours, liveTrace, liveRecording, skillMap, mapLook, litSkills, coverKeep, cutSteps, EVEN_PICKS, findPatterns, PATTERN_CHOICES, hasFloors, floorScale, floorsAt, isHeads, LOAD_STYLES, UNLOAD_STYLES, loadStyle, unloadStyle, loadOrder, slosh, cleanDials, skillDials, dialWords, dialScale, dialKey, compareScans, compareWords, DIAL_MAX, movedBlocks, targetsOf, TARGET_FORMAT, keepMap, lineUp, pairUp, pairWords, videoName, MAP_FORMAT, cleanMap, mapShade, mapRecording } from '../public/lab-watch-math.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
@@ -640,7 +642,7 @@ for (const f of ['public/lab-watch-math.js', 'public/lab-watch.js', 'public/watc
   const { layoutOf, mixHex } = await import('../public/watch-view.js');
   const holes = (E) => { const l = layoutOf({ brain: { experts: E, layers: 2 } }); return { l, left: l.cellExpert.filter((c, i) => c < 0 && l.coreRank[i] < 0).length, grey: l.coreRank.filter((r) => r >= 0).length }; };
   const a = holes(128), b = holes(60), c = holes(256);
-  check('1.5.210: spare spots on the floor become a grey block dead centre, so the cube is whole (128 experts: 4 by 4, 60: 2 by 2; a full floor gets none)', a.left === 0 && a.grey === 16 && a.l.fill && a.l.coreRank[4 * 12 + 4] === 0 && b.left === 0 && b.grey === 4 && c.grey === 0 && !c.l.fill && /\(grey\[l\] > 0 \|\| lay\.fill\)/.test(read('public/watch-view.js')));
+  check('1.5.210: spare spots on the floor gather dead centre, so the outside is a whole cube (128 experts: 4 by 4, 60: 2 by 2; a full floor gets none), and (Dec 6) they draw nothing, and a data map\'s key has no Not experts', a.left === 0 && a.grey === 16 && a.l.fill && a.l.coreRank[4 * 12 + 4] === 0 && b.left === 0 && b.grey === 4 && c.grey === 0 && !c.l.fill && /coreRank\[i\] >= 0 && grey\[l\] > 0 && !hidden/.test(read('public/watch-view.js')) && /if \(lay\?\.core \|\| lay\?\.base\) item\(GREY/.test(read('public/watch-view.js')));
   check('1.5.210: the fog mixes theme colours safely', mixHex('#000000', '#ffffff', 0.5) === '#808080' && mixHex('rgb(10, 20, 30)', '#fff', 0) === '#0a141e' && mixHex('red', '#fff', 0.5) === 'red');
   const { cleanStyle } = await import('../src/config.js');
   check('1.5.210: the Style page keeps Pixel Bob or fNRI cube and nothing else', cleanStyle({ avatar: 'cube' }).avatar === 'cube' && cleanStyle({ avatar: 'pixel' }).avatar === 'pixel' && !('avatar' in cleanStyle({ avatar: '<x>' })));
@@ -681,6 +683,44 @@ for (const f of ['public/lab-watch-math.js', 'public/lab-watch.js', 'public/watc
   check('Nov 23: the corner porthole is a little bigger (Lamplight 56 px, 48 on a phone)', /body\.look-lamplight \.side-top \.mind-cube\.bob-cube\.porthole \.port \{ width: 56px; height: 56px; \}/.test(read('public/looks.css')) && /\.mind-cube\.bob-cube\.porthole \.port \{ width: 68px; height: 68px;/.test(read('public/style.css')));
   check('1.5.210 lamplight: the cube that has the lamp sets --cube-light once per fog frame (rest low with a slow pulse, following how lit the cube is with a flicker, never past a soft glow, nearly out with no brain) and says its state', /const LAMP = \{ rest: 0\.18, none: 0\.04, top: 0\.62 \};/.test(cube) && /setProperty\('--cube-light', lampNow\.toFixed\(3\)\)/.test(cube) && /new CustomEvent\('bob-cube-state', \{ detail: \{ state: st \} \}\)/.test(cube) && /want = Math\.min\(LAMP\.top, want\);/.test(cube) && /onFrame: plain \? null : lampTick/.test(cube) && /lampTick\(LAMP_MS \/ 1000\)/.test(cube) && /lamp: \(\) => true/.test(app) && /lamp: \(\) => globalThis\.bobCubeAvatarOn !== true/.test(layout));
   check('1.5.210: Help, the glossary and the FAQ cover the cube as Bob\'s picture', /<strong>Bob's picture:<\/strong> my \$\{go\('lab-aifeui', 'fNRI'\)\} cube, for everyone/.test(help) && /<dt>Cube avatar<\/dt>/.test(help) && /id: 'faq-cube-avatar'/.test(help));
+}
+
+// ---- Dec 6: data maps (numbers per block from outside a scan, e.g. the weight-difference check's cube.json) ----
+{
+  const m = cleanMap({ format: MAP_FORMAT, version: 1, name: 'riker vs qwen', brain: { name: 'riker', layers: 2, experts: 3 },
+    maps: [{ label: 'change', scale: 'log', vals: [[0.01, 1, null], [0.1, 'x', 100]] }, { label: 'bits', vals: [[2, 4, 8], [8, 8]] }, { label: 'no numbers here' }],
+    marks: [{ layer: 1, expert: 2, note: 'odd one' }, { layer: 9, expert: 0 }, { layer: 0, expert: 7 }] });
+  check('Dec 6 data map: read from an untrusted file, sizes capped, bad numbers become no number, marks off the brain dropped', m.maps.length === 2 && m.maps[0].vals[1][1] === null && m.maps[1].vals[1][2] === null && m.marks.length === 1 && m.marks[0].note === 'odd one');
+  const sh = mapShade(m.maps[0]);
+  check('Dec 6 data map: log colours run from smallest to largest, null stays null', sh[0][0] === 0 && sh[1][2] === 1 && sh[0][2] === null && sh[0][1] > 0.4 && sh[0][1] < 0.8);
+  const zero = mapShade({ scale: 'log', vals: [[0, 0], [0, null]] });
+  check('Dec 6 data map: a brain identical to its base (every change 0) shows all the low colour, not blanks', zero[0][0] === 0 && zero[1][1] === null);
+  const rec = cleanRecording(mapRecording(m));
+  check('Dec 6 data map: stands on an empty recording of the same shape, nothing lit', rec.brain.layers === 2 && rec.brain.experts === 3 && rec.clips[0].e[0].every((l) => !l.length) && specialise(rec).top.flat().every((x) => x === -1));
+  let threw = ''; try { cleanMap({ format: MAP_FORMAT, version: 1, brain: { layers: 2, experts: 3 }, maps: [] }); } catch (e) { threw = e.message; }
+  check('Dec 6 data map: no numbers says so in plain words; a recording is not a map', /no numbers/.test(threw) && (() => { try { cleanMap({ format: FORMAT }); return false; } catch { return true; } })());
+  const wjs = read('public/watch.js'), css = read('public/watch.css'), helpTxt = read('public/help-content.js');
+  check('Dec 6 data map: the viewer opens one like a recording, colours by each map, lists blocks worth a look, and hides the player, skills, cuts and dials', /if \(j\?\.format === MAP_FORMAT\) \{ dataMap = cleanMap\(j\); j = mapRecording\(dataMap\); \}/.test(wjs) && /value="map:\$\{i\}"/.test(wjs) && /Worth a look/.test(wjs) && /body\.map-mode #watchSkills/.test(css) && /body\.map-mode #watchPlayer/.test(css));
+  check('Dec 6 data map: Help, the glossary and the FAQ cover it', /<strong>Data maps\.<\/strong>/.test(helpTxt) && /<dt>Data map<\/dt>/.test(helpTxt) && /id: 'faq-aifeui-data-map'/.test(helpTxt));
+}
+
+// ---- Dec 6: bits and busy maps (the brain's own numbers on the cube, no weights unpacked) ----
+{
+  const g = { tensors: [
+    { name: 'blk.0.ffn_gate_exps.weight', type: 12, dims: [256, 4, 8] }, { name: 'blk.0.ffn_down_exps.weight', type: 12, dims: [256, 4, 8] },
+    { name: 'blk.1.ffn_gate_exps.weight', type: 14, dims: [256, 4, 8] }, { name: 'blk.1.ffn_down_exps.weight', type: 8, dims: [256, 4, 8] }] };
+  const b = bitsMap(g, { layers: 2, experts: 8, kind: 'experts' });
+  check('Dec 6 bits map: bits a weight per floor from the table of contents (Q4_K 4.5; Q6_K 6.56 with Q8_0 8.5 averages 7.53), every expert of a floor alike', b.layers[0].every((x) => x === 4.5) && b.layers[1].every((x) => x === 7.53), JSON.stringify(b.layers.map((r) => r[0])));
+  const sh = shadeW(b);
+  check('Dec 6 bits map: shaded across the whole brain, so the floor packed in more bits is brighter', sh[0][0] === 0 && sh[1][0] === 1);
+  const u = busyMap({ layers: [[3, 1, 0, 0], [0, 0, 5]] }, { layers: 2, experts: 4 });
+  check('Dec 6 busy map: each expert\'s share of its floor\'s picks in the hot-experts profile', u.layers[0][0] === 0.75 && u.layers[1][2] === 1 && u.layers[1][3] === 0);
+  const files = { 'a-coding.json': { stamp: { kind: 'coding', brain: 'riker.gguf:100:5' }, layers: [[1]] }, 'a-mixed.json': { stamp: { kind: 'mixed', brain: 'riker.gguf:100:5' }, layers: [[2]] }, 'b-mixed.json': { stamp: { kind: 'mixed', brain: 'other.gguf:100:5' }, layers: [[3]] } };
+  const dir = path.join(tmp, 'hot'); fs.mkdirSync(dir, { recursive: true }); for (const [f, j] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), JSON.stringify(j));
+  const prof = hotProfileOf({}, '/x/riker.gguf', { dir, stat: () => ({ size: 100, mtimeMs: 5 }) });
+  check('Dec 6 busy map: finds the profile counted on this brain file (by name and size), mixed first; none for a brain with no profile', prof?.layers?.[0]?.[0] === 2 && hotProfileOf({}, '/x/none.gguf', { dir, stat: () => ({ size: 1, mtimeMs: 1 }) }) === null);
+  const wjs = read('public/watch.js');
+  check('Dec 6: Colour by offers bits and busy for a brain in the Lab', /<option value="b">/.test(wjs) && /<option value="h">How busy each expert is \(hot experts\)/.test(wjs) && /what: \{ b: 'bits', h: 'busy' \}\[want\]/.test(wjs));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

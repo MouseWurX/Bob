@@ -163,6 +163,11 @@ body.still .msg-more { transition: none; }
 .approval button { padding: 6px 14px; }
 .approval .yes { background: var(--good-bg); border-color: var(--good); }
 .approval .done { color: var(--muted); font-size: 13px; }
+/* Dec 6 (the owner: "approved items stay red, never turn gray"): a card that has been answered, here or anywhere, goes
+   plain grey, so only the cards still waiting on you are red. */
+.approval:has(> .done), .approval.answered { background: var(--card); border-color: var(--line); opacity: 0.75; }
+.approval:has(> .done) .yes, .approval.answered .yes { background: transparent; border-color: var(--line); }
+.hands-run.ended { opacity: 0.8; }
 
 .composer { display: flex; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); }
 textarea {
@@ -2402,11 +2407,11 @@ body.left-folded .nav-head:has(+ #labBtn[hidden]) { display: none; }
 .think-caret { flex: none; transition: transform .15s; }
 .think.open .think-caret { transform: rotate(90deg); }
 .think-body { padding: 0 10px 8px; }
-.think-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.think-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; } /* Dec 6 (the owner): the bubble grows to the size of the thoughts, no fixed height and no scroll box inside it */
 .think-row { display: flex; gap: 8px; align-items: baseline; color: var(--text); }
 .think-row.note { color: var(--muted); }
 .think-row .think-dot { position: relative; top: -1px; }
-.think-draft { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; max-height: 9em; overflow-y: auto; }
+.think-draft { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; }
 .think-foot { margin-top: 6px; }
 .think-empty { margin: 0; }
 body.still .think *, .think.finished * { animation: none !important; }
@@ -2954,3 +2959,58 @@ body.still .phone-menu { animation: none; }
   .net-log-box table.net-log td { border: 0; padding: 1px 8px; }
   .net-log-box table.net-log td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; font-weight: bold; }
 }
+
+/* Dec 6 2026 (the owner): the right pane is gone. Now running, its resize grip and its buttons never show. */
+#now, #grab, #foldRight, #hideRight { display: none !important; }
+.think-thought { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-style: italic; border-left: 2px solid var(--line); padding-left: 8px; }
+/* Dec 6 2026 (the owner: opening the report bubble didn't make it any bigger to read): opened, it takes the chat's whole
+   width, its list grows to most of the window, and each draft or thought shows in full instead of in a small box. */
+.think.open { align-self: stretch; max-width: 100%; font-size: 1em; }
+/* (Dec 6: no height caps, open or not) */
+.think.open .think-draft, .think.open .think-thought { max-height: none; overflow-y: visible; }
+.think.open .think-line { white-space: normal; }
+
+/* Dec 6 2026 (the real-app check: the Size menu hid with the meter on a new chat, and was a white box on the dark theme):
+   always shown next to the chat meter, in the theme's colours. */
+.chat-mem-size { display: inline-flex; align-items: center; margin-left: 6px; }
+.chat-mem-select { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.chat-mem-select option { background: var(--panel); color: var(--text); }
+
+/* Dec 6 2026: the API key box in the dark theme */
+.cloud-key { gap: 6px; align-items: center; margin: 4px 0 8px; }
+.cloud-key input[type="password"] { font: inherit; padding: 5px 8px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); min-width: 18em; }
+
+/* Dec 6 the Lab's Workbench (public/lab-bench.js): tools left, the brain in the middle, settings right, a status bar below */
+.bench { display: grid; grid-template-columns: 200px minmax(220px, 1fr) minmax(260px, 1.3fr); grid-template-areas: "tools canvas opts" "bar bar bar"; gap: 12px; align-items: start; }
+.bench-tools { grid-area: tools; display: flex; flex-direction: column; gap: 4px; }
+.bench-tool { display: flex; align-items: center; gap: 8px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; cursor: pointer; }
+.bench-tool.on { box-shadow: var(--shadow); }
+.bench-tool[aria-disabled="true"] { opacity: .5; }
+.bench-ico { font-size: 18px; width: 22px; text-align: center; }
+.bench-canvas, .bench-opts { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.bench-canvas { grid-area: canvas; }
+.bench-opts { grid-area: opts; }
+.bench-opts label:not(.lab-opt) { display: block; margin: 6px 0; }
+.bench-opts input:not([type=checkbox]):not([type=radio]) { width: 100%; }
+.bench-opts input:not([type=checkbox]):not([type=radio]), .bench-opts select { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-weight: normal; box-sizing: border-box; } /* Dec 6: dark-theme boxes like the rest of the page */
+.bench-opts .forge-num input { width: 7em; height: auto; margin-left: 6px; border-radius: 6px !important; }
+.bench-opts button.get:disabled, .bench-opts button.link:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); } /* a greyed Start looks greyed */
+.bench-parent { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+.bench-path { overflow-wrap: anywhere; word-break: break-all; }
+.bench-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; margin: 8px 0 0; }
+.bench-facts dt { color: var(--muted); }
+.bench-facts dd { margin: 0; }
+.bench-bar { grid-area: bar; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
+.bench-job { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bench-job progress { width: 140px; }
+@media (max-width: 820px) { .bench { grid-template-columns: 1fr; grid-template-areas: "canvas" "tools" "opts" "bar"; } .bench-tools { flex-direction: row; flex-wrap: wrap; } }
+
+/* Dec 6 rent-a-brain picker: long names stay inside the panel, greyed buttons look greyed, dark boxes everywhere */
+.rent-pick select, .bench-opts select, .bench select, .rent-add select, .rent-add input { max-width: 100%; min-width: 0; }
+.bench-opts, .bench-parent, .rent-pick { min-width: 0; overflow-wrap: anywhere; }
+.rent-pick fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
+.rent-quick button:disabled, .rent-pick button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
+.rent-quick select, .rent-pick select, .rent-add select, .rent-add input:not([type=checkbox]):not([type=radio]),
+#lab-page-forge input:not([type=checkbox]):not([type=radio]):not([type=range]) { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.setup-offer.ended { opacity: 0.6; filter: grayscale(0.6); } /* Dec 6: a folder or switch card whose job is over */
+.bench-canvas .pick-inline { display: block; max-width: 100%; min-width: 0; } .bench-canvas select, .bench-canvas input { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; } /* Dec 6 (the real-app check): the brain menu ran over into the settings panel */

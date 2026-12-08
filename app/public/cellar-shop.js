@@ -140,10 +140,15 @@ export function createShopParts(now) {
   // 1.5.207 Settings, Brains opens on the Brains page (the owner's ask): each brain, its jobs, Set up and Calibrate.
   // The plain list of menus is one link away.
   const brainsCtx = (more = {}) => ({ ...eqCtx(), bobNet: data?.bobNet || [], setupAsk, setUp: setUpBrain, place: placeData, honesty, calAsk, labScores, ...more });
+  // Dec 6 2026 (the real-app check: the menu was only on the Plain list): one Chat memory size menu, on the Brains page
+  // and on the Plain list, worded like the one next to the chat meter.
+  const chatMemHtml = () => `<div class="chat-mem-box">
+      <h3>Chat memory size</h3><p><label for="setChatMem">How much Bob keeps in mind in one chat</label> <select id="setChatMem" data-chatmem><option value="">Biggest that fits</option>${[32768, 65536, 131072, 262144, 524288, 1048576].map((v) => `<option value="${v}" ${settings.sessionCtx?.normal === v ? 'selected' : ''}>${v >= 1048576 ? '1M' : `${v / 1024}K`}${v === 131072 ? ' (good for long jobs)' : v >= 262144 ? ' (slow to read when it\'s full)' : ''}</option>`).join('')}</select></p>
+      <p class="muted">Bigger remembers longer chats and files, but uses more memory and is a little slower. A brain only gets sizes it was made for (Qwen 4 goes to 1M). When a chat gets fuller than this, Bob leaves the oldest messages out by himself and keeps going. The same menu sits under the message box, next to "Chat memory". Applies when the brain next loads.</p></div>`;
   function brainsPanelHtml() {
     if (eqView === 'list') return `<p><button type="button" class="link" data-eqview="brains">Back to the Brains page</button></p>${rolesHtml()}`;
     if (!roles) return '<p class="muted">Loading...</p>';
-    return brainsHtml(brainsCtx({ inSettings: true }));
+    return brainsHtml(brainsCtx({ inSettings: true })) + chatMemHtml();
   }
   function rolesHtml() {
     if (!roles) return '<p class="muted">Loading...</p>';
@@ -195,8 +200,7 @@ export function createShopParts(now) {
         const list = listFor('llm', job, cur);
         return `<tr><th scope="row">${esc(label)} ${tipHtml(what, `About ${label}`)}</th><td><select data-sbrain="${k}" aria-label="${esc(label)}">${list.some((o) => o.value === cur) || !cur ? '' : `<option value="${esc(cur)}" selected>${esc(entryOf(data.models, cur)?.name || cur)} (not downloaded)</option>`}${optsHtml(list, cur)}</select>${getMore(job)}</td></tr>`;
       }).join('')}</table>`)}
-      ${fold('How much each session keeps in mind', (settings.sessions || []).map((x) => `${x.label}: ${settings.sessionCtx?.[x.id] ? `${settings.sessionCtx[x.id] / 1024}K` : 'Default'}`).join(', '), `<p class="muted">Context (how much he keeps in mind): more lets Bob read longer files and chats, but uses more graphics memory and loads slower. Default uses the engine's own setting.</p>
-      <table class="roles">${(settings.sessions || []).map((x) => `<tr><th scope="row">${x.icon} ${esc(x.label)}</th><td><select data-sctx="${esc(x.id)}" aria-label="${esc(x.label)} context"><option value="">Default${({ normal: ' (32K)', light: ' (32K)', art: ' (32K)', office: ' (64K)' })[x.id] || ' (engine\'s own)'}</option>${[8192, 16384, 32768, 65536, 131072, 262144].map((v) => `<option value="${v}" ${settings.sessionCtx?.[x.id] === v ? 'selected' : ''}>${v / 1024}K${v === 262144 ? ' (slow to read when it\'s full)' : ''}</option>`).join('')}</select></td></tr>`).join('')}</table>`)}
+      ${chatMemHtml()}
       <div data-bctxbox>${brainCtxHtml()}</div>
       <p class="muted">Missing something? Press 📚 Get more next to it.</p>`;
   }

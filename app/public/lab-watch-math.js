@@ -59,6 +59,53 @@ export function cleanRecording(j) {
   return { format: FORMAT, version: VERSION, id: text(j.id, 80), name: text(j.name, 120), when: text(j.when, 20), engine: text(j.engine, 60), brain: { name: text(j.brain?.name, 120), experts, layers, used: Math.max(0, Math.min(64, Number(j.brain?.used) || 0)), kind: ['neurons', 'heads'].includes(j.brain?.kind) ? j.brain.kind : 'experts', neurons: Math.max(0, Math.min(1e7, Math.floor(Number(j.brain?.neurons) || 0))) }, skills, clips };
 }
 
+// A data map (format "bob-fnri-map", version 1): any number per block, from outside a scan, shown on the same cube.
+// The weight-difference kit (model-lab/forge/pod/diffmap/cube.py) writes one for each model it compares; quant bits
+// by part and expert cache hits fit the same shape.
+//   { format, version, name, note, brain: { name, layers, experts, cols?: [label per block, when a block isn't an
+//     expert, e.g. a dense brain's parts] },
+//     maps: [{ id, label, low, high, scale: 'linear' | 'log', says, vals: [[number or null] per block] per floor }],
+//     marks: [{ layer, expert, note }] }   (marks: blocks worth a look, outlined and listed)
+export const MAP_FORMAT = 'bob-fnri-map';
+export const MAX_MAPS = 12, MAX_MARKS = 400;
+export function cleanMap(j) {
+  if (!j || typeof j !== 'object' || j.format !== MAP_FORMAT) throw new Error('That isn\'t a data map from Bob.');
+  if (Number(j.version) !== 1) throw new Error('That data map was made by a newer Bob. Update this one to open it.');
+  const L = Number(j.brain?.layers), E = Number(j.brain?.experts);
+  if (!int(E - 1, MAX_EXPERTS) || !int(L - 1, MAX_LAYERS)) throw new Error('That data map doesn\'t say how many floors and blocks the brain has.');
+  const num = (v) => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+  const maps = [];
+  for (const m of (Array.isArray(j.maps) ? j.maps : []).slice(0, MAX_MAPS)) {
+    if (!Array.isArray(m?.vals)) continue;
+    const vals = Array.from({ length: L }, (_, l) => Array.from({ length: E }, (_, e) => num(Array.isArray(m.vals[l]) ? m.vals[l][e] : null)));
+    maps.push({ id: text(m.id, 40) || `m${maps.length}`, label: text(m.label, 80) || `Map ${maps.length + 1}`, low: text(m.low, 60) || 'Low', high: text(m.high, 60) || 'High',
+      scale: m.scale === 'log' ? 'log' : 'linear', says: text(m.says, 600), vals });
+  }
+  if (!maps.length) throw new Error('That data map has no numbers in it.');
+  const cols = Array.isArray(j.brain?.cols) ? j.brain.cols.slice(0, E).map((c) => text(c, 40)) : null;
+  const marks = (Array.isArray(j.marks) ? j.marks : []).slice(0, MAX_MARKS).map((k) => ({ layer: Number(k?.layer), expert: Number(k?.expert), note: text(k?.note, 200) })).filter((k) => int(k.layer, L) && int(k.expert, E));
+  return { format: MAP_FORMAT, version: 1, name: text(j.name, 120), note: text(j.note, 1200), brain: { name: text(j.brain?.name, 120), layers: L, experts: E, ...(cols && cols.length === E ? { cols } : {}) }, maps, marks };
+}
+// 0..1 for the colours: linear from the smallest to the largest number, or log for numbers spread over many sizes
+// (a weight change of 0.004 and one of 1.4 both stay readable). null stays null (no number: a white block).
+export function mapShade(m) {
+  const all = m.vals.flat().filter((v) => v != null && (m.scale !== 'log' || v > 0));
+  if (!all.length) return m.vals.map((r) => r.map((v) => (v == null ? null : 0))); // every number zero (or none above it): all the low colour
+  const f = m.scale === 'log' ? Math.log10 : (v) => v;
+  // the colours run from the 1st to the 99th percentile, so one far-out block can't wash every other one into one colour
+  const xs = all.map(f).sort((a, b) => a - b), at = (q) => xs[Math.min(xs.length - 1, Math.max(0, Math.round(q * (xs.length - 1))))];
+  const lo = xs.length > 50 ? at(0.01) : xs[0], hi = xs.length > 50 ? at(0.99) : xs[xs.length - 1];
+  const span = hi - lo || 1;
+  return m.vals.map((r) => r.map((v) => (v == null ? null : m.scale === 'log' && v <= 0 ? 0 : Math.max(0, Math.min(1, (f(v) - lo) / span)))));
+}
+// The cube needs a recording to stand on: an empty one the shape of the map's brain (one floor per layer, one block
+// per expert or part, nothing lit). The map's own numbers colour it.
+export function mapRecording(map) {
+  const L = map.brain.layers;
+  return { format: FORMAT, version: VERSION, id: 'map', name: map.name || map.brain.name, when: '', engine: '', brain: { name: map.brain.name, experts: map.brain.experts, layers: L, used: 0 },
+    skills: [{ id: 'map', label: map.brain.name || 'map' }], clips: [{ skill: 'map', question: '', answer: '', prompt: 1, words: [''], e: [Array.from({ length: L }, () => [])], last: '' }] };
+}
+
 // Which skill each expert leans to. For every skill, how often each expert was picked per word of that skill (so a
 // skill with longer answers doesn't win by size); an expert's skill is the one with the highest rate, and its
 // strength is how far that is above an even split: 0 = every skill uses it alike, 1 = only this skill ever did

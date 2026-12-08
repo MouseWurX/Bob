@@ -60,7 +60,6 @@ export const WORDS = {
   "← Back to chat": "← Volver al chat",
   "Back to the chat (Esc)": "Volver al chat (Esc)",
   "Hard limits still apply.": "Los límites estrictos siguen aplicándose.",
-  "⚠ Bob is working without asking.": "⚠ Bob está trabajando sin preguntar.",
   "✋ Stop Hands": "✋ Parar las Manos",
   "Hide": "Ocultar",
   "Plan my day": "Planear mi día",

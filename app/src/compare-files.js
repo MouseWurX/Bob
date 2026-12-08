@@ -9,6 +9,7 @@ import path from 'node:path';
 import { isDoc, docText } from './doc-text.js';
 import { insideAny } from './config.js';
 import { isSensitive } from './tools.js';
+import { readableRoots } from './read-roots.js'; // Dec 6: the whole computer with Autonomy on
 
 export const MAX_LINES = 50000;
 export const MAX_BYTES = 30 * 1024 * 1024;
@@ -90,7 +91,7 @@ function readSide(cfg, file) {
   if (!file || !path.isAbsolute(String(file))) throw new Error('Give the full path to both files.');
   const f = path.resolve(String(file));
   if (!fs.existsSync(f)) throw new Error(`There's no file at ${f}.`);
-  if (!insideAny(cfg.readRoots || [], f)) throw new Error(`I'm not allowed to read ${f}.`);
+  if (!insideAny(readableRoots(cfg), f)) throw new Error(`I'm not allowed to read ${f}.`);
   if (isSensitive(cfg, f)) throw new Error('One of those files holds keys or passwords, so it stays off-limits to me.');
   const size = fs.statSync(f).size;
   if (size > MAX_BYTES) throw new Error(`${path.basename(f)} is over 30 MB.`);

@@ -35,11 +35,11 @@ const read = (f) => fs.readFileSync(path.join(here, '..', f), 'utf8').replace(/\
 // ---- off by default ----
 {
   const m = cleanMoreTools(undefined);
-  check('twenty-four switches (eight gap fixes, plus picture text): the calculator starts on, picture text is left to the brain, every other one off', SWITCHES.length === 24 && DEFAULT_ON.join() === 'calculator' && SWITCHES.every((s) => m[s.key] === (s.key === 'calculator' ? true : s.key === 'pictureText' ? null : false)) && moreToolsOff({}).includes('read_picture_text'));
+  check('twenty-four switches (eight gap fixes, plus picture text): the calculator and making folders start on, picture text is left to the brain, every other one off', SWITCHES.length === 24 && DEFAULT_ON.join() === 'calculator,makeFolders' && SWITCHES.every((s) => m[s.key] === (['calculator', 'makeFolders'].includes(s.key) ? true : s.key === 'pictureText' ? null : false)) && moreToolsOff({}).includes('read_picture_text'));
   check('only true turns an off-by-default switch on', cleanMoreTools({ email: 'yes', charts: true }).email === false && cleanMoreTools({ charts: true }).charts === true);
   check('with nothing saved, the calculator is in and every other new tool is out', !moreToolsOff({}).includes('calculate') && MORE_TOOLS.filter((t) => t !== 'calculate').every((t) => moreToolsOff({}).includes(t)));
   check('a switched-on tool stays in', !moreToolsOff({ moreTools: { charts: true } }).includes('make_chart'));
-  check('Bob can say what is on', /^🧰 More tools: Let Bob use a calculator$/.test(moreToolsLine({})) && /charts/.test(moreToolsLine({ moreTools: { charts: true } })));
+  check('Bob can say what is on', /^🧰 More tools: Let Bob use a calculator; Let Bob make folders$/.test(moreToolsLine({})) && /charts/.test(moreToolsLine({ moreTools: { charts: true } })));
   // 26 Nov (the owner: "On by default"): an old saved block has calculator false only because that was the old default,
   // so it turns on once; turned off after that (defaultsV saved), it stays off, and every other switch is untouched.
   const old = { calculator: false, charts: false, email: true };

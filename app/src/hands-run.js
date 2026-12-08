@@ -101,7 +101,7 @@ const SEND_TEXT = [
   [/\bcurl\b[^\n]*\s(-d|--data[\w-]*|-F|--form[\w-]*|-T|--upload-file|--json|-X\s*['"]?(POST|PUT|PATCH)|--request\s+['"]?(POST|PUT|PATCH))(?=[\s'"=]|$)/i, 'sends data to a website'],
   [/\bwget\b[^\n]*--(post|body)-(data|file)\b/i, 'sends data to a website'],
   [/\b(invoke-webrequest|iwr|invoke-restmethod|irm)\b[^\n]*-(body|infile|method\s+['"]?(post|put|patch))\b/i, 'sends data to a website'],
-  [/\bgit\b[^\n]*\b(push|send-email|request-pull)\b/i, 'pushes or sends code to another replicant matrix'],
+  [/\bgit(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+(push|send-email|request-pull)\b/i, 'pushes or sends code to another replicant matrix'],
   [/\b(npm|pnpm|yarn|cargo|twine|gem|nuget)\b[^\n]*\b(publish|push|upload)\b/i, 'publishes to the internet'],
   [/\bgh\b[^\n]*\b(pr|issue|release|gist|repo|api)\b[^\n]*\b(create|edit|comment|upload|post)\b/i, 'posts to GitHub'],
   [/\bsend-mailmessage\b|\bsmtpclient\b/i, 'sends email'],
@@ -205,8 +205,20 @@ export function safeEnv(env = process.env) {
 
 // How to start it without a shell. .ps1 goes through PowerShell -File, .py through Python, and .bat/.cmd
 // through cmd /d /c (the only way Windows runs them; checkCommand already refused cmd's special characters).
-export function launchPlan(cmd, args) {
+// Dec 6 2026 (the owner's saved debug: "Couldn't find the program mkdir", then start, type, and npm four times): on
+// Windows, mkdir, start, type, dir and the rest are part of cmd.exe, not programs, and npm, npx, yarn and pnpm are .cmd
+// files, so starting them with no shell fails. Those few go through cmd.exe. Arguments with characters cmd.exe treats
+// as commands (& | < > ^ % ! ") are refused there, so "; del *" stays plain text as before.
+export const CMD_BUILTINS = new Set(['mkdir', 'md', 'start', 'type', 'dir', 'copy', 'move', 'ren', 'rename', 'echo', 'cd', 'chdir', 'cls', 'ver', 'vol', 'mklink', 'pushd', 'popd', 'path', 'title', 'assoc', 'ftype']);
+export const CMD_SHIMS = new Set(['npm', 'npx', 'yarn', 'pnpm', 'code', 'tsc', 'ng', 'vue', 'electron']);
+export function launchPlan(cmd, args, { win = WIN, comspec = process.env.ComSpec || 'cmd.exe' } = {}) {
   const ext = path.extname(cmd).toLowerCase();
+  const bare = !/[\\/]/.test(cmd) && !ext ? cmd.toLowerCase() : '';
+  if (win && bare && (CMD_BUILTINS.has(bare) || CMD_SHIMS.has(bare))) {
+    if (args.some((a) => CMD_META.test(String(a)))) throw new Error(`${cmd} runs inside Windows' command window, and one of its words has a character (& | < > ^ % ! or a quote) that would run another command there. Leave that character out.`);
+    const q = (s) => (/\s/.test(s) || s === '' ? `"${s}"` : s);
+    return { file: comspec, args: ['/d', '/s', '/c', `"${[bare, ...args].map(q).join(' ')}"`], verbatim: true };
+  }
   if (ext === '.ps1') return { file: WIN ? 'powershell.exe' : 'pwsh', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', cmd, ...args] };
   if (ext === '.py') return { file: WIN ? 'python' : 'python3', args: [cmd, ...args] };
   if (['.js', '.mjs', '.cjs'].includes(ext)) return { file: process.execPath.endsWith('node') || process.execPath.endsWith('node.exe') ? process.execPath : 'node', args: [cmd, ...args] };
@@ -268,7 +280,8 @@ export const OFFLINE_NOTE = 'This command can still reach the internet: this com
 export function runCommand({ cmd, args = [], cwd, timeoutMs = 15 * 60_000, signal, onOutput = () => {}, onStart = () => {}, env, net = 'open', way, sandboxExe = '' } = {}) {
   return new Promise((resolve) => {
     const w = net === 'off' ? (way ?? offlineWay()) : '';
-    const base = launchPlan(path.isAbsolute(cmd) || !/[\\/]/.test(cmd) ? cmd : path.resolve(cwd, cmd), args);
+    let base;
+    try { base = launchPlan(path.isAbsolute(cmd) || !/[\\/]/.test(cmd) ? cmd : path.resolve(cwd, cmd), args); } catch (e) { return resolve({ code: null, out: '', killed: '', why: e.message }); }
     const plan = offlinePlan(base, w, { exe: sandboxExe, cwd });
     // Nov 28 2026 (Windows CI: the leak test's commands all got out): asked to run offline, but no sandbox wraps it
     // (Windows without its sandbox program built): it doesn't run. Never run unprotected while offline was asked for.

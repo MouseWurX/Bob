@@ -46,12 +46,18 @@ export function installPrivacyCard(win = window, ask = (cards) => askCards(cards
   if (win.bobPrivacyCard) return;
   win.bobPrivacyCard = true;
   const real = win.fetch.bind(win);
+  const open = new Set(); // Dec 6 2026: one card per service at a time; a second press while it's up isn't stacked or sent twice
   win.fetch = async (input, init = {}) => {
     const r = await real(input, init);
     if (r.status !== 428) return r;
     const j = await r.clone().json().catch(() => null);
     if (!Array.isArray(j?.privacy) || !j.privacy.length) return r;
-    if (!(await ask(j.privacy))) return new Response(JSON.stringify({ error: 'Kept off.', keptOff: true }), { status: 409, headers: { 'content-type': 'application/json' } });
+    const ids = j.privacy.map((c) => c.id);
+    if (ids.some((id) => open.has(id))) return new Response(JSON.stringify({ error: 'Answer the privacy card first.', keptOff: true }), { status: 409, headers: { 'content-type': 'application/json' } });
+    for (const id of ids) open.add(id);
+    let ok;
+    try { ok = await ask(j.privacy); } finally { for (const id of ids) open.delete(id); }
+    if (!ok) return new Response(JSON.stringify({ error: 'Kept off.', keptOff: true }), { status: 409, headers: { 'content-type': 'application/json' } });
     const headers = new Headers(init.headers || {});
     headers.set('x-bob-privacy-ok', j.privacy.map((c) => c.id).join(','));
     return real(input, { ...init, headers });

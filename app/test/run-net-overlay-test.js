@@ -61,7 +61,7 @@ check('every mood is one the icon knows', ['none', 'loading', 'thinking', 'reply
   check('no brain over there: the icon draws the grey cube, not just fog', /if \(mood === 'none'\) \{[^\n]*ghost: true/.test(pub) && !/if \(mood === 'none'\) return;/.test(pub));
 }
 check('only Bobs on Bob-Net right now', v.bobs.length === 1 && v.bobs[0].name === 'Laptop' && v.bobs[0].chat === id && v.bobs[0].mood === 'replying' && v.bobs[0].canChat === true);
-  check('an agent you added, with its last line', v.agents.length === 1 && v.agents[0].last === 'Fixed the test.' && v.agents[0].look.sign === 'spark');
+  check('an agent you added shows under the head of its company (Dec 6: heads show once an agent is set up), with its last line', v.agents.length === 0 && v.companies.length === 1 && v.companies[0].last === 'Fixed the test.' && v.companies[0].look.sign === 'spark');
   const noAgents = await overlayView({ netOverlay: true }, { bobs: [], agents: { on: false, agents: [{ id: 'x' }] } });
   check('coding agents off: no agent icons', noAgents.agents.length === 0);
   seen.set(laptop.address, { up: true, jobs: ['web'] });
@@ -200,15 +200,17 @@ check('only Bobs on Bob-Net right now', v.bobs.length === 1 && v.bobs[0].name ==
   check('every company has its coding program and a look of its own', COMPANIES.every((c) => c.kind && agentLook(c.kind)) && COMPANIES.map((c) => c.id).join() === 'claude,openai,gemini,qwen,opencode');
   check('chat heads are off unless turned on, and only known companies are kept', JSON.stringify(cleanChatHeads({})) === '{}' && JSON.stringify(cleanChatHeads({ claude: true, qwen: 'yes', evil: true })) === '{"claude":true}' && JSON.stringify(cleanChatHeads([true])) === '{}');
   const agents = { on: true, agents: [{ id: 'a', name: 'reviewer', kind: 'claude', state: 'working', log: ['reading'] }, { id: 'b', name: 'fixer', kind: 'claude', state: 'needs-you', log: ['May I push?'] }, { id: 'c', name: 'cx', kind: 'codex', state: 'done', log: [] }] };
-  check('no head for a company that is off', companyHeads({}, agents).length === 0);
+  check('no head for a company with nothing on', companyHeads({}, { agents: [] }).length === 0);
+  check('a company with coding agents set up shows its head with no switch (Dec 6)', companyHeads({}, agents).map((h) => h.id).join() === 'claude,openai');
+  check('a company whose chat is ticked, with its key, shows its head', companyHeads({ cloudHelpers: { anthropic: { enabled: true } } }, { agents: [] }, { ANTHROPIC_API_KEY: 'k' }).map((h) => h.id).join() === 'claude');
   const heads = companyHeads({ chatHeads: { claude: true, qwen: true } }, agents);
   const cl = heads.find((h) => h.id === 'claude'), qw = heads.find((h) => h.id === 'qwen');
   check('a head shows its most pressing agent: needs you before working', cl.state === 'needs-you' && cl.needsYou === 1 && cl.agents === 2 && cl.last === 'May I push?');
   check('a head with no agents yet says so, and is still there', qw.agents === 0 && qw.state === 'idle' && companyWords(qw) === 'No agents yet' && companyWords(cl) === '1 needs you');
   const off = await overlayView({ chatHeads: { claude: true } }, { agents });
-  check('a company head shows with Bob-Net icons off', off.on === false && off.companies.length === 1 && off.agents.length === 0);
+  check('a company head shows with Bob-Net icons off', off.on === false && off.companies.length === 2 && off.agents.length === 0);
   const onV = await overlayView({ netOverlay: true, chatHeads: { claude: true } }, { agents });
-  check('with icons on, an agent whose company has a head shows only there, never twice', onV.companies.length === 1 && onV.agents.every((a) => a.kind !== 'claude') && onV.agents.some((a) => a.kind === 'codex'));
+  check('with icons on, an agent whose company has a head shows only there, never twice', onV.companies.length === 2 && onV.agents.length === 0);
   check('Settings has an Agents group and card with every section', map.GROUPS.some(([g, ids]) => g === 'Agents' && ['claude', 'openai', 'gemini', 'qwen', 'opencode', 'discord', 'telegram'].every((x) => ids.includes('adv-' + x))) && map.CARDS.some((c) => c.id === 'agents'));
   check('each section is a real panel with Help', ['claude', 'openai', 'gemini', 'qwen', 'opencode', 'discord', 'telegram'].every((x) => cellar.includes(`['${x}', '`) && help.includes(`id: 'settings-${x}'`)) && help.includes("id: 'settings-agents'"));
   check('nothing was taken away: the Cloud helper, coding agent and Hands for Claude are drawn in the sections', /cloudRow\(helper\)/.test(pages) && /agentsSettingsHtml\(co\.kind\)/.test(pages) && /co\.id === 'claude' \? .*claudeDoorHtml\(\)/.test(pages) && /COMPANY_CLOUDS\.includes/.test(pages));

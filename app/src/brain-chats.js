@@ -98,7 +98,7 @@ export const chatParts = {
   // as when a chat passes its length), and the housekeeper sums that older part up now instead of waiting for idle.
   // The chat Bob reads each turn gets short again, so the brain has room. Not while a job of this chat runs.
   async compactChat(id, keep = COMPACT_KEEP) {
-    if ([...this.turns.values()].some((t) => t?.sessionId === id) || this.queue.some((j) => j.sessionId === id && j.state !== 'done')) return { error: 'Bob is still on this chat. Wait until he has finished.' };
+    if ([...this.turns.values()].some((t) => t?.sessionId === id) || this.queue.some((j) => j.sessionId === id && ['waiting', 'working'].includes(j.state))) return { error: 'Bob is still on this chat. Wait until he has finished.' };
     const msgs = this.session(id);
     stampMessages(msgs);
     let cut = Math.max(0, msgs.length - keep);

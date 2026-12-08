@@ -16,6 +16,8 @@ import { tidySchema } from './toolbox.js';
 import { familyOf, thinkKwargs } from './model-family.js';
 import { parseJson } from './util.js';
 import { savedKey, userKeysOn } from './secret-box.js';
+import { headReady, headSpent, headTurn } from './head-chat.js'; // Dec 6 2026: chat heads on your own key
+import { chatAnthropic } from './anthropic-chat.js';
 
 export const RENT_PREFIX = 'bob-rental-'; // every machine Bob starts is named this way, so he only ever stops his own
 
@@ -193,7 +195,7 @@ export class Ledger {
   monthSpent(now = this.now()) {
     const d = new Date(now);
     const from = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-    return this.load().filter((r) => r.at >= from).reduce((n, r) => n + (Number(r.usd) || 0), 0);
+    return this.load().filter((r) => r.at >= from && !String(r.rental || '').startsWith('head')).reduce((n, r) => n + (Number(r.usd) || 0), 0);
   }
   recent(n = 20) { return this.load().slice(-n).reverse(); }
 }
@@ -628,6 +630,7 @@ export class Rentals {
 
   // One job's turn on the rented brain: the machine is started if it has to be, the reply is streamed, the ledger kept.
   async chat(rental, { messages, tools, signal, onToken, onThink, think, job, emit = () => {} }) {
+    if (rental?.head) return this.headChat(rental, { messages, tools, signal, onToken, onThink, think, job, emit });
     const s = serviceOf(rental.service);
     const key = this.keyFor(rental);
     const can = this.canStart(rental, 0);
@@ -650,6 +653,22 @@ export class Rentals {
     const total = run ? this.machineCost(run) : usd;
     emit({ type: 'rent', action: 'used', rental: rental.name, usd: money(total), monthUsd: money(this.spent() + (run ? this.machineCost(run) : 0)), tokensIn: usage.in, tokensOut: usage.out });
     this.checkCaps(rental, run);
+    return reply;
+  }
+
+  // Dec 6 2026 (head-chat.js): a Claude, OpenAI or Gemini chat head on the owner's own key. Its only guard is that
+  // company's monthly limit (Settings, Agents); the rental limits and the Hire it card are for hired machines.
+  headSpent(id) { return headSpent(this.ledger.load(), id, this.now()); }
+  headCheck(rental) { return headReady(this.cfg, rental.head, { env: this.env(), spent: this.headSpent(rental.head) }); }
+  async headChat(rental, { messages, tools, signal, onToken, onThink, think, job, emit }) {
+    const can = this.headCheck(rental);
+    if (!can.ok) throw new Error(can.why);
+    const key = this.env()[rental.keyEnv];
+    const { reply, usage } = await headTurn(rental, { key, messages, tools, signal, onToken, onThink, think, fetchImpl: this.fetch, log: this.log, chatOpenAI, chatAnthropic, scrub: (t) => scrubKey(t, [key]) });
+    let usd = usage.usd;
+    if (usd == null) usd = ((rental.inPerM || 0) * (usage.in || 0) + (rental.outPerM || 0) * (usage.out || 0)) / 1e6;
+    this.ledger.add({ rental: rental.id, name: rental.name, service: rental.service, model: rental.model, tokensIn: usage.in || 0, tokensOut: usage.out || 0, usd: Math.round(usd * 10000) / 10000, guessed: Boolean(usage.guessed), job: job?.id || null });
+    emit({ type: 'rent', action: 'used', rental: rental.name, usd: money(usd), monthUsd: money(this.headSpent(rental.head)), tokensIn: usage.in, tokensOut: usage.out });
     return reply;
   }
 

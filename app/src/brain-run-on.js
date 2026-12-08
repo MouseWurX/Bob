@@ -1,5 +1,6 @@
 // runOn: the loop of one turn on one brain (ask the brain, run its tool calls, check, repeat until it answers).
 // A method of the Brain class. Split out of brain.js.
+import { headRental } from './head-chat.js'; // Dec 6 2026 chat heads on your own key
 import { newMsgId } from './chats.js';
 import { chatOpenAI } from './rental.js';
 import { recentPicture, wantsPictureEdit, editHint } from './intent.js';
@@ -26,6 +27,7 @@ import { jobHelpsPrompt, askFirstNote, SOFT_STOP_NOTE, stepsRan, SOFT_STOP_LINE,
 import { cleanPersonality, personalityPrompt } from '../public/personality.js';
 import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
+import { skillsOn, skillsFor, skillsPrompt, skillsLine } from './skills.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
 import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING, extraSteps } from './loop-guard.js';
 import { tidyOld, LAST_ROUND_NOTE, onTrackNote, promisesAction, PROMISE_NUDGE, PROMISE_LOG, nearKey, errorHint, pastedText, PASTED_NOTE, PROMISE_UNDONE_LINE } from './loop-help.js';
@@ -172,7 +174,7 @@ export const runOnParts = {
     // message, so a time that changed between steps made the engine read every step of the job again each minute.
     const turnTime = this.now();
     // 1.5.127: a chat that no longer fits the biggest brain here, with a rented brain in its slot: offer it (the job carries on here meanwhile).
-    if (!job?.rent && !job?.side && !job?.guest && this.rentals.current() && !ctx.rentOffered) {
+    if (!job?.rent && !job?.head && !job?.side && !job?.guest && this.rentals.current() && !ctx.rentOffered) {
       const tokens = roughTokens({ messages: msgs });
       if (brainCtx && tokens > brainCtx * 0.9) {
         this.offerRent(ctx, { tokens, why: `This chat and its files come to about ${Math.round(tokens / 1000)}K words, and my biggest brain here keeps ${Math.round(brainCtx / 1000)}K in mind.` });
@@ -205,6 +207,17 @@ export const runOnParts = {
       }
     }
 
+    // Dec 6 2026 Skills (src/skills.js): a short know-how sheet for a job Bob has been shown to get wrong (Godot for now)
+    // goes in for this turn when the request is about it, and the chat says so.
+    if (skillsOn(this.cfg) && !again && !job?.guest && !ctx.noTools) {
+      const sk = skillsFor(text);
+      if (sk.length) {
+        emit({ type: 'tool', name: 'skill', summary: skillsLine(sk) });
+        earlier = [earlier, skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command) })].filter(Boolean).join('\n\n');
+        this.log('skills', `using ${sk.map((x) => x.id).join(', ')}`);
+      }
+    }
+
     // Share brains (1.5.55): with "Borrow a brain" on and the owner's "when" met, one of his other Bobs thinks this reply.
     // The tools still run here, with this Bob's own checks and OK cards. No answer in time: this Bob thinks for himself.
     // 1.5.72: with several Bobs on the list, a Bob that's already thinking for us (or says busy) is skipped for the next.
@@ -215,7 +228,13 @@ export const runOnParts = {
     // 1.5.127 Rented brains: a job marked for the rented brain (the 🏗 Rented brain switch, a Hire it card, or Bob's own
     // hire_brain) thinks on the hired brain; the tools still run here. Not yet approved: the Hire it card, and nothing else.
     let rented = null;
-    if (job?.rent && !job.side && !job.guest) {
+    if (job?.head && !job.side && !job.guest) {
+      // Dec 6 2026 (head-chat.js): a Claude, OpenAI or Gemini chat head's own chat. No card: the head's monthly limit is its guard.
+      const rental = headRental(this.cfg, job.head);
+      const can = rental ? this.rentals.headCheck(rental) : { ok: false, why: 'Unknown chat head.' };
+      if (!can.ok) { emit({ type: 'announce', text: can.why }); this.log('rent', `chat head ${job.head}: ${can.why}`); return; }
+      rented = rental; borrowing = false;
+    } else if (job?.rent && !job.side && !job.guest) {
       const rental = this.rentals.current();
       if (!rental) emit({ type: 'announce', text: 'No rented brain is in its slot (Settings, Brains), so I\'m doing this one here.' });
       else if (!this.rentals.approved(rental, job)) {
@@ -385,7 +404,7 @@ export const runOnParts = {
       if (rented) {
         const rName = rented.name;
         this.setState('thinking', `${rName} (rented) is thinking`, this.state.model);
-        if (!ctx.rentSaid) { ctx.rentSaid = true; emit({ type: 'rent', action: 'thinking', rental: rName, service: this.rentals.view().rentals.find((r) => r.id === rented.id)?.serviceName || '' }); }
+        if (!ctx.rentSaid && !job?.head) { ctx.rentSaid = true; emit({ type: 'rent', action: 'thinking', rental: rName, service: this.rentals.view().rentals.find((r) => r.id === rented.id)?.serviceName || '' }); }
         let rentShown = 0;
         try {
           reply = await traced('rented', 'rented brain', () => this.rentals.chat(rented, { messages: [sys, ...loopView(staleHandErrors(msgs, turnStart), step)], tools, signal, think: thinkNow, job, emit, onToken: (t) => { rentShown += String(t).length; if (!ctx.quiet) emit({ type: 'token', text: t }); } }), (r) => ({ chars: String(r?.content ?? '').length, detail: { reply: replyText(r) } }), { signal }); // Monitoring log: a rented brain's request, no names

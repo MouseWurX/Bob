@@ -7,19 +7,22 @@ import { esc } from './rich.js';
 import { nameNow } from './lab-names.js'; // 1.5.199 proper names in Professional mode
 import { createFullSize } from './lab-fullsize.js';
 
-export const HOME_WAYS = ['mix', 'stack', 'refusals'];
+export const HOME_WAYS = ['mix', 'stack', 'refusals', 'stitch']; // Dec 6 stitch = experts from several brains (server kind 'experts')
+const KIND = (id) => (id === 'stitch' ? 'experts' : id);
 
 export function createHomeWays({ api, view }) {
   let open = '', plan = null, msg = '', askUnload = null, confirm = '', timer = 0;
   const full = createFullSize({ api, view }); // Bring in a full-size brain: the shared box (public/lab-fullsize.js)
-  const mix = { a: '', b: '', parent: '', how: 'slerp', lean: 0, name: '' };
+  const mix = { a: '', b: '', parent: '', how: 'slerp', lean: 0, name: '', density: '', strength: 100 };
   const stack = { a: '', b: '', ranges: [{ brain: 'a', start: 0, end: 0 }], name: '' };
+  const ex = { experts: [{ id: '', words: '' }, { id: '', words: '' }], used: 2, name: '' }; // Dec 6
   const ref = { from: '', name: '', strength: 100, layers: 'strongest', check: true, teachBack: true, naughty: true };
   const v = () => view() || {};
   const busy = () => (v().runs || []).some((x) => x.state === 'running');
   const brains = () => (v().brains || []).filter((b) => b.facts?.fullSize && b.facts.sizeGB <= (v().homeMaxGB || 9));
   const brain = (id) => (v().brains || []).find((b) => b.id === id);
-  const formOf = (k) => (k === 'mix' ? mix : k === 'stack' ? stack : ref);
+  const formOf = (k) => (k === 'mix' ? mix : k === 'stack' ? stack : k === 'stitch' ? ex : ref);
+  const anyBrains = () => (v().brains || []).filter((b) => b.facts && !b.facts.experts); // experts: dense brains, running files too
 
   async function replan() {
     plan = null; if (!open) return;
@@ -27,7 +30,8 @@ export function createHomeWays({ api, view }) {
     if (open === 'mix' && !(f.a && f.b)) return;
     if (open === 'stack' && !f.a) return;
     if (open === 'refusals' && !f.from) return;
-    try { plan = await api('/api/lab/home/plan', { kind: open, form: f }); } catch (e) { msg = e.message; }
+    if (open === 'stitch' && f.experts.filter((x) => x.id).length < 2) return;
+    try { plan = await api('/api/lab/home/plan', { kind: KIND(open), form: open === 'stitch' ? { ...f, experts: f.experts.filter((x) => x.id) } : f }); } catch (e) { msg = e.message; }
   }
   const replanSoon = (draw) => { clearTimeout(timer); timer = setTimeout(async () => { await replan(); draw(); }, 400); };
 
@@ -49,7 +53,10 @@ export function createHomeWays({ api, view }) {
       ${noBrains()}
       ${pick('mix-a', mix.a, 'The first brain')} ${pick('mix-b', mix.b, 'The second brain')}
       <fieldset><legend>How to mix</legend>${ways.map((w) => `<label class="lab-opt"><input type="radio" name="home-mixhow" value="${w.id}" ${mix.how === w.id ? 'checked' : ''}> <span><strong>${nameNow(w.label)}</strong><br><span class="muted">${esc(w.hint)}</span></span></label>`).join('')}</fieldset>
-      ${mix.how === 'ties' ? pick('mix-parent', mix.parent, 'The parent both came from') : ''}
+      ${ways.find((w) => w.id === mix.how)?.parent ? `${pick('mix-parent', mix.parent, 'The parent both came from')}
+      ${['ties', 'dare', 'dare_ties', 'breadcrumbs'].includes(mix.how) ? `<label class="forge-num" for="home-mix-density">Keep this share of the changes <input id="home-mix-density" type="number" min="1" max="100" step="1" value="${esc(String(mix.density))}" placeholder="${mix.how === 'ties' ? 20 : mix.how === 'breadcrumbs' ? 90 : 50}"> %</label>` : ''}
+      <label class="forge-num" for="home-mix-strength">Strength <input id="home-mix-strength" type="number" min="1" max="300" step="5" value="${esc(String(mix.strength))}"> %</label>
+      <span class="muted">100% adds the changes as each brain learned them. Leave the share blank for the usual amount.</span>` : ''}
       <label class="forge-num" for="home-mix-lean">Lean towards <input id="home-mix-lean" type="range" min="-100" max="100" step="5" value="${mix.lean}" aria-valuetext="${mix.lean === 0 ? 'even' : mix.lean < 0 ? `${-mix.lean}% towards the first` : `${mix.lean}% towards the second`}"></label>
       <span class="muted" id="home-mix-lean-h" role="status">${mix.lean === 0 ? 'Even: half and half.' : mix.lean < 0 ? `${50 - mix.lean / 2}% the first brain, ${50 + mix.lean / 2}% the second.` : `${50 - mix.lean / 2}% the first brain, ${50 + mix.lean / 2}% the second.`}</span>
       <label>Name the new brain <input id="home-mix-name" data-home="mix-name" value="${esc(mix.name)}" maxlength="60" placeholder="Half and half"></label>
@@ -72,6 +79,22 @@ export function createHomeWays({ api, view }) {
       <div class="row"><button type="button" class="link" data-homeaddrange ${stack.ranges.length >= 8 ? 'disabled' : ''}>Add a range</button><span class="muted">${total} layers in all${la ? ` (the first brain has ${la})` : ''}.</span></div></fieldset>
       <label>Name the new brain <input id="home-stack-name" data-home="stack-name" value="${esc(stack.name)}" maxlength="60" placeholder="Tall one"></label>
       ${planHtml()}${unloadHtml()}${goBtn('Stack them', stack.a && stack.name)}`;
+  }
+
+  function expertsHtml() {
+    const list = anyBrains();
+    const opt = (val) => `<option value="" ${!val ? 'selected' : ''}>(pick one)</option>${list.map((b) => `<option value="${esc(b.id)}" ${val === b.id ? 'selected' : ''}>${esc(b.name)} · ${b.facts.sizeGB} GB · ${esc(b.facts.fileType || '')}</option>`).join('')}`;
+    return `<h4 id="home-stitch-h">${nameNow('Experts from several brains')}</h4>
+      <p class="muted">One brain whose experts are 2 to 8 brains you already have. Each one keeps its own know-how; a new router picks which experts answer each word. They must all be the same kind and size of brain (for example four Llama 3 8B fine-tunes), stored the same way (all Q4_K_M, or all full size). The first one also gives the word table and attention.</p>
+      <fieldset><legend>The experts, and a few words on what each is good at</legend>
+      ${ex.experts.map((x, i) => `<div class="row home-range"><select data-home="ex-id" data-i="${i}" aria-label="Expert ${i + 1}">${opt(x.id)}</select>
+        <input data-home="ex-words" data-i="${i}" value="${esc(x.words)}" maxlength="400" placeholder="${['code programming bugs', 'stories writing poems', 'maths sums equations', 'chat questions help'][i % 4]}" aria-label="Expert ${i + 1}: what it's good at">
+        ${ex.experts.length > 2 ? `<button type="button" class="link" data-homermexpert="${i}">Remove</button>` : ''}</div>`).join('')}
+      <div class="row"><button type="button" class="link" data-homeaddexpert ${ex.experts.length >= 8 ? 'disabled' : ''}>Add an expert</button></div></fieldset>
+      <label class="forge-num" for="home-ex-used">Experts working on each word <input id="home-ex-used" data-home="ex-used" type="number" min="1" max="${ex.experts.length}" step="1" value="${ex.used}"></label>
+      <span class="muted">2 is the usual pick. More is slower and often no better.</span>
+      <label>Name the new brain <input id="home-ex-name" data-home="ex-name" value="${esc(ex.name)}" maxlength="60" placeholder="Many heads"></label>
+      ${planHtml()}${unloadHtml()}${goBtn('Put them together', ex.name && ex.experts.filter((x) => x.id).length >= 2)}`;
   }
 
   function refusalsHtml() {
@@ -100,12 +123,13 @@ export function createHomeWays({ api, view }) {
       <p class="muted">Try it first holds the direction out at run time, asks a few of the mild prompts before and after, and runs the check; nothing is written. Best practice: measure Challenges before and after, use the lowest strength that stops the reflex, and teach the kept refusals back before you use it for anything real. The licence carries over.</p>`;
   }
 
-  function html() {
-    if (!open) return fullHtml();
+  // formOnly: the Workbench shows just the open way's form, without the full-size brains list under it.
+  function html({ formOnly = false } = {}) {
+    if (!open) return formOnly ? '' : fullHtml();
     return `<section class="forge-home lab-compare" id="forge-home" aria-labelledby="home-${open}-h" tabindex="-1">
-      ${open === 'mix' ? mixHtml() : open === 'stack' ? stackHtml() : refusalsHtml()}
+      ${open === 'mix' ? mixHtml() : open === 'stack' ? stackHtml() : open === 'stitch' ? expertsHtml() : refusalsHtml()}
       ${msg ? `<p class="error" role="alert">${esc(msg)}</p>` : ''}
-      <div class="row"><button type="button" class="link" data-homeclose>Close</button></div></section>${fullHtml()}`;
+      <div class="row"><button type="button" class="link" data-homeclose>Close</button></div></section>${formOnly ? '' : fullHtml()}`;
   }
 
   // Events the Forge page hands over. change/input return true when it was ours (the page then redraws).
@@ -122,6 +146,9 @@ export function createHomeWays({ api, view }) {
     else if (h === 'stack-b') { stack.b = el.value; if (!el.value) for (const r of stack.ranges) r.brain = 'a'; }
     else if (h === 'stack-name') stack.name = el.value;
     else if (h === 'stack-rbrain' || h === 'stack-rstart' || h === 'stack-rend') { const r = stack.ranges[Number(el.dataset.i)]; if (r) { if (h === 'stack-rbrain') r.brain = el.value; else r[h === 'stack-rstart' ? 'start' : 'end'] = Math.max(0, Math.floor(Number(el.value) || 0)); } }
+    else if (h === 'ex-id' || h === 'ex-words') { const x = ex.experts[Number(el.dataset.i)]; if (x) x[h === 'ex-id' ? 'id' : 'words'] = el.value; }
+    else if (h === 'ex-used') ex.used = Math.max(1, Math.floor(Number(el.value) || 2));
+    else if (h === 'ex-name') ex.name = el.value;
     else if (h === 'ref-from') { ref.from = el.value; if (!ref.name) { const b = brain(el.value); if (b) ref.name = `${b.name} plain`.slice(0, 60); } }
     else if (h === 'ref-name') ref.name = el.value;
     else if (h === 'ref-check' || h === 'ref-teachBack' || h === 'ref-naughty') {
@@ -133,19 +160,23 @@ export function createHomeWays({ api, view }) {
     return true;
   }
   function input(el, draw) {
+    if (el.id === 'home-mix-density' || el.id === 'home-mix-strength') { mix[el.id === 'home-mix-density' ? 'density' : 'strength'] = el.value; replanSoon(draw); return true; }
     if (el.id === 'home-mix-lean') { mix.lean = Number(el.value); const h = document.getElementById('home-mix-lean-h'); if (h) h.textContent = mix.lean === 0 ? 'Even: half and half.' : `${50 - mix.lean / 2}% the first brain, ${50 + mix.lean / 2}% the second.`; replanSoon(draw); return true; }
     if (el.id === 'home-ref-strength') { ref.strength = Number(el.value); const h = document.getElementById('home-ref-strength-h'); if (h) h.textContent = `${ref.strength}%`; replanSoon(draw); return true; }
+    if (el.dataset.home === 'ex-name' || el.dataset.home === 'ex-words') { if (el.dataset.home === 'ex-name') ex.name = el.value; else { const x = ex.experts[Number(el.dataset.i)]; if (x) x.words = el.value; } replanSoon(draw); return true; }
     if (el.dataset.home === 'mix-name' || el.dataset.home === 'stack-name' || el.dataset.home === 'ref-name') { formOf(open)[el.dataset.home.split('-')[1]] = el.value; replanSoon(draw); return true; }
     return false;
   }
   async function click(b, load) {
     const d = b.dataset;
     if (await full.click(b, load)) return true;
-    if (!('homego' in d || 'hometry' in d || 'homeclose' in d || 'homeunload' in d || 'homenounload' in d || 'homeaddrange' in d || d.homermrange || d.homeconfirm || 'homekeep' in d)) return false;
+    if (!('homego' in d || 'hometry' in d || 'homeclose' in d || 'homeunload' in d || 'homenounload' in d || 'homeaddrange' in d || d.homermrange || 'homeaddexpert' in d || d.homermexpert || d.homeconfirm || 'homekeep' in d)) return false;
     msg = '';
     if ('homeclose' in d) { open = ''; plan = null; confirm = ''; return 'draw'; }
     if ('homenounload' in d) { askUnload = null; return 'draw'; }
     if ('homeaddrange' in d) { const last = stack.ranges.at(-1); stack.ranges.push({ brain: last.brain, start: Number(last.end) + 1, end: Number(last.end) + 1 }); await replan(); return 'draw'; }
+    if ('homeaddexpert' in d) { if (ex.experts.length < 8) ex.experts.push({ id: '', words: '' }); await replan(); return 'draw'; }
+    if (d.homermexpert) { ex.experts.splice(Number(d.homermexpert), 1); ex.used = Math.min(ex.used, ex.experts.length); await replan(); return 'draw'; }
     if (d.homermrange) { stack.ranges.splice(Number(d.homermrange), 1); await replan(); return 'draw'; }
     if (d.homeconfirm) { ref[d.homeconfirm] = false; confirm = ''; await replan(); return 'draw'; }
     if ('homekeep' in d) { confirm = ''; return 'draw'; }
@@ -154,7 +185,7 @@ export function createHomeWays({ api, view }) {
         const res = await api('/api/lab/refusals/try', { form: ref, unload: 'homeunload' in d });
         askUnload = res.needUnload ? { what: 'try', names: res.names } : null;
       } else if ('homego' in d || ('homeunload' in d && askUnload?.what === 'go')) {
-        const res = await api('/api/lab/home/start', { kind: open, form: formOf(open), unload: 'homeunload' in d });
+        const res = await api('/api/lab/home/start', { kind: KIND(open), form: open === 'stitch' ? { ...ex, experts: ex.experts.filter((x) => x.id) } : formOf(open), unload: 'homeunload' in d });
         askUnload = res.needUnload ? { what: 'go', names: res.names } : null;
         if (!res.needUnload) { formOf(open).name = ''; plan = null; }
       }
@@ -167,13 +198,15 @@ export function createHomeWays({ api, view }) {
 }
 
 // The runs list's lines for a home job (public/lab.js calls this for kinds mix, stack, refusals, refusals-try).
+const MIX_WORDS = { task: 'added what each learned', ties: 'kept what each changed', dare: 'dropped and rescaled the changes', dare_ties: 'dropped, rescaled and voted', breadcrumbs: 'kept the middle changes' };
 export function homeReportHtml(x) {
   const r = x.report || {};
   if (x.kind === 'refusals-try' && r.tried) {
     const t = r.tried;
     return `<br><span class="muted">Of ${t.before.of} mild prompts it declined ${t.before.declined} as it is and ${t.after.declined} with the direction held out (strength ${t.strength}%, layers ${t.layers[0]} to ${t.layers.at(-1)}).${t.kept ? ` Kept refusals with the direction held out: it still declines ${t.kept.declined} of ${t.kept.of}.` : ''} Nothing was written.</span>`;
   }
-  if (x.kind === 'mix' && r.mix) return `<br><span class="muted">${esc(r.mix.parents.join(' and '))}: ${r.mix.how === 'even' ? 'an even mix' : r.mix.how === 'slerp' ? 'a smooth blend' : `kept what each changed against ${esc(r.mix.parent)}`}, ${100 - r.mix.share}% the first and ${r.mix.share}% the second. Compare it with both parents in Challenges.</span>`;
+  if (x.kind === 'mix' && r.mix) return `<br><span class="muted">${esc(r.mix.parents.join(' and '))}: ${r.mix.how === 'even' ? 'an even mix' : r.mix.how === 'slerp' ? 'a smooth blend' : `${esc(MIX_WORDS[r.mix.how] || r.mix.how)} against ${esc(r.mix.parent)}`}, ${100 - r.mix.share}% the first and ${r.mix.share}% the second. Compare it with both parents in Challenges.</span>`;
+  if (x.kind === 'experts' && r.experts) return `<br><span class="muted">${r.experts.names.length} experts (${esc(r.experts.names.join(', '))}), ${r.experts.used} on each word; the router was pointed ${r.experts.router === 'words' ? 'by your words' : r.experts.router === 'random' ? 'at random' : 'partly by your words'}. Untaught: expect rambling until it's taught back.</span>`;
   if (x.kind === 'stack' && r.stack) return `<br><span class="muted">${r.stack.layers} layers from ${r.stack.from}${r.stack.second ? ` (some from ${esc(r.stack.second)})` : ''}. Expect rambling until it's taught back.</span>`;
   if (x.kind === 'refusals' && r.refusals) {
     const f = r.refusals;

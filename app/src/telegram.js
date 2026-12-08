@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import { readJsonFile } from './util.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { saveKey, forgetPlainKey } from './secret-box.js'; // Dec 6 2026: the token is pasted in Settings, kept locked
 import { rentKeyEnv } from './rental.js'; // process env, Windows user variables, or ~/.config/bob/env on Mac and Linux
 import { readConfigFile, writeConfigFile } from './config.js';
 
@@ -317,6 +318,16 @@ export async function telegramRoute({ req, res, p, isLocal, brain, body, send })
     saveTelegram(brain.cfg, o);
     bridge.pair = null;
     brain.log('settings', `Telegram account set by hand (${o.ownerUser ? 'username' : 'user ID'}, your click)`);
+  }
+  // Dec 6 2026 (the owner: "too much safety", "options behind options"): paste the bot token here, like Discord's.
+  // Kept in the locked store (src/secret-box.js); never logged or sent back. An empty token takes it away.
+  if (typeof b.token === 'string') {
+    const t = b.token.trim();
+    if (t && !TOKEN_RX.test(t)) { send(res, 400, { error: 'That doesn\'t look like a Telegram bot token. Copy the whole token @BotFather gave you (digits, a colon, then letters).' }); return true; }
+    try { saveKey(brain.cfg, TOKEN_ENV, t); if (t) forgetPlainKey(TOKEN_ENV); } catch (e) { send(res, 400, { error: e.code === 'BOX_STUCK' ? e.message : `Couldn't save it (${e.code || e.message}).` }); return true; }
+    if (t) saveTelegram(brain.cfg, { enabled: true }); // pasting the token is the go: it starts
+    bridge.stop(t ? 'starting' : 'no token');
+    brain.log('settings', `Telegram bot token ${t ? 'saved (locked)' : 'removed'} (your click)`);
   }
   if (b.newCode) bridge.newPairCode();
   const patch = cleanTelegramPatch(b);
