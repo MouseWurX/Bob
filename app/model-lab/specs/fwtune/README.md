@@ -34,7 +34,26 @@ under the 0.5% keep bar), so the run stopped and kept the 3-round file. The cali
 about 3 rounds: what is left of the drift is not per-channel size, so more of the same edit won't reach it. The next
 gains need other edits (O4 ridge refits, a control vector for the mean shift) or a different probe text.
 
-## Running
+## Dec 8: job-text probe vs calibration-text probe
 
-- Job-text probe: Rust, C++, JS, mail and Blender lessons from the heal two-thirds set (Java 7 lessons, Unreal none:
-  left out), with drift per kind of work (`make_jobtext.py`, job `20261208-071500-fwtune-4b-jobs`).
+Probe text built from the heal two-thirds lessons by kind of work (`../../fwtune/make_jobtext.py`): Rust 365, C++ 57,
+JS 99, mail 495, Blender 72 lessons, interleaved; a quarter of each held back for the keep check and the per-kind drift
+(Java had 7 lessons and Unreal none, so both were left out). Same 4B stock IQ2_XXS, gain limit 0.7 / 1.4.
+Report: [2026-12-08-4b-jobtext.report.json](2026-12-08-4b-jobtext.report.json).
+
+| Drift against BF16 | Stock IQ2_XXS | Job-text tune (2 rounds) | Calibration-text tune (3 rounds) |
+|---|---|---|---|
+| Rust lessons | 1.704 | **1.562** (-8.3%) | 1.586 (-6.9%) |
+| C++ lessons | 1.611 | **1.497** (-7.0%) | 1.505 (-6.6%) |
+| JS lessons | 1.189 | 1.109 (-6.8%) | **1.108** (-6.8%) |
+| Mail lessons | 4.360 | **3.952** (-9.4%) | 3.955 (-9.3%) |
+| Blender lessons | 0.969 | **0.954** (-1.5%) | 0.957 (-1.2%) |
+| Held-out job text (picked the job-text rounds) | 1.518 | 1.423 | 1.439 |
+| Wiki (never used to pick) | 0.5585 | 0.5580 (no gain) | **0.5346** (-4.3%) |
+
+- Both tunes win back about the same drift on job work: the job-text probe is ahead by 1.5% on Rust and less than 1%
+  elsewhere.
+- Only the calibration-text tune also helps plain text: wiki 0.5346 vs 0.5580 (paired 0.0234 ± 0.0018 in its favour).
+- So the calibration text stays the default probe. A mix of both is untried.
+- Speed: the same (prompt 0.996x, write 1.016x). Rounds: -0.082, -0.013, then round 3 under the bar.
+
