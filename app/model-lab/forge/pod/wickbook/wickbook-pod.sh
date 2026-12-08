@@ -236,7 +236,11 @@ write_one WB-R-IQ2_XXS "$(awk -F'\t' '$1=="WB-R-IQ2_XXS"{print $2}' "$J")" IQ2_X
 sed -i '/^WB-R-IQ2_XXS\t/d' "$J"
 step "CUDA vs processor on WB-R-IQ2_XXS (2 chunks)"
 CUDA_VISIBLE_DEVICES= "$B/llama-perplexity" -m "$W/f/WB-R-IQ2_XXS.wb.gguf" -f "$W/wiki-test.txt" -c "$CTX" --chunks 2 -ngl 0 \
-  --kl-divergence-base "$W/cpu-wb.kld" > "$OUT/kld/cpu-wb-base.log" 2>&1 || fail "WickBook on the processor"
+  --kl-divergence-base "$W/cpu-wb.kld" > "$OUT/kld/cpu-wb-base.log" 2>&1 || {
+  # CPU_CHECK=soft (8 Dec): an engine build that cannot run WickBook on the processor is an engine bug, not a file bug;
+  # the run goes on, and the F32-twin check on the card below still judges the kernel. Default: hard (stop).
+  tail -3 "$OUT/kld/cpu-wb-base.log" | sed 's/^/processor log: /' >> "$S"
+  [ "${CPU_CHECK:-hard}" = soft ] || fail "WickBook on the processor"; say "WickBook on the processor FAILED (CPU_CHECK=soft: going on)"; }
 CUDA_VISIBLE_DEVICES=0 "$B/llama-perplexity" -m "$W/f/WB-R-IQ2_XXS.wb.gguf" -f "$W/wiki-test.txt" -c "$CTX" --chunks 2 -ngl 99 \
   --kl-divergence-base "$W/cpu-wb.kld" --kl-divergence > "$OUT/kld/cuda-vs-cpu-wb.log" 2>&1 || fail "WickBook on CUDA"
 CUDA_VISIBLE_DEVICES= "$B/llama-perplexity" -m "$W/STOCK-IQ2_XXS.gguf" -f "$W/wiki-test.txt" -c "$CTX" --chunks 2 -ngl 0 \
