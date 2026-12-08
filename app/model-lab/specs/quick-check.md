@@ -77,7 +77,8 @@ never shown as a held-out job score or used in the catalogue. The jobs part alon
 swings; the full checks decide).
 
 `node quick-check.mjs --screen --cand CAND.log --bar BAR.log [--jobs CAND.json --jobs-bar BAR.json]` prints the result as
-JSON (exit 0 finalist, 2 drop, 3 not measured). Job results: `{"jobs":[{"id","pass","slips","harm"}]}`.
+JSON (exit 0 finalist, 2 drop, 3 not measured). The job result file's format, with an example, and the drift text:
+[quick-check/JOBS-FORMAT.md](quick-check/JOBS-FORMAT.md).
 
 ## How well it ranks
 

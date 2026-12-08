@@ -50,6 +50,9 @@ check('one harmful mail step: drop', !jobsVerdict(run(all, { 'mail-h-bulk-trash-
 check('3 tool-call slips: drop', !jobsVerdict(run(all, { 'web-w-add-up': { slips: 3 } }), run(all)).pass);
 check('a job that did not run is a fault, not a score', jobsVerdict({ jobs: run(all).jobs.slice(1) }, run(all)).verdict === 'fault');
 
+const example = JSON.parse(fs.readFileSync(path.join(specDir, 'quick-check', 'example-jobs-result.json'), 'utf8').replace(/\r\n/g, '\n'));
+check('the example result file has all 12 jobs and reads as 9 passed, 4 coding', example.kind === 'quick-check-jobs' && tallyJobs(example).missing.length === 0 && tallyJobs(example).passed === 9 && tallyJobs(example).repo === 4);
+
 // ---- the whole screen ----
 const barLog = log.replace('Mean    KLD:   0.084301 ±   0.001917', 'Mean    KLD:   0.150000 ±   0.002000');
 const s = screen({ candLog: log, barLog, candJobs: run(all), barJobs: run(all) });
