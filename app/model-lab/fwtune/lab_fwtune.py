@@ -30,7 +30,7 @@ back toward the full model it came from.
 Prints `step <words>` and `progress <0..1>` lines; writes the report JSON at --report (summary + table) and a
 results.tsv in --work. Unproven in our lab, as we have yet to test.
 """
-import argparse, json, math, os, re, shutil, subprocess, sys, time
+import argparse, gc, json, math, os, re, shutil, subprocess, sys, time
 
 import numpy as np
 
@@ -68,6 +68,12 @@ def stop_children():
     for p in STARTED:
         if p.poll() is None:
             p.kill()
+
+
+def rm(path):
+    gc.collect()
+    try: os.remove(path)
+    except OSError as e: log(f"could not delete {path}: {e}")
 
 
 def tool(bin_dir, name):
@@ -112,22 +118,22 @@ SCALE_BLOCK_BYTES = {"Q4_0": 18, "Q4_1": 20, "Q5_0": 22, "Q5_1": 24, "Q8_0": 34,
                      "IQ1_S": 50, "IQ4_NL": 18, "IQ4_XS": 136}
 
 
-def scale_rows(t, g):
-    """multiply row i of a GGUF matrix (ggml ne1 index) by g[i], in place in the memory map"""
+def scale_rows(t, g, data):
+    """multiply row i of a GGUF matrix (ggml ne1 index) by g[i], in place in data (a writable copy of t.data)"""
     import gguf
     ty = t.tensor_type.name
     rows = int(t.shape[1]) if len(t.shape) > 1 else 1
     if len(g) != rows: raise ValueError(f"{t.name}: {len(g)} gains for {rows} rows")
     if ty == "F32" or ty == "F16":
-        d = t.data.reshape(rows, -1); d *= g[:, None].astype(d.dtype); return True
+        d = data.reshape(rows, -1); d *= g[:, None].astype(d.dtype); return True
     if ty == "BF16":
-        u = t.data.reshape(rows, -1).view(np.uint16)
+        u = data.reshape(rows, -1).view(np.uint16)
         f = (u.astype(np.uint32) << 16).view(np.float32) * g[:, None].astype(np.float32)
         u[:] = bf16(f); return True
     if ty not in SCALE_FIELDS: return False
     bs, ts = gguf.GGML_QUANT_SIZES[t.tensor_type]
     assert ts == SCALE_BLOCK_BYTES[ty], f"{ty}: block bytes {ts}, expected {SCALE_BLOCK_BYTES[ty]}"
-    raw = t.data.reshape(rows, -1)
+    raw = data.reshape(rows, -1)
     nb = raw.shape[1] // ts
     blk = raw.reshape(rows, nb, ts)
     for off in SCALE_FIELDS[ty]:
@@ -187,24 +193,38 @@ def plan_edits(model_path, pf, pq, a):
     src = first(pf, ["output.weight", "token_embd.weight"])
     if "output_norm.weight" in names and src and src in pq:
         edits["output_norm.weight"] = ("norm", gains(pf[src], pq[src], a))
+    del names, r
+    gc.collect()
     return edits, notes
+
+
+def write_patches(src_path, dst_path, patches):
+    """copy src to dst with the given (byte offset, bytes) patches, through plain file writes: on Windows a file still
+    mapped by numpy can't be renamed (WinError 32, npc Dec 8), so no memory map is ever opened on dst"""
+    gc.collect()
+    shutil.copyfile(src_path, dst_path + ".part")
+    with open(dst_path + ".part", "r+b") as f:
+        for off, b in patches:
+            f.seek(off); f.write(b)
+    os.replace(dst_path + ".part", dst_path)
 
 
 def apply_edits(src_path, dst_path, edits):
     import gguf
-    shutil.copyfile(src_path, dst_path + ".part")
-    r = gguf.GGUFReader(dst_path + ".part", "r+")
+    r = gguf.GGUFReader(src_path)
     names = {t.name: t for t in r.tensors}
-    done, skipped = 0, []
+    done, skipped, patches = 0, [], []
     for n, (kind, g) in edits.items():
         t = names[n]
+        data = np.array(t.data)  # a writable copy
         if kind == "norm":
             if t.tensor_type.name != "F32": skipped.append(f"{n} ({t.tensor_type.name})"); continue
-            t.data.reshape(-1)[:] *= g.astype(np.float32); done += 1
-        elif scale_rows(t, g): done += 1
-        else: skipped.append(f"{n} ({t.tensor_type.name})")
-    r.data.flush(); del r
-    os.replace(dst_path + ".part", dst_path)
+            data.reshape(-1)[:] *= g.astype(np.float32)
+        elif not scale_rows(t, g, data):
+            skipped.append(f"{n} ({t.tensor_type.name})"); continue
+        patches.append((t.data_offset, data.tobytes())); done += 1
+    del names, r
+    write_patches(src_path, dst_path, patches)
     return done, skipped
 
 
@@ -213,33 +233,33 @@ def apply_edits(src_path, dst_path, edits):
 def pre_clip(src_path, dst_path, a):
     """O1 on the full BF16 model: clip the outliers of the matrices with the most extreme ones"""
     import gguf
-    shutil.copyfile(src_path, dst_path + ".part")
-    r = gguf.GGUFReader(dst_path + ".part", "r+")
+    r = gguf.GGUFReader(src_path)
     rho = []
     for t in r.tensors:
         if not re.match(r"blk\.\d+\..*\.weight$", t.name) or len(t.shape) < 2 or t.tensor_type.name != "BF16": continue
         if any(x in t.name for x in ("norm", "ssm_a", "ssm_conv", "ssm_dt")): continue
-        u = t.data.reshape(-1).view(np.uint16)
+        u = np.asarray(t.data).reshape(-1).view(np.uint16)
         w = np.abs((u.astype(np.uint32) << 16).view(np.float32))
         med = float(np.median(w)) or 1e-12
         rho.append((float(w.max()) / med, med, t))
     rho.sort(key=lambda x: -x[0])
     pick = rho[:max(1, int(len(rho) * a.pre_top))]
-    clipped, rows = 0, []
+    clipped, rows, patches = 0, [], []
     for p, med, t in pick:
-        u = t.data.reshape(-1).view(np.uint16)
+        u = np.array(t.data).reshape(-1).view(np.uint16)  # a writable copy
         w = (u.astype(np.uint32) << 16).view(np.float32)
         tau = med * p * a.pre_keep  # keep this share of the outlier range
         hit = np.abs(w) > tau
         n = int(hit.sum())
         if n:
-            w = np.clip(w, -tau, tau)
-            u[hit] = bf16(w[hit])
+            u[hit] = bf16(np.clip(w[hit], -tau, tau))
+            patches.append((t.data_offset, u.tobytes()))
             clipped += n
         rows.append([t.name, round(p, 1), n])
-    r.data.flush(); del r
-    os.replace(dst_path + ".part", dst_path)
-    return clipped, rows, len(rho)
+    n_mat = len(rho)
+    del rho, pick, r
+    write_patches(src_path, dst_path, patches)
+    return clipped, rows, n_mat
 
 
 # --------------------------------------------------------------------------------------------------------- the measures
@@ -385,8 +405,8 @@ def main():
                 f"check KLD {k['kld']:.6f} (best {best_k['kld']:.6f}), paired {md} ± {se}, kept {keep}")
             if skipped: log("skipped: " + ", ".join(skipped[:20]))
             if not keep:
-                os.remove(nxt); break
-            if best != a.squeezed and os.path.exists(best): os.remove(best)
+                rm(nxt); break
+            if best != a.squeezed and os.path.exists(best): rm(best)
             best, best_k, cur = nxt, k, nxt
         progress(0.75)
 
@@ -442,8 +462,8 @@ def main():
                                f"its squeeze: check {kpc['kld']:.4f}, neutral {kpw['kld']:.4f} vs {w0['kld']:.4f} "
                                f"(paired {round(pd_, 4) if pd_ is not None else None} ± {round(pse, 4) if pse is not None else None})")
                 table.append(["clipped, then squeezed", f"{kpc['kld']:.4f}", f"{kpw['kld']:.4f}", f"{kpw['same_top']}", "", ""])
-                os.remove(sq_path)
-            os.remove(clipped_path)
+                rm(sq_path)
+            rm(clipped_path)
         summary.append(f"took {(time.time() - t_start) / 60:.1f} min; full-model probe {secs_full / 60:.1f} min on "
                        f"{'the processor' if str(a.fit_ngl) == '0' else 'the card'}")
         progress(1.0)
