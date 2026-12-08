@@ -39,6 +39,7 @@ import { readerOnDemandOn, liveLayersOn, liveDialsFit, LIVE_DIALS_FROM_BE, wants
 import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, condCacheFor, noFillFor, maskStepCap, tableEnv, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
 import { tuningArgs, doorbellEnv, registerRamEnv } from './engine-tuning.js';
+import { adapterArgs, streamOn, STREAM_ENV } from './moe-fit.js'; // Dec 8 Fit a big brain: the adapter slot and SSD streaming
 import { turboStandins, STANDIN_ENV, turboDriveStandins, DRIVE_STANDIN_ENV, keepGuessesArgs, keepGuessesEnv, helpHasSink, sinkEnv } from './engine-extras.js'; // Turbo: stand-ins (0043), keep more guesses (0120), sharp start (0122); off unless switched on
 import { helpHasQ3, helpHasQ2, helpHasTiers, tiersEnv, q3CardOk, vulkanFeatures, vulkanCaps, turboExperts, turboPerWord, memArgs, copyGuessArgs, draftNumArgs, laptopThreads, readingArgs, readingChoice, dropReading, everydayTurboArgs, tableGuesses, specGateEnv, mtpArgs, lockMemoryArgs, lockRoom, containerThreads } from './engine-extras.js'; // list items 94-103
 import { firstWordMs, learnReadSpeed, replyEnd, EARLY_END, loadDeadline } from './hang-guard.js'; // timeouts and hangs, items 208-217
@@ -892,6 +893,9 @@ export class LlamaCpp {
     // aside (src/chat-places.js ramCacheMiB). Brain Engine 46 (patch 0121) also watches the floor while it runs.
     if (this.buildNo() >= 7000 && !args.some((a) => ['--cache-ram', '-cram'].includes(a))) args.push('--cache-ram', String(this.ramCacheSize(gguf, cpu, args)));
     args.push(...this.templateArgs(model, gguf, args));
+    // Dec 8 (the Lab's Fit a big brain): the heal adapter in this brain's slot (src/moe-fit.js), for Bob's own brain only.
+    // An adapter makes the engine copy missed experts to the card instead of working them out on the processor.
+    if (this.role !== BESIDE) { const ad = adapterArgs(this.cfg, model, { args }); if (ad.length) { args.push(...ad); this.log?.('engine', `${model}: the heal adapter ${path.basename(ad[1])} at ${ad[2]} (its slot on the brain's Set up page; the words change a little)`); } }
     // Speculative decoding: a small "draft" model guesses ahead and the big one checks, often 1.5-2x faster.
     // 1.5.16x MTP per brain (the Lab's MTP page, Settings): wins over the one draft for every brain. The brain's own
     // built-in guesser (a multi-token head) needs no second brain; a draft brain is named, never a path.
@@ -1705,6 +1709,9 @@ export class LlamaCpp {
     { const kg = keepGuessesEnv(this.cfg, { args, be: this.beNo() }); if (kg.LLAMA_SPEC_MB) { env = { ...env, ...kg }; this.log?.('engine', `${model}: Turbo: keep more guesses on (a guess the exact check throws away is kept when the brain rates it at least as likely; the words change)`); } }
     if (card !== 'none' && this.role !== BESIDE) { const cp = copyPerPassEnv(this.cfg, this.beNo()); if (cp.GGML_SCHED_WEIGHT_COPY_PER_SPLIT) env = { ...env, ...cp }; } // 0151: a looped brain's passes each get their own copy of the experts
     if (this.tuneEnv && Object.keys(this.tuneEnv).length) env = { ...env, ...this.tuneEnv }; // Engine tuning, set by hand
+    // Dec 8 (the Lab's Fit a big brain): this brain streams its cold experts from the SSD (picked after the job showed it
+    // doesn't fit the card and RAM); the same words, the RAM floor keeps Windows from running short. Set by hand wins.
+    if (this.role !== BESIDE && card !== 'none' && args.includes('--moe-cache-mib') && streamOn(this.cfg, model) && !(this.tuneEnv && 'LLAMA_MOE_DRIVE' in this.tuneEnv)) { env = { ...env, ...STREAM_ENV }; this.log?.('engine', `${model}: cold experts read straight from the SSD (picked in the Lab's Fit a big brain)`); }
     if (this.tuneEnv?.LLAMA_MOE_CACHE_SAVE) { try { fs.mkdirSync(path.dirname(this.tuneEnv.LLAMA_MOE_CACHE_SAVE), { recursive: true }); } catch {} } // the engine writes the saved hot set there
     if (args.includes('--moe-cache-mib') && this.hotEnv?.[RANKING_ENV]) env = { ...env, ...this.hotEnv }; // Nov 16: the hot-expert profile (patch 0016)
     // Nov 20 (patch 0039, opt-in): Progressive chat memory, the newest words kept sharper. Its steps come from the

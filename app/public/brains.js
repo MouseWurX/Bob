@@ -285,6 +285,7 @@ export function setUpHtml(b, ctx) {
       ${p?.cal?.best ? `<p class="muted">★ Recommended by the last calibration: ${p.cal.best.mode === 'hand' ? `<strong>${p.cal.best.cpuMoe}</strong> by hand` : '<strong>Auto</strong>'}.</p>` : ''}
       <p class="muted" id="place-lock">${lock ? `🔒 ${esc(lock)}` : hand ? 'In use. Takes effect the next time this brain loads.' : 'Set the number any time; it is used once you switch to By hand.'}</p></section>
     ${memTypeHtml(b, ctx)}
+    ${healHtml(b, ctx)}
     ${calibrateHtml(b, ctx)}
     </div>`;
 }
@@ -301,6 +302,20 @@ export function memTypeHtml(b, ctx) {
       <ul class="mem-trade">${rows.map((r) => `<li${r.id === cur ? ' class="on"' : ''}><strong>${esc(r.name)}</strong>${r.gb != null ? ` · about ${r.gb} GB for a 32K chat` : ''} <span class="muted">${esc(r.about)}</span></li>`).join('')}</ul>
       ${p?.turboMem ? `<p class="muted">⚡ Turbo is on, so this brain uses <strong>${esc(MEM_TYPES[p.turboMem]?.name || p.turboMem)}</strong> until Turbo is off (Settings, Engine extras).</p>` : ''}
       <p class="muted">${off ? '🔒 Only with Brain Engine or llama.cpp. Ollama sets its chat memory for every brain at once.' : cur === 'standard' ? 'Standard. Takes effect the next time this brain loads.' : 'In use. Takes effect the next time this brain loads.'}</p></section>`;
+}
+
+// Dec 8 (the Lab's Fit a big brain): the heal adapter slot, and reading cold experts from the SSD. Shown once the Lab
+// has made an adapter for this brain (or streaming was picked); the adapter only loads when it's picked here.
+export function healHtml(b, ctx) {
+  const h = placeOf(b.value, ctx)?.heal;
+  if (!h || (!h.adapters?.length && !h.adapter && !h.stream)) return '';
+  const cur = h.adapter?.file || '';
+  const opts = [`<option value="" ${!cur ? 'selected' : ''}>None</option>`, ...h.adapters.map((a) => `<option value="${esc(a.file)}" ${a.file === cur ? 'selected' : ''}>${esc(a.name)}${a.experts ? ` (${a.experts} experts healed, ${a.mb} MB)` : ` (${a.mb} MB)`}</option>`)];
+  return `<section class="brains-panel"><h3>Heal adapter ${tipHtml('An adapter the Lab\'s Fit a big brain made: it nudges the experts that stand in for others (rerouting) towards the ones they replace. It changes the words a little, so it\'s off until you pick it. Take it off any time; the brain file itself never changes.')}</h3>
+      <div class="row"><label>Adapter <select data-healpick="${esc(b.value)}" aria-label="Heal adapter for ${esc(b.name)}">${opts.join('')}</select></label>
+      <label class="forge-num">Strength <input type="number" min="0.1" max="2" step="0.1" value="${esc(String(h.adapter?.scale ?? 1))}" data-healscale="${esc(b.value)}" aria-label="Adapter strength"></label></div>
+      <label class="lab-opt"><input type="checkbox" data-healstream="${esc(b.value)}" ${h.stream ? 'checked' : ''}> <span><strong>Read cold experts from the SSD</strong><br><span class="muted">For a brain bigger than the card and RAM together. The same words; the busiest experts stay loaded.</span></span></label>
+      <p class="muted">${cur ? 'In use. Takes effect the next time this brain loads. With an adapter, missed experts are copied to the card instead of worked out on the processor.' : 'Takes effect the next time this brain loads.'}</p></section>`;
 }
 
 function emptyJobHtml(slot, ctx) {

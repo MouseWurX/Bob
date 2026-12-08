@@ -1462,6 +1462,9 @@ export function createCellar({ popOut = null } = {}) {
         await eqReload(); draw(); dlg.scrollTop = y; return;
       }
       if (el.dataset.brainjob && el.value) { const y = dlg.scrollTop; await equip(el.value, el.dataset.brainjob, { offer: false }); dlg.scrollTop = y; return; }
+      // Dec 8 the heal adapter slot (brains.js healHtml): the adapter and its strength go together
+      if (el.dataset.healpick !== undefined || el.dataset.healscale) { const m = el.dataset.healpick ?? el.dataset.healscale, sel = dlg.querySelector(`[data-healpick="${CSS.escape(m)}"]`), sc = dlg.querySelector(`[data-healscale="${CSS.escape(m)}"]`); await api('/api/lab/moefit/adapter', { model: m, file: sel?.value || '', scale: Number(sc?.value) || 1 }).catch(() => {}); await placeLoad(); draw(); return; }
+      if (el.dataset.healstream) { await api('/api/lab/moefit/stream', { model: el.dataset.healstream, on: el.checked }).catch(() => {}); await placeLoad(); draw(); return; }
       if (el.dataset.jobbrain && el.value) { const y = dlg.scrollTop; await equip(el.dataset.jobbrain, el.value, { offer: false }); dlg.scrollTop = y; return; }
       if (el.dataset.proxy) { const side = $(el.dataset.proxy); if (side && (side.getAttribute('aria-pressed') === 'true') !== el.checked) side.click(); setTimeout(() => { el.checked = side?.getAttribute('aria-pressed') === 'true'; }, 300); return; }
       if (el.dataset.mainproject !== undefined) { await saveProjects(settings.projectList || [], el.dataset.mainproject); return; }
