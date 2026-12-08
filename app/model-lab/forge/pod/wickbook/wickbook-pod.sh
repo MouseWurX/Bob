@@ -213,6 +213,8 @@ kld_one() {  # file name: both texts, then the speed-free numbers into one line
   kc_job_saved "$OUT" "kld-$n"
 }
 # one queue, one worker a card: a card takes the next file the moment it is free (no card waits on another)
+# the WickBook files that are benched, gated and uploaded (fast run: WB-U2-IQ2_XXS WB-F-IQ2_XXS WB-A-IQ2_XXS); WB-R-IQ2_XXS always
+KEEP="WB-R-IQ2_XXS $(tr ' ' '\n' <<< "${KEEP:-}" | grep -vx 'WB-R-IQ2_XXS' | tr '\n' ' ')"
 Q=$W/queue.txt; : > "$Q"
 for T in $(cut -f1 "$W/stock-bits.tsv"); do echo "STOCK-$T" >> "$Q"; done; cut -f1 "$J" >> "$Q"
 grep -q "^WB-R-IQ2_XXS" "$J" && sed -i '1i WB-R-IQ2_XXS-twin' "$Q"
@@ -226,7 +228,7 @@ worker() { local g=$1 n f
     esac
     [ -s "$f" ] || continue
     CUDA_VISIBLE_DEVICES=$g kld_one "$f" "$n"
-    case $n in WB-R-IQ2_XXS|WB-R-Q4_K_M|STOCK-*) ;; *-twin) rm -f "$f" ;; *) rm -f "$f" ;; esac   # kept: the speed pairs
+    case " $KEEP WB-R-Q4_K_M " in *" $n "*) continue ;; esac; case $n in STOCK-*) ;; *) rm -f "$f" ;; esac   # kept: the speed files
   done; }
 
 # CUDA against the processor on the IQ2_XXS-size file, before any rung counts (the kernel's first card run)
@@ -280,7 +282,7 @@ for m in twin:"$TW" wickbook:"$WBF"; do
   CUDA_VISIBLE_DEVICES=0 "$B/llama-completion" -m "${m#*:}" -ngl 99 --temp 0 -n 48 -p "The capital of France is" -no-cnv > "$OUT/words-${m%%:*}.txt" 2>/dev/null
 done
 say "4B against its twin on $DEVB (8 chunks): $(grep -hE 'Mean +KLD:|Same top p:' "$OUT/kld/wb-vs-twin-cuda.log" | tr -s ' ' | tr '\n' ' '); same words: $(cmp -s "$OUT/words-twin.txt" "$OUT/words-wickbook.txt" && echo yes || echo no)"
-if [[ $CHECK != PASS* ]]; then
+if [[ $CHECK != PASS* ]] && [ "${CPU_CHECK:-hard}" != soft ]; then   # soft: the processor could not run it at all, so nothing disagrees
   say "CUDA disagrees with the processor: every KLD runs on the processor, key sizes only, 8 chunks"
   export KLD_NGL=0; KLD_CHUNKS=8; NGPU=1
   awk -F'\t' '$1 ~ /^WB-(R|A)-(IQ1_M|IQ2_XXS|Q3_K_M|Q4_K_M)$/' "$J" > "$J.k"; mv "$J.k" "$J"
@@ -296,7 +298,6 @@ wait "${WP[@]}"   # only the card workers: a bare wait would also wait on the li
 kc_job_saved "$OUT" kld
 
 step "speed (llama-bench, card 0): prompt 512 and 128 written words"
-KEEP=${KEEP:-WB-R-IQ2_XXS}   # the WickBook files that are benched, gated and uploaded (fast run: WB-U2-IQ2_XXS WB-F-IQ2_XXS WB-A-IQ2_XXS)
 for f in "$W/STOCK-IQ2_XXS.gguf" $(for k in $KEEP; do echo "$W/f/$k.wb.gguf"; done) "$W/STOCK-IQ2_S.gguf" "$W/STOCK-Q4_K_M.gguf" "$W/f/WB-R-Q4_K_M.wb.gguf"; do
   [ -s "$f" ] || continue; n=$(basename "$f" .gguf)
   CUDA_VISIBLE_DEVICES=0 "$B/llama-bench" -m "$f" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-$n.csv" 2> "$OUT/bench-$n.log" || echo "bench $n failed" >> "$S"
