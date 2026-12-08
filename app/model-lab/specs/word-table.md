@@ -55,6 +55,31 @@ One file, no rebuilds. For each keep level 100, 50, 20, 5 and 0% (`LLAMA_TABLE_K
 
 Then the held-out jobs ([quality-bar.md](quality-bar.md)) only for the smallest level that passes the drift bar.
 
+## Run 1 results (8 Dec 2026, one A40, 61 min, under the $4.75 cap)
+
+Qwen4-35B-A3B UD-Q4_K_XL, Lamplight PR 83 at 340700fc. Counting text: wikitext-2 train plus 167 lesson chats.
+
+- Rows: 160,003,584. Read at least once: 17,142,027 (10.71%). The busiest 1% of the table holds 54.7% of reads.
+- Drift (mean KLD against the full table, 32 x 2048; wiki test / lessons drift half):
+
+  | Kept | Share of table | Wiki | Lessons | Same top word (wiki) |
+  |---|---|---|---|---|
+  | every read row | 10.71% | 0.553 | 0.737 | 71.9% |
+  | busiest 8.0M rows | 5.00% | 0.738 | 0.994 | 67.3% |
+  | none | 0% | 1.687 | 1.803 | 50.3% |
+
+- The 50 and 20 rows matched "read" exactly. That was a kit bug, not the engine: `LLAMA_TABLE_KEEP_TOP=P` is a percent of the
+  whole table, capped at the list, so 100, 50 and 20 all kept the full list. Only 5 cut anything (to 47% of the read rows).
+  Fixed: one list file per level (`rank-<P>.u32`), no `_TOP`.
+- What it shows: dropping the rows a 10 MB counting text never read already costs a third of the "none" drift on wiki,
+  and lessons are worse. New text reads many rows the counting text did not. Cutting rows by count does not hold up at
+  this counting size. Changing the table's bits (Q3_0, trellis; Step 3) is the better bet than dropping rows.
+- Hot rows: 0 MiB 98.6 t/s writing, 2,634 t/s prompt; 1024 MiB 88.4 / 679 (slower); 4096 MiB crashed in the table window
+  ("could not take 4 KiB"). Sent to Lamplight on the handoffs board. On a 503 GB RAM box the system's own cache already
+  holds the table, so hot rows can only help on a small-RAM machine; unproven in our lab, as we have yet to test.
+- The engine's "keeps" and "lookups read a dropped row" lines did not show in the logs. The kit now counts each drift
+  text's own row reads in the reference run and works out kept rows and dropped lookups itself (`lookups.py`).
+
 ## Step 3: bits by row use (Lamplight A12, after step 2)
 
 From step 2: busy rows 3 to 4 bits, rare rows 1 to 2, never-read rows 0, under a byte budget (Q3_0's 8.96 GB and

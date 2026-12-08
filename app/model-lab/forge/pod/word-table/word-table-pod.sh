@@ -63,15 +63,13 @@ if [ "$DRY" = 1 ]; then
   cat > "$B/llama-perplexity" <<'SH'
 #!/usr/bin/env bash
 base=; kl=0; for ((i=1;i<=$#;i++)); do case ${!i} in --kl-divergence-base) j=$((i+1)); base=${!j};; --kl-divergence) kl=1;; --list-devices) echo "CUDA0: fake"; exit 0;; esac; done
-if [ -n "${LLAMA_TABLE_COUNT:-}" ]; then python3 -c "import numpy as np; r=np.random.default_rng(1); c=(r.zipf(1.3,1000000)%50000).astype('<u4'); c[r.random(1000000)<0.4]=0; c.tofile('$LLAMA_TABLE_COUNT')"; echo "counted"; exit 0; fi
+if [ -n "${LLAMA_TABLE_COUNT:-}" ]; then python3 -c "import numpy as np,zlib; r=np.random.default_rng(zlib.crc32(b'$LLAMA_TABLE_COUNT')); c=(r.zipf(1.3,1000000)%50000).astype('<u4'); c[r.random(1000000)<0.4]=0; c.tofile('$LLAMA_TABLE_COUNT')"; echo "counted"; [ -z "$base" ] && exit 0; fi
 if [ $kl = 0 ]; then printf '_logits_' > "$base"; echo "base written"; exit 0; fi
 python3 - <<'PY'
 import os
-top = os.environ.get('LLAMA_TABLE_KEEP_TOP'); keep = os.environ.get('LLAMA_TABLE_KEEP', '')
-k = 0.001 if not keep else (0.9 if keep.endswith('.bits') else 0.002 + (100 - float(top or 100)) * 0.004)
-if keep: print(f"keeps {int(1000000 * float(top or 0) / 100)} of 1000000 rows")
+keep = os.environ.get('LLAMA_TABLE_KEEP', ''); full = os.path.join(os.path.dirname(keep), 'rank.u32')
+k = 0.001 if not keep else (0.9 if keep.endswith('.bits') else 0.002 + (1 - os.path.getsize(keep) / os.path.getsize(full)) * 0.4)
 print(f"Mean    KLD:   {k:.6f} ±   {k/40:.6f}\nMedian  KLD:   {k/2:.6f}\nSame top p: {95-40*k:.3f} ± 0.200 %")
-if keep: print(f"{int(5000 * k)} of 65536 lookups read a dropped row")
 PY
 SH
   cat > "$B/llama-bench" <<'SH'
@@ -134,13 +132,17 @@ kc_job_saved "$OUT" counts
 for TX in wiki lessons; do
   F=$T/wiki.test.raw; [ "$TX" = lessons ] && F=$T/lessons-drift.txt
   step "reference: $TX, no key, $CHUNKS x $CTX" 300
-  "${PP[@]}" -f "$F" --chunks "$CHUNKS" --kl-divergence-base "$W/ref-$TX.kld" > "$OUT/ref-$TX.log" 2>&1 || fail "reference $TX"
+  # the reference also counts the rows this text reads, so lookups.py can say what share of its lookups each level drops
+  # (the engine's own "keeps"/"dropped" lines are hidden by its load-time log scope, run 1)
+  LLAMA_TABLE_COUNT=$W/count-$TX.u32 "${PP[@]}" -f "$F" --chunks "$CHUNKS" --kl-divergence-base "$W/ref-$TX.kld" > "$OUT/ref-$TX.log" 2>&1 || fail "reference $TX"
+  [ -s "$W/count-$TX.u32" ] || fail "no row counts from the $TX reference"
+  python3 "$HERE/lookups.py" "$W/count-$TX.u32" "$W" $LEVELS > "$OUT/lookups-$TX.tsv" || fail "lookups $TX"
   for L in $LEVELS; do
     step "drift: $TX, keep $L" 240
     case $L in
-      read) ENVS=(LLAMA_TABLE_KEEP="$W/rank.u32" LLAMA_TABLE_KEEP_TOP=100);;
+      read) ENVS=(LLAMA_TABLE_KEEP="$W/rank.u32");;
       none) ENVS=(LLAMA_TABLE_KEEP="$W/rank-none.bits");;
-      *)    ENVS=(LLAMA_TABLE_KEEP="$W/rank.u32" LLAMA_TABLE_KEEP_TOP="$L");;
+      *)    ENVS=(LLAMA_TABLE_KEEP="$W/rank-$L.u32");;   # not KEEP_TOP: the engine reads that as a percent of the table
     esac
     env "${ENVS[@]}" "${PP[@]}" --kl-divergence-base "$W/ref-$TX.kld" --kl-divergence > "$OUT/kld-$TX-$L.log" 2>&1
     grep -q 'Mean    KLD:' "$OUT/kld-$TX-$L.log" || say "$TX keep $L: no closing block (see kld-$TX-$L.log)"
