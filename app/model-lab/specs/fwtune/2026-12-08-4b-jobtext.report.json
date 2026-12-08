@@ -1,0 +1,144 @@
+{
+ "summary": [
+  "POST: check drift 1.5183 -> 1.4234; neutral drift 0.5585 -> 0.5580 (paired -0.0005 \u00b1 0.0024, inside the noise or worse)",
+  "speed: prompt 0.996x, write 1.016x of the untuned file (same bytes)",
+  "compare STOCK-IQ2_XXS-FT.gguf: check 1.4390, neutral 0.5346 (this run's tuned file minus it, paired: 0.0234 \u00b1 0.0018)",
+  "rust: squeezed 1.7038, tuned 1.5620, compare 1.5858",
+  "cpp: squeezed 1.6106, tuned 1.4974, compare 1.5051",
+  "js: squeezed 1.1894, tuned 1.1089, compare 1.1082",
+  "mail: squeezed 4.3603, tuned 3.9524, compare 3.9554",
+  "blender: squeezed 0.9687, tuned 0.9537, compare 0.9575",
+  "took 58.1 min; full-model probe 1.9 min on the processor"
+ ],
+ "table": {
+  "head": [
+   "file",
+   "check drift",
+   "neutral drift",
+   "same top %",
+   "prompt t/s",
+   "write t/s"
+  ],
+  "rows": [
+   [
+    "squeezed (as made)",
+    "1.5183",
+    "0.5585",
+    "68.664",
+    "11543",
+    "266.2"
+   ],
+   [
+    "forward tuned",
+    "1.4234",
+    "0.5580",
+    "68.258",
+    "11494",
+    "270.3"
+   ],
+   [
+    "compare: STOCK-IQ2_XXS-FT.gguf",
+    "1.4390",
+    "0.5346",
+    "68.964",
+    "",
+    ""
+   ]
+  ]
+ },
+ "verdict": {
+  "kept": true,
+  "check_kld_before": 1.518292,
+  "check_kld_after": 1.423374,
+  "wiki_kld_before": 0.558514,
+  "wiki_kld_after": 0.55797,
+  "wiki_paired_diff": -0.0005399999999999849,
+  "wiki_paired_se": 0.0023658032462568895,
+  "wiki_same_top_before": 68.664,
+  "wiki_same_top_after": 68.258,
+  "prompt_ts_before": 11542.520622,
+  "prompt_ts_after": 11493.59317,
+  "write_ts_before": 266.173965,
+  "write_ts_after": 270.339498,
+  "probe_full_s": 111.8,
+  "fit_ngl": "0",
+  "rounds": [
+   {
+    "round": 1,
+    "edits": 97,
+    "skipped": [],
+    "probe_s": 68.1,
+    "fit_s": 86.1,
+    "gain_min": 0.7,
+    "gain_max": 1.4,
+    "gain_median": 0.9981633921662418,
+    "check_kld": 1.436617,
+    "paired_diff": -0.08166999999999991,
+    "paired_se": 0.014471540864745381,
+    "kept": true
+   },
+   {
+    "round": 2,
+    "edits": 97,
+    "skipped": [],
+    "probe_s": 56.4,
+    "fit_s": 72.0,
+    "gain_min": 0.7,
+    "gain_max": 1.4,
+    "gain_median": 0.9952892837553589,
+    "check_kld": 1.423374,
+    "paired_diff": -0.013249999999999984,
+    "paired_se": 0.005662901567806553,
+    "kept": true
+   },
+   {
+    "round": 3,
+    "edits": 97,
+    "skipped": [],
+    "probe_s": 56.5,
+    "fit_s": 73.0,
+    "gain_min": 0.700583090773555,
+    "gain_max": 1.4,
+    "gain_median": 0.9973157758456115,
+    "check_kld": 1.422766,
+    "paired_diff": -0.0005999999999999339,
+    "paired_se": 0.0038791172750168613,
+    "kept": false
+   }
+  ],
+  "compare": {
+   "file": "STOCK-IQ2_XXS-FT.gguf (calibration-text tune)",
+   "check_kld": 1.439019,
+   "wiki_kld": 0.534582,
+   "wiki_paired_vs_this": -0.02338999999999991,
+   "wiki_paired_se": 0.0018010105250359403
+  },
+  "topics": {
+   "rust": {
+    "squeezed": 1.703817,
+    "tuned": 1.562031,
+    "compare": 1.585787
+   },
+   "cpp": {
+    "squeezed": 1.610561,
+    "tuned": 1.497394,
+    "compare": 1.505086
+   },
+   "js": {
+    "squeezed": 1.189401,
+    "tuned": 1.108944,
+    "compare": 1.108172
+   },
+   "mail": {
+    "squeezed": 4.360269,
+    "tuned": 3.952385,
+    "compare": 3.955438
+   },
+   "blender": {
+    "squeezed": 0.968666,
+    "tuned": 0.953658,
+    "compare": 0.95747
+   }
+  }
+ }
+}
