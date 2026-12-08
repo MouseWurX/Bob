@@ -3,27 +3,94 @@
   "name": "attention kept, feed-forward at 2 bits, layer 3 down raised",
   "note": "Made-up example for the spec, not a measured setting.",
   "parent": "0000000000000000000000000000000000000000000000000000000000000000",
-  "base": { "method": "stock", "type": "Q8_0" },
+  "base": {
+    "method": "stock",
+    "type": "Q8_0"
+  },
   "groups": [
-    { "group": "attn", "pick": { "method": "stock", "type": "Q6_K" } },
-    { "group": "ffn", "pick": { "method": "wickbook", "bits": 2.0625 } }
+    {
+      "group": "attn",
+      "pick": {
+        "method": "stock",
+        "type": "Q6_K"
+      }
+    },
+    {
+      "group": "ffn",
+      "pick": {
+        "method": "wickbook",
+        "bits": 2.0625
+      }
+    }
   ],
   "parts": {
-    "blk.3.ffn_down": { "method": "wickbook", "type": "d2b8" },
-    "blk.30.attn_q": { "method": "trellis", "type": "TRL3" }
+    "blk.3.ffn_down": {
+      "method": "wickbook",
+      "type": "d2b8"
+    },
+    "blk.30.attn_q": {
+      "method": "trellis",
+      "type": "TRL3"
+    }
   },
   "experts": {
-    "cut": [ { "layer": 12, "expert": 41 } ],
-    "merge": [ { "layer": 12, "from": 77, "into": 5, "weigh": "mass" } ],
-    "bits": [ { "layer": 12, "expert": 5, "pick": { "method": "wickbook", "type": "d4b10" } } ]
+    "cut": [
+      {
+        "layer": 12,
+        "expert": 41
+      }
+    ],
+    "merge": [
+      {
+        "layer": 12,
+        "from": 77,
+        "into": 5,
+        "weigh": "mass"
+      }
+    ],
+    "bits": [
+      {
+        "layer": 12,
+        "expert": 5,
+        "pick": {
+          "method": "wickbook",
+          "type": "d4b10"
+        }
+      }
+    ]
   },
   "tables": {
-    "token": { "method": "stock", "type": "Q6_K" },
+    "token": {
+      "method": "stock",
+      "type": "Q6_K"
+    },
     "wordpair": [
-      { "tier": 0, "share": 0.05, "pick": { "method": "stock", "type": "Q6_K" } },
-      { "tier": 1, "share": 0.45, "pick": { "method": "stock", "type": "IQ4_NL" } },
-      { "tier": 2, "share": 0.5, "pick": { "method": "stock", "type": "Q2_0" } }
-    ]
+      {
+        "tier": 0,
+        "share": 0.05,
+        "pick": {
+          "method": "stock",
+          "type": "Q6_K"
+        }
+      },
+      {
+        "tier": 1,
+        "share": 0.45,
+        "pick": {
+          "method": "stock",
+          "type": "IQ4_NL"
+        }
+      },
+      {
+        "tier": 2,
+        "share": 0.5,
+        "pick": {
+          "method": "stock",
+          "type": "Q2_0"
+        }
+      }
+    ],
+    "keep_top": 80
   },
   "heal": false,
   "lookup": true

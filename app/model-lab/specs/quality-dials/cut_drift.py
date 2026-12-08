@@ -73,6 +73,7 @@ def main():
     ap.add_argument("--keep", default=""); ap.add_argument("--k", type=int, default=128); ap.add_argument("--out", default="")
     a = ap.parse_args()
     n_ctx, n_vocab, n_chunk, first, toks, odds = read_ref(a.ref)
+    print(f"step Score {'the cut' if a.keep else 'the file uncut'} through the live expert mask", flush=True)
     s = a.server.rstrip("/")
     if not healthy(s): raise SystemExit(f"{s}/health does not answer: is Lamplight's llama-server running?")
     keep = json.load(open(a.keep, encoding="utf-8"))["keep"] if a.keep else None
@@ -97,6 +98,12 @@ def main():
     res = {"method": "cut-drift (server path, top-%d lumped)" % a.k, "places": n, "kld_mean": float(k.mean()),
            "kld_pm": float(k.std(ddof=1) / math.sqrt(n)) if n > 1 else 0.0, "same_top": same / n,
            "cut": bool(a.keep), "lower_bound": True}
+    res["summary"] = [f"{'With the cut' if a.keep else 'Uncut'}: KLD {res['kld_mean']:.4f} +/- {res['kld_pm']:.4f}, same top word "
+                      f"{100 * res['same_top']:.1f}%, over {n} places (top {a.k} words, the rest lumped: a lower bound).",
+                      "Compare only with the same file measured this way with and without the cut; the difference is the cut's cost."]
+    res["table"] = {"head": ["Measure", "Value"], "rows": [["Mean KLD (lower bound)", f"{res['kld_mean']:.5f}"],
+                    ["+/-", f"{res['kld_pm']:.5f}"], ["Same top word", f"{100 * res['same_top']:.2f}%"], ["Places", str(n)],
+                    ["Experts cut", "yes" if a.keep else "no"]]}
     print(json.dumps(res), flush=True)
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f: json.dump(res, f, indent=1)

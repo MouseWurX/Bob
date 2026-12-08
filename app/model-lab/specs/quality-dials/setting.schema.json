@@ -4,42 +4,102 @@
   "title": "Quality dials setting",
   "description": "One setting of the Lab's quality dials. The most specific dial wins: base, then groups, then parts, then experts. Hash: sha256 of the canonical JSON (keys sorted, no spaces) without name and note, first 16 hex.",
   "type": "object",
-  "required": ["version", "parent", "base"],
+  "required": [
+    "version",
+    "parent",
+    "base"
+  ],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 1 },
-    "name": { "type": "string", "description": "the person's name for it; not hashed" },
-    "note": { "type": "string", "description": "free text; not hashed" },
-    "parent": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "sha256 of the parent model file the pieces came from" },
-    "base": { "$ref": "#/$defs/pick", "description": "every part not set below" },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "description": "the person's name for it; not hashed"
+    },
+    "note": {
+      "type": "string",
+      "description": "free text; not hashed"
+    },
+    "parent": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "sha256 of the parent model file the pieces came from"
+    },
+    "base": {
+      "$ref": "#/$defs/pick",
+      "description": "every part not set below"
+    },
     "groups": {
       "type": "array",
       "items": {
-        "type": "object", "required": ["group", "pick"], "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "group",
+          "pick"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "group": { "type": "string", "description": "attn, ffn, linattn, experts, layer:N, or kind:<part kind> such as kind:ffn_down" },
-          "pick": { "$ref": "#/$defs/pick" }
+          "group": {
+            "type": "string",
+            "description": "attn, ffn, linattn, experts, layer:N, or kind:<part kind> such as kind:ffn_down"
+          },
+          "pick": {
+            "$ref": "#/$defs/pick"
+          }
         }
       }
     },
     "parts": {
       "type": "object",
       "description": "part name (as in the manifest, such as blk.12.ffn_down) to its pick",
-      "additionalProperties": { "$ref": "#/$defs/pick" }
+      "additionalProperties": {
+        "$ref": "#/$defs/pick"
+      }
     },
     "experts": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "cut": { "type": "array", "items": { "$ref": "#/$defs/expert" }, "description": "0 bits: the router never picks these" },
+        "cut": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/expert"
+          },
+          "description": "0 bits: the router never picks these"
+        },
         "merge": {
           "type": "array",
           "items": {
-            "type": "object", "required": ["layer", "from", "into"], "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "layer",
+              "from",
+              "into"
+            ],
+            "additionalProperties": false,
             "properties": {
-              "layer": { "type": "integer", "minimum": 0 },
-              "from": { "type": "integer", "minimum": 0 },
-              "into": { "type": "integer", "minimum": 0 },
-              "weigh": { "enum": ["mass", "even"], "default": "mass", "description": "mass: REAP mass weighted mean (Lamplight 0009)" }
+              "layer": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "from": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "into": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "weigh": {
+                "enum": [
+                  "mass",
+                  "even"
+                ],
+                "default": "mass",
+                "description": "mass: REAP mass weighted mean (Lamplight 0009)"
+              }
             }
           },
           "description": "into's weights become the weighted mean of both; from is cut"
@@ -47,48 +107,132 @@
         "bits": {
           "type": "array",
           "items": {
-            "type": "object", "required": ["layer", "expert", "pick"], "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "layer",
+              "expert",
+              "pick"
+            ],
+            "additionalProperties": false,
             "properties": {
-              "layer": { "type": "integer", "minimum": 0 },
-              "expert": { "type": "integer", "minimum": 0 },
-              "pick": { "$ref": "#/$defs/pick" }
+              "layer": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expert": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pick": {
+                "$ref": "#/$defs/pick"
+              }
             }
           }
         }
       }
     },
     "tables": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "token": { "$ref": "#/$defs/pick" },
-        "output": { "$ref": "#/$defs/pick" },
+        "token": {
+          "$ref": "#/$defs/pick"
+        },
+        "output": {
+          "$ref": "#/$defs/pick"
+        },
         "wordpair": {
-          "type": "array", "maxItems": 4,
+          "type": "array",
+          "maxItems": 4,
           "items": {
-            "type": "object", "required": ["tier", "share", "pick"], "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "tier",
+              "share",
+              "pick"
+            ],
+            "additionalProperties": false,
             "properties": {
-              "tier": { "type": "integer", "minimum": 0, "description": "0 = busiest rows" },
-              "share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "share of rows in this tier, by use on the lesson text; tiers add up to 1" },
-              "pick": { "$ref": "#/$defs/pick" }
+              "tier": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "0 = busiest rows"
+              },
+              "share": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "description": "share of rows in this tier, by use on the lesson text; tiers add up to 1"
+              },
+              "pick": {
+                "$ref": "#/$defs/pick"
+              }
             }
           }
+        },
+        "keep_top": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "description": "word-pair table: percent of rows kept, busiest first; the other rows read as zeros (Lamplight A11, patch 0305, PR 83: LLAMA_TABLE_KEEP=<ranking file> with LLAMA_TABLE_KEEP_TOP=<percent>; the ranking comes from LLAMA_TABLE_COUNT on the lesson text). Set at load, no new file. Leave out to keep every row. Tier shares apply to the kept rows"
         }
       }
     },
-    "heal": { "type": "boolean", "default": false },
-    "lookup": { "type": "boolean", "default": false, "description": "knowledge lookup offered in the jobs tier; no effect on drift" }
+    "heal": {
+      "type": "boolean",
+      "default": false
+    },
+    "lookup": {
+      "type": "boolean",
+      "default": false,
+      "description": "knowledge lookup offered in the jobs tier; no effect on drift"
+    }
   },
   "$defs": {
     "expert": {
-      "type": "object", "required": ["layer", "expert"], "additionalProperties": false,
-      "properties": { "layer": { "type": "integer", "minimum": 0 }, "expert": { "type": "integer", "minimum": 0 } }
+      "type": "object",
+      "required": [
+        "layer",
+        "expert"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expert": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     },
     "pick": {
-      "type": "object", "required": ["method"], "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "method"
+      ],
+      "additionalProperties": false,
       "properties": {
-        "method": { "enum": ["stock", "trellis", "wickbook", "full"], "description": "full: the parent's own bytes" },
-        "type": { "type": "string", "description": "stock: Q8_0, Q6_K, Q4_K, IQ2_XXS ...; trellis: TRL2, TRL3, TRL4; wickbook: one width such as d4b8" },
-        "bits": { "type": "number", "minimum": 1.5, "maximum": 6, "description": "wickbook only, instead of type: planned at this many bits a weight across the part's tiles" }
+        "method": {
+          "enum": [
+            "stock",
+            "trellis",
+            "wickbook",
+            "full"
+          ],
+          "description": "full: the parent's own bytes"
+        },
+        "type": {
+          "type": "string",
+          "description": "stock: Q8_0, Q6_K, Q4_K, IQ2_XXS ...; trellis: TRL2, TRL3, TRL4; wickbook: one width such as d4b8"
+        },
+        "bits": {
+          "type": "number",
+          "minimum": 1.5,
+          "maximum": 6,
+          "description": "wickbook only, instead of type: planned at this many bits a weight across the part's tiles"
+        }
       }
     }
   }

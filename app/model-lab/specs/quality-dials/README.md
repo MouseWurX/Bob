@@ -35,6 +35,7 @@ the whole model that the person picks (default Q8_0), so a fresh screen is a kno
 | **Cut expert** (0 bits) | on / off, per expert | the router never picks it | none for testing (0001 expert mask, live); A4 (Lamplight 0308) scores it exactly and saves the memory |
 | **Merge expert** | into: another expert of the same layer | the target's weights become the mass-weighted mean of both; the source is cut | none beyond cut; the merged piece is coded on demand |
 | **Word-pair table, by row tier** | method and bits per tier (busiest rows, middle, rare) | swaps each tier's rows | A5 (0310) |
+| **Word-pair table, rows kept** | 1 to 99% (busiest first) | the other rows read as zeros, set at load with no new file | A11 (0305, PR 83: `LLAMA_TABLE_KEEP` + `LLAMA_TABLE_KEEP_TOP`) |
 | **Token table and output head** | method and bits | swaps the piece | nothing new (stock); WickBook refuses a coded token table in v1 |
 | **Heal** | on / off | uses a healed copy of exactly this setting, if one exists | none |
 | **Knowledge lookup** | on / off | jobs run with or without the lookup tool | none |

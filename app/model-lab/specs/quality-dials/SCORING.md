@@ -50,6 +50,8 @@ cut's cost; the file's llama-perplexity number stays the uncut total. Turning a 
 reload: only a mask change and 4 requests (estimated a few seconds on a 4B, unproven in our lab, as we have yet to
 test).
 
+**As a Lab recipe:** [cut-drift.json](cut-drift.json) (`ready: true`; copy over Lightsmith's `brain/specs/cut-drift.json`), program `cut_drift.py` with the Lab's Python (numpy needed). It prints `step` and `progress` lines and writes its report, with `summary` and `table`, to `--out`.
+
 **After A4 (Lamplight 0308, PR 84).** Lamplight built it on 7 Dec: `LAMPLIGHT_EXPERT_SKIP=keep.json` (0001's keep
 shape) at load; the cut experts are never picked and never read, and on the processor it gives the same words and odds
 as 0001's live mask, with RAM down by exactly the cut bytes. The rule for the Lab:
@@ -72,7 +74,7 @@ as 0001's live mask, with RAM down by exactly the cut bytes. The rule for the La
 | Stage | State |
 |---|---|
 | manifest | written, checked on a tiny made-up model ([test/run_dials_cache_test.py](test/run_dials_cache_test.py)) |
-| stock | written, checked: one llama-quantize run a type, each part's bytes cut out (byte for byte the quantized tensor), experts one piece each, the type llama-quantize really used recorded per part |
+| stock | Lightsmith makes these itself (one piece a tensor, Lightsmith PR 95); this stage stays as the reference. Written, checked: one llama-quantize run a type, each part's bytes cut out (byte for byte the quantized tensor), experts one piece each, the type llama-quantize really used recorded per part |
 | index (`pieces.json`) | written, checked: every piece with its bytes and sha256 |
 | wickbook | written, not run: calls `lab_wickbook.py --stage hess` and `--stage ladder --shard i/n` into the cache's `wickbook/` folder and keeps it whole (the ladder errors are the predicted map, the codes are what the assembler packs with `wb_format.pack_part`). Needs Bob PR 475 merged and a ladder run on a real model. |
 | trellis | written, not run: `lab_trellis.py` once a width, then each part's TRL tensor, its side tensors and its keys cut out. Needs Bob PR 473 merged. |
