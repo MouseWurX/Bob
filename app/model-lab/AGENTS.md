@@ -62,7 +62,6 @@ Quality bars
 - One quant level down passes if perplexity is at most 3% worse than the level above. 3 to 5% worse passes only after
   a real-jobs check (the 65 held-out jobs, three rounds: fails only past 5 fewer a round, or 3 fewer coding
   jobs a round; a loose guard against catastrophic loss, owner 7 Dec; spec in specs/quality-bar.md), offered as a smaller option, never the default. Over 5% fails.
-- Brains under 35B stay at Q4. 35B and up may go lower, with a quality check first.
 - Lossy speed tricks only behind the Turbo switch, judged by real jobs.
 
 Talking to the owner

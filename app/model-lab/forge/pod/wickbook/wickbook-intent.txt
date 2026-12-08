@@ -1,0 +1,8 @@
+# wickbook-pod.sh's declared intent (PRELAUNCH=1 refuses a launch that differs).
+# 7 Dec 2026, the owner: "i want the whole fucking ladder", "rentals man. dont tie up my pc", "run the rental, make it fast".
+model=tvall43/Qwen3.5-4B-heretic
+# 4 x L40S at about $4.40 an hour; the coordinator's cap about $20 (keep $20 free on RunPod)
+cap_usd=20
+canary_cap_usd=2
+# 8 Dec: speed recheck on one card after Lamplight's host-memory fix (wickbook-speed-pod.sh)
+speed_cap_usd=2
