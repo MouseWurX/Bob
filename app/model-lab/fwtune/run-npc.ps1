@@ -7,7 +7,11 @@ param([Parameter(Mandatory)][string]$Ik,
       [Parameter(Mandatory)][string]$Src,
       [string]$Bin = "",
       [string]$Python = "",  # a Python 3.10+ to make the venv from, when py / python are not on PATH
-      [string]$Work = "")
+      [string]$Work = "",
+      [string]$Squeezed = "",  # start from this file (default: the stock IQ2_XXS); e.g. an earlier run's -FT file, to tune further
+      [string]$Tag = "STOCK-IQ2_XXS",
+      [int]$Pre = 1,
+      [string]$More = "")  # extra lab_fwtune.py arguments, e.g. "--rounds 8 --clamp-lo 0.7 --clamp-hi 1.4"
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 if (-not $here) { $here = (Get-Location).Path }  # PS 5.1 under cmd: $PSScriptRoot can be empty in param defaults
@@ -43,13 +47,16 @@ try {
     }
   }
   $o = "$Ik\kit\out"
-  Say "forward tune: POST and PRE on STOCK-IQ2_XXS"
+  if (-not $Squeezed) { $Squeezed = "$o\STOCK-IQ2_XXS.gguf" }
+  if (-not (Test-Path $Squeezed)) { throw "no squeezed file at $Squeezed" }
+  $extra = @(); if ($More) { $extra = $More.Split(" ", [StringSplitOptions]::RemoveEmptyEntries) }
+  Say "forward tune on $Squeezed (PRE $Pre) $More"
   & $py -I "$here\lab_fwtune.py" --bin $Bin --gguf-py "$Src\gguf-py" `
-      --full "$Ik\Qwen3.5-4B-heretic-BF16.gguf" --squeezed "$o\STOCK-IQ2_XXS.gguf" `
+      --full "$Ik\Qwen3.5-4B-heretic-BF16.gguf" --squeezed $Squeezed `
       --calib "$Ik\kit\calib.txt" --check "$Ik\kit\calib-test.txt" --wiki "$o\wiki-test.txt" `
       --check-base "$o\base-tools.kld" --wiki-base "$o\base-wiki.kld" `
-      --pre 1 --imatrix "$o\imatrix.gguf" --types-file "$o\types-STOCK-IQ2_XXS.txt" --qtype IQ2_XXS `
-      --work $Work --out "$Work\STOCK-IQ2_XXS-FT.gguf" --report "$Work\report.json" 2>&1 | Tee-Object -FilePath "$Work\run.log" -Append
+      --pre $Pre --imatrix "$o\imatrix.gguf" --types-file "$o\types-STOCK-IQ2_XXS.txt" --qtype IQ2_XXS `
+      --work $Work --out "$Work\$Tag-FT.gguf" --report "$Work\report.json" @extra 2>&1 | Tee-Object -FilePath "$Work\run.log" -Append
   $rc = $LASTEXITCODE; $ErrorActionPreference = "Stop"
   if ($rc -ne 0) { throw "lab_fwtune.py failed (exit $rc); see $Work\run.log" }
   Say "DONE: $Work\report.json"
