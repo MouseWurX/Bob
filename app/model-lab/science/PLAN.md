@@ -52,6 +52,13 @@ explain and work things out with `run_code`; they never teach Lab tool calls unt
 - **Sciences:** public problem sets with known answers. Each set's licence and its overlap with public tests are checked
   before use and recorded here; nothing is used until then. Problems we write must have an answer worked out by
   `run_code`, never only by a teacher's say-so.
+- **MIT OpenCourseWare (on the owner's laptop, 7 Dec, from Lightsmith):** about 3,000 PDFs of problem sets, exams
+  and solutions, with a `pairs.csv` per course: 901 of 2,521 problems have a solution. Skill lessons only (lecture
+  notes went to lookup, not lessons). Use only problems with a solution; turn each into a problem with a
+  checkable answer (`number`, `expr`, `smiles`, `exact`) whose answer `run_code` reproduces, and drop any whose
+  solution and run_code disagree. Licence CC BY-NC-SA 4.0: credit MIT OCW and the course, keep the lesson set
+  under the same licence, never sell it, and check with the owner before any model trained on it is published.
+  Hold out 10% by the same hash rule, as for every family.
 - **Model making:** our own records (this folder's AGENTS.md sections 4 to 8, dissertation chapter 6, `docs/decisions.md`
   in Lightsmith, the Lab code) and the public papers they cite (GPTQ, QuIP, QTIP, YAQA, REAP, TIES, DARE). Questions
   come with the facts a right answer must contain. Only measured results go in; anything unmeasured is taught as
