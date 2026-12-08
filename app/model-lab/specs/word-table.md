@@ -34,9 +34,9 @@ Lists: text ids and ranges, `.u32` (little-endian ids) or `.bits`. `LLAMA_TABLE_
 
 - Text: Bob's tuning jobs (mail, office, repo, web; the brain's own runs) plus wikitext-2 train. Never the 65
   held-out jobs ([heldout-jobs-pack.md](heldout-jobs-pack.md)).
-- Counting: preferably by the engine itself (asked of Lamplight as A11b: `LLAMA_TABLE_COUNT=<out.u32>`, one read
-  count per row written at exit, with the engine's own hash). Until then, a port of qwen4exp's n-gram hash, checked
-  against the engine on a few hundred tokens before it is trusted.
+- Counting: by the engine itself (Lamplight A11b, PR 83): `LLAMA_TABLE_COUNT=<out.u32>` writes one little-endian
+  uint32 read count per row at a clean exit, with the engine's own n-gram hash, before any mask (about 640 MB of RAM
+  on the 35B). Run the counting text through llama-perplexity with it set; no ported hash.
 - Output: `table-rank.u32`, row ids busiest first, ties by lower id, never-read rows left out; `table-rank.tsv`
   (row id, reads) beside it. The same file is the hot-row list for A13.
 - Report: share of reads in the busiest 1%, 10% and 50% of rows; share of rows never read.
@@ -61,10 +61,12 @@ From step 2: busy rows 3 to 4 bits, rare rows 1 to 2, never-read rows 0, under a
 Q2_0's 5.76 GB as the first two). Rounding: best-fit scale per block (a lookup table has no inputs, so GPTQ-style
 error spreading gains nothing); trellis only once Lamplight reads a trellis table.
 
-## Step 4: hot rows in RAM (Lamplight A13)
+## Step 4: hot rows in RAM (Lamplight A13, PR 83, patch 0306)
 
-Speed only: `table-rank.u32` as the hot list, first-word time and writing speed on a 16 GB card with 32 GB RAM
-against the table read wholly on demand.
+Speed only, same words: `LLAMA_TABLE_HOT=table-rank.u32` with `LLAMA_TABLE_HOT_MIB=1024` and `4096` (or
+`LLAMA_TABLE_HOT_TOP=P`), against the table read wholly on demand. First-word time and writing speed. On the sweep's
+rental this is cheap to add; the number that matters is on a 16 GB card with 32 GB RAM, which a rental only
+approximates.
 
 ## Where it runs
 
