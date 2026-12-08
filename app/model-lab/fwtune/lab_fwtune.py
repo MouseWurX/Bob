@@ -293,11 +293,11 @@ def paired(x, y):
     return float(d.mean()), float(d.std(ddof=1) / math.sqrt(n))
 
 
-def make_base(a, text, tag):
+def make_base(a, text, tag, chunks=None):
     base = os.path.join(a.work, f"base-{tag}.kld")
     if not os.path.exists(base):
         say(f"saving the full model's odds on the {tag} text")
-        run(tool(a.bin, "llama-perplexity"), ["-m", a.full, "-f", text, "-c", a.kld_ctx, "--chunks", a.kld_chunks,
+        run(tool(a.bin, "llama-perplexity"), ["-m", a.full, "-f", text, "-c", a.kld_ctx, "--chunks", chunks or a.kld_chunks,
                                               "-ngl", a.measure_ngl, "--kl-divergence-base", base + ".part"],
             os.path.join(a.work, f"base-{tag}.log"))
         os.replace(base + ".part", base)
@@ -349,6 +349,9 @@ def main():
     ap.add_argument("--kld-chunks", default="32")
     ap.add_argument("--bench-reps", default="5")
     ap.add_argument("--min-gain", type=float, default=0.005, help="a round must cut check drift by this share to be kept")
+    ap.add_argument("--topics", default="", help="name=text,...: drift per kind of work at the end (squeezed, tuned, --compare)")
+    ap.add_argument("--topic-chunks", default="8")
+    ap.add_argument("--compare", default="", help="another tuned file of the same parent, measured beside this run at the end")
     ap.add_argument("--pre", type=int, default=0, help="also try the PRE arm (clip, then squeeze again)")
     ap.add_argument("--pre-top", type=float, default=0.1)
     ap.add_argument("--pre-keep", type=float, default=0.5)
@@ -438,6 +441,28 @@ def main():
         if best != a.squeezed:
             table.append(["forward tuned", f"{best_k['kld']:.4f}", f"{w1['kld']:.4f}", f"{w1['same_top']}", f"{b1[0] or 0:.0f}", f"{b1[1] or 0:.1f}"])
 
+        if a.compare:
+            say("measuring the file to compare")
+            kc1 = kld(a, a.compare, a.check, check_base, "check-compare", a.measure_ngl)
+            kw1 = kld(a, a.compare, a.wiki, wiki_base, "wiki-compare", a.measure_ngl)
+            cd, cse = paired(w1["chunks"], kw1["chunks"])
+            verdict["compare"] = {"file": a.compare, "check_kld": kc1["kld"], "wiki_kld": kw1["kld"],
+                                  "wiki_paired_vs_this": cd, "wiki_paired_se": cse}
+            summary.append(f"compare {os.path.basename(a.compare)}: check {kc1['kld']:.4f}, neutral {kw1['kld']:.4f} "
+                           f"(this run's tuned file minus it, paired: {None if cd is None else round(-cd, 4)} ± {None if cse is None else round(cse, 4)})")
+            table.append([f"compare: {os.path.basename(a.compare)}", f"{kc1['kld']:.4f}", f"{kw1['kld']:.4f}", f"{kw1['same_top']}", "", ""])
+        if a.topics:
+            verdict["topics"] = {}
+            files = [("squeezed", a.squeezed), ("tuned", best)] + ([("compare", a.compare)] if a.compare else [])
+            for item in a.topics.split(","):
+                name, path = item.split("=", 1)
+                say(f"drift on {name} work")
+                tb = make_base(a, path, f"topic-{name}", a.topic_chunks)
+                row = {}
+                for lab, f in files:
+                    row[lab] = kld(a, f, path, tb, f"topic-{name}-{lab}", a.measure_ngl)["kld"]
+                verdict["topics"][name] = row
+                summary.append(f"{name}: " + ", ".join(f"{k} {v:.4f}" for k, v in row.items()))
         if a.pre:
             progress(0.8)
             say("PRE: clipping outliers in the full model")

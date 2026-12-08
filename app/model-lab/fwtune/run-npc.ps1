@@ -11,7 +11,11 @@ param([Parameter(Mandatory)][string]$Ik,
       [string]$Squeezed = "",  # start from this file (default: the stock IQ2_XXS); e.g. an earlier run's -FT file, to tune further
       [string]$Tag = "STOCK-IQ2_XXS",
       [int]$Pre = 1,
-      [string]$More = "")  # extra lab_fwtune.py arguments, e.g. "--rounds 8 --clamp-lo 0.7 --clamp-hi 1.4"
+      [string]$More = "",       # extra lab_fwtune.py arguments, e.g. "--rounds 8 --clamp-lo 0.7 --clamp-hi 1.4"
+      [string]$Calib = "",      # probe text (default: the 4B kit's calib.txt)
+      [string]$Check = "",      # held-out text for the keep rule (default: calib-test.txt with its saved odds)
+      [string]$Topics = "",     # name=text,... drift per kind of work at the end
+      [string]$Compare = "")    # files separated by ";": the first that exists is measured beside the result
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 if (-not $here) { $here = (Get-Location).Path }  # PS 5.1 under cmd: $PSScriptRoot can be empty in param defaults
@@ -50,11 +54,14 @@ try {
   if (-not $Squeezed) { $Squeezed = "$o\STOCK-IQ2_XXS.gguf" }
   if (-not (Test-Path $Squeezed)) { throw "no squeezed file at $Squeezed" }
   $extra = @(); if ($More) { $extra = $More.Split(" ", [StringSplitOptions]::RemoveEmptyEntries) }
+  if (-not $Calib) { $Calib = "$Ik\kit\calib.txt" }
+  if ($Check) { $extra += @("--check", $Check) } else { $extra += @("--check", "$Ik\kit\calib-test.txt", "--check-base", "$o\base-tools.kld") }
+  if ($Topics) { $extra += @("--topics", $Topics) }
+  foreach ($c in $Compare.Split(";")) { if ($c -and (Test-Path $c)) { $extra += @("--compare", $c); break } }
   Say "forward tune on $Squeezed (PRE $Pre) $More"
   & $py -I "$here\lab_fwtune.py" --bin $Bin --gguf-py "$Src\gguf-py" `
       --full "$Ik\Qwen3.5-4B-heretic-BF16.gguf" --squeezed $Squeezed `
-      --calib "$Ik\kit\calib.txt" --check "$Ik\kit\calib-test.txt" --wiki "$o\wiki-test.txt" `
-      --check-base "$o\base-tools.kld" --wiki-base "$o\base-wiki.kld" `
+      --calib $Calib --wiki "$o\wiki-test.txt" --wiki-base "$o\base-wiki.kld" `
       --pre $Pre --imatrix "$o\imatrix.gguf" --types-file "$o\types-STOCK-IQ2_XXS.txt" --qtype IQ2_XXS `
       --work $Work --out "$Work\$Tag-FT.gguf" --report "$Work\report.json" @extra 2>&1 | Tee-Object -FilePath "$Work\run.log" -Append
   $rc = $LASTEXITCODE; $ErrorActionPreference = "Stop"
