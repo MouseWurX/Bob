@@ -56,8 +56,8 @@ test).
 shape) at load; the cut experts are never picked and never read, and on the processor it gives the same words and odds
 as 0001's live mask, with RAM down by exactly the cut bytes. The rule for the Lab:
 
-- **Once 0308 has passed a card run** (first run on a rented RTX 5090 matched 0001's mask on CUDA and Vulkan; a CUDA
-  F32 word difference is being rechecked by KLD) (Lamplight's stand-in CUDA run, then the owner's card) **and is in the Lamplight
+- **Once 0308 has passed a card run** (two runs on a rented RTX 5090 match 0001's mask on CUDA and Vulkan; the CUDA F32
+  word change was a tie, KLD 0) (Lamplight's stand-in CUDA run, then the owner's card) **and is in the Lamplight
   build the Lab uses**, it is the default for cut experts: write the cut as `keep.json` beside the assembled file and run
   the section 1 command with `LAMPLIGHT_EXPERT_SKIP` set to it. That number is exact, on the same scale as every other
   drift number, and the size and memory shown are the real ones.
