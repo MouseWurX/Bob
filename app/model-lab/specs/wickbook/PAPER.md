@@ -33,7 +33,10 @@
     over 40% of the weights at 1.5 bits. The planner the Lab used was missing WickTrim's key ingredient (how much each
     part matters to the model's output), so this is a fixable planner fault, not proof the idea fails.
   - **Speed: far too slow.** Writing words is about 45 times slower than stock and reading prompts about 3 times
-    slower. Most of the lost time is outside WickBook's own multiply, so Lamplight has a specific thing to find.
+    slower. Our speed math (section 6.4) said a token should take about 9 ms, not 234, which pointed outside the
+    multiply: Lamplight found the coded parts had been running on the processor and has fixed it (not yet re-measured).
+    The same math predicts about 0.6 to 0.95 times stock for writing once fixed, and that prompts need a new kind of
+    product to pass their gate.
 - **Next speed idea.** For phones and processors, a "lookup table" product: work out once per word what every table
   entry would contribute, then each group of weights costs one lookup and one add. Planned, not built.
 ---
@@ -260,7 +263,7 @@ model.
 
 Lamplight implemented the format as patch 0304 (Lamplight PR 79): a processor path and a CUDA path, with no new ggml
 type in the file. Section 6.1 is the cost model we wrote before the kernel existed; 6.2 is what the first card run
-measured; 6.3 is the lookup-table plan.
+measured; 6.3 is the lookup-table plan; 6.4 is the speed math we use to predict and check every speed number.
 
 ### 6.1 The cost model
 
@@ -313,15 +316,19 @@ so the gate must be checked on more than one card.
 
 - **Correct.** The kernel gives the same numbers as the reference, on the card, on a real model, and the fake-quant
   numbers of this report match the real kernel's.
-- **Far too slow at writing, and mostly not in the product.** In the full run, 152 WickBook products a token at 100 to
-  190 us each add up to 15 to 30 ms, yet a token takes about 234 ms. About 200 ms a token is spent somewhere else
-  (likely the separate input transform, a copy or a sync per product); that is the first thing for Lamplight to find.
-  The product itself is 1.6 to 2.6 times slower than IQ2_XXS's on the same shapes. In the canary, two coded layers out
-  of 32 had cut writing speed 16-fold. The cause: the one-token product
-  (`wb_mv`) read the rotated input `x'` again for every output row. Lamplight's fix (PR 79 head `52679634c`) loads `x'`
-  into shared memory once per block of 64 rows; the full run above used it.
-- **Prompt speed is next.** 0.78 times IQ2_XXS in the canary, 0.30 times fully coded: far under the 1.2 times gate. Lamplight works on it after the
-  one-token fix.
+- **Far too slow at writing, and not because of the product.** Our speed check (section 6.4) predicted about 7 to 9 ms
+  a token from the op timings; the run took about 234 ms. That gap sent Lamplight looking outside the product, and it
+  found the cause: the loader placed every WickBook part in host memory, so each of the 152 coded products ran on the
+  processor (Lamplight `8e2f916a8`, which now places them on the card and fails its test if any part runs on the
+  processor). The op timings above come from `test-backend-ops`, which runs on the card directly, so they were real card
+  numbers all along. The fix is not yet measured on a card. The product itself is still 1.6 to 2.6 times slower than
+  IQ2_XXS's on the same shapes; Lamplight's second one-token kernel (`d013ff5c0`) goes after that, also unmeasured.
+  In the canary, two coded layers out of 32 had cut writing speed 16-fold; most of that was likely the same placement
+  fault. The one-token product (`wb_mv`) also read the rotated input `x'` again for every output row; Lamplight's fix
+  (`52679634c`) loads `x'` into shared memory once per block of 64 rows, and the full run used it.
+- **Prompt speed is next.** 0.78 times IQ2_XXS in the canary, 0.30 times fully coded: far under the 1.2 times gate. The
+  0.30 is mostly the same placement fault. Section 6.4 shows why even a correctly placed decode-then-multiply prompt
+  path should land near 0.8 to 0.9 times, short of the gate.
 - **The first canary's bad quality was our bug, not the kernel's.** With 2 layers coded, median KLD rose from 0.34 to
   4.9 and the model answered neither "Paris" nor "42". Lamplight's converter reorders one linear-attention part's input
   columns (`ssm_out`), and our Lab code rounded that part against statistics in the original order. The WickTrim kit had
@@ -351,6 +358,87 @@ learned books instead of bit planes.
 - **Status:** Lamplight has queued it after the one-token and prompt fixes, off by default, and only on after a test on a
   real card. A later step could make the planner aware of it (prefer small books where speed matters). All of this is
   unproven in our lab, as we have yet to test.
+
+### 6.4 The speed math: how we predict a token's time, and how it caught tonight's gap
+
+We predict speed before trusting a speed measurement, so a number that cannot be right is caught instead of reported.
+The math is simple, and every input is either a card's data sheet or a measured op timing.
+
+**Writing one token is limited by reading weights.** Each weight is read once a token, and there is almost no arithmetic
+to hide behind, so
+
+    t_token  ≈  Σ_parts  bytes(part) / BW_eff(kernel)  +  t_rest
+    tokens a second  =  1 / t_token
+
+where `BW_eff` is the bandwidth a kernel actually reaches (measured with `test-backend-ops perf`, never the data sheet)
+and `t_rest` is everything that is not a coded product: the output head, the 24 linear-attention input parts, attention,
+norms and kernel launches. We fit `t_rest` once from the stock file and reuse it, because a WickBook file copies every
+uncoded tensor from the stock file of the same size.
+
+Inputs (*measured*, A40, full run; data sheet bandwidth 696 GB/s):
+
+| Input | Value | Where from |
+|---|---|---|
+| Coded bytes, the 152 parts at IQ2_XXS's size | 737.5 MB (WickBook spends exactly the same) | kit size log |
+| Stock IQ2_XXS one-token product, both shapes | 368 to 423 GB/s (53 to 61% of the data sheet) | 62.5 / 54.4 us on 23 MB |
+| WickBook d4b8 one-token product (first kernel) | 150 to 211 GB/s (22 to 30%) | 139.2 / 98.9 us |
+| Stock IQ2_XXS token | 5.22 ms (191.7 t/s) | llama-bench tg128 |
+| So `t_rest` | 5.22 − 737.5 MB / (368 to 423 GB/s) = 3.2 to 3.5 ms | fit |
+| Input transforms, one small pass per coded part | 152 x 3 to 5 us = 0.5 to 0.8 ms | launch-bound estimate |
+
+Predicted against measured:
+
+| File | Coded products | Transforms | Rest | Predicted token | Predicted t/s | Measured t/s |
+|---|---|---|---|---|---|---|
+| Stock IQ2_XXS | 1.7 to 2.0 ms | none | 3.2 to 3.5 ms | 5.2 ms (fit) | 192 (fit) | **191.7** |
+| WickBook, first kernel, parts on the card | 3.5 to 4.9 ms | 0.5 to 0.8 ms | 3.2 to 3.5 ms | 7.2 to 9.2 ms | **109 to 139** | **4.27** (234 ms) |
+| WickBook, product at IQ2_XXS's bandwidth | 1.7 to 2.0 ms | 0.5 to 0.8 ms | 3.2 to 3.5 ms | 5.5 to 6.3 ms | 159 to 183 | not run yet |
+| Floor: coded parts at the data sheet, no transforms | 1.06 ms | none | 3.2 to 3.5 ms | 4.3 to 4.6 ms | 217 to 233 | |
+
+- **The check.** The full run took 234 ms a token where the math allowed at most about 9 ms. A gap of 25 times cannot be
+  a slow kernel (the kernel's own timings were in hand), so the time had to be outside the product. If the 152 parts had
+  run on the processor instead, 737.5 MB in about 228 ms is an effective 3.2 GB/s, a plausible speed for an unoptimised
+  processor path. That is what Lamplight found: the parts were placed in host memory and ran on the processor
+  (`8e2f916a8`). The earlier, rougher version of this check in 6.2 multiplied 152 by the op times of a larger test shape
+  (5,120 x 17,408, four times the 4B's largest parts) and got 15 to 30 ms; scaling by bytes gives the 3.5 to 4.9 ms above.
+- **What it predicts next.** With the parts on the card and the first kernel, about 110 to 140 t/s (0.57 to 0.72 times
+  stock). With a product as fast as IQ2_XXS's, 160 to 183 t/s (0.83 to 0.95 times): the 152 input transforms alone keep
+  WickBook a little behind stock unless the rotation is folded into the previous layer (6.1). Writing faster than stock
+  at the same bytes is not on the table for this format; equal is the best case. All of this is unproven in our lab, as
+  we have yet to test.
+- **A standing gate.** The kit should stop and flag any run whose measured token time is more than twice the predicted
+  one, the same way the quality sanity gate (WickBook at Q4_K_M's size within 2 times stock) stops bad coding. Lamplight's
+  test now fails if any part runs on the processor, which covers this particular fault.
+
+**Reading a prompt is limited by arithmetic, not bytes.** With 512 tokens a batch, each weight is used 512 times, so the
+weight bytes barely matter. Lamplight's prompt path for WickBook decodes each coded part to fp16 (or q8_0) in memory,
+then runs the ordinary product. That decode is extra memory traffic for every batch:
+
+    extra per token  ≈  W_coded x bytes_decoded x 2 (write, then read)  /  (BW_eff x 512)
+
+with W_coded = 2.81 billion weights. Stock IQ2_XXS reads its prompt at 7,321 t/s (137 us a token).
+
+| Prompt path | Extra per token (BW_eff 500 to 650 GB/s) | Predicted t/s | Times stock | Measured |
+|---|---|---|---|---|
+| Decode to fp16 (2 bytes a weight) | 34 to 44 us | 5,540 to 5,870 | 0.76 to 0.80 | 2,175 (parts on the processor) |
+| Decode to q8_0 (1.06 bytes a weight) | 18 to 23 us | 6,250 to 6,470 | 0.85 to 0.88 | 2,350 (same fault) |
+| Gate | | 8,785 | 1.2 | |
+
+So even with the placement fixed, decode-then-multiply cannot reach the 1.2 times gate. Passing it needs a product that
+reads the indices directly inside the int8 tile loop, as stock's own quantized product does, with WickBook's lighter
+arithmetic per weight (6.1) as the hoped-for edge. That is a kernel Lamplight has not written yet. The predicted numbers
+assume the ordinary product costs the same as stock's, and are unproven in our lab, as we have yet to test.
+
+**Lookup tables (6.3).** For a book of `2^b` entries of `d` weights and a part of `K` inputs and `N` outputs:
+
+    table bytes per token     =  (K / d) x 2^b x 4             (fp32 entries)
+    building the table        =  K x 2^b multiply-adds
+    the ordinary product      =  N x K multiply-adds
+    the table product         =  N x K / d table reads and adds
+    building / ordinary       =  2^b / N
+
+For d4b8 at K = N = 5,120: a 1.3 MB table and a build cost of 5% of the ordinary product. For d4b12: 21 MB and 80%. The
+same lines say when the table pays: small books, and parts with many outputs.
 
 ## 7. Results
 
@@ -476,7 +564,8 @@ What this says, and what it does not:
 - **One model, one run.** The ladder is one run on one 4B model (A40 cards); no seeds were repeated in it.
 - **The planner that ran is not the designed one.** It lacked output-side weighting (section 4), so the per-tile idea
   itself is not yet fairly tested.
-- **Speed is bad.** Fully coded, writing is 0.02 times and prompt reading 0.30 times stock IQ2_XXS.
+- **Speed is bad.** Fully coded, writing is 0.02 times and prompt reading 0.30 times stock IQ2_XXS. The cause (parts
+  run on the processor) is fixed in Lamplight but not re-measured; section 6.4 predicts what the fix should give.
 - **Loses to stock from 3 bits up** in this run.
 - **One small dense model.** Every planned number is on a 4B dense model. Mixture-of-experts experts keep the base type
   in version 1; per-expert tiles come with Qwen 4 35B.
@@ -597,6 +686,7 @@ statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al.
 | Lloyd-Max 0.118, limit 0.0625 | textbook theory for a unit Gaussian at 2 bits, not measured |
 | Section 6.2 full-run table, 7.2, 7.4, 8.1 int8 check | `wickbook/results/full-run-2026-12-07.md` (Models project files), WickBook full run, 7 December |
 | Section 6.2 canary checks and speeds | WickBook canary 1 report (1 x L40S, Lamplight PR 79 at 5ece0ac8), relayed in the Models thread "Get WickBook running", 7 December |
+| Speed math in 6.4 | A40 data sheet (696 GB/s); op timings and token speeds from the full run; coded bytes from the WickTrim tree kit's size log; placement fault from Lamplight `8e2f916a8` |
 | Lookup-table sizes in 6.3 | arithmetic: (5,120 / 4) groups x 2^bits entries x 4 bytes |
 | Reference product matches dequant to 1e-7 | FORMAT.md, `wb_format.py check` on tiny-wb.gguf |
 | Method details (k-means rounds, damping, sample size, planner) | `wickbook_quant.py` in the study kit |
