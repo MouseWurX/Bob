@@ -201,7 +201,7 @@ def main():
             t0 = time.time(); W, H = load(g); ctx = B.prep(W, H, seed_of(g)); N, K = W.shape
             os.makedirs(os.path.join(cdir, g), exist_ok=True)
             rec = {"N": N, "K": K, "norm": float(torch.trace(W.double() @ H.double() @ W.double().T)), "opts": {}}
-            for o in B.OPTIONS:
+            for o in (B.OPTIONS if a.widths == "all" else sorted(set(opts) | {(4, 8)}, key=B.OPTIONS.index)):  # d4b8 always
                 if o[0] == 2 and o[1] > a.d2_max_bits: continue
                 on = B.opt_name(o)
                 c = B.code_tensor_parts(W, H, o, seed_of(g), refine=a.refine, ctx=ctx)

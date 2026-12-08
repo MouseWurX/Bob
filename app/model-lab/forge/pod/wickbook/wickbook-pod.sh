@@ -161,7 +161,7 @@ kc_job_saved "$OUT" hessians
 
 step "the ladder: every width of every part, split over $NGPU cards"
 for g in $(seq 0 $((NGPU - 1))); do
-  CUDA_VISIBLE_DEVICES=$g "${LAB[@]}" --stage ladder --shard "$g/$NGPU" --d2-max-bits "$D2MAX" > "$OUT/ladder-$g.log" 2>&1 &
+  CUDA_VISIBLE_DEVICES=$g "${LAB[@]}" --stage ladder --shard "$g/$NGPU" --d2-max-bits "$D2MAX" --widths "${LADDER_WIDTHS:-all}" > "$OUT/ladder-$g.log" 2>&1 &
   eval "LP$g=\$!"
 done
 ( sleep 600; kill -0 $$ 2>/dev/null && grep -h "s a part" "$OUT"/ladder-*.log | tail -"$NGPU" | sed 's/^/ladder speed after 10 min: /' >> "$S" ) &
@@ -291,31 +291,33 @@ wait "${WP[@]}"   # only the card workers: a bare wait would also wait on the li
 kc_job_saved "$OUT" kld
 
 step "speed (llama-bench, card 0): prompt 512 and 128 written words"
-for f in "$W/STOCK-IQ2_XXS.gguf" "$W/f/WB-R-IQ2_XXS.wb.gguf" "$W/STOCK-Q4_K_M.gguf" "$W/f/WB-R-Q4_K_M.wb.gguf"; do
+KEEP=${KEEP:-WB-R-IQ2_XXS}   # the WickBook files that are benched, gated and uploaded (fast run: WB-U2-IQ2_XXS WB-F-IQ2_XXS WB-A-IQ2_XXS)
+for f in "$W/STOCK-IQ2_XXS.gguf" $(for k in $KEEP; do echo "$W/f/$k.wb.gguf"; done) "$W/STOCK-IQ2_S.gguf" "$W/STOCK-Q4_K_M.gguf" "$W/f/WB-R-Q4_K_M.wb.gguf"; do
   [ -s "$f" ] || continue; n=$(basename "$f" .gguf)
   CUDA_VISIBLE_DEVICES=0 "$B/llama-bench" -m "$f" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-$n.csv" 2> "$OUT/bench-$n.log" || echo "bench $n failed" >> "$S"
-  case $n in WB-*) CUDA_VISIBLE_DEVICES=0 LAMPLIGHT_WICKBOOK_CUDA_MM=q8 "$B/llama-bench" -m "$f" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-$n-q8.csv" 2>> "$OUT/bench-$n.log" ;; esac
+  case $n in WB-*) for mm in q8 mmq; do CUDA_VISIBLE_DEVICES=0 LAMPLIGHT_WICKBOOK_CUDA_MM=$mm "$B/llama-bench" -m "$f" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-$n-$mm.csv" 2>> "$OUT/bench-$n.log"; done ;; esac
 done
 kc_job_saved "$OUT" speed
 
 step "results"
 python3 "$HERE/wb_results.py" "$OUT" "$W/stock-bits.tsv" | tee -a "$S"
-cp "$W/f/WB-R-IQ2_XXS.wb.gguf" "$OUT/files/" 2>/dev/null && ( cd "$OUT/files" && sha256sum WB-R-IQ2_XXS.wb.gguf > WB-R-IQ2_XXS.wb.gguf.sha256 )
-# publish gate (model-lab AGENTS.md): the file loads and answers two plain questions on the kernel
-GATE=fail; F1=$OUT/files/WB-R-IQ2_XXS.wb.gguf
-if [ -s "$F1" ]; then
+# publish gate (model-lab AGENTS.md): every kept file loads and answers two plain questions on the kernel
+GATE=pass; UP=()
+for k in $KEEP; do
+  F1=$OUT/files/$k.wb.gguf
+  cp "$W/f/$k.wb.gguf" "$OUT/files/" 2>/dev/null && ( cd "$OUT/files" && sha256sum "$k.wb.gguf" > "$k.wb.gguf.sha256" ) || { GATE=fail; continue; }
   A1=$(CUDA_VISIBLE_DEVICES=0 "$B/llama-completion" -m "$F1" -ngl 99 --temp 0 -n 12 -p "The capital of France is" -no-cnv 2>/dev/null)
   A2=$(CUDA_VISIBLE_DEVICES=0 "$B/llama-completion" -m "$F1" -ngl 99 --temp 0 -n 12 -p "Question: what is 17 + 25? Answer:" -no-cnv 2>/dev/null)
-  printf 'France: %s\n17 + 25: %s\n' "$A1" "$A2" > "$OUT/files/answers.txt"
-  grep -q Paris <<< "$A1" && grep -q 42 <<< "$A2" && GATE=pass
-fi
+  printf '%s France: %s\n%s 17 + 25: %s\n' "$k" "$A1" "$k" "$A2" >> "$OUT/files/answers.txt"
+  grep -q Paris <<< "$A1" && grep -q 42 <<< "$A2" && UP+=("$k.wb.gguf" "$k.wb.gguf.sha256") || GATE=fail
+done
 say "publish gate (loads, Paris, 42): $GATE"
 if [ -n "${HF_TOKEN:-}" ] && [ "$CANARY" != 1 ] && [ "$GATE" = pass ]; then
-  python3 - "$HF_REPO" "$OUT/files" <<'PY' >> "$S" 2>&1 || say "HF upload failed (the file is in files/ for the laptop)"
+  python3 - "$HF_REPO" "$OUT/files" "${UP[@]}" <<'PY' >> "$S" 2>&1 || say "HF upload failed (the file is in files/ for the laptop)"
 import sys
 from huggingface_hub import HfApi
 api = HfApi(); api.create_repo(sys.argv[1], private=True, exist_ok=True)   # private: every in-between build stays private
-for n in ("WB-R-IQ2_XXS.wb.gguf", "WB-R-IQ2_XXS.wb.gguf.sha256"):
+for n in sys.argv[3:]:
     api.upload_file(path_or_fileobj=f"{sys.argv[2]}/{n}", path_in_repo=n, repo_id=sys.argv[1])
 print("uploaded to private", sys.argv[1])
 PY
