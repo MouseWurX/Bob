@@ -27,8 +27,14 @@ Report: [2026-12-08-4b-stock-iq2xxs.report.json](2026-12-08-4b-stock-iq2xxs.repo
 Earlier, Dec 8: program checked end to end on a tiny made-up Qwen 3.5 dense model (Q2_K, processor only); block-scale
 edits match the asked gain row by row to f16 rounding (0.13% worst row).
 
-## Held, waiting for npc
+## Dec 8: more rounds, wider limit (from the 3-round file)
 
-- 8 more rounds from the 3-round file, gain limit 0.7 / 1.4 (job `20261208-070800-fwtune-4b-more`).
+One more round with the gain limit at 0.7 / 1.4 moved tool-text drift only 1.0309 -> 1.0283 (paired -0.0027 ± 0.0025,
+under the 0.5% keep bar), so the run stopped and kept the 3-round file. The calibration-text probe has levelled off at
+about 3 rounds: what is left of the drift is not per-channel size, so more of the same edit won't reach it. The next
+gains need other edits (O4 ridge refits, a control vector for the mean shift) or a different probe text.
+
+## Running
+
 - Job-text probe: Rust, C++, JS, mail and Blender lessons from the heal two-thirds set (Java 7 lessons, Unreal none:
   left out), with drift per kind of work (`make_jobtext.py`, job `20261208-071500-fwtune-4b-jobs`).
