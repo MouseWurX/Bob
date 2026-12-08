@@ -47,6 +47,7 @@ This file is made from app/docs/releases by `node installer/make-changelog.js` (
 
 ### Docs
 
+- [Digest into knowledge, step by step](app/docs/KNOWLEDGE-BUILD.md): turning your files into facts in plain steps a person can follow, with what to do when something goes wrong. The same steps are in Help.
 - README: a thank-you list for everyone outside the project who has sent Bob a fix.
 
 **Where it works:** the Brains page on Windows, Mac and Linux.

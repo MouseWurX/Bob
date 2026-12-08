@@ -188,7 +188,8 @@ fs.writeFileSync(path.join(q, 'failed', qfiles[0]), JSON.stringify({ ...qj, resu
 await tick(lab);
 const v2 = jobView(lab, j2.id);
 ok('a job the queue stopped shows stopped, with the queue\'s reason', v2.state === 'stopped' && /longest run time/.test(v2.live.error), JSON.stringify(v2.live));
-const r2 = await resume(lab, j2.id, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 17) });
+const r2 = await resume(lab, j2.id, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 17), slots: 2 });
+ok('Resume takes the passages-at-once the page has now (fewer, after running out of memory)', JSON.parse(read(path.join(jobsDir(cfg), j2.id, 'job.json'))).slots === 2);
 const again = JSON.parse(read(path.join(q, 'jobs', fs.readdirSync(path.join(q, 'jobs'))[0])));
 ok('Resume queues it again with the same go stamp (never asks again)', r2.state === 'queued' && again.go.at === qj.go.at && again.go.by === 'owner');
 stop(lab, j2.id);

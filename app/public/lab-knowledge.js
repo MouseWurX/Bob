@@ -99,7 +99,7 @@ export function createKnowledge({ api }) {
         await load(); watch(draw);
       }
       if (d.knstop) { await api('/api/lab/knowledge/stop', { id: d.knstop }); note = 'Stopping after the passages it\'s reading, so they\'re kept. Resume picks it up again.'; await load(); }
-      if (d.knresume) { await api('/api/lab/knowledge/resume', { id: d.knresume }); note = 'Picking up where it stopped.'; await load(); watch(draw); }
+      if (d.knresume) { await api('/api/lab/knowledge/resume', { id: d.knresume, slots: Number(f.slots) || 0 }); note = 'Picking up where it stopped.'; await load(); watch(draw); }
     } catch (e) { msg = e.message; }
     return 'draw';
   }

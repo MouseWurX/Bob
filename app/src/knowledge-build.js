@@ -204,10 +204,12 @@ export async function start(lab, b, { read = readPassages, spawnFn = spawn, now 
   launch(lab, id, { spawnFn, now: t });
   return jobView(lab, id);
 }
-export async function resume(lab, id, { spawnFn = spawn, now = Date.now, unload = null } = {}) {
+export async function resume(lab, id, { spawnFn = spawn, now = Date.now, unload = null, slots = 0 } = {}) {
   const j = jobView(lab, id);
   if (!j) throw new Error('There\'s no job by that name.');
   if (j.active) throw new Error('That job is still going.');
+  // Passages at once as the page has it now (fewer, when the brain ran out of memory)
+  if (Number(slots) > 0) writeJson(path.join(jobsDir(lab.cfg), id, 'job.json'), { ...j.job, slots: Math.max(1, Math.min(MAX_SLOTS, Number(slots))) });
   if (!fs.existsSync(j.job.brain?.gguf || '')) throw new Error(`${j.job.brain?.name || 'Its brain'} isn't on this computer any more.`);
   if (!queueDir(lab.cfg)) await (unload || freeCard)(lab);
   launch(lab, id, { spawnFn, now: now() });
@@ -286,7 +288,7 @@ export async function knowledgeRoute({ req, res, p, isLocal, lab, body, send, re
   try {
     if (p === '/api/lab/knowledge/check') { send(res, 200, await check(lab, b, read ? { read } : {})); return true; }
     if (p === '/api/lab/knowledge/start') { send(res, 200, { job: await start(lab, b, { ...(read ? { read } : {}), ...(spawnFn ? { spawnFn } : {}), ...(unload ? { unload } : {}) }) }); return true; }
-    if (p === '/api/lab/knowledge/resume') { send(res, 200, { job: await resume(lab, String(b.id || ''), { ...(spawnFn ? { spawnFn } : {}), ...(unload ? { unload } : {}) }) }); return true; }
+    if (p === '/api/lab/knowledge/resume') { send(res, 200, { job: await resume(lab, String(b.id || ''), { slots: Number(b.slots) || 0, ...(spawnFn ? { spawnFn } : {}), ...(unload ? { unload } : {}) }) }); return true; }
     if (p === '/api/lab/knowledge/stop') { send(res, 200, { job: stop(lab, String(b.id || '')) }); return true; }
     if (p === '/api/lab/knowledge/chat') { send(res, 200, { chat: setChat(lab.cfg, b.on) }); return true; }
     if (p === '/api/lab/knowledge/queue') { send(res, 200, { queueDir: setQueueDir(lab.cfg, b.dir) }); return true; }
