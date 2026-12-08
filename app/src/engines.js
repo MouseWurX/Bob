@@ -35,6 +35,13 @@ const PIPER_ARM64_SHA = 'fea0fd2d87c54dbc7078d0f878289f404bd4d6eea6e7444a77835d1
 // the release his pin names (bob.brainEngine.tag). Builds from before then were named after their llama.cpp tag.
 // From build 5 a release is named N1bN2 (brain-engine-5b12282: build 5 on llama.cpp b12282; public/engine-name.js).
 const PIN_TAG = (() => { try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.brainEngine?.tag || ''; } catch { return ''; } })();
+// Dec 7 2026 Quiet uv: the maker's uv sends this computer's details (system, CPU, Python, libc) with every download,
+// and has no switch for it. Bob's own trimmed uv (installer/quiet-uv, built by .github/workflows/quiet-uv.yml) sends
+// only "uv/<version>". Once the owner publishes that build, package.json bob.quietUv.tag names its release and every
+// uv Bob gets comes from it. Empty until then: the maker's uv, as before.
+import { QUIET_UV_TAG } from './quiet-tools.js';
+export { QUIET_UV_TAG };
+const UV_FROM = QUIET_UV_TAG ? { repo: 'MouseWurX/Bob', tag: QUIET_UV_TAG, quietUv: true } : { repo: 'astral-sh/uv' };
 export const TESTED_LLAMA = (() => { try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.bundledLlamaTag || ''; } catch { return ''; } })();
 // Where our saved copy of llama.cpp's tested release lives (app/docs/llama-cpp-map.md).
 export const LLAMA_COPY_REPO = 'MouseWurX/Bob';
@@ -110,7 +117,7 @@ export const ENGINES = [
   {
     // uv builds Bob a private Python for music and sound effects; nothing touches other Pythons on the PC.
     id: 'audio', name: 'Audio tools', what: 'Music (ACE-Step 1.5) and sound effects (AudioLDM 2). About 12 GB with the models. Bob keeps his own copy of the packages, and his own Python if this replicant matrix has none.',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },
@@ -123,7 +130,7 @@ export const ENGINES = [
     // 🧊 Picture to 3D (model3d.js): the same uv, a private Python 3.12, PyTorch for CUDA 12.8, add-ons GitHub compiled
     // for Bob (pinned in model3d/addons-pins.json, sha256-checked), TRELLIS.2 at its pinned commit and its weights.
     id: 'model3d', name: '3D workshop', what: `Picture to 3D: TRELLIS.2 (Microsoft, MIT) turns one picture into a textured 3D model. Needs an NVIDIA graphics card; 16 GB is best, smaller cards may run out of memory. About 28 GB with the models. Meta's DINOv3 picture reader comes under Meta's DINOv3 licence (no military or weapons use). NVIDIA's nvdiffrast part is for non-commercial use.`,
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     // getters: model3d.js may not be loaded yet when this list is made (audio.js and model3d.js import each other's neighbours)
@@ -137,7 +144,7 @@ export const ENGINES = [
   {
     // Same uv as the audio tools; only the small Kokoro package is added. The voice files come from Voice & conversation, Talking.
     id: 'kokoro', name: 'Kokoro voices', what: 'Bob\'s voice: Kokoro-82M (Apache-2.0), natural-sounding and small, runs on the processor. About 100 MB, plus a 330 MB voice pack from Voice & conversation, Talking. Uses Python 3.12 or 3.11 if it\'s here; otherwise Bob gets his own (about 15 MB).',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },
@@ -148,7 +155,7 @@ export const ENGINES = [
   },
   {
     id: 'chatterbox', name: 'Chatterbox voice', what: 'Bob\'s voice: Chatterbox (MIT, Resemble AI). Very natural, can copy a voice from a short recording, uses the graphics card (about 4 GB while talking). About 4 GB to set up, plus 3 GB of model on first use. Uses Python 3.12 or 3.11 if it\'s here; otherwise Bob gets his own (about 15 MB).',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },
@@ -161,7 +168,7 @@ export const ENGINES = [
     // 1.5.78: the same uv, for the Connected apps (MCP) Hand: uvx starts MCP add-ons that come as Python packages
     // (Blender MCP is "uvx blender-mcp"). One already on the PC counts.
     id: 'uv', name: 'uv (for connected apps)', what: 'Starts MCP add-ons that come as Python packages, like Blender MCP, for the Connected apps (MCP) Hand. About 20 MB. If uv is already on your replicant matrix, Bob uses that one.',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },

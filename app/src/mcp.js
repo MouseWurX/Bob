@@ -24,6 +24,7 @@ import { spawn } from 'node:child_process';
 import { isInside, insideAny, VERSION } from './config.js';
 import { isSensitive } from './tools.js';
 import { limitOn, readOnlyRoots, handOn, handOffWhy, handsSettings } from './hands-settings.js';
+import { pinNpx } from './quiet-tools.js';
 import { safeEnv, launchPlan, killTree, checkCommand, textProblem } from './hands-run.js';
 import { exeName } from './platform.js';
 import { theBox, lockOn, sealCopy, openCopy, BoxStuck, ensureBox } from './secret-box.js';
@@ -255,7 +256,8 @@ class Conn {
     const p = childPath(env);
     for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH' && k !== p.key) delete env[k];
     env[p.key] = p.value;
-    const plan = launchPlan(findProgram(this.s.cmd, env, this.cfg), this.s.args);
+    const run = pinNpx(this.s.cmd, this.s.args); // Dec 7 2026: checked versions, no npm call on every start
+    const plan = launchPlan(findProgram(run.cmd, env, this.cfg), run.args);
     const cwd = this.s.cwd || os.homedir();
     const child = spawn(plan.file, plan.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !WIN, shell: false, windowsVerbatimArguments: Boolean(plan.verbatim) });
     this.child = child;

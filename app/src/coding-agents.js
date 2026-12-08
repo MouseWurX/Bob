@@ -30,6 +30,7 @@ import { noInternetOn } from './no-internet.js'; // Nov 27 2026: coding agents d
 import { spawn as nodeSpawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { writeJsonAtomic } from './util.js';
+import { CODEX_QUIET_ARGS, QUIET_ENV } from './quiet-tools.js'; // Dec 7 2026: agents send their makers no usage data
 import { OS, killTree, groupSpawnOptions } from './platform.js';
 
 export const MAX_AGENTS = 12;
@@ -53,7 +54,8 @@ export const KINDS = {
   },
   codex: {
     name: 'Codex', maker: 'OpenAI', cmd: 'codex', input: 'stdin', read: 'codex-json', home: 'CODEX_HOME',
-    args: ({ edits }) => ['exec', '--json', '--skip-git-repo-check', ...(edits ? ['--full-auto'] : ['--sandbox', 'read-only']), '-'],
+    // Dec 7 2026: Codex's own usage data, update check and feedback off for every run (quiet-tools.js).
+    args: ({ edits }) => [...CODEX_QUIET_ARGS, 'exec', '--json', '--skip-git-repo-check', ...(edits ? ['--full-auto'] : ['--sandbox', 'read-only']), '-'],
     signIn: ['login']
   },
   gemini: {
@@ -331,7 +333,7 @@ export class CodingAgents {
     const token = crypto.randomBytes(24).toString('hex');
     const accDir = accountDir(this.cfg, a.kind, a.account);
     if (accDir) fs.mkdirSync(accDir, { recursive: true });
-    const env = { ...this.env, ...accountEnv(a.kind, accDir, { os_: this.os_ }), BOB_AGENT_NAME: a.name, BOB_AGENT_TOKEN: token, BOB_AGENTS_URL: `http://127.0.0.1:${this.port()}/api/coding-agents/ask`, NO_COLOR: '1' };
+    const env = { ...this.env, ...QUIET_ENV, ...accountEnv(a.kind, accDir, { os_: this.os_ }), BOB_AGENT_NAME: a.name, BOB_AGENT_TOKEN: token, BOB_AGENTS_URL: `http://127.0.0.1:${this.port()}/api/coding-agents/ask`, NO_COLOR: '1' };
     let child;
     try { child = this.spawnFn(plan.file, plan.args, { cwd: a.folder, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim, stdio: ['pipe', 'pipe', 'pipe'], ...groupSpawnOptions(this.os_) }); }
     catch (e) { throw new Error(`${k.name} wouldn't start: ${e.message}`); }
@@ -469,7 +471,7 @@ export const AGENTS_NO_INTERNET = 'Not started: No internet is on. Coding agents
 // konsole or xterm). The folder and program come from Bob, never from what someone typed.
 export function openSignIn(plan, { os_ = OS, run = execFile, spawn = nodeSpawn, find = (n) => findOnPath(n) } = {}) {
   fs.mkdirSync(plan.dir, { recursive: true });
-  const env = { ...process.env, ...plan.env };
+  const env = { ...process.env, ...QUIET_ENV, ...plan.env };
   if (os_ === 'win') {
     const line = [plan.exe, ...plan.args].map((s) => (/\s/.test(s) ? `"${s}"` : s)).join(' ');
     const c = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', '"Sign in"', 'cmd', '/k', line], { env, detached: true, stdio: 'ignore', windowsVerbatimArguments: true });
