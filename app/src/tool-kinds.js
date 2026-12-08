@@ -55,7 +55,7 @@ export const TOOL_KINDS = {
   // Waits on a person, or runs a whole job of its own
   show_plan: { risk: 'look', waits: true }, ask_together: { risk: 'look', waits: true }, offer_setup: { risk: 'look', waits: true },
   ask_specialist: { risk: 'change', waits: true }, work_on_repo: { risk: 'change', waits: true },
-  hire_brain: { risk: 'send', waits: true }, ask_cloud: { risk: 'send', waits: true }, pack_job: { risk: 'change', waits: true }
+  hire_brain: { risk: 'send', waits: true }, build_knowledge: { risk: 'change' }, ask_cloud: { risk: 'send', waits: true }, pack_job: { risk: 'change', waits: true }
 };
 
 // A tool nobody has put in the table is treated as a change that isn't safe to repeat: the careful default.

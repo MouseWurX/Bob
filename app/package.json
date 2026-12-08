@@ -42,7 +42,7 @@
     "test/run-lab-test.js",
     "test/run-lab-rent-test.js",
     "test/run-lab-bench-test.js",
-    "test/run-lab-council-test.js", "test/run-rent-choices-test.js",
+    "test/run-lab-council-test.js", "test/run-knowledge-build-test.js", "test/run-rent-choices-test.js",
     "test/run-lab-facts-test.js",
     "test/run-lab-overnight-test.js",
     "test/run-lab-switch-test.js",
