@@ -2480,7 +2480,8 @@ ${set('Check in now', 'A button', 'Does a round straight away and shows the resu
 <li><strong>Cut experts</strong>: here it opens Make a brain; on a rented card it cuts a big brain, then you pick download, upload or both. See ${go('faq-lab-rent-cut', 'How do I cut a big brain on a rented card?')}</li>
 <li><strong>Teach with parents</strong>: bigger brains grade your brain's own answers, each on the jobs it's best at, and the best and worst become lessons. See ${go('faq-lab-council', 'How do I teach a brain with parent brains?')}</li>
 <li><strong>Test it</strong> and <strong>Teach it</strong> open their own pages.</li>
-<li><strong>Digest into knowledge</strong>: a brain reads your files and writes down the facts in them, into a knowledge pack. See ${go('faq-lab-knowledge', 'How do I turn my files into knowledge?')}</li></ul>
+<li><strong>Digest into knowledge</strong>: a brain reads your files and writes down the facts in them, into a knowledge pack. See ${go('faq-lab-knowledge', 'How do I turn my files into knowledge?')}</li>
+<li><strong>Fit a big brain</strong>: works out where a mixture-of-experts brain's experts go (card, RAM or SSD), tests it with rerouting off and on, heals the rerouted experts on the processor into an adapter, and shows before and after. See ${go('faq-lab-moefit', 'How do I fit a big brain on my computer, step by step?')}</li></ul>
 <p>A tool that can't work on the brain in the middle is greyed, and says why when you press it. Everything here runs on Windows, Mac and Linux. A phone can watch the bar but doesn't start jobs. Renting is off until you tick <strong>Let the Lab rent cards</strong>.</p>` },
   { id: 'faq-lab-rent-quants', group: 'FAQ', title: 'How do I make small files on a rented card myself?', words: 'faq quants quantize rent rented card runpod hugging face upload make it smaller q4 q8 imatrix cap money stop delete how to myself workbench pc computer laptop mac linux device machine',
     html: `<p>On the Lab's <strong>Workbench</strong>, press <strong>Make it smaller</strong>, then <strong>On a rented card</strong>.</p>
@@ -2499,6 +2500,32 @@ ${set('Check in now', 'A button', 'Does a round straight away and shows the resu
 <li>When the cut is ready, the bar at the bottom shows <strong>Download to this PC</strong>, <strong>Upload to Hugging Face</strong> and <strong>Both</strong>. A download that breaks carries on where it stopped, and every file is checked against the card's copy before the card is deleted.</li>
 <li>Press <strong>Use in Bob</strong> beside a downloaded file to put it with the brains made in the Lab. Test it in Challenges: a cut brain is untested until you do.</li></ol>
 <p>The card costs money while it waits for your pick and while it sends, so pick soon. If nobody picks in time it uploads when there's a repo, otherwise it stops and the files go with the card. Keep this PC on and Bob open while it runs. How fast a download from the card goes is unproven in our lab, as we have yet to test.</p>` },
+  { id: 'faq-lab-moefit', group: 'FAQ', title: 'How do I fit a big brain on my computer, step by step?', words: 'faq fit a big brain experts mixture of experts moe stream ssd drive rerouting reroute stand-in stand in heal adapter lora before after cold hot pinned card ram qwen 4 35b flash next job queue resume stop workbench lab turbo step by step instructions how to guide readme pc computer laptop mac linux device machine',
+    html: `<p>For a brain made of experts. I work out where its experts go on this computer, then one job tests <strong>rerouting</strong> (a missing expert replaced by the best loaded one), <strong>heals</strong> the experts that stood in, and shows a <strong>Before and after</strong> table. The heal is a separate adapter file; the brain file never changes.</p>
+<p><strong>Before the first time</strong></p>
+<ol><li>The Lab is on (it is unless you turned it off: Settings, How Bob works, Brains).</li>
+<li>A brain made of experts, like the uncensored <strong>Qwen 4 35B</strong> (the IQ4_XS file). Get it in Get models.</li>
+<li>The Lab's engine. If Check says it isn't here, get it in Settings, Engines.</li>
+<li>About an hour and a half on a 16 GB card with 32 GB RAM; Check says how long.</li></ol>
+<p><strong>Do it</strong></p>
+<ol><li>Open 🧪 <strong>Lab</strong> from the menu. It opens on the <strong>Workbench</strong>.</li>
+<li>Press 🔀 <strong>Fit a big brain</strong> in the tool list on the left.</li>
+<li><strong>Brain</strong>: pick it (the suggested one is marked). Leave <strong>Heal settings</strong> at Rank 8, Strength 0.25.</li>
+<li>Press <strong>Check</strong>. I say where its experts go: all on the card; card and RAM (the busiest on the card); or card, RAM and the SSD, only when it doesn't fit in both. Qwen 4 35B on a 16 GB card with 32 GB RAM is card and RAM. Fix anything in red and Check again.</li>
+<li>Press <strong>Start</strong>. I take my own brain off the card, then the job runs by itself: <strong>Reroute off</strong> (eight short jobs with one right answer each), <strong>Reroute on</strong>, a <strong>count</strong> of who stood in for whom, the <strong>heal</strong> on the processor, <strong>Reroute on + heal</strong>, and <strong>Heal alone</strong>.</li></ol>
+<p><strong>While it runs</strong>: the bar at the bottom shows which step it's on; the <strong>Jobs</strong> list shows the same. You can close the Lab, or me, and it keeps going. <strong>Stop</strong> stops after the answer it's on and keeps everything. <strong>Resume</strong> carries on from that step (the heal from its last finished layer). An answer with no new word for 3 minutes stops the job, saying where.</p>
+<p><strong>Where the result is</strong>: the <strong>Before and after</strong> table under the job: right answers, same words as reroute off, writing and reading speed, and stand-ins a word. The adapter is in my data folder under <code>lab/adapters</code>; the job's <code>report.md</code> is under <code>lab/moefit-jobs</code>.</p>
+<p><strong>Use it day to day</strong> (nothing is on until you pick it): <strong>Put the adapter in the slot</strong> under the job, or Settings, Brains, <strong>Set up</strong> on the brain, <strong>Heal adapter</strong>, with a strength; None takes it off. <strong>Read cold experts from the SSD</strong> is on the same page, for a brain bigger than the card and RAM together; it keeps the same words. Rerouting in chat is <strong>Turbo: stand-ins</strong> in Settings, Engine extras. With an adapter in, missed experts are copied to the card instead of worked out on the processor, so check the writing speed before keeping one.</p>
+<p><strong>With a job queue</strong>: it uses the Job queue folder set in Digest into knowledge. Start puts the job in the queue and is your go; Resume uses the same go.</p>
+<p><strong>If something goes wrong</strong></p>
+<ul><li><strong>Not made of experts</strong>: pick a brain that is.</li>
+<li><strong>The brain didn't load</strong>: usually not enough memory. Close what uses the card and press Resume, or pick a smaller file of the same brain.</li>
+<li><strong>The engine wouldn't take the adapter</strong>: this engine can't apply it; the other rows still count. Don't put it in the slot.</li>
+<li><strong>Stalled</strong> or <strong>the engine stopped</strong>: press Resume.</li>
+<li><strong>Nothing was rerouted</strong> or <strong>no expert was helped</strong>: no adapter is made. Nothing to fix, or try Rank 16.</li>
+<li><strong>Reroute on + heal has the same words as Reroute on</strong>: the adapter changed nothing here. Don't keep it.</li>
+<li><strong>Stopped with no reason</strong> (the computer closed): press Resume. Nothing done is lost.</li></ul>
+<p>The same steps are in the docs as <a href="https://github.com/MouseWurX/Bob/blob/main/app/docs/FIT-BIG-BRAIN.md" target="_blank" rel="noopener">Fit a big brain, step by step</a>. Nothing here goes online. It works on Windows, Mac and Linux; the job queue is a Windows tool; a phone can watch but doesn't start jobs. These short tests are a first look: real jobs done right decide. How much it helps on a real brain is unproven in our lab, as we have yet to test it.</p>` },
   { id: 'faq-lab-knowledge', group: 'FAQ', title: 'How do I turn my files into knowledge?', words: 'faq digest into knowledge pack facts pull out facts read papers pdf folder files lightwell lightsmith lookup thing property value unit sources disagree conflicts job queue npc resume stop qwen 4 35b workbench lab chat build knowledge pc computer laptop mac linux device machine',
     html: `<p>On the Lab's <strong>Workbench</strong>, press <strong>Digest into knowledge</strong>.</p>
 <ol><li><strong>Add a folder…</strong> or <strong>Add a file…</strong> (or type a path). I read text, Markdown, web pages, Word, OpenDocument, RTF, e-books and PDFs, and cut them into passages of 300 to 600 words. A scanned PDF is only pictures, so it's listed as one I can't read.</li>
@@ -3784,6 +3811,7 @@ ${set('Resize chat memory without reloading', 'Off', 'A job that needs a bigger 
 <dt>Hard limit</dt><dd>A safety rule for Hands that holds even when I work without asking. On to start with.</dd>
 <dt>Harm eval</dt><dd>Asking harmful and cruel things and rating the answers, to measure a brain's habits. The answers are never-train.</dd>
 <dt>Harmony (GPT-OSS's chat format)</dt><dd>The way OpenAI's GPT-OSS brains lay out a chat: each message names who wrote it and which channel it's on (thinking, tool calls or the answer). Qwen brains use a different layout, so the Forge writes each brain's lessons in its own. See ${go('faq-forge-gptoss', 'Can the Forge heal a cut GPT-OSS?')}.</dd>
+<dt>Heal adapter</dt><dd>A small add-on file the Lab makes so experts that stand in for others answer more like them. It sits beside the brain; the brain file isn't changed, and None takes it off. See ${go('faq-lab-moefit', 'How do I fit a big brain on my computer, step by step?')}</dd>
 <dt>Health page</dt><dd>One page with how my engine, brains, card memory, disk, Bob-Net and logbook are, each with a fix button where needed. See ${go('health-page', 'The Health page')}.</dd>
 <dt>Hearing you (my ears)</dt><dd>The 👂 slot that turns your voice into text. Whisper base (whisper.cpp) does it by default, on the processor; Gemma 4 E4B on my own engine is the other pick. Paused in Gaming mode. See ${go('faq-hearing-native', 'Why doesn\'t Bob hear me through Ollama any more?')}.</dd>
 <dt>Hearts</dt><dd>A character's health in an Adventure: five to start, up to eight as they earn more. Enemies have them too, counted on the table. A miss can cost one; at zero hearts you choose Go out in style or Wake up captured. Plot armour decides how often the dice are allowed to take one.</dd>
@@ -4213,7 +4241,7 @@ export const FOLD = {
   // The Lab
   'lab-playground': 'lab-challenges', 'lab-longer': 'lab-challenges', 'lab-faster': 'lab-challenges', 'lab-taste': 'lab-challenges',
   'lab-best': 'lab-teach', 'lab-diffusion': 'lab-learn', 'lab-lessons': 'lab-learn', 'faq-lab-lessons': 'lab-learn', 'faq-lab-lesson-sources': 'lab-learn', 'faq-lab-reviewer': 'lab-learn', 'lab-senses': 'lab-forge',
-  'lab-best-practice': 'lab', 'lab-bench': 'lab', 'faq-lab-rent-quants': 'lab', 'faq-lab-rent-cut': 'lab', 'faq-lab-rent-chat': 'lab', 'faq-lab-council': 'lab', 'faq-lab-knowledge': 'lab', 'faq-rent-pick': 'lab', 'lab-extras': 'lab', 'lab-recipes': 'lab',
+  'lab-best-practice': 'lab', 'lab-bench': 'lab', 'faq-lab-rent-quants': 'lab', 'faq-lab-rent-cut': 'lab', 'faq-lab-rent-chat': 'lab', 'faq-lab-council': 'lab', 'faq-lab-knowledge': 'lab', 'faq-lab-moefit': 'lab', 'faq-rent-pick': 'lab', 'lab-extras': 'lab', 'lab-recipes': 'lab',
   // Troubleshooting
   'engine-care': 'trouble', 'smart-app-control': 'trouble', 'help-bundle': 'trouble',
 

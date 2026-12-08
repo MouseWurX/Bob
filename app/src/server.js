@@ -40,6 +40,7 @@ import { liveTrace, liveTracePart } from '../public/lab-watch-math.js';
 import { cubeMap, cubeBrains, cubeShapes, listRecordings, startWatch } from './lab-watch.js';
 import { LabQueue } from './lab-queue.js'; // Nov 11: the Lab's job queue
 import { watchJobs } from './knowledge-build.js'; // Dec 8 Digest into knowledge
+import { watchJobs as watchFitJobs, slotView as adapterSlot } from './moe-fit-build.js'; // Dec 8 Fit a big brain
 import { labPhone } from './lab-plus.js'; // Lab item 110: Lab jobs tell your phone
 import { recheckTick, QUIET_MIN } from './lab-recheck.js'; // Nov 11: check again after engine updates
 import { EngineKeeper, keeperOn } from './engine-keeper.js';
@@ -365,6 +366,7 @@ lab.queue.start();
 // Dec 8 Digest into knowledge (knowledge-build.js): Bob's chat can start it too, and running jobs are looked after.
 brain.lab = lab;
 watchJobs(lab);
+watchFitJobs(lab); // Dec 8 Fit a big brain (moe-fit-build.js): queued fit jobs get the card
 // 1.5.184 Auto-update engines (src/engine-keeper.js): on unless switched off in Settings, Engines. Checks two
 // minutes after start and about daily; updates only while no brain is loaded on that engine and nothing is busy.
 // 1.5.203: Bob went back to the engine he had before because Windows blocked the new one: say so in chat, once.
@@ -1781,7 +1783,7 @@ function brainPlaceView() {
   for (const model of models) {
     const info = cfg.engine === 'llamacpp' ? brain.engine?.placeInfo?.(model) || null : null;
     const cal = calResult(cfg, model);
-    brains[model] = { layers: info?.layers || null, set: cfg.brainPlace?.[model] || { mode: 'auto' }, memType: cfg.brainMemType?.[model] || 'standard', memQ3: cfg.engine === 'llamacpp' ? Boolean(brain.engine?.kvQ3?.()) : false, memTiers: cfg.engine === 'llamacpp' ? Boolean(brain.engine?.kvTiers?.()) : false, turboMem: cfg.turbo === true ? memTypeOf(cfg, model, brain.engine?.memCaps?.() || {}) : null, kv32: cfg.engine === 'llamacpp' ? brain.engine?.kvGB?.(model, 32768) ?? null : null, memEngine: cfg.engine === 'llamacpp', pinned: Number.isInteger(cfg.llamacpp?.nCpuMoe?.[model]), cal: cal ? { when: cal.when, best: cal.best, rows: cal.rows, speed: cal.speed || null, speedRows: cal.speedRows || [] } : null };
+    brains[model] = { layers: info?.layers || null, set: cfg.brainPlace?.[model] || { mode: 'auto' }, memType: cfg.brainMemType?.[model] || 'standard', memQ3: cfg.engine === 'llamacpp' ? Boolean(brain.engine?.kvQ3?.()) : false, memTiers: cfg.engine === 'llamacpp' ? Boolean(brain.engine?.kvTiers?.()) : false, turboMem: cfg.turbo === true ? memTypeOf(cfg, model, brain.engine?.memCaps?.() || {}) : null, kv32: cfg.engine === 'llamacpp' ? brain.engine?.kvGB?.(model, 32768) ?? null : null, memEngine: cfg.engine === 'llamacpp', pinned: Number.isInteger(cfg.llamacpp?.nCpuMoe?.[model]), heal: cfg.engine === 'llamacpp' ? (() => { try { const g = brain.engine?.resolve?.(model)?.gguf; return g ? adapterSlot(cfg, model, g) : null; } catch { return null; } })() : null, cal: cal ? { when: cal.when, best: cal.best, rows: cal.rows, speed: cal.speed || null, speedRows: cal.speedRows || [] } : null };
   }
   const run = lab.job?.run?.kind === 'calibrate' ? lab.runView(lab.job.run) : null;
   return { engine: cfg.engine || '', brains, job: run, busy: Boolean(lab.job) && !run, engineHere: cfg.engine === 'llamacpp' && lab.tools().server.found };
