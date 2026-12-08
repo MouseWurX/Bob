@@ -32,6 +32,7 @@ step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 source "$KC/safety.sh"; kc_safety_start "$OUT" || fail "safety start"
 
 step tools
+command -v cmake >/dev/null && command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq cmake git build-essential >"$OUT/apt.log" 2>&1; } || fail "tools (apt)"
 python3 -c 'import torch; assert torch.cuda.is_available()' 2>/dev/null || fail "torch with CUDA missing"
 command -v nvcc >/dev/null || fail "no nvcc"
 echo "torch==$(python3 -c 'import torch; print(torch.__version__)')" > "$W/pip-keep.txt"
