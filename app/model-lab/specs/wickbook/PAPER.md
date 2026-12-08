@@ -2,14 +2,14 @@
 
 ### A technical report on MouseWurX's own low-bit weight format: what it is, how it is made, how it compares, and what is still unmeasured
 
-**MouseWurX Models** · Draft, 7 December 2026 · Companion to [FORMAT.md](FORMAT.md) (the file format, for engine builders)
+**MouseWurX Models** · Draft, 7 to 8 December 2026 · Companion to [FORMAT.md](FORMAT.md) (the file format, for engine builders)
 
-> **Status: private draft, release-gated.** This report ships with WickBook's public release only if WickBook passes its
-> gates (section 9). Every number marked *measured* comes from a named result file. Sections marked **PENDING** wait for
-> the 4B ladder run on the home PC (started the evening of 7 December, full table expected about 8 AM on 8 December,
-> Edmonton time). No WickBook file has been measured on a real model yet. Where this report says what WickBook should do,
-> that is design intent: unproven in our lab, as we have yet to test.
-
+> **Status: private draft, release-gated, updated 8 December 2026 (evening of 7 December, Edmonton).** This report ships
+> with WickBook's public release only if WickBook passes its gates (section 9). Every number marked *measured* comes from
+> a named result file. A real WickBook kernel now runs in Lamplight (PR 79, patch 0304) on the processor and CUDA, and
+> is correct; its speed is not yet good enough (section 6). The 4B quality ladder runs on a rental, through that kernel,
+> tonight; its sections are marked **PENDING**. Where this report says what WickBook should do, that is design intent:
+> unproven in our lab, as we have yet to test.
 ---
 
 ## In plain words
@@ -26,8 +26,11 @@
   that is ours end to end and should be cheap to decode.
 - **WickTrim and WickBook.** WickTrim is the planner; it wrote its files in trellis codes, one width per tensor.
   WickBook is a new format with that planner made finer: a width per 128 rows, and a lookup table instead of a trellis.
-- **Where it stands.** The format, a reference decoder and a test file are done and checked. The quality study on a real
-  model runs tonight. A fast kernel in our engine (Lamplight) does not exist yet, so speed is unmeasured.
+- **Where it stands.** The format, a reference decoder and a test file are done. Our engine, Lamplight, now runs WickBook
+  files for real, and gets the same answers as the unsqueezed copy. It is still far too slow at writing words; a fix is
+  in and being measured. The quality ladder on a real 4B model runs on a rented card tonight.
+- **Next speed idea.** For phones and processors, a "lookup table" product: work out once per word what every table
+  entry would contribute, then each group of weights costs one lookup and one add. Planned, not built.
 - **The honest risk.** On random numbers, our 4-weight tables lose to trellis codes at 2 bits (error 0.098 against
   0.069). WickBook only wins if the planner and real weight shapes win that gap back. Tonight's run tests exactly that.
 
@@ -248,7 +251,11 @@ model.
 
 ## 6. Decode and kernel cost
 
-No WickBook kernel exists yet; FORMAT.md is with Lamplight. What follows is the cost model, not a measurement.
+Lamplight implemented the format as patch 0304 (Lamplight PR 79): a processor path and a CUDA path, with no new ggml
+type in the file. Section 6.1 is the cost model we wrote before the kernel existed; 6.2 is what the first card run
+measured; 6.3 is the lookup-table plan.
+
+### 6.1 The cost model
 
 - **Bytes read per weight** are the bits a weight, plus row scales (under 0.01 bits) and the book (read once per tile
   into fast on-chip memory: 1 KB at 2 bits, 16 KB at 3 bits, 8 KB at 6 bits). Single-token writing is bound by bytes
@@ -271,7 +278,54 @@ No WickBook kernel exists yet; FORMAT.md is with Lamplight. What follows is the 
 12,461 (1.16 times). On a rented L40S with an earlier build the same trellis file read at about half IQ2_XXS's speed,
 so the gate must be checked on more than one card.
 
-**PENDING:** kernel speed, reading and writing, against IQ2_XXS and WICK-2. Needs Lamplight's kernel.
+### 6.2 First measurements on a card
+
+*Measured*, first canary rental (1 x L40S, Lamplight PR 79 at `5ece0ac8`, CUDA; Qwen3.5 4B Heretic with only 2 of its
+32 layers WickBook-coded, the rest stock):
+
+| Check | Result |
+|---|---|
+| Lamplight op tests (`test-backend-ops -o WICKBOOK`, CUDA0) | 24 of 24 pass |
+| 4B file against its own decoded BF16 twin, CUDA | KLD 0.0015, same words |
+| Writing speed (llama-bench tg128) | 16 t/s, against 266 for the same model fully stock |
+| Prompt speed (pp) | 12,646 t/s, against 16,168 for stock IQ2_XXS (11,325 on the q8 path) |
+| Kernel bandwidth, one token (`test-backend-ops perf`) | d4b8: 13 to 31 GB/s (22 to 45 on the q8 path); d2b12: 68 to 78 GB/s (112 to 128) |
+
+- **Correct.** The kernel gives the same numbers as the reference, on the card, on a real model.
+- **Far too slow at writing.** Two coded layers out of 32 cut writing speed 16-fold. The cause: the one-token product
+  (`wb_mv`) read the rotated input `x'` again for every output row. Lamplight's fix (PR 79 head `52679634c`) loads `x'`
+  into shared memory once per block of 64 rows. **PENDING:** the fix's measured speed, from tonight's full run.
+- **Prompt speed is next.** At 0.78 times IQ2_XXS it is well under the 1.2 times gate. Lamplight works on it after the
+  one-token fix.
+- **The first canary's bad quality was our bug, not the kernel's.** With 2 layers coded, median KLD rose from 0.34 to
+  4.9 and the model answered neither "Paris" nor "42". Lamplight's converter reorders one linear-attention part's input
+  columns (`ssm_out`), and our Lab code rounded that part against statistics in the original order. The WickTrim kit had
+  fixed the same trap on 1 December; the new Lab code missed it. Fixed in Bob PR 475 (`6f5e72d7`), with a new sanity gate
+  (WickBook at Q4_K_M's size must land within 2 times stock) that stops a run before it spends money on bad coding. The
+  canary is running again on the fix.
+
+### 6.3 Planned: lookup-table products (T-MAC / LUT-GEMM style)
+
+With a learned book, the product can skip multiplying altogether. For one input vector, compute once the dot product of
+every input group with every book entry, `T[j][e] = dot(x'[j*dim:(j+1)*dim], E_b[e])`. Then each output is
+
+    y[n] = c_b * r[n] * Σ_j T[j][ index(n, j) ]
+
+one table read and one add per group of 4 weights, no multiplies. This is the idea of T-MAC and LUT-GEMM, applied to our
+learned books instead of bit planes.
+
+| Book | Table per token, one 5,120-input part (fp32) | Fits on-chip? | Building the table vs the product (N = 5,120 rows) |
+|---|---|---|---|
+| d4b8 (2 bits) | about 1.3 MB | no on GPUs; yes in a CPU's L2/L3 | about 5% |
+| d4b12 (3 bits) | about 21 MB | no | about 80% |
+
+- **Where it should win:** small books (8-bit indices and under) on processors and phones, where arithmetic, not memory,
+  limits a small model. That is the Nanolisk case.
+- **Where it won't:** CUDA writing is limited by reading the weights from memory, not by arithmetic, and the table does
+  not fit on-chip, so the gain there should be small. Large books cost almost as much to tabulate as the product itself.
+- **Status:** Lamplight has queued it after the one-token and prompt fixes, off by default, and only on after a test on a
+  real card. A later step could make the planner aware of it (prefer small books where speed matters). All of this is
+  unproven in our lab, as we have yet to test.
 
 ## 7. Results
 
@@ -302,23 +356,22 @@ Other stock rows from the same run (mean KLD): Q8_0 0.003, Q6_K 0.006, Q3_K_M 0.
 
 ### 7.2 WickBook on Qwen3.5 4B Heretic: **PENDING**
 
-The home PC run (Lamplight's `llama-perplexity`, same reference `.kld` as the 3 December runs there, 2,048-token
-context) reports **mean** KLD on wikitext and on held-out tool-work chats, same top word, and true drift over planner
-estimate, for:
+Moved from the home PC to a rental on 7 December, so every number goes through Lamplight's real kernel on CUDA
+(PR 79), not through weights stored back as BF16. The run, when the second canary passes:
 
-- the four arms at 2.06 bits, with WICK-2, HEAL-WICK-2 and stock IQ2_XXS measured again in the same run;
-- the winning arm again with other rotation signs and k-means starts (spread over seeds);
-- BOOK-R at 1.6, 1.7, 1.75, 1.8, 1.9, 2.2, 2.4, 2.6, 2.8, 3.0, 3.3, 3.6, 3.8, 4.0, 4.4, 4.8, 5.2 and 6.0 bits.
+- WickBook (per-tile widths) at all 19 sizes from 1.6 to 6 bits, plus WickBook at the exact bytes of each stock type
+  from IQ1_M to Q6_K, plus the byte-aligned arm (widths 2, 3, 4 and 6 bits only);
+- stock types and WICK-2 measured in the same run as controls;
+- **mean and median** KLD on wikitext, same top word, writing and prompt speed for every file;
+- Lamplight's op tests and timings on the card.
 
-For comparison on the same machine (*measured* 3 December, means): WICK-2 0.337 wiki / 0.782 tools, HEAL-WICK-2
-0.323 / 0.619, stock IQ2_XXS 0.559 / 1.121, stock Q3_K_M 0.0895 / 0.648.
+For comparison (*measured* 3 December, home PC, means): WICK-2 0.337 wiki / 0.782 tools, HEAL-WICK-2 0.323 / 0.619,
+stock IQ2_XXS 0.559 / 1.121, stock Q3_K_M 0.0895 / 0.648. The rental's own controls decide; home PC means are compared
+with home PC means only.
 
-The home PC's means are compared with home PC means only. The rental table in 7.1 used the same settings and agrees
-with the home PC on the rows both measured (IQ2_XXS 0.563 rental, 0.559 home), so the WickBook ladder will be drawn
-against it, with that caveat.
-
-These are fake-quant numbers: coded weights stored back as BF16, so they show the format's quality, not its speed. They
-are the best case for the rotation (the real kernel adds one fp16 rounding of the rotated input).
+**Also running: the full WickTrim ladder** (separate rental, 3 x A40, from 7 December 5:53 PM): the 12 WQH sizes not yet
+made (WQH2_XXS and WQH1_M already exist), each as STOCK, WICK and HEAL-WICK, built on Lamplight `e8a2bcb`. It gives the
+release a WickTrim ladder beside the WickBook one, and the heal's effect at every size.
 
 ### 7.3 Healed against unhealed
 
@@ -361,8 +414,10 @@ Written before the run, so the result can prove it wrong:
 
 ## 8. Limits and what is untested
 
-- **Nothing measured on a real model yet.** The format and reference decoder are checked on a tiny random model only.
-- **No kernel, so no speed.** All of section 6 is a cost model.
+- **Quality not yet measured on a real model.** The kernel is checked on a real model (2 of 32 layers), but the quality
+  ladder is still running.
+- **Speed so far is bad.** Writing was 16 times slower with only 2 layers coded; the fix is not yet measured. Prompt
+  speed is 0.78 times IQ2_XXS against a 1.2 times gate.
 - **One small dense model.** Every planned number is on a 4B dense model. Mixture-of-experts experts keep the base type
   in version 1; per-expert tiles come with Qwen 4 35B.
 - **No full WickTrim ladder yet.** WickTrim has been measured at two sizes only (IQ2_XXS's and IQ1_M's bytes). The
@@ -390,7 +445,7 @@ WickBook is published, quantizer included, only if it passes these, in order:
 3. **Speed.** Prompt reading at least 1.2 times IQ2_XXS on the RTX 5070 Ti.
 4. **In the app.** A person runs a WickBook file in Lightsmith and says it works.
 
-## 10. Next: mixture-of-experts models
+## 10. Next: mixture-of-experts models and other targets
 
 Untested, in the order we expect to build it:
 
@@ -403,6 +458,13 @@ Untested, in the order we expect to build it:
    different measure of what each row is worth (how often rows are read, for a start), and Lamplight must learn to
    read a coded table.
 4. **A short Qwen 4 35B test rental** to measure real cost before the full run.
+
+Other models we plan to try, all untested:
+
+- **Haru-4B (voice).** WickBook the language backbone only; keep the audio parts (encoders, decoders, codec) at high
+  precision, since small errors there are heard directly.
+- **Ergo (1.1T total, 55B active, 256 experts).** WickTrim's 0-bit cuts plus merging similar experts to bring it within
+  reach of a home PC, with WickBook on what is kept. No llama.cpp or Lamplight support for Ergo yet.
 
 ## 11. Reproduce
 
@@ -418,7 +480,7 @@ Untested, in the order we expect to build it:
 WickBook builds on others' work: randomised Hadamard incoherence and LDLQ from QuIP and QuIP# (Chee et al., 2023;
 Tseng et al., 2024), the learned-book refit from GPTVQ (van Baalen et al., 2024), the drift estimate and output-side
 statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al., 2024), per-part widths from NariQ
-(2026), and the GGUF format and quantisation types of llama.cpp (ggml-org, MIT licence).
+(2026), table-lookup products from LUT-GEMM and T-MAC, and the GGUF format and quantisation types of llama.cpp (ggml-org, MIT licence).
 
 ## References
 
@@ -430,6 +492,9 @@ statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al.
 - Tseng, A., Chee, J., Sun, Q., Kuleshov, V. and De Sa, C. (2024). QuIP#. arXiv:2402.04396.
 - Tseng, A., Sun, Q., Hou, D. and De Sa, C. (2024). QTIP. arXiv:2406.11235.
 - Tseng, A. et al. (2025). Model-Preserving Adaptive Rounding (YAQA). arXiv:2505.22988.
+- Park, G. et al. (2022). LUT-GEMM: Quantized Matrix Multiplication based on LUTs for Efficient Inference in Large-Scale
+  Generative Language Models. arXiv:2206.09557.
+- Wei, J. et al. (2024). T-MAC: CPU Renaissance via Table Lookup for Low-Bit LLM Deployment on Edge. arXiv:2407.00088.
 - van Baalen, M. et al. (2024). GPTVQ: The Blessing of Dimensionality for LLM Quantization. arXiv:2402.15319.
 - llama.cpp (ggml-org). https://github.com/ggml-org/llama.cpp
 
@@ -445,5 +510,7 @@ statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al.
 | L40S speeds (8.1K vs 15.5K read, 247 vs 266 write) | rentals handoff notes of 3 December (Models project uploads) |
 | Gaussian errors 0.098 / 0.095 / 0.069 | dissertation 6.12 (processor check, 4 December) |
 | Lloyd-Max 0.118, limit 0.0625 | textbook theory for a unit Gaussian at 2 bits, not measured |
+| Section 6.2 canary checks and speeds | WickBook canary 1 report (1 x L40S, Lamplight PR 79 at 5ece0ac8), relayed in the Models thread "Get WickBook running", 7 December |
+| Lookup-table sizes in 6.3 | arithmetic: (5,120 / 4) groups x 2^bits entries x 4 bytes |
 | Reference product matches dequant to 1e-7 | FORMAT.md, `wb_format.py check` on tiny-wb.gguf |
 | Method details (k-means rounds, damping, sample size, planner) | `wickbook_quant.py` in the study kit |
