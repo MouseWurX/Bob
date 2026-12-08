@@ -39,6 +39,7 @@ import { sacNoticeOnce } from './app-control.js';
 import { liveTrace, liveTracePart } from '../public/lab-watch-math.js';
 import { cubeMap, cubeBrains, cubeShapes, listRecordings, startWatch } from './lab-watch.js';
 import { LabQueue } from './lab-queue.js'; // Nov 11: the Lab's job queue
+import { watchJobs } from './knowledge-build.js'; // Dec 8 Digest into knowledge
 import { labPhone } from './lab-plus.js'; // Lab item 110: Lab jobs tell your phone
 import { recheckTick, QUIET_MIN } from './lab-recheck.js'; // Nov 11: check again after engine updates
 import { EngineKeeper, keeperOn } from './engine-keeper.js';
@@ -361,6 +362,9 @@ lab.queue = new LabQueue(lab, {
   onTick: () => { try { const v = lab.engineView(); recheckTick({ lab, queue: lab.queue, mainId: cfg.models?.bob, version: v.version ? `${v.name} ${v.version}` : '', engine: v.version ? `${v.name} ${v.version}` : '', rows: lab.scores() }); } catch {} }
 });
 lab.queue.start();
+// Dec 8 Digest into knowledge (knowledge-build.js): Bob's chat can start it too, and running jobs are looked after.
+brain.lab = lab;
+watchJobs(lab);
 // 1.5.184 Auto-update engines (src/engine-keeper.js): on unless switched off in Settings, Engines. Checks two
 // minutes after start and about daily; updates only while no brain is loaded on that engine and nothing is busy.
 // 1.5.203: Bob went back to the engine he had before because Windows blocked the new one: say so in chat, once.

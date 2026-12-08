@@ -10,6 +10,7 @@
 import { esc } from './rich.js';
 import { createHomeWays } from './lab-home-ways.js';
 import { newRentPick, rentPickHtml, rentPickEvent, loadHave } from './rent-pick.js';
+import { createKnowledge, KNOWLEDGE_TOOL } from './lab-knowledge.js'; // Dec 8 Digest into knowledge
 
 export const TOOLS = [
   { id: 'smaller', icon: '🗜️', label: 'Make it smaller', what: 'Makes the small files people run (Q8 down to Q2), here or on a rented card, and can put them on Hugging Face.' },
@@ -25,7 +26,8 @@ export const TOOLS = [
   { id: 'chat', hidden: true, icon: '💬', label: 'Chat on a rented card', what: 'Chats with a big brain on a rented card, fast. Thumbs up saves a lesson, thumbs down a test.' },
   { id: 'test', icon: '🧪', label: 'Test it', what: 'Scores a brain on quizzes, tools, code and sums. Opens Challenges.' },
   { id: 'council', icon: '👪', label: 'Teach with parents', what: 'Parent brains grade your brain\'s own answers, each on the jobs it\'s best at, and turn them into lessons. Checks come first.' },
-  { id: 'teach', icon: '🎓', label: 'Teach it', what: 'Teaches a brain lessons on a rented card. Opens the Forge.' }
+  { id: 'teach', icon: '🎓', label: 'Teach it', what: 'Teaches a brain lessons on a rented card. Opens the Forge.' },
+  KNOWLEDGE_TOOL
 ];
 const HOME = { mix: 'mix', stitch: 'stitch', stack: 'stack', refusals: 'refusals' };
 const LEVEL_WORDS = { Q8_0: 'Q8 (nearly the same, half the size)', Q6_K: 'Q6', Q5_K_M: 'Q5', Q4_K_M: 'Q4 (the usual pick)', IQ4_XS: 'IQ4 (a little smaller than Q4)', Q3_K_M: 'Q3 (for small cards)', Q2_K: 'Q2 (smallest, loses the most)' };
@@ -60,6 +62,7 @@ export async function chatStream(body, onText, { fetchFn = (u, o) => fetch(u, o)
 export function createBench({ api, view, reload, openPage, streamFn }) {
   let note = '', noEyes = new Set(), tool = '', brainId = '', msg = '', rent = null, rcheck = null, checking = false, eyes = null, eyesBusy = false, askUnload = null, timer = 0;
   const hw = createHomeWays({ api, view });
+  const kn = createKnowledge({ api });
   const here = { types: ['Q4_K_M'], name: '' };
   const ch = { pick: newRentPick({ card: 'NVIDIA L40S' }), repo: '', file: '', files: [], ctx: 32768, idle_min: 15, guess: true, lesson_set: 'rental-chat', msgs: [], typing: '', busy: false, partial: '', marked: {} };
   const rj = { pick: newRentPick({ card: 'NVIDIA RTX A5000', spend: 20 }), where: 'here', name: '', source: '', upload: '', levels: ['Q4_K_M', 'Q8_0'], imatrix: true, keep_full: false, cards: ['NVIDIA L40S'], cap_usd: '', keep: '', count_on: 'general', lessonSet: '', wait_min: 60 };
@@ -114,7 +117,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
   // Why a tool can't be used on the brain in the middle, or ''.
   function whyNot(id, b) {
     const f = b?.facts;
-    if (['smaller', 'cut', 'chat', 'mix', 'stitch', 'stack', 'refusals', 'test', 'teach', 'council'].includes(id)) return '';
+    if (['smaller', 'cut', 'chat', 'mix', 'stitch', 'stack', 'refusals', 'test', 'teach', 'council', 'knowledge'].includes(id)) return '';
     if (!b) return 'Pick a brain first.';
     if (!f) return 'Bob couldn\'t read this brain\'s file.';
     if (id === 'noeyes') return f.sight ? '' : `${b.name} has no eyes to switch off.`;
@@ -292,6 +295,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
     if (tool === 'cut') return smallerHtml('cut');
     if (tool === 'chat') return chatHtml();
     if (tool === 'council') return councilHtml();
+    if (tool === 'knowledge') return kn.html();
     if (tool === 'eyes') return eyesHtml();
     if (tool === 'noeyes') return noEyesHtml();
     return `<h3 id="bench-opt-h">${esc(t.label)}</h3><p>${esc(t.what)}</p>`;
@@ -311,7 +315,8 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
     const teach = cr ? `<div class="bench-job"><strong>Teaching with parents</strong> <span class="muted">${esc(CL.step || '')}${CL.cost != null && CL.cap ? ` · $${Math.round(CL.cost * 100) / 100} of $${esc(String(CL.cap))}` : ''}</span>${CL.of ? `<progress max="${CL.of}" value="${CL.done || 0}" aria-label="Jobs graded">${CL.done || 0} of ${CL.of}</progress>` : ''}${cr.lost ? '<span class="error">The run stopped (Bob closed?).</span>' : `<button type="button" class="link" data-costop="${esc(cr.id)}">Stop</button>`}</div>` : '';
     const done = (rent?.jobs || []).find((j) => !j.running && (j.live?.downloaded || []).length);
     const use = done ? `<div class="bench-job"><strong>On this PC:</strong> ${done.live.downloaded.map((f) => `${esc(f.name)} <button type="button" class="link" data-benchuse="${esc(done.id)}" data-file="${esc(f.name)}">Use in Bob</button>`).join(' ')}</div>` : '';
-    return `<footer class="bench-bar" role="status" aria-live="polite">${use}${here || card || teach ? here + card + teach : '<span class="muted">Nothing running.</span>'}${msg ? ` <span class="error" role="alert">${esc(msg)}</span>` : ''}${note ? ` <span class="muted">${esc(note)}</span>` : ''}</footer>`;
+    const know = kn.bar();
+    return `<footer class="bench-bar" role="status" aria-live="polite">${use}${here || card || teach || know ? here + card + teach + know : '<span class="muted">Nothing running.</span>'}${msg ? ` <span class="error" role="alert">${esc(msg)}</span>` : ''}${note ? ` <span class="muted">${esc(note)}</span>` : ''}</footer>`;
   }
 
   function html() {
@@ -331,6 +336,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
     return r ? 'draw' : false;
   }
   async function change(el, draw) {
+    if (el.dataset.kn) return kn.change(el);
     const k = el.dataset.bench;
     if (el.dataset.rp) return pickEvent(el);
     if (!k && el.name !== 'bench-counton') { const h = await hw.change(el, draw); return h ? 'draw' : false; }
@@ -358,6 +364,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
     return false;
   }
   function input(el, draw) {
+    if (el.dataset.kn) return kn.input(el);
     const k = el.dataset.bench;
     const map = { 'rj-source': 'source', 'rj-upload': 'upload', 'rj-name': 'name', 'rj-cap': 'cap_usd', 'rj-keep': 'keep', 'rj-wait': 'wait_min' };
     if (map[k]) { rj[map[k]] = el.value; rcheck = null; if (k === 'rj-source' && !rj.name) rj.name = ''; return true; }
@@ -384,9 +391,11 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
       if (HOME[tool]) await hw.open(HOME[tool]); else await hw.open('');
       if (tool === 'smaller' || tool === 'cut' || tool === 'chat') { await Promise.all([loadRent(), rch ? null : loadChoices()]); watch(draw); }
       if (tool === 'council') { await Promise.all([loadCouncil(), rch ? null : loadChoices()]); watchCouncil(draw); }
+      if (tool === 'knowledge') { await kn.load(); kn.watch(draw); }
       if (tool === 'noeyes') { try { noEyes = new Set(((await api('/api/lab/senses')).brains || []).filter((x) => x.noEyes).map((x) => x.id)); } catch {} }
       return 'draw';
     }
+    { const k = await kn.click(b, draw); if (k) return k; } // Dec 8 Digest into knowledge (its buttons are data-kn*)
     if (d.rpcard || d.rpspend) return pickEvent(b);
     if (d.cospend) { co.cap_usd = Number(d.cospend); ccheck = null; return 'draw'; }
     if (d.corent) {

@@ -38,8 +38,10 @@ check('every tool has a description', all.every((f) => f.description.trim().leng
 // on make_image, make_sound, save_as and make_diagram, and a new name on convert_file (the save path behind 62 traced
 // misreports), all in groups added only when a job needs them, add about 480; the cap moved to 55,000. Nov 23: routines
 // (the Routines Hand, off until switched on, hidden while off, and in its own group) adds about 260; the cap moved to 55,500. Nov 30: read_picture_text ("Let Bob read text and tables in pictures", off
-// until switched on, hidden while off, and in its own scan group) adds about 450; the cap moved to 56,000.
-check('all tools together stay under 56,000 characters', size(all) < 56000, String(size(all)));
+// until switched on, hidden while off, and in its own scan group) adds about 450; the cap moved to 56,000. Dec 8:
+// build_knowledge (Digest into knowledge from chat, off until ticked in the Lab, hidden while off, and in its own group)
+// adds about 330; the cap moved to 56,500.
+check('all tools together stay under 56,500 characters', size(all) < 56500, String(size(all)));
 const core = all.filter((f) => CORE.includes(f.name));
 // 1.5.207: reminders gained urgent (quiet hours) and offer_setup's list grew with the new opt-in switches; the
 // descriptions were trimmed to make room, and the cap moved from 8,000 to 8,100.

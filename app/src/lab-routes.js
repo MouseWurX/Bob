@@ -20,6 +20,7 @@ import { lessonsRoute } from './lab-lessons.js'; // 15 Nov Learn > Lessons
 import { rentRoute } from './lab-rent.js'; // Dec 6 the Workbench's rented jobs
 import { councilRoute } from './lab-council.js'; // Dec 6 Teach with parents (the parent council)
 import { rentChoicesRoute } from './rent-choices.js'; // Dec 6 one rent-a-brain picker: drop-downs, linked cards
+import { knowledgeRoute } from './knowledge-build.js'; // Dec 8 Digest into knowledge
 
 // 1.5.164 One sandbox turn on Bob's loaded brain, with the person's own system prompt. Ordinary settings, not temperature 0:
 // the point is to see what the brain does in use.
@@ -44,6 +45,7 @@ export async function labRoute({ req, res, p, isLocal, lab, body, send }) {
     if (await rentRoute({ req, res, p, isLocal, lab, body, send })) return true; // Dec 6 Make quants on a rented card
     if (await councilRoute({ req, res, p, isLocal, lab, body, send })) return true; // Dec 6 Teach with parents
     if (await rentChoicesRoute({ req, res, p, isLocal, lab, body, send })) return true; // Dec 6 rent a brain by picking
+    if (await knowledgeRoute({ req, res, p, isLocal, lab, body, send })) return true; // Dec 8 Digest into knowledge
     if (await recipesRoute({ req, res, p, isLocal, lab, body, send })) return true; // 1.5.154
     if (await sensesRoute({ req, res, p, isLocal, lab, body, send })) return true; // Give it eyes / Give it ears
     if (await pagesRoute({ req, res, p, isLocal, lab, body, send })) return true;
