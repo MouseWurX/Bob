@@ -118,6 +118,7 @@ else
     echo "$B_SHA  $GG" | sha256sum -c - >>"$OUT/download.log" 2>&1 || fail "brain sha256 does not match"
     touch "$GG.ok"
   fi
+  { echo "$B_SHA  $B_FILE"; python3 -c "import sys; from huggingface_hub import HfApi; print('commit', HfApi().model_info(sys.argv[1], revision=sys.argv[2]).sha)" "$B_REPO" "$B_REV" 2>/dev/null || echo "commit unknown"; } > "$OUT/sha256.txt"
   say "brain file sha256 checked; card $CARD_GB GB"
   fl=$(echo " $B_FLAGS " | sed -E 's/ ENV:[^ ]+//g')
   # shellcheck disable=SC2086
