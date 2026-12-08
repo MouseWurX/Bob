@@ -4,12 +4,11 @@
 
 **MouseWurX Models** · Draft, 7 to 8 December 2026 · Companion to [FORMAT.md](FORMAT.md) (the file format, for engine builders)
 
-> **Status: private draft, release-gated, updated 8 December 2026 (evening of 7 December, Edmonton).** This report ships
-> with WickBook's public release only if WickBook passes its gates (section 9). Every number marked *measured* comes from
-> a named result file. A real WickBook kernel now runs in Lamplight (PR 79, patch 0304) on the processor and CUDA, and
-> is correct; its speed is not yet good enough (section 6). The 4B quality ladder runs on a rental, through that kernel,
-> tonight; its sections are marked **PENDING**. Where this report says what WickBook should do, that is design intent:
-> unproven in our lab, as we have yet to test.
+> **Status: private draft, release-gated, updated the evening of 7 December 2026 (Edmonton).** This report ships with
+> WickBook's public release only if WickBook passes its gates (section 9). Every number marked *measured* comes from a
+> named result file. The first full 4B ladder through Lamplight's real kernel is in (section 7.2). **Gate status today:
+> the kernel is correct; quality passes at about 2 bits with byte-aligned widths only, not with the per-tile planner;
+> speed fails badly.** WickBook is not ready to publish. Sections still marked **PENDING** wait for more runs.
 ---
 
 ## In plain words
@@ -26,14 +25,17 @@
   that is ours end to end and should be cheap to decode.
 - **WickTrim and WickBook.** WickTrim is the planner; it wrote its files in trellis codes, one width per tensor.
   WickBook is a new format with that planner made finer: a width per 128 rows, and a lookup table instead of a trellis.
-- **Where it stands.** The format, a reference decoder and a test file are done. Our engine, Lamplight, now runs WickBook
-  files for real, and gets the same answers as the unsqueezed copy. It is still far too slow at writing words; a fix is
-  in and being measured. The quality ladder on a real 4B model runs on a rented card tonight.
+- **First real results (7 December).** On a 4B model, through our engine's real WickBook code:
+  - **Quality at about 2 bits: good, but not the way we planned.** With only "clean" widths (2, 3, 4 and 6 bits),
+    WickBook drifts about 40% less than stock IQ2_XXS at the same size, level with WickTrim's best file on plain text
+    and better on tool work. It beats stock up to about 2.9 bits; from 3 bits up, stock wins.
+  - **The fine-grained planner lost.** Picking a width for every 128 rows did worse than plain 2 bits everywhere. It put
+    over 40% of the weights at 1.5 bits. The planner the Lab used was missing WickTrim's key ingredient (how much each
+    part matters to the model's output), so this is a fixable planner fault, not proof the idea fails.
+  - **Speed: far too slow.** Writing words is about 45 times slower than stock and reading prompts about 3 times
+    slower. Most of the lost time is outside WickBook's own multiply, so Lamplight has a specific thing to find.
 - **Next speed idea.** For phones and processors, a "lookup table" product: work out once per word what every table
   entry would contribute, then each group of weights costs one lookup and one add. Planned, not built.
-- **The honest risk.** On random numbers, our 4-weight tables lose to trellis codes at 2 bits (error 0.098 against
-  0.069). WickBook only wins if the planner and real weight shapes win that gap back. Tonight's run tests exactly that.
-
 ---
 
 ## 1. Motivation
@@ -166,6 +168,11 @@ WickBook inherits WickTrim's planner (dissertation 6.10 to 6.11). Each tile has 
 The 4B model has 152 coded parts and about 22,000 tiles, so the exact knapsack with swaps (`bits_pick.pick`) is too
 slow; the greedy hull pick is what runs.
 
+**The Lab program's planner is simpler, and that mattered.** The study kit above weighs each tile's error by the output
+side (`H_out`). The Lab program that made the 7 December files (`squeeze/lab_wickbook.py`) uses `tr(ΔW_t · H_in · ΔW_tᵀ)`
+only: every output row, and every part, weighed the same, with no measure of how much a part matters to the model's
+output. Section 7.2 shows the cost: it spent 40% or more of the weights at 1.5 bits and lost to uniform 2 bits.
+
 **What the planner cannot see.** It uses only `H_out`'s 128-row diagonal blocks, so error interactions between tiles are
 ignored. At write time the study measures the true drift with the whole `H_out` and reports true over estimate per arm.
 
@@ -291,11 +298,29 @@ so the gate must be checked on more than one card.
 | Prompt speed (pp) | 12,646 t/s, against 16,168 for stock IQ2_XXS (11,325 on the q8 path) |
 | Kernel bandwidth, one token (`test-backend-ops perf`) | d4b8: 13 to 31 GB/s (22 to 45 on the q8 path); d2b12: 68 to 78 GB/s (112 to 128) |
 
-- **Correct.** The kernel gives the same numbers as the reference, on the card, on a real model.
-- **Far too slow at writing.** Two coded layers out of 32 cut writing speed 16-fold. The cause: the one-token product
+**Full run** (*measured*, 4 x A40, Lamplight PR 79 at `52679634c` with the one-token fix, all 152 parts coded, source
+`wickbook/results/full-run-2026-12-07.md`):
+
+| Check | Result |
+|---|---|
+| CUDA against processor (WB-R-IQ2_XXS, 2 chunks) | KLD 0.0007, same top 98.6% (stock IQ2_XXS's own CUDA-vs-processor gap: 0.0033, 97.3%) |
+| 4B file against its F32 twin, CUDA (8 chunks) | mean KLD 0.00008, same top 99.4%, same words |
+| Real kernel against the fake-quant twin, full ladder | mean KLD 0.6110 both, median 0.3078 against 0.3077 |
+| Writing (tg128) | **4.3 t/s** against stock IQ2_XXS's 191.7 (0.02 times) |
+| Prompt (pp512) | **2,175 t/s** (2,350 on the q8 path) against 7,321 (0.30 times; gate 1.2 times) |
+| One product, one token, d4b8 5,120 x 17,408 / 17,408 x 5,120 | 98.9 / 139.2 us (211 / 150 GB/s), against IQ2_XXS's 62.5 / 54.4 us |
+| d2b12, same shape | 185.9 us (336 GB/s) |
+
+- **Correct.** The kernel gives the same numbers as the reference, on the card, on a real model, and the fake-quant
+  numbers of this report match the real kernel's.
+- **Far too slow at writing, and mostly not in the product.** In the full run, 152 WickBook products a token at 100 to
+  190 us each add up to 15 to 30 ms, yet a token takes about 234 ms. About 200 ms a token is spent somewhere else
+  (likely the separate input transform, a copy or a sync per product); that is the first thing for Lamplight to find.
+  The product itself is 1.6 to 2.6 times slower than IQ2_XXS's on the same shapes. In the canary, two coded layers out
+  of 32 had cut writing speed 16-fold. The cause: the one-token product
   (`wb_mv`) read the rotated input `x'` again for every output row. Lamplight's fix (PR 79 head `52679634c`) loads `x'`
-  into shared memory once per block of 64 rows. **PENDING:** the fix's measured speed, from tonight's full run.
-- **Prompt speed is next.** At 0.78 times IQ2_XXS it is well under the 1.2 times gate. Lamplight works on it after the
+  into shared memory once per block of 64 rows; the full run above used it.
+- **Prompt speed is next.** 0.78 times IQ2_XXS in the canary, 0.30 times fully coded: far under the 1.2 times gate. Lamplight works on it after the
   one-token fix.
 - **The first canary's bad quality was our bug, not the kernel's.** With 2 layers coded, median KLD rose from 0.34 to
   4.9 and the model answered neither "Paris" nor "42". Lamplight's converter reorders one linear-attention part's input
@@ -354,24 +379,60 @@ learned books instead of bit planes.
 
 Other stock rows from the same run (mean KLD): Q8_0 0.003, Q6_K 0.006, Q3_K_M 0.089, Q2_K_S 0.307, IQ1_S 1.485.
 
-### 7.2 WickBook on Qwen3.5 4B Heretic: **PENDING**
+### 7.2 WickBook on Qwen3.5 4B Heretic, real kernel
 
-Moved from the home PC to a rental on 7 December, so every number goes through Lamplight's real kernel on CUDA
-(PR 79), not through weights stored back as BF16. The run, when the second canary passes:
+*Measured* 7 December, rental (4 x A40), Lamplight PR 79 at `52679634c` on CUDA, Bob kit `cdeefabf`, KLD against BF16 on
+32 chunks of 2,048 (source `wickbook/results/full-run-2026-12-07.md`; the run cost $3.69). Arms: **WB-R** width per
+128-row tile (the Lab planner), **WB-T** width per part, **WB-U2** 2 bits everywhere, **WB-A** byte-aligned widths only
+(2, 3, 4, 6 bits, per tile). WB-x-<T> spends exactly stock type T's coded bytes, and every other tensor is copied from
+the stock file, so each pair differs only in the 152 coded parts. Stock rows are this run's own.
 
-- WickBook (per-tile widths) at all 19 sizes from 1.6 to 6 bits, plus WickBook at the exact bytes of each stock type
-  from IQ1_M to Q6_K, plus the byte-aligned arm (widths 2, 3, 4 and 6 bits only);
-- stock types and WICK-2 measured in the same run as controls;
-- **mean and median** KLD on wikitext, same top word, writing and prompt speed for every file;
-- Lamplight's op tests and timings on the card.
+**At IQ2_XXS's bytes (2.10 bits a weight):**
 
-For comparison (*measured* 3 December, home PC, means): WICK-2 0.337 wiki / 0.782 tools, HEAL-WICK-2 0.323 / 0.619,
-stock IQ2_XXS 0.559 / 1.121, stock Q3_K_M 0.0895 / 0.648. The rental's own controls decide; home PC means are compared
-with home PC means only.
+| File | Wiki mean | Wiki median | Same top | Tools mean | Tools median |
+|---|---|---|---|---|---|
+| Stock IQ2_XXS | 0.562 | 0.349 | 68.5% | 1.074 | 0.492 |
+| WB-R (per tile, Lab planner) | 0.611 | 0.308 | 68.2% | 0.978 | 0.371 |
+| WB-T (per part) | 0.614 | 0.311 | 68.4% | 0.973 | 0.373 |
+| WB-U2 (2 bits everywhere, 2.01 bits) | 0.390 | 0.192 | 74.4% | 0.740 | 0.240 |
+| **WB-A (aligned widths)** | **0.342** | **0.168** | **75.6%** | **0.692** | **0.208** |
+| *WICK-2, for reference (round 1, other run, L40S)* | *0.336* | *0.172* | *75.6%* | *0.781* | |
+
+**Across sizes, mean wiki KLD** (WB-A and WB-R at each stock type's exact bytes):
+
+| Size of | Bits | Stock | WB-A | WB-R |
+|---|---|---|---|---|
+| IQ1_M | 1.81 | 1.087 | (under 2 bits) | 0.845 |
+| IQ2_XXS | 2.10 | 0.562 | **0.342** | 0.611 |
+| IQ2_XS | 2.34 | 0.407 | **0.278** | 0.501 |
+| IQ2_S | 2.40 | 0.360 | **0.265** | 0.472 |
+| Q2_K | 2.88 | 0.245 | **0.200** | 0.378 |
+| IQ3_XXS | 3.05 | **0.148** | 0.189 | 0.364 |
+| IQ3_S | 3.45 | **0.096** | 0.175 | 0.304 |
+| Q3_K_M | 3.78 | **0.090** | 0.161 | 0.263 |
+| IQ4_XS | 4.26 | **0.037** | 0.140 | 0.191 |
+| Q4_K_M | 4.78 | **0.029** | 0.080 | 0.111 |
+| Q5_K_M | 5.65 | **0.011** | 0.024 | 0.022 |
+
+The owner's ladder (WB-R at set bits, mean / median wiki): 1.6 bits 1.071 / 0.621, 1.75 bits 0.890 / 0.501, 2.06 bits
+0.634 / 0.323, 3 bits 0.371 / 0.179, 4 bits 0.239 / 0.109, 6 bits 0.008 / 0.003 (stock Q6_K at 6.56 bits: 0.006).
+
+What it says:
+
+- **The format works at about 2 bits; the planner does not yet.** With aligned widths WickBook drifts 39% less than
+  stock IQ2_XXS (mean) at the same bytes, level with WICK-2 on wikitext and 11% lower on tool work (WICK-2 is from
+  another run, so that comparison is indicative). Uniform 2 bits alone beats stock by 31%.
+- **Finer planning hurt.** WB-R and WB-T lost to uniform 2 bits at every size up to about 4.5 bits, because the Lab
+  planner (input side only, every row and part weighed the same, section 4) underrates 1.5-bit damage and moved 40% or
+  more of the weights there. WickTrim's output-side weighting is the obvious fix; untested.
+- **From 3 bits up, stock wins**, by a widening margin (Q4_K_M's bytes: 0.029 against 0.080). Stock's rounding with an
+  importance matrix is strong there, and 2-weight books at 3.5 to 6 bits look weaker than per-block scalar codes. Only
+  at the top (5.6 to 6 bits) do the two come close.
+- **Below 2 bits**, WB-R beat stock IQ1_M (0.845 against 1.087), but no aligned arm exists there (its narrowest width
+  is 2 bits), so the 1.6 to 1.9 bit range rests on the weak planner.
 
 **Also running: the full WickTrim ladder** (separate rental, 3 x A40, from 7 December 5:53 PM): the 12 WQH sizes not yet
-made (WQH2_XXS and WQH1_M already exist), each as STOCK, WICK and HEAL-WICK, built on Lamplight `e8a2bcb`. It gives the
-release a WickTrim ladder beside the WickBook one, and the heal's effect at every size.
+made, each as STOCK, WICK and HEAL-WICK, built on Lamplight `e8a2bcb`. **PENDING.**
 
 ### 7.3 Healed against unhealed
 
@@ -403,21 +464,20 @@ What this says, and what it does not:
   difference and its standard error), which says whether the wikitext gap is larger than the noise between chunks.
   WickBook has no heal yet, so it is compared unhealed against unhealed, and against HEAL-WICK-2 as the shipping bar.
 
-### 7.4 What we expect, stated before the result
+### 7.4 What we expected before the result, and what happened
 
-Written before the run, so the result can prove it wrong:
-
-- BOOK-R beats BOOK-T, and BOOK-T beats BOOK-U2, at 2.06 bits (finer planning helps).
-- BOOK-R at 2.06 bits is no worse than WICK-2 (mean 0.337 on the home PC). Not certain: section 5.1's gap says trellis
-  starts 42% ahead on random data.
-- True drift over planner estimate stays near 1 (the block-diagonal view is close enough).
+- *BOOK-R beats BOOK-T, and BOOK-T beats BOOK-U2.* **Wrong.** R and T tied, and both lost to uniform 2 bits.
+- *BOOK-R at 2.06 bits is no worse than WICK-2.* **Wrong for R** (mean 0.611 against 0.336), **right for the aligned
+  arm**, which nobody predicted (0.342 wiki, 0.692 tools).
+- *True drift over planner estimate stays near 1.* **Not measured**: the Lab program does not report it.
 
 ## 8. Limits and what is untested
 
-- **Quality not yet measured on a real model.** The kernel is checked on a real model (2 of 32 layers), but the quality
-  ladder is still running.
-- **Speed so far is bad.** Writing was 16 times slower with only 2 layers coded; the fix is not yet measured. Prompt
-  speed is 0.78 times IQ2_XXS against a 1.2 times gate.
+- **One model, one run.** The ladder is one run on one 4B model (A40 cards); no seeds were repeated in it.
+- **The planner that ran is not the designed one.** It lacked output-side weighting (section 4), so the per-tile idea
+  itself is not yet fairly tested.
+- **Speed is bad.** Fully coded, writing is 0.02 times and prompt reading 0.30 times stock IQ2_XXS.
+- **Loses to stock from 3 bits up** in this run.
 - **One small dense model.** Every planned number is on a 4B dense model. Mixture-of-experts experts keep the base type
   in version 1; per-expert tiles come with Qwen 4 35B.
 - **No full WickTrim ladder yet.** WickTrim has been measured at two sizes only (IQ2_XXS's and IQ1_M's bytes). The
@@ -448,8 +508,10 @@ Written before the run, so the result can prove it wrong:
    written (at most half a step in 254 of the book's range). The plan is to close it without leaving int8: train the
    books knowing they will be rounded (round in the forward pass, pass gradients straight through), so trained values
    already sit on the int8 grid. fp16 books would also close it, but would give up the int8 dot-product fast path for a
-   gain that is small next to the gaps between book entries; a quick check (decode with float books against int8 books
-   and compare drift) will say whether int8 books cost anything measurable. The book heal is designed, not built.
+   gain that is small next to the gaps between book entries; the check has now run (*measured*, WB-R plan at IQ2_XXS's bytes, all else equal):
+   float books gave mean wiki KLD 0.599 against int8's 0.614 (2.4% lower), median 0.310 against 0.312, tools mean 0.952
+   against 0.966. So int8 rounding of the books costs about 1 to 2%: small, but not nothing, and a rounding-aware heal
+   should recover most of it. The book heal is designed, not built.
 3. **Qwen 4 35B: hit the two largest pieces at once.** The routed experts (about 57% of the weights) and the word-pair
    table (about 36%) are where the bytes are. 0-bit cuts or folding of rarely used experts, per-expert tile widths for
    the rest, and WickBook on the 128-wide table rows (about 11.5 GB down to about 5 to 7.7 GB) together act on both.
@@ -457,7 +519,9 @@ Written before the run, so the result can prove it wrong:
 
 ## 9. Release gates
 
-WickBook is published, quantizer included, only if it passes these, in order:
+WickBook is published, quantizer included, only if it passes these, in order. Status on 7 December: gate 1 passes only
+for the aligned arm (mean 0.342 against WICK-2's 0.336 on wiki, a tie, and better on tools; same-run WICK-2 not
+measured); gate 3 fails (0.30 times).
 
 1. **Quality, fake quant (tonight).** The best arm, on every seed, at or below WICK-2 from the same run on both wikitext
    and tool-work mean KLD. Passing means "worth a kernel and a heal", not "the format wins".
@@ -531,6 +595,7 @@ statistics from YAQA (Tseng et al., 2025), trellis codes from QTIP (Tseng et al.
 | L40S speeds (8.1K vs 15.5K read, 247 vs 266 write) | rentals handoff notes of 3 December (Models project uploads) |
 | Gaussian errors 0.098 / 0.095 / 0.069 | dissertation 6.12 (processor check, 4 December) |
 | Lloyd-Max 0.118, limit 0.0625 | textbook theory for a unit Gaussian at 2 bits, not measured |
+| Section 6.2 full-run table, 7.2, 7.4, 8.1 int8 check | `wickbook/results/full-run-2026-12-07.md` (Models project files), WickBook full run, 7 December |
 | Section 6.2 canary checks and speeds | WickBook canary 1 report (1 x L40S, Lamplight PR 79 at 5ece0ac8), relayed in the Models thread "Get WickBook running", 7 December |
 | Lookup-table sizes in 6.3 | arithmetic: (5,120 / 4) groups x 2^bits entries x 4 bytes |
 | Reference product matches dequant to 1e-7 | FORMAT.md, `wb_format.py check` on tiny-wb.gguf |
