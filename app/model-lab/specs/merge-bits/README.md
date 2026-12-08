@@ -83,7 +83,32 @@ card or network): `GGUF_PY=<lamplight>/gguf-py bash kit/test-dry.sh`.
   which llama-imatrix never runs. The kit now gives any expert layer without imatrix numbers Q2_K on IQ2 arms
   (`kit/missing_im.py`; that layer never runs in these tests), and skips the cut and fold steps when no arm needs them.
 
-## Still open
+## Run 3 (8 Dec 2026, the 2-bit arm, 41 min, $0.80; all three runs $3.03)
 
-The deciding arm, all-iq2xxs (all 256 experts at about the same expert bytes as cut-iq4xs), has not run. Run it with
-`ARMS=all-iq2xxs`, about 45 minutes and about $1. It wins if its mean KLD is under about 0.51.
+| Arm | File GB | Expert GB | KLD wiki (mean / median) | Same top wiki | KLD lessons (mean / median) | Same top lessons | pp512 | tg128 |
+|---|---|---|---|---|---|---|---|---|
+| all-iq2xxs | 11.29 | 8.57 | 0.181 / 0.068 | 83.7% | 0.411 / 0.090 | 78.7% | 6741 | 164 |
+| cut-iq4xs (run 2) | 11.45 | 8.77 | 0.511 / 0.134 | 75.7% | 0.527 / 0.084 | 77.3% | 11582 | 159 |
+| fold-iq4xs (run 2) | 11.45 | 8.77 | 0.788 / 0.293 | 68.5% | 0.786 / 0.206 | 70.2% | 6744 | 161 |
+
+The MTP layer's experts were Q2_K (no imatrix numbers for it); that layer never runs in these tests.
+
+## Verdict
+
+**Two heads win.** At about the same expert bytes, keeping all 256 experts at 2 bits drifts far less than keeping
+half of them at 4 bits: wiki mean KLD 0.181 against 0.511 (cut) and 0.788 (fold), same top word 83.7% against 75.7%.
+It is also 0.2 GB smaller and writes about 3% faster. On the lessons text the gap is smaller (mean 0.411 against
+0.527, and the cut's median is slightly lower, 0.084 against 0.090): the 2-bit file's mean there is pulled up by a few
+words that drift far (99.9th percentile 13.7).
+
+- **Folding is out.** It lost to a plain cut at every bit width (Q8_0 and IQ4_XS) and read prompts slower.
+- **Cutting experts costs more than rounding them.** Half the experts gone costs a mean KLD of about 0.5 whatever the
+  bits; rounding all 256 to 2 bits costs 0.18. For WickTrim's planner ([../wicktrim.md](../wicktrim.md)) this says:
+  spend bytes keeping experts at low bits before cutting any, and keep "fold into a twin" out of the options.
+- **The price is prompt reading:** the 2-bit file reads prompts about 42% slower than the 4-bit cut (6741 against
+  11582 words a second on an L40S), likely the IQ2_XXS kernels plus twice as many experts to visit; the folded file
+  was as slow. Writing speed, which sets how fast answers appear, was the same or better.
+
+Not yet checked: real jobs (the held-out set), other cut levels (a 25% cut at 3 bits sits between these), and
+whether a busy/rare split (busy experts at 4 bits, rare at 2) beats flat 2 bits at the same bytes. One brain, one
+cut level, one run each; unproven in our lab beyond that, as we have yet to test.
