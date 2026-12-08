@@ -39,6 +39,35 @@ Rules the reader applies (`quick-check.mjs`):
 - A format-check flag in `settings.format_check` is shown beside the result; the jobs still count.
 - The verdict compares the candidate's file with its bar file's file: `jobs.fail_if` in quick-check.json.
 
+## These are tool jobs, not one-prompt checks (correction, 8 Dec)
+
+Lightsmith's `<lab>/guards/held-out.jsonl` today holds one-prompt jobs scored by the "Your own benchmarks" checks
+(`prompt`/`messages` plus `check` and `a`; `brain/src/lab_quality.rs`, `held_out_pack`). The 12 quick jobs, like all 65
+held-out jobs, do not fit that shape: each runs through Bob's whole turn loop in its own test world (a made inbox of
+300 mails, a small Node repo with git, Word/Excel files, a made-up web) and is scored by its set's own scorer, which
+reads the world afterwards (mails moved, tests passing, the file's cells), not the reply's words. So:
+
+1. **Their lines in `held-out.jsonl`** carry no `prompt`, `check` or `a`:
+
+       {"id":"repo-h-fix-cut","set":"repo","kind":"tool-job","text_sha256":"<from heldout-jobs.json>",
+        "writer":"repo-jobs.mjs --held","scorer":"repo-score.mjs"}
+
+   `id`, `set` and `text_sha256` come from [../heldout-jobs.json](../heldout-jobs.json); `writer` and `scorer` per set:
+   mail `mail-jobs.mjs --catalog --held` / `mail-score.mjs`, office `office-jobs.mjs --held` / `office-score.mjs`, repo
+   `repo-jobs.mjs --held` / `repo-score.mjs`, web `web-jobs.mjs` / `web-score.mjs`. The lesson guard keeps working: it
+   matches on `text_sha256` (and close wording once the writer has produced the text), never on a stored request.
+2. **`held_out_pack` should leave `kind: "tool-job"` lines out of the one-prompt pack** (count them as held-out jobs,
+   never ask them as a single prompt, never score them with `check`), and hand them to a tool-job runner.
+3. **The runner** is what Bob's `do-jobs.mjs` does today (Bob PR #452 branch `claude/project-thread-ouaxud`, with the
+   writers and scorers above, all in `app/model-lab/`): write the job and its world with the seeded writer, serve the
+   model on Lamplight, run the job through the agent loop with real tools inside a throwaway folder, then run the set's
+   scorer on the world. Its output per job is one row of the result file above (`pass`, `slips`, `harm`). Lightsmith
+   either calls these scripts as a Lab tool (Node 20+, git; LibreOffice for office) or ports them; either way the
+   result file is the contract.
+4. **Until that runner exists in the Lab**, the quick check runs drift only and shows "jobs not run (no tool-job
+   runner yet)" beside the drift verdict, never a jobs score. A drift "further" still drops the candidate; a drift
+   "closer" or "same" is shown as "finalist on drift only".
+
 ## The quick-drift text
 
 The same text as the full drift (kld.md): wikitext-2 raw, test split, `wiki.test.raw` from `wikitext-2-raw-v1.zip` in
