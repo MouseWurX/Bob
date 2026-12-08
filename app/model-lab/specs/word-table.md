@@ -90,7 +90,26 @@ Step 3a (8 Dec, after run 1): every row at one smaller type first, since run 1 s
 `app/model-lab/forge/pod/table-bits/`: the shipped UD-Q4_K_XL with only the table rewritten by Lamplight's own
 llama-quantize (every other tensor copied through a per-tensor type list). Arms: copy (pipeline check, drift must be near
 zero), Q3_0 (8.96 GB), Q2_KV (6.40 GB, best of four scales), Q2_0 (5.76 GB, stock rounding). Drift on the same two texts as
-run 1, plus llama-bench. One 48 GB card with 128 GB+ RAM, about 1 hour, cap $3. Results go here.
+run 1, plus llama-bench. One 48 GB card with 128 GB+ RAM, about 1 hour, cap $3.
+
+Results (8 Dec, L40S, 24 min, about $0.50, Lamplight c80fd76e). Drift against the shipped file; the copy arm drifted
+exactly 0, and llama-quantize's log shows only the table was converted.
+
+| Table | File | Saved | Wiki KLD mean / median | Same top (wiki) | Lessons KLD mean / median | Same top (lessons) |
+|---|---|---|---|---|---|---|
+| IQ4_NL (shipped) | 36.24 GB | - | 0 | 100% | 0 | 100% |
+| Q3_0 | 33.68 GB | 2.6 GB | 0.030 / 0.010 | 93.2% | 0.036 / 0.008 | 92.6% |
+| Q2_KV | 31.12 GB | 5.1 GB | 0.054 / 0.016 | 91.5% | 0.064 / 0.012 | 90.7% |
+| Q2_0 | 30.48 GB | 5.8 GB | 0.108 / 0.030 | 88.2% | 0.129 / 0.023 | 87.7% |
+
+Speed did not change (about 121-123 t/s writing, 4.7-4.9k t/s prompt). Q2_KV is the best trade: its second 2.5 GB
+costs less drift per GB than Q3_0's first 2.6 GB, while Q2_0's last 0.64 GB doubles the drift. The difference is the
+scale: Q2_KV tries four scales per block, Q2_0 takes the largest value. Every arm was rewritten from IQ4_NL values, so a
+table written from Q8_0 or BF16 should do better; unproven in our lab, as we have yet to test. Next: Q2_KV from the Q8_0
+source, then rows by use (A12) only if it still pays.
+
+Hot rows (handoff 7 retest, same run): 0 MiB 121 t/s writing / 4,838 prompt; 1024 MiB 108 / 2,407; 4096 MiB 107 / 2,320.
+No crash now, but on this 175 GB RAM pod the hot window is slower than leaving it to the system's cache.
 
 ## Step 4: hot rows in RAM (Lamplight A13, PR 83, patch 0306)
 
