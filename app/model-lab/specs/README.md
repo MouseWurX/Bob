@@ -13,6 +13,7 @@ no Lab code here.
 | [open-sets.md](open-sets.md): lessons and heal text from open sets (The Stack v2 code, PubMed Central open access, Common Pile), licence rules, job kinds, canary cost | 7, 11 |
 | [ergo/README.md](ergo/README.md): Wicked Ergo (Ergo 1.1T: twin merges, idle-expert cuts, WickBook bits, heal), shapes, sizes, steps and rental cost | 1, 11 |
 | [ergo/lab-numbers.md](ergo/lab-numbers.md): Ergo numbers for Lightsmith PR 93 (heal headroom, similarity sample, counting text, LoRA ranks, merge grouping rule, heal fit) | 1, 11 |
+| [ergo/baselines.md](ergo/baselines.md): community Ergo baselines (Argodrive 2-bit, ds4) and the bars Wicked Ergo must beat | 1 |
 
 ## heal.json and wicktrim.json
 
