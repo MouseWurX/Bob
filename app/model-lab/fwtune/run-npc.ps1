@@ -1,8 +1,10 @@
 # Forward tune, first proof on npc (Dec 8 2026). Queue job only; see ../specs/fwtune.md "First proof".
 # Probe on the processor (-ngl 0), drift and speed on the card. Both arms (POST, PRE) on the 4B Heretic stock IQ2_XXS.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File run-npc.ps1 [-Ik <wick-ik folder>] [-Bin <Lamplight bin>] [-Src <Lamplight checkout>]
-param([string]$Ik = "C:\Unreal Projects\Bob\tests\wick-ik",
-      [string]$Src = "C:\Unreal Projects\Bob\tests\lamplight-src\lane1",
+#   powershell -NoProfile -ExecutionPolicy Bypass -File run-npc.ps1 -Ik <4B test folder> -Src <Lamplight checkout> [-Bin <Lamplight bin>]
+# -Ik: the 4B I-vs-K test folder (BF16 gguf, kit\calib*.txt, kit\out\ with STOCK-IQ2_XXS, imatrix, base-*.kld)
+# -Src: the Lamplight checkout the bins were built from (its gguf-py is used)
+param([Parameter(Mandatory)][string]$Ik,
+      [Parameter(Mandatory)][string]$Src,
       [string]$Bin = "",
       [string]$Work = "")
 $ErrorActionPreference = "Stop"
