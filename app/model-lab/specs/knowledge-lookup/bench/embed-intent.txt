@@ -1,0 +1,6 @@
+# embed-pod.sh's declared intent. Embedding model bake-off for knowledge lookup (Models project, Dec 7-8 2026).
+# The owner, Dec 8: "move build and plan to a cheap rental" (moved off npc). Test only: no model is made or uploaded.
+models=qwen3-embed-0.6b embeddinggemma-300m embeddinggemma-2 harrier-0.6b
+card=cheapest NVIDIA card with 8 GB or more (RTX A4000 / 3090 / A5000 class)
+# expected ~35 min at ~$0.25-0.45/h: under $0.50
+cap_usd=2

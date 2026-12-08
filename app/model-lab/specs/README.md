@@ -11,6 +11,8 @@ no Lab code here.
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
 | [quick-check.md](quick-check.md) and [quick-check.json](quick-check.json): the quick check, a few-minute screen (4-chunk drift against a small cached reference, 12 held-out jobs one round) run on every made model; only finalists get the full checks. Reference program `../quick-check.mjs`, test `../../test/run-quick-check-test.js` | 3, 16, 17 |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
+| [knowledge-lookup/embedding.md](knowledge-lookup/embedding.md): which small embedding model for meaning-based lookup (EmbeddingGemma 2), how to blend with keyword search, measured | knowledge lookup |
+| [knowledge-lookup/lessons.md](knowledge-lookup/lessons.md): lessons that teach the model to use looked-up passages (answer from them, cite, say when they miss), scorer rules G5 and K1-K4 | knowledge lookup |
 
 ## heal.json and wicktrim.json
 
