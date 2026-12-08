@@ -10,6 +10,7 @@ no Lab code here.
 | [lesson-scorer/RULES.md](lesson-scorer/RULES.md): the lesson filter (clean tool calls, job done well, right answer) and its guards (never-train list, held-out jobs), with 30 pass/fail examples. Reference scorer `../lesson-scorer.mjs`, test `../../test/run-lesson-scorer-test.js` | 7, 9 |
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
+| [word-table.md](word-table.md): Qwen 4's word-pair table (36% of the 35B): count which rows are read, sweep the A11 row-mask dial to see where quality goes, then bits by row use and hot rows in RAM | quality dials |
 
 ## heal.json and wicktrim.json
 
