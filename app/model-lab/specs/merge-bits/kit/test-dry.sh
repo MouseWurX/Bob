@@ -23,6 +23,7 @@ rm -rf "$D2"
 D3=$(mktemp -d); DRY=1 KEEP=8 OUT=$D3/out W=$D3/w KC_SCAN=$D3 GGUF_PY=$GGUF_PY bash "$HERE/merge-bits-pod.sh" > "$D3/log" 2>&1
 grep -q 'FAILED' "$D3/out/summary.txt" && { echo "FAIL: an arm failed in the plain run"; grep FAILED "$D3/out/summary.txt"; ok=0; }
 grep -q 'quantize-all-iq2xxs' <(ls "$D3/out") && grep -q 'full-bf16.gguf' "$D3/out/quantize-all-iq2xxs.log" || { echo "FAIL: all-iq2xxs did not read full-bf16.gguf"; ok=0; }
+grep -q 'arm all-iq2xxs: layer(s) 3 have no imatrix numbers' "$D3/out/summary.txt" && grep -q 'blk\\.3\\.ffn_\.\*_exps=q2_k' "$D3/out/quantize-all-iq2xxs.log" || { echo "FAIL: the MTP-like layer should fall back to q2_k on the IQ2 arm"; ok=0; }
 ls "$D3/w"/*-bf16.gguf "$D3/w/full-q8.gguf" 2>/dev/null | grep -q . && { echo "FAIL: full-size files left on disk"; ls "$D3/w"; ok=0; }
 rm -rf "$D3"
 [ $ok = 1 ] && echo "DRY TEST PASS" || exit 1

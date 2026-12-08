@@ -63,7 +63,27 @@ card or network): `GGUF_PY=<lamplight>/gguf-py bash kit/test-dry.sh`.
   asks for 300 GB, and its dry test checks both. The laptop relaunched only the 4 failed arms with the first fix
   (400 GB disk, cap $3.30).
 
+## Run 2 (8 Dec 2026, the four 4-bit arms, 85 min, $1.58; both runs $2.23)
+
+| Arm | File GB | Expert GB | KLD wiki (mean / median) | Same top wiki | KLD lessons (mean / median) | Same top lessons | pp512 | tg128 |
+|---|---|---|---|---|---|---|---|---|
+| cut-iq4xs | 11.45 | 8.77 | 0.511 / 0.134 | 75.7% | 0.527 / 0.084 | 77.3% | 11582 | 159 |
+| fold-iq4xs | 11.45 | 8.77 | 0.788 / 0.293 | 68.5% | 0.786 / 0.206 | 70.2% | 6744 | 161 |
+| all-iq4xs | 20.26 | 17.54 | 0.017 / 0.006 | 95.1% | 0.123 / 0.010 | 90.7% | 9666 | 160 |
+| all-iq2xxs | failed | | | | | | | |
+
+- At 4 bits the cut and fold arms drift almost exactly as they did at Q8_0 (0.511 against 0.506, 0.788 against
+  0.782). With half the experts gone, losing those experts is nearly all the drift; the rounding adds almost none.
+- Folding lost again, and its prompt reading was slower on both runs (6744 against 11582 here, 8010 against 9991 in
+  run 1) with the same shapes and bytes. A guess, unproven in our lab, as we have yet to test: the averaged router rows
+  spread a batch's words over more experts.
+- all-iq4xs: lessons mean KLD 0.123 against a median of 0.010. A few words drift far (99.9th percentile 9.7), so the
+  mean there is mostly a tail.
+- all-iq2xxs failed: "Missing importance matrix for tensor blk.40.ffn_down_exps.weight". Layer 40 is the MTP layer,
+  which llama-imatrix never runs. The kit now gives any expert layer without imatrix numbers Q2_K on IQ2 arms
+  (`kit/missing_im.py`; that layer never runs in these tests), and skips the cut and fold steps when no arm needs them.
+
 ## Still open
 
-The deciding comparison, all-iq2xxs against cut-iq4xs and fold-iq4xs at the same bytes, waits on the relaunch.
-Run 1 already makes fold-iq4xs unlikely to beat cut-iq4xs.
+The deciding arm, all-iq2xxs (all 256 experts at about the same expert bytes as cut-iq4xs), has not run. Run it with
+`ARMS=all-iq2xxs`, about 45 minutes and about $1. It wins if its mean KLD is under about 0.51.

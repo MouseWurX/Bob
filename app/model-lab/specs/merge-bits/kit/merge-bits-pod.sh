@@ -128,6 +128,7 @@ done
 
 rm -f "$W/full-q8.gguf"   # the references and the full imatrix are made; the full Q8_0 is not read again
 for M in cut fold; do
+  case " $ARMS" in *" $M-"*) ;; *) continue;; esac   # no arm of this run needs it (run 3: ARMS=all-iq2xxs)
   step "$M: keep the $KEEP busiest experts per layer$([ $M = fold ] && echo ', fold the other 128 into them (Forge fold.py)')" $([ $M = fold ] && echo 1500 || echo 600)
   python3 "$HERE/cutfold.py" "$M" "$W/full-bf16.gguf" "$W/$M-bf16.gguf" "$OUT/counts.json" "$KEEP" "$OUT/$M-report.json" > "$OUT/$M.log" 2>&1 || { tail -15 "$OUT/$M.log"; fail "$M"; }
   tail -1 "$OUT/$M.log" | tee -a "$S"
@@ -144,7 +145,12 @@ for A in $ARMS; do
   else
     ET=$TY; [ "$TY" = iq2xxs ] && ET=iq2_xxs; [ "$TY" = iq4xs ] && ET=iq4_xs
     step "arm $A: experts -> $ET, the rest Q8_0 ($SRC brain, its own imatrix)" 900
-    if ! "$B/llama-quantize" --imatrix "$W/im-$SRC.gguf" --tensor-type "ffn_gate_exps=$ET" --tensor-type "ffn_up_exps=$ET" \
+    FALL=()   # run 2: IQ2 needs imatrix numbers for every expert layer; layers the imatrix never ran get Q2_K (first match wins)
+    if [[ "$ET" == iq2* ]]; then
+      for L in $(python3 "$HERE/missing_im.py" "$W/$SRC-bf16.gguf" "$W/im-$SRC.gguf"); do FALL+=(--tensor-type "^blk\\.$L\\.ffn_.*_exps=q2_k"); done
+      [ ${#FALL[@]} = 0 ] || say "arm $A: layer(s) $(python3 "$HERE/missing_im.py" "$W/$SRC-bf16.gguf" "$W/im-$SRC.gguf" | tr '\n' ' ')have no imatrix numbers (MTP), so their experts are Q2_K"
+    fi
+    if ! "$B/llama-quantize" --imatrix "$W/im-$SRC.gguf" "${FALL[@]}" --tensor-type "ffn_gate_exps=$ET" --tensor-type "ffn_up_exps=$ET" \
          --tensor-type "ffn_down_exps=$ET" --tensor-type "ffn_gate_up_exps=$ET" "$W/$SRC-bf16.gguf" "$F_ARM" Q8_0 "$JOBS" > "$OUT/quantize-$A.log" 2>&1; then
       say "ARM $A FAILED: llama-quantize ($(grep -m1 -iE 'error|missing' "$OUT/quantize-$A.log" | cut -c1-160))"; rm -f "$F_ARM"; kc_job_saved "$OUT" "arm-$A"; continue
     fi
