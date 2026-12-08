@@ -14,7 +14,7 @@
 # same top word; speed (llama-bench) for the IQ2_XXS pair and the 4-bit pair. Before any rung is measured on CUDA, the
 # IQ2_XXS-size file is checked CUDA against the processor (the same kernel's reference path); if CUDA disagrees, every
 # KLD runs on the processor instead (slower, key sizes only) and the summary says so.
-# Gates (Models project): WB-R-IQ2_XXS median wiki KLD at most 0.172; prompt speed at least 1.2x STOCK-IQ2_XXS.
+# Gates (Models project): WB-R-IQ2_XXS median wiki KLD at most 0.172; prompt speed at least 0.95x STOCK-IQ2_XXS (owner, 7 Dec; 1.2x is a stretch goal).
 #
 # Fast by design (the owner, after a rental ran at 8 lessons an hour until fixed): the engine build runs while the
 # model downloads; Hessians once on card 0 while cards 1-3 make the reference logits and the imatrix; the ladder

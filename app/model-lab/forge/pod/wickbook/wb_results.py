@@ -62,7 +62,8 @@ a, b = speed.get("WB-R-IQ2_XXS.wb", {}), speed.get("STOCK-IQ2_XXS", {})
 aq = speed.get("WB-R-IQ2_XXS.wb-q8", {})
 if a and b and b.get("prompt"):
     best = max(a.get("prompt", 0), aq.get("prompt", 0)); r = best / b["prompt"]
-    v.append(f"speed gate (prompt at least 1.2x IQ2_XXS): {'PASS' if r >= 1.2 else 'FAIL'} ({r:.2f}x; prompt {best:.0f} vs {b['prompt']:.0f} t/s, "
+    # 7 Dec, the owner: "reset gate to 0.95, >1.2 is a stretch goal"
+    v.append(f"speed gate (prompt at least 0.95x IQ2_XXS; stretch 1.2x): {'PASS' if r >= 0.95 else 'FAIL'}{' (stretch met)' if r >= 1.2 else ''} ({r:.2f}x; prompt {best:.0f} vs {b['prompt']:.0f} t/s, "
              f"write {a.get('write', 0):.0f} vs {b.get('write', 0):.0f} t/s; q8 prompt path {aq.get('prompt', 0):.0f} t/s)")
 else: v.append("speed gate: no bench numbers")
 for k, x in sorted(speed.items()): v.append(f"speed {k}: prompt {x.get('prompt', 0):.0f} t/s, write {x.get('write', 0):.0f} t/s")
