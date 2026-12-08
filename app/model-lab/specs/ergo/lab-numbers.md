@@ -66,3 +66,23 @@ ours.
 - The Forge plan asks for a drive of about 7,000 GB (BF16 2.2 TB, the cut BF16, the 4-bit copy, outputs). On RunPod
   network volume pricing (about $0.07 per GB a month, check on the day) that is about $16 a day, about $50 to $80 for a
   3 to 5 day build. Add it to each cost table in [README.md](README.md), with the BF16 download time above.
+
+## Update, 8 December 2026 (from Lamplight's handshake)
+
+- **Lamplight runs Ergo and cut Ergo**: Lamplight PR 85 (patch 0312). Not yet tested on a card at real size. It goes in
+  the release after 50 once the card check passes; that release is the GGUF export tag for the Forge.
+- **Cut-Ergo layout for export**: store only the kept experts of each layer, in kept order (up_proj, down_proj,
+  expert_output_norm.scale, gate_kernel columns, router_bias). Optional `num_experts_per_layer` in `config.json`
+  (one per layer, 0 for the dense layer); otherwise the counts come from the tensors. Convert with `--outtype bf16`.
+  So uneven cuts no longer cost disk once exported: only training needs padding.
+- **Training a cut**: stock transformers can't load uneven counts. Pad each layer to the largest count with
+  never-picked experts (router_bias -1e4); Lamplight checked the odds are the same. This is what Lightsmith's `--mask`
+  already does.
+- **Round trip** GGUF to safetensors: bit for bit, except merged residual gates (within 2.5e-6). For exact gates keep
+  each layer's post_*_norm and post_*_residual.scale beside the GGUF (about 8 MB for the 1.1T). Lamplight
+  `TRAINABLE-ARCH-MAP.md`, section "Ergo".
+- **Trying cuts without writing a file**: `LAMPLIGHT_EXPERT_SKIP=keep.json` (patch 0308, PR 84, off by default) never
+  loads cut experts, so memory drops by the cut's bytes and the answers match the live mask. One uncut GGUF can be
+  tried at several cut levels on a real card before a cut file is written (the idea in [README.md](README.md)).
+- Once the export tag exists, the heal order in "The heal fit" above applies again: scale heal on the squeezed file
+  first, frozen-4-bit LoRA second.
