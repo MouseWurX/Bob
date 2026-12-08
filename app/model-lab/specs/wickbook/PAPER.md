@@ -445,8 +445,11 @@ Written before the run, so the result can prove it wrong:
    scales and the norms are trained. The trained values are exactly what the file stores, so no fresh rounding of
    weights happens after training, unlike healing a trellis or K-quant file, whose codes cannot move. One small gap
    remains in version 1: book entries are int8 with one fp32 scale a book, so trained entries are rounded to int8 when
-   written (at most half a step in 254 of the book's range). A later version could store books at fp16 (a 2-bit book
-   would grow from 1 KB to 2 KB) to close it. The book heal is designed, not built.
+   written (at most half a step in 254 of the book's range). The plan is to close it without leaving int8: train the
+   books knowing they will be rounded (round in the forward pass, pass gradients straight through), so trained values
+   already sit on the int8 grid. fp16 books would also close it, but would give up the int8 dot-product fast path for a
+   gain that is small next to the gaps between book entries; a quick check (decode with float books against int8 books
+   and compare drift) will say whether int8 books cost anything measurable. The book heal is designed, not built.
 3. **Qwen 4 35B: hit the two largest pieces at once.** The routed experts (about 57% of the weights) and the word-pair
    table (about 36%) are where the bytes are. 0-bit cuts or folding of rarely used experts, per-expert tile widths for
    the rest, and WickBook on the 128-wide table rows (about 11.5 GB down to about 5 to 7.7 GB) together act on both.
