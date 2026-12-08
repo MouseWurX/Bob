@@ -6,7 +6,7 @@ set -uo pipefail
 W=${W:-/workspace/wb}; B=$W/ll/build/bin; O=$W/floatbook; CTX=${CTX:-2048}; KLD_CHUNKS=${KLD_CHUNKS:-32}
 SHA=${FB_SHA:?set FB_SHA to the Bob commit with wb_floatbook.py}
 mkdir -p "$O"; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}; export WB_SQUEEZE=$W/bob/app/model-lab/specs/squeeze
-curl -fsSL "https://raw.githubusercontent.com/MouseWurX/Bob/$SHA/app/model-lab/forge/pod/wickbook/wb_floatbook.py" -o "$O/wb_floatbook.py" || { echo "FB FAILED fetch"; exit 1; }
+curl -fsSL "https://raw.githubusercontent.com/MouseWurX/Bob/$SHA/app/model-lab/forge/pod/wickbook/wb_floatbook.py" -o "$O/wb_floatbook.py" || { echo "FB FAILED fetch"; exit 1; }   # kc-small-download: one 6 KB script
 WB=$W/f/WB-R-IQ2_XXS.wb.gguf; [ -s "$WB" ] || { echo "FB FAILED no $WB"; exit 1; }
 NGPU=$(nvidia-smi -L | wc -l); P=()
 for g in $(seq 0 $((NGPU - 1))); do

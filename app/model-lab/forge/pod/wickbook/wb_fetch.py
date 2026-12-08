@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """wickbook-pod.sh's downloads (run under kit-common's kc_download, which stops a crawl):
   wb_fetch.py model REPO DIR        the model's safetensors, json and tokenizer files at the repo's current commit
+  wb_fetch.py file REPO NAME DIR    one file of a (private) repo, with HF_TOKEN
   wb_fetch.py wiki DIR              wikitext-2 raw (ggml-org/ci), unzipped to DIR/wiki.train.raw and DIR/wiki.test.raw
 7 Dec 2026 (thread "Get WickBook running"). GPL-3.0-or-later."""
 import os, sys, zipfile
@@ -17,5 +18,7 @@ elif sys.argv[1] == "wiki":
     for s in ("train", "test"):
         open(os.path.join(d, f"wiki.{s}.raw"), "w", encoding="utf-8").write(z.read(f"wikitext-2-raw/wiki.{s}.raw").decode("utf-8"))
     print("wikitext-2 raw")
+elif sys.argv[1] == "file":
+    print(hf_hub_download(sys.argv[2], sys.argv[3], local_dir=sys.argv[4]))
 else:
-    sys.exit("wb_fetch.py model REPO DIR | wiki DIR")
+    sys.exit("wb_fetch.py model REPO DIR | file REPO NAME DIR | wiki DIR")
