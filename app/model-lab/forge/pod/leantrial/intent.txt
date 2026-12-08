@@ -1,0 +1,4 @@
+# Lean trial kit: what every launch must be (kit-common prelaunch.py checks the brain row against this)
+effort=minimus+medius  # Bob's Effort levels: Minimus on all, Medius (plan low, doing off) only on Minimus's misses
+keep=eval              # a held-out test: nothing here ever becomes a lesson
+cap_usd=5              # one A40 48 GB; a launch's CAP_USD may be lower, never higher

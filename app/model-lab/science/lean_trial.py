@@ -33,8 +33,12 @@ def beat():
             pass
 
 
+CALLS_LOG = None
+
+
 def ask(url, messages, max_tokens, effort=None):
     beat()
+    t0 = time.time()
     # Qwen 4 reads a top-level reasoning_effort (off, low, high, xhigh); Bob's model-family.js does the same.
     # Inside chat_template_kwargs alone the engine answers HTTP 500, so it goes at the top of the request.
     req = {'messages': messages, 'max_tokens': max_tokens, 'temperature': 0.2}
@@ -44,8 +48,16 @@ def ask(url, messages, max_tokens, effort=None):
     req = urllib.request.Request(url.rstrip('/') + '/v1/chat/completions', body, {'Content-Type': 'application/json'})
     # connect time limit only, never a whole-request limit (Lightsmith rule for model servers)
     with urllib.request.urlopen(req, timeout=None) as r:
-        m = json.load(r)['choices'][0]['message']
+        j = json.load(r)
+    m = j['choices'][0]['message']
     beat()
+    if CALLS_LOG:  # one line per brain call: real progress for a pod's quiet-stop watchdog, and the pace record
+        tm = j.get('timings') or {}
+        with open(CALLS_LOG, 'a', encoding='utf-8') as f:
+            f.write(json.dumps({'t': round(time.time(), 1), 'secs': round(time.time() - t0, 1), 'effort': effort,
+                                'tokens': (j.get('usage') or {}).get('completion_tokens'),
+                                'gen_tok_s': tm.get('predicted_per_second'), 'prompt_tok_s': tm.get('prompt_per_second'),
+                                'thinking_words': len((m.get('reasoning_content') or '').split())}) + '\n')
     return m.get('content') or '', m.get('reasoning_content') or ''
 
 
@@ -60,6 +72,7 @@ def main(argv=None):
     ap.add_argument('--url', required=True); ap.add_argument('--sample', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--rounds', type=int, default=3); ap.add_argument('--max-tokens', type=int, default=6000)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--only', default='', help='comma-separated problem ids to run (others are skipped)')
     ap.add_argument('--level', choices=['minimus', 'medius'], default='minimus',
                     help="Bob's Effort level, as solo-effort.js runs it: minimus = thinking off for every call, no plan step; "
                          "medius = a plan call with thinking on, then thinking off for the doing (writing and fixing)")
@@ -69,8 +82,11 @@ def main(argv=None):
     ap.add_argument('--validate', help='refs.jsonl: check each reference proof with Lean first (no brain); writes valid-ids.txt and stops')
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
+    global CALLS_LOG
+    CALLS_LOG = os.path.join(a.out, 'calls.jsonl')
     probs = [json.loads(l) for l in open(a.sample, encoding='utf-8') if l.strip()]
     if a.limit: probs = probs[:a.limit]
+    if a.only: probs = [p for p in probs if p['id'] in set(a.only.split(','))]
     have_lean = bool(os.environ.get('LEAN_PROJECT'))
     if a.validate:
         refs = {r['id']: r['ref'] for r in map(json.loads, open(a.validate, encoding='utf-8')) if r.get('ref')}
