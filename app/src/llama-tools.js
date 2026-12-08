@@ -14,6 +14,7 @@ export const TOOLS = {
   bench: { names: ['llama-bench'], what: 'the standard speed test (llama-bench)' },
   split: { names: ['llama-gguf-split'], what: 'the split and join tool (llama-gguf-split)' },
   rpc: { names: ['ggml-rpc-server', 'rpc-server'], what: 'the card-sharing server (ggml-rpc-server)' },
+  tokenize: { names: ['llama-tokenize'], what: 'the token counter (llama-tokenize)' },
   diffusion: { names: ['llama-diffusion-cli'], what: 'the diffusion brain runner (llama-diffusion-cli)', brainEngineOnly: true }
 };
 

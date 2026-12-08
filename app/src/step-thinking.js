@@ -20,6 +20,8 @@ export const stepThinkingOn = (cfg) => cfg?.stepThinking !== false;
 // think: the turn's setting (undefined = the brain's own, false = off, true or 'high' = on).
 // job: with Effort on one brain on (solo-effort.js), the job's effort level decides instead.
 export function stepThink(cfg, { think, doing = false, lastRound = false, retryThinks = false, job = null } = {}) {
+  // Magnus/Maximus by the GVS5H paper (gvs5h-bob.js): the team's worker never thinks; its loop sets this.
+  if (job && 'gvs5hThink' in job) return job.gvs5hThink;
   const solo = soloThink(cfg, job, { think, doing, lastRound });
   if (solo !== undefined) return solo;
   if (!stepThinkingOn(cfg) || think === false || lastRound || retryThinks) return think;

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { careful, mootOpening, runMoot } from './moot.js';
 import { soloJob, soloLevel, soloOpening, soloRun, soloBrain, mailEffort, MAIL_BULK_NOTE } from './solo-effort.js';
 import { planOn, showPlan } from './plan.js';
+import { gvs5hLevel, gvs5hOpening } from './gvs5h-bob.js';
 import { pickAnswer } from './clean-answer.js';
 import { markReplaced, correctionStep } from './honesty-score.js';
 import { howtosOn, worthOffering } from './howtos.js';
@@ -199,9 +200,16 @@ export const turnParts = {
       // Mail asks run at most Medius, and bulk acts take the short path (solo-effort.js mailEffort).
       const mail = mailEffort(this.cfg, job, text);
       if (mail) { if (mail.line) emit({ type: 'announce', text: mail.line }); job.effort = mail.effort; this.log('effort', `mail job: ${mail.effort}${mail.bulk ? ', bulk short path' : ''}`); }
-      const solo = ['picture', 'video'].includes(job?.kind) ? null : soloLevel(this.cfg, job); // nothing to read over in a picture
+      // Magnus and Maximus by the GVS5H paper (gvs5h-bob.js, off unless switched on): the paper's team runs the job.
+      const gv = ['picture', 'video'].includes(job?.kind) ? null : gvs5hLevel(this.cfg, job);
+      if (gv) job.solo = true; // its own loop: no moot after it
+      const solo = gv || ['picture', 'video'].includes(job?.kind) ? null : soloLevel(this.cfg, job); // nothing to read over in a picture
       if (careful(job)) emit({ type: 'announce', text: mootOpening(this.cfg, job.effort, base) });
-      if (solo) {
+      if (gv) {
+        emit({ type: 'announce', text: gvs5hOpening(gv) });
+        mooted = await this.gvs5hTurn(gv, { msgs, text, emit: keep, signal, job, sessionId, out });
+      }
+      else if (solo) {
         emit({ type: 'announce', text: soloOpening(solo) });
         let ran = false;
         // The repeat guard's count is shared by every part of the job (the distill test: a refused write was tried again in 3 small jobs).
