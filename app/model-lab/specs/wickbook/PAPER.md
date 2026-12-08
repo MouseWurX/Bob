@@ -36,7 +36,7 @@
     slower. Our speed math (section 6.4) said a token should take about 9 ms, not 234, which pointed outside the
     multiply: Lamplight found the coded parts had been running on the processor and has fixed it (not yet re-measured).
     The same math predicts about 0.6 to 0.95 times stock for writing once fixed, and that prompts need a new kind of
-    product to pass their gate.
+    product to pass their gate; Lamplight is building that product now (predicted 0.9 to 1.2 times stock).
 - **Next speed idea.** For phones and processors, a "lookup table" product: work out once per word what every table
   entry would contribute, then each group of weights costs one lookup and one add. Planned, not built.
 ---
@@ -426,7 +426,15 @@ with W_coded = 2.81 billion weights. Stock IQ2_XXS reads its prompt at 7,321 t/s
 
 So even with the placement fixed, decode-then-multiply cannot reach the 1.2 times gate. Passing it needs a product that
 reads the indices directly inside the int8 tile loop, as stock's own quantized product does, with WickBook's lighter
-arithmetic per weight (6.1) as the hoped-for edge. That is a kernel Lamplight has not written yet. The predicted numbers
+arithmetic per weight (6.1) as the hoped-for edge.
+
+**In progress (8 December):** Lamplight is rebuilding the WickBook prompt path that way: indices read straight into the
+int8 tile loop, with no unpack step. Our predicted range for it, on the A40 at 512-token batches: the unpack traffic
+(18 to 44 us a token) goes away, the input transform adds under 1 us a token, and what is left is the tile loop itself.
+If that loop costs what stock IQ2_XXS's does, about 7,300 t/s (1.0 times); if a book lookup per 4 weights is as much
+lighter than IQ2_XXS's grid, sign and sub-block work as the trellis file was on the home PC (1.16 times), about 8,500
+t/s. So we expect **6,600 to 8,800 t/s, 0.9 to 1.2 times stock**: the gate sits at the top of the range, not
+comfortably inside it. The low end allows for 13 width code paths and bit reads that cross bytes. The predicted numbers
 assume the ordinary product costs the same as stock's, and are unproven in our lab, as we have yet to test.
 
 **Lookup tables (6.3).** For a book of `2^b` entries of `d` weights and a part of `K` inputs and `N` outputs:
