@@ -15,6 +15,10 @@ KL divergence from the reference's odds to the server's, with every word outside
 K = 128 the rest is small. It is not the same number as llama-perplexity's: compare a cut only with the same file
 uncut, measured this way (the difference is the cut's cost). Same top word is exact.
 
+Superseded once Lamplight 0308 (LAMPLIGHT_EXPERT_SKIP=keep.json, PR 84) has passed a card run and is in the Lab's
+build: then cuts are scored exactly with llama-perplexity and the keep list at load (SCORING.md section 2), and this
+program is only a cross-check.
+
 DRAFT, 8 Dec 2026, checked against a stand-in server (test/run_cut_drift_test.py), never against a real Lamplight.
 Field names follow Lamplight's ENGINE-MAP for 0001 and 0015. GPL-3.0-or-later."""
 import argparse, json, math, struct, sys, urllib.parse, urllib.request

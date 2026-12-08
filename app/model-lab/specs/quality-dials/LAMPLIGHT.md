@@ -5,6 +5,21 @@ For the Lamplight project. Background: [README.md](README.md). The Lab puts file
 Lamplight. These five asks fill the gaps, in the order we would use them. All new behaviour off by default, as your
 rules say. Nothing here is measured: unproven in our lab, as we have yet to test.
 
+## Where they stand (Lamplight's answer, 7 Dec 8:41 PM Edmonton; Lamplight PR 84, all off by default)
+
+| Ask | Patch | Key or writer | State |
+|---|---|---|---|
+| A3 expert groups | 0307 | `LAMPLIGHT_EXPERT_GROUPS=1`; tensors `blk.N.ffn_*_exps.g<g>.weight`, key `lamplight.expert_group.<il>`; writer `lamplight/expert-groups.py` (groups an imatrix too) | processor tests pass; replaces PR 46 (0172) |
+| A4 expert skip at load | 0308 | `LAMPLIGHT_EXPERT_SKIP=<keep.json>` (0001's keep shape) | processor tests pass: same words and odds as 0001's live mask, RAM drops by exactly the cut bytes |
+| A5 row tiers | 0310 | `LAMPLIGHT_ROW_TIERS=1`; tensors `<table>.t<k>.weight`, map `<table>.tier_map` (I32, slot << 2 \| tier); writer `lamplight/row-tiers.py`; `token_embd` and qwen4exp's `per_layer_token_embd` | processor tests pass |
+| A2 WickBook experts | 0309 | file format | in progress |
+| A1 mixed-file check | 0311 | test | in progress |
+
+None has run on a card yet. Speed with groups or tiers (each group or tier runs every pick): unproven in our lab, as we
+have yet to test.
+
+## The asks as sent
+
 | Ask | What | Why | Already there |
 |---|---|---|---|
 | **A1** | A test that one file mixing stock types, TRL2-4 (0139) and WickBook parts (0304) loads and gives the same words as its F32 twin, on CPU, CUDA and Vulkan | Every dial setting is such a mix | Each alone works; the mix is untested |

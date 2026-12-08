@@ -50,10 +50,20 @@ cut's cost; the file's llama-perplexity number stays the uncut total. Turning a 
 reload: only a mask change and 4 requests (estimated a few seconds on a 4B, unproven in our lab, as we have yet to
 test).
 
-**After A4.** With `LAMPLIGHT_EXPERT_SKIP=keep.json` read at load by every Lamplight program (llama-perplexity included),
-a cut is scored like everything else (section 1, the same keep list), exactly, and the server path is dropped. Ask
-Lamplight to make the keep list work at load first and the memory saving second, if that is quicker for them: the
-first half alone ends the server path.
+**After A4 (Lamplight 0308, PR 84).** Lamplight built it on 7 Dec: `LAMPLIGHT_EXPERT_SKIP=keep.json` (0001's keep
+shape) at load; the cut experts are never picked and never read, and on the processor it gives the same words and odds
+as 0001's live mask, with RAM down by exactly the cut bytes. The rule for the Lab:
+
+- **Once 0308 has passed a card run** (Lamplight's stand-in CUDA run, then the owner's card) **and is in the Lamplight
+  build the Lab uses**, it is the default for cut experts: write the cut as `keep.json` beside the assembled file and run
+  the section 1 command with `LAMPLIGHT_EXPERT_SKIP` set to it. That number is exact, on the same scale as every other
+  drift number, and the size and memory shown are the real ones.
+- **Until then**, the server path above, labelled "lower bound, paired".
+- The Lab tells which it can use by the build: 0308 present (it prints the skipped MiB in the load log). When both are
+  available, the server path is only a cross-check: on one cut, both ways' uncut-to-cut differences should agree in
+  direction.
+- A turn of a cut switch then costs a reload (seconds on a 4B) instead of a mask change; the screen can still use the
+  live mask for a fast first look and the 0308 load for the kept number.
 
 ## 3. The pieces program
 
@@ -74,7 +84,12 @@ What the Lab's assembler does with each kind of piece:
 
 - **stock**: copy `pieces/stock/<TYPE>/<part>.bin` in as the tensor's data, with the type in `<part>.type.json`
   (llama-quantize uses another type where rows don't fit the type's blocks). Expert tensors: the experts' pieces one
-  after another, in expert order; every expert of one tensor must share a type until Lamplight's A2 or A3.
+  after another, in expert order; every expert of one tensor must share a type unless the file uses Lamplight's expert groups (A3, 0307): then the
+  experts of each type go into their own group tensor `blk.N.ffn_*_exps.g<g>.weight` with `lamplight.expert_group.<il>`,
+  as `lamplight/expert-groups.py` writes them, and the file loads only with `LAMPLIGHT_EXPERT_GROUPS=1`.
+- **word-pair and token table tiers**: rows grouped into tier tensors `<table>.t<k>.weight` plus `<table>.tier_map`, as
+  `lamplight/row-tiers.py` writes them (A5, 0310); loads only with `LAMPLIGHT_ROW_TIERS=1`. Tier pieces are cut from
+  the stock pieces of the whole table by rows (a row's bytes don't depend on other rows in the stock types).
 - **trellis**: copy the tensors listed in `<part>.piece.json` (name, type, shape, offset in the `.bin`), add its keys and
   the `global-keys.json` keys once per file.
 - **wickbook**: load `wickbook/codes/<part>/<width>.pt` for each width the part's tile plan uses, then
