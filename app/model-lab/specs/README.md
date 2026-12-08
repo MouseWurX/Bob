@@ -9,6 +9,7 @@ no Lab code here.
 | [quality-bar.md](quality-bar.md): the 3% / 5% Surprise rule with worked numbers | 17 |
 | [lesson-scorer/RULES.md](lesson-scorer/RULES.md): the lesson filter (clean tool calls, job done well, right answer) and its guards (never-train list, held-out jobs), with 30 pass/fail examples. Reference scorer `../lesson-scorer.mjs`, test `../../test/run-lesson-scorer-test.js` | 7, 9 |
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
+| [quality-dials/README.md](quality-dials/README.md): quality dials, a live what-if screen (bits per part and per expert, expert cut and merge, table tiers, heal, knowledge lookup) assembled from pieces coded once and scored by the quick drift test; cache layout, setting format, Lamplight asks in [quality-dials/LAMPLIGHT.md](quality-dials/LAMPLIGHT.md) | new (owner's ask, 7 Dec) |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
 
 ## heal.json and wicktrim.json

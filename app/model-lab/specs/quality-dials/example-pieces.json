@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "parent": "0000000000000000000000000000000000000000000000000000000000000000",
+  "note": "Made-up example of pieces.json as dials_cache.py writes it (sizes worked out for the shapes shown, sha256 left out). Stock: one entry a part, or a part's expert. Trellis: the TRL tensor and its sides in one .bin (side tensor names here are only for illustration; the real ones are whatever lab_trellis.py writes). WickBook: one entry a part and width, pointing at the codes, with each 128-row tile's predicted error.",
+  "pieces": [
+    { "part": "blk.3.ffn_down.weight", "method": "stock", "type": "Q4_K", "ggml_type": "Q4_K",
+      "path": "pieces/stock/Q4_K/blk.3.ffn_down.weight.bin", "bytes": 13271040, "sha256": "..." },
+    { "part": "blk.12.ffn_down_exps.weight", "expert": 5, "method": "stock", "type": "Q4_K", "ggml_type": "Q4_K",
+      "path": "pieces/stock/Q4_K/blk.12.ffn_down_exps.weight.5.bin", "bytes": 589824, "sha256": "..." },
+    { "part": "blk.3.ffn_down.weight", "method": "trellis", "type": "TRL3", "ggml_type": "TRL3",
+      "path": "pieces/trellis/TRL3/blk.3.ffn_down.weight.bin", "bytes": 8857600,
+      "tensors": [ { "name": "blk.3.ffn_down.weight", "ggml_type": "TRL3", "ne": [9216, 2560], "offset": 0, "bytes": 8847360 },
+                   { "name": "blk.3.ffn_down.trl_sv", "ggml_type": "F16", "ne": [2560], "offset": 8847360, "bytes": 5120 },
+                   { "name": "blk.3.ffn_down.trl_su", "ggml_type": "F16", "ne": [2560], "offset": 8852480, "bytes": 5120 } ],
+      "sha256": "..." },
+    { "part": "blk.3.ffn_down.weight", "method": "wickbook", "type": "d4b8", "tiles": 20,
+      "path": "wickbook/codes/blk.3.ffn_down.weight/d4b8.pt",
+      "predicted_err": [0.0012, 0.0011, 0.0013, 0.0012, 0.001, 0.0011, 0.0012, 0.0014, 0.0011, 0.0012,
+                        0.0012, 0.0011, 0.0013, 0.0012, 0.001, 0.0011, 0.0012, 0.0014, 0.0011, 0.0012],
+      "norm": 0.93 }
+  ]
+}
