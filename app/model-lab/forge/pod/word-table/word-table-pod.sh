@@ -103,8 +103,11 @@ else
       -DLLAMA_OPENSSL=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="$ARCH" >"$OUT/cmake.log" 2>&1 &&
     cmake --build "$W/ll/build" -j "$JOBS" --target llama-perplexity llama-bench >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }; }
   export LD_LIBRARY_PATH=$B:${LD_LIBRARY_PATH:-}
-  "$B/llama-perplexity" --list-devices 2>&1 | tee "$OUT/devices.txt" | grep -q CUDA || fail "the engine sees no CUDA card"
-  "$B/llama-perplexity" --help 2>&1 | grep -q -- '--table-keep' || fail "this Lamplight has no --table-keep (A11)"
+  # Save the output, then grep the file: under pipefail, `prog | grep -q` fails when grep exits early and prog gets SIGPIPE.
+  "$B/llama-perplexity" --list-devices > "$OUT/devices.txt" 2>&1 || true
+  grep -q CUDA "$OUT/devices.txt" || fail "the engine sees no CUDA card"
+  "$B/llama-perplexity" --help > "$OUT/perplexity-help.txt" 2>&1 || true
+  grep -q -- '--table-keep' "$OUT/perplexity-help.txt" || fail "this Lamplight has no --table-keep (A11)"
   kc_job_saved "$OUT" build
 
   step "downloads: $HF_MODEL UD-Q4_K_XL (36 GB), wikitext-2, Bob lessons (sha256 checked)" 900
