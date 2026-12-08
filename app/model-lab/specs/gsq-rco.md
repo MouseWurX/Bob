@@ -67,8 +67,8 @@ The common case and the cheapest: no compute, a download.
 Steps: list the builds of the ISTA-DASLab repo (or a community GSQ-RCO repo the owner has added), pin the repo commit,
 download, check each file's sha256 against the repo's record, run the quick check ([quick-check.md](quick-check.md)),
 then offer it as the model's file. Qwen 4's n-gram table is passed with `--ple`; it lives on the drive and is read as
-needed, so it does not need RAM to match its size, but the BF16 table needs 41 GB of drive. Which table to default to
-waits on the first rental (arm GSQT in `forge/pod/gsq/`).
+needed, so it does not need RAM to match its size, but the BF16 table needs 41 GB of drive. The first rental showed
+unsloth's 11.5 GB table gives the same quality as IST's BF16 one, so the small table is the default.
 
 Community uploads of GSQ-RCO files of uncensored models exist (Abiray, tanarchy, alesha-pro on Hugging Face). The Lab
 treats them like any third-party file: pinned commit, sha256, quick check, and our weight-diff check against the
@@ -136,8 +136,12 @@ All four, on the owner's card class (16 GB) or the held-to-16 GB rental:
    jobs for the final pick.
 4. The file loads and answers the publish gate questions.
 
-The first check of this is the rental in `forge/pod/gsq/` (Qwen 4 35B: IST IQ3_XXS against unsloth UD-Q4_K_XL, full card
-and held to 16 GB, plain and MTP 1-3). Results go into this file when they are in.
+The first check (8 Dec, L40S, $0.65; [results](../forge/pod/gsq/results-2026-12-08.md)): on a card held to 16 GB, IST's
+Qwen 4 35B IQ3_XXS writes 121 t/s and reads 2,600-3,300 t/s where UD-Q4_K_XL spills (6.9 / 557 on that pod's CPU).
+Quality at 15.5 GB vs 24.7 GB: mean KLD 0.123 vs 0.036 against Q8_0, PPL +1.4% vs +0.2% (inside the 3% bar). Unsloth's
+11.5 GB word table matches IST's 41 GB one, so the Lab defaults to the small table. MTP does not fit beside IQ3_XXS at
+16 GB (plain is faster). Still to do before it is the default: the same-size test against UD-IQ3_XXS, the owner's PC,
+and the held-out jobs.
 
 ## WickBook against it
 
