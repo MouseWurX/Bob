@@ -26,7 +26,7 @@ Anyone can do this in Bob's window. You don't need any commands. The same steps 
    you like; the ✕ beside one takes it off the list.
    Bob reads text, Markdown, web pages, Word, OpenDocument, RTF, e-books and PDFs.
 4. **Pick the pack.** Leave **Pack** on **A new pack…** and type a name in **New pack's name** (like `Papers`), or pick a
-   pack you already have to add these files to it. A file you read again replaces its old facts.
+   pack you already have to add these files to it (see [Add to a pack later](#add-to-a-pack-later)).
 5. **Pick the brain that reads.** The suggested one is marked **(suggested)**.
 6. **Passages at once**: leave it at **4**. If the brain won't load (not enough memory), try **2**.
 7. **Where it runs.** Leave **Job queue folder** empty to start right away on this computer. (To use a job queue
@@ -46,6 +46,41 @@ Anyone can do this in Bob's window. You don't need any commands. The same steps 
   the pack from it.
 - **Resume** (in the Jobs list) picks up where it stopped and reads only what's left.
 - When it's done, if some passages got no answer, **Read the missed passages again** tries just those.
+
+## Add to a pack later
+
+You don't have to read everything at once. A pack grows each time you add to it.
+
+1. Add the files or folders as in step 3. You can add the same folder again after putting new files in it.
+2. In **Pack**, pick the pack you already have, instead of **A new pack…**.
+3. Press **Check**. Bob says **Adding to the pack** and how many files it already holds. Those are skipped: they aren't
+   opened or read again. Only the new files count toward the passages and the time.
+4. Press **Start**. When it's done, the pack holds the old facts and the new ones together, and facts that disagree
+   across old and new files are marked like any others.
+
+- A file that changed since it was read (a new size or date) is read again, and its new facts replace its old ones.
+- A file whose job was stopped part way is skipped too: press **Resume** on that job to finish it.
+- If every file is already in the pack, Check says **Nothing new** and there is nothing to start.
+
+## Files on another computer
+
+Bob reads files on the computer Bob runs on, when you press **Check** and **Start**. At **Start** he copies the
+passages into the job's folder, so the brain that reads (and a job queue) never needs the files again.
+
+So if your files are on another computer:
+
+- **Copy them over** (the surest way), then add the copied folder. Or
+- **Share the folder** on the other computer and add it by its network path, like `\\other-pc\Books`, or map it to a drive
+  letter on this computer first. Both computers must be on, and the share open, while Check and Start read the files.
+- A drive letter only means something on the computer it belongs to: a `D:\` on the other computer is not `D:\` here.
+
+## A big library
+
+- Thousands of PDFs make tens of thousands of passages. Check says about how long. With the suggested brain on a
+  16 GB card that's roughly 4 seconds a passage, so a big library runs for many hours or days.
+- Start with one subject folder to see the facts are useful, then add the rest a folder at a time with
+  [Add to a pack later](#add-to-a-pack-later). Each job can be stopped and resumed.
+- Scanned PDFs (pictures of pages) have no words to read and are listed as unreadable.
 
 ## Where the facts are
 

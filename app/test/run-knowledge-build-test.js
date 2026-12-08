@@ -218,6 +218,34 @@ writePack(knowledgeDir(cfg), jobsDir(cfg), 'notes');
 const np = readLines(path.join(knowledgeDir(cfg), 'notes', 'pieces.jsonl'));
 ok('two jobs into one pack: the pack holds both, each passage once', np.length === got.passages.filter((p) => p.title === 'notes.txt' || p.title === 'moe/cut.md').length && new Set(np.map((x) => x.id)).size === np.length, `${np.length} ${np.map((x) => x.title)}`);
 
+// ---- adding to a pack: new files join it, files it already read are skipped, a changed file is read again ----
+const gcfg = { dataDir: path.join(tmp, 'gdata'), agentDir: path.join(tmp, 'gagent'), models: { bob: 'main' } };
+const glab = { ...lab, cfg: gcfg };
+const more = path.join(tmp, 'more');
+fs.mkdirSync(more, { recursive: true });
+fs.writeFileSync(path.join(more, 'a.txt'), para(20, 'Anvil'));
+fs.writeFileSync(path.join(more, 'b.txt'), para(20, 'Barrel'));
+const runIt = async (id) => { const eg = fakeEngine(); await runJob(path.join(jobsDir(gcfg), id, 'job.json'), { spawnFn: eg.spawnFn, fetchFn: eg.fetchFn, log: quiet }); return eg; };
+const g1 = await start(glab, { roots: [more], packName: 'Grow' }, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 18) });
+await runIt(g1.id);
+const gp = () => readLines(path.join(knowledgeDir(gcfg), 'grow', 'pieces.jsonl'));
+const gf = () => readLines(path.join(knowledgeDir(gcfg), 'grow-facts', 'facts.jsonl'));
+ok('the first job makes the pack', gp().length === 2 && gf().some((x) => /Anvil/.test(x.thing)) && gf().some((x) => /Barrel/.test(x.thing)));
+const gc0 = await check(glab, { roots: [more], packName: 'Grow' });
+ok('the same folder again: nothing new, said plainly', !gc0.ok && gc0.skipped === 2 && gc0.problems.some((p) => /already holds all 2 files/.test(p)), JSON.stringify(gc0));
+fs.writeFileSync(path.join(more, 'c.txt'), para(20, 'Cask'));
+fs.writeFileSync(path.join(more, 'b.txt'), para(25, 'Bucket'));
+fs.utimesSync(path.join(more, 'b.txt'), new Date(), new Date(Date.now() + 60000));
+const gc1 = await check(glab, { roots: [more], packName: 'Grow' });
+ok('Check skips the file the pack already has and says it is adding', gc1.ok && gc1.skipped === 1 && gc1.files === 2 && gc1.adding, JSON.stringify(gc1));
+const g2 = await start(glab, { roots: [more], packName: 'Grow' }, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 19) });
+const eg2 = await runIt(g2.id);
+ok('the second job reads only the new and the changed file', eg2.asked.length === 2 && !eg2.asked.some((t) => /Anvil/.test(t)), String(eg2.asked.length));
+const things = gf().map((x) => x.thing).join(' ');
+ok('the pack keeps the old file\'s facts and adds the new one\'s', /Anvil/.test(things) && /Cask/.test(things) && gp().length === 3, `${gp().length}`);
+ok('a changed file\'s old facts are replaced, not doubled', /Bucket/.test(things) && !/Barrel/.test(things));
+ok('each passage once across both jobs', new Set(gp().map((x) => x.id)).size === gp().length);
+
 // ---- the page ----
 ok('the Workbench lists Digest into knowledge', TOOLS.some((t) => t.id === 'knowledge' && t.label === 'Digest into knowledge'));
 const calls = [];

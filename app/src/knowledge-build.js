@@ -23,7 +23,7 @@ import { listFiles, chunk, stripHtml, stripMarkdown } from './lab-build-read.js'
 import { docText, isDoc } from './doc-text.js';
 import { nodeCmd } from './selftools.js';
 import { alive } from './lab-forge.js';
-import { validPackId, writePack, progressOf, readLines, FINAL, SLOTS, MAX_SLOTS } from './knowledge-worker.js';
+import { validPackId, writePack, progressOf, readLines, packFiles, FINAL, SLOTS, MAX_SLOTS } from './knowledge-worker.js';
 
 export const ROUTES = ['/api/lab/knowledge', '/api/lab/knowledge/check', '/api/lab/knowledge/start', '/api/lab/knowledge/stop', '/api/lab/knowledge/resume', '/api/lab/knowledge/queue', '/api/lab/knowledge/chat'];
 export const SECONDS_PER_PASSAGE = 4.2; // the npc trial: 200 passages in 14 minutes with Qwen 4 35B (Lightsmith, Dec 8)
@@ -76,16 +76,22 @@ export function fileText(file, { read = fs.readFileSync } = {}) {
   if (isDoc(file)) return docText(file);
   return null;
 }
-// Every passage in the picked files and folders: { passages, files, unreadable }. A file's passages keep its place
-// under the folder it was picked from, which becomes the fact's place in Lightsmith's topic tree.
-export async function readPassages(roots, { list = listFiles, text = fileText } = {}) {
+// Every passage in the picked files and folders: { passages, files, unreadable, skipped }. A file's passages keep its
+// place under the folder it was picked from, which becomes the fact's place in Lightsmith's topic tree. Each passage
+// carries its file (`file`, a short hash of its path) and that file's size and time (`stamp`), so adding to a pack
+// skips a file it has already read whole (`skip(key, stamp)` says so) without opening it, and reads a changed one again.
+export const fileKey = (file) => hash(file);
+export const stampOf = (f) => `${f.bytes}:${Math.round(f.mtime || 0)}`;
+export async function readPassages(roots, { list = listFiles, text = fileText, skip = () => false } = {}) {
   const passages = [], unreadable = [], seen = new Set();
-  let files = 0;
+  let files = 0, skipped = 0;
   for (const root of roots.slice(0, MAX_ROOTS)) {
     const base = path.basename(String(root).replace(/[\\/]+$/, '')) || String(root);
     for (const f of list([root]).files) {
       if (seen.has(f.path.toLowerCase())) continue; seen.add(f.path.toLowerCase());
       if (!['text', 'office'].includes(f.kind) && !isDoc(f.path)) continue;
+      const key = fileKey(f.path), stamp = stampOf(f);
+      if (skip(key, stamp)) { skipped++; continue; }
       let t = null;
       try { t = text(f.path); } catch (e) { unreadable.push({ file: f.path, why: String(e.message || e).slice(0, 200) }); continue; }
       if (typeof t !== 'string') { unreadable.push({ file: f.path, why: 'Bob can\'t read the words out of this kind of file.' }); continue; }
@@ -93,12 +99,18 @@ export async function readPassages(roots, { list = listFiles, text = fileText } 
       const parts = chunk(t);
       if (!parts.length) { unreadable.push({ file: f.path, why: 'No words found (a scanned PDF is only pictures).' }); continue; }
       files++;
-      const id = hash(f.path);
-      parts.forEach((p, i) => passages.push({ id: `${id}-${i}`, title: rel, text: p.text, source: `folder: ${base}: ${rel}` }));
+      parts.forEach((p, i) => passages.push({ id: `${key}-${i}`, title: rel, text: p.text, source: `folder: ${base}: ${rel}`, file: key, stamp }));
       await new Promise((r) => setImmediate(r)); // let Bob answer other things between files
     }
   }
-  return { passages, files, unreadable };
+  return { passages, files, unreadable, skipped };
+}
+// Adding to a pack: the files it already holds whole, unchanged. A file it read only partly (a stopped job) is left to
+// that job's Resume, so it isn't read twice either.
+export function skipperFor(cfg, pack) {
+  if (!validPackId(pack)) return () => false;
+  const have = packFiles(jobsDir(cfg), pack);
+  return (key, stamp) => { const f = have.get(key); return Boolean(f) && (f.stamp === stamp || !f.stamp) && (f.done || ['stopped', 'failed', 'new', 'queued', 'loading', 'reading', 'building'].includes(readJson(path.join(f.d, 'live.json'), {}).state)); };
 }
 export const guessMinutes = (passages, slots = SLOTS) => Math.ceil((passages * SECONDS_PER_PASSAGE * (SLOTS / Math.max(1, slots))) / 60) + 3;
 
@@ -126,10 +138,10 @@ function cleanPlan(lab, b = {}) {
 export async function check(lab, b, { read = readPassages } = {}) {
   const plan = cleanPlan(lab, b);
   const there = plan.roots.filter((x) => fs.existsSync(x));
-  const r = there.length ? await read(there) : { passages: [], files: 0, unreadable: [] };
-  if (there.length && !r.passages.length) plan.problems.push('Nothing to read in those files.');
+  const r = there.length ? await read(there, { skip: skipperFor(lab.cfg, plan.pack) }) : { passages: [], files: 0, unreadable: [], skipped: 0 };
+  if (there.length && !r.passages.length) plan.problems.push(r.skipped ? `Nothing new: the pack already holds ${r.skipped === 1 ? 'that file' : `all ${r.skipped} files`}.` : 'Nothing to read in those files.');
   const q = queueDir(lab.cfg);
-  return { ok: !plan.problems.length, problems: plan.problems, files: r.files, passages: r.passages.length, unreadable: r.unreadable.slice(0, 20), unreadableCount: r.unreadable.length, minutes: guessMinutes(r.passages.length, plan.slots), brain: plan.brain ? { id: plan.brain.id, name: plan.brain.name } : null, pack: plan.pack, packName: plan.packName, where: q ? 'queue' : 'here' };
+  return { ok: !plan.problems.length, problems: plan.problems, files: r.files, skipped: r.skipped || 0, adding: listPacks(lab.cfg).some((x) => x.id === plan.pack), passages: r.passages.length, unreadable: r.unreadable.slice(0, 20), unreadableCount: r.unreadable.length, minutes: guessMinutes(r.passages.length, plan.slots), brain: plan.brain ? { id: plan.brain.id, name: plan.brain.name } : null, pack: plan.pack, packName: plan.packName, where: q ? 'queue' : 'here' };
 }
 
 const localIso = (ms) => { const d = new Date(ms), off = -d.getTimezoneOffset(), s = off >= 0 ? '+' : '-', a = Math.abs(off); return `${new Date(ms + off * 60e3).toISOString().slice(0, 19)}${s}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
@@ -192,13 +204,14 @@ export async function start(lab, b, { read = readPassages, spawnFn = spawn, now 
   const plan = cleanPlan(lab, b);
   if (plan.problems.length) throw new Error(plan.problems.join(' '));
   if (jobsView(lab).some((j) => j.active && j.pack === plan.pack)) throw new Error(`A job is already reading into ${plan.packName}. Wait for it, or stop it.`);
-  const r = await read(plan.roots);
-  if (!r.passages.length) throw new Error('Nothing to read in those files.');
+  const r = await read(plan.roots, { skip: skipperFor(lab.cfg, plan.pack) });
+  if (!r.passages.length) throw new Error(r.skipped ? 'Nothing new: the pack already holds those files.' : 'Nothing to read in those files.');
   const t = now(), id = `${plan.pack}-${stamp14(t).replace('-', '')}`.slice(0, 90);
   const dir = path.join(jobsDir(lab.cfg), id);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'passages.jsonl'), r.passages.map((p) => JSON.stringify(p) + '\n').join(''));
-  writeJson(path.join(dir, 'job.json'), { id, pack: plan.pack, packName: plan.packName, roots: plan.roots, brain: { id: plan.brain.id, name: plan.brain.name, gguf: plan.brain.gguf }, exe: plan.exe, slots: plan.slots, knowledgeDir: knowledgeDir(lab.cfg), createdAt: t, files: r.files, unreadable: r.unreadable.slice(0, 50), go: { by: 'owner', at: localIso(t), note: go || 'pressed Start on Digest into knowledge in Bob\'s Lab' } });
+  const fd = fs.openSync(path.join(dir, 'passages.jsonl'), 'w'); // line by line: thousands of PDFs make a big file
+  try { for (const p of r.passages) fs.writeSync(fd, JSON.stringify(p) + '\n'); } finally { fs.closeSync(fd); }
+  writeJson(path.join(dir, 'job.json'), { id, pack: plan.pack, packName: plan.packName, roots: plan.roots, brain: { id: plan.brain.id, name: plan.brain.name, gguf: plan.brain.gguf }, exe: plan.exe, slots: plan.slots, knowledgeDir: knowledgeDir(lab.cfg), createdAt: t, files: r.files, skipped: r.skipped || 0, unreadable: r.unreadable.slice(0, 50), go: { by: 'owner', at: localIso(t), note: go || 'pressed Start on Digest into knowledge in Bob\'s Lab' } });
   writeJson(path.join(dir, 'live.json'), { state: 'new', of: r.passages.length, done: 0, facts: 0, failed: 0, at: t });
   if (!queueDir(lab.cfg)) await (unload || freeCard)(lab);
   launch(lab, id, { spawnFn, now: t });
