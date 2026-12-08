@@ -90,8 +90,13 @@ What we have so far:
 - Qwen3.5 4B trellis WQ3_M against BF16, owner's PC, 3 December
   ([quick-check/example-wq3m-kld.txt](quick-check/example-wq3m-kld.txt)): running drift 0.0645 after 2 chunks, **0.0809
   after 4**, 0.0814 after 8, 0.0843 after 32. Four chunks land within 4% of the full number; two chunks are 23% low.
-- A stock ladder on Dory 4B (10 types plus the 3 canary files) with a 16-chunk reference is queued on the owner's PC
-  for when the card is free; its table goes here and sets `drift.chunks` in the JSON for good. Until then, 4 chunks is
+- Next: a cheap rental (one 24 GB+ card, about 45 minutes, cap $3), kit `../forge/pod/quick-check/`
+  (`quick-ladder-pod.sh`). Qwen3.5 4B Heretic at the commit of every 4B table above, Lamplight 49, imatrix on wikitext-2
+  train, one 32-chunk reference on wikitext-2 test, then 18 stock types (Q8_0 down to IQ1_M) and, when the pod has the
+  Hugging Face key, the private WickTrim files, each measured once against it and deleted. Its `summary.tsv` holds the
+  running drift after 1 to 32 chunks for every file; `--validate` reads it. The pod also cuts the reference to 4 chunks
+  and checks that Q4_K_M's 4-chunk run equals its running value after 4 chunks of the full run (the quick reference
+  works as this spec says). Cloud dry run with fake tools: passes, nothing left running. Until it has run, 4 chunks is
   unproven in our lab beyond the one file above, as we have yet to test more.
 
 ## Tests Lightsmith can write without hardware
