@@ -379,6 +379,7 @@ ${set('Pop out', 'Button', 'Opens the small window on top as well, for a second 
 
   { id: 'plan-card', group: 'The chat page', title: 'The plan card: Bob shows his plan before big jobs', words: 'plan card show plan before big jobs long risky job steps go ahead change something not now plan first think before',
     html: `<p>With <strong>Plan before big jobs</strong> on (Settings, Agent; off until you turn it on), I show you my plan on one card before a big job starts, and I wait. Nothing happens until you answer.</p>
+<p>With <strong>Autonomy</strong> on, I don't stop for a plan: Autonomy means I work without asking. I can still show you a plan if it helps.</p>
 <p>With <strong>Autonomy</strong> (work without asking) on too, there's no card to wait on: I print the plan in the chat and get going. Turn Autonomy off and the card waits for your Go ahead again.</p>
 <p>At Maximus with <strong>Effort on one brain</strong> on, every job gets the card, big or small: I check my plan first, then show it to you, and only start when you say Go ahead.</p>
 <p><strong>What counts as big:</strong> three or more steps that change something, anything that changes files, runs commands or uses apps more than once, and anything that takes more than a few minutes, like a video clip, a song or a job for a cloud helper. Questions, chat and one quick thing never get a plan card.</p>

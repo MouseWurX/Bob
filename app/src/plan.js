@@ -11,6 +11,7 @@
 // for an OK). Questions, chat and one small thing never get a plan card.
 import { gather, keepAnswers, describe, parse, stepKey } from './together.js';
 import { clip } from './util.js';
+import { freeOn } from './hands-settings.js';
 
 export const planOn = (cfg) => cfg?.planFirst === true;
 export const BIG_TOOLS = new Set(['make_video', 'make_music', 'ask_cloud']);
@@ -116,6 +117,9 @@ const HOLD = (u) => `(Not done yet: "Plan before big jobs" is on and this is a b
 // { hold: text } (don't run them; each call gets this text back).
 export async function planGate(brain, calls, ctx) {
   if (!planOn(brain.cfg) || ctx.planShown || !Array.isArray(calls) || !calls.length) return null;
+  // Dec 6 2026 (real-app check on npc: with Autonomy on, a plan card stopped the job and timed out as "not now"):
+  // Autonomy means work without asking, so the plan safety net doesn't hold the job then. Bob can still show a plan.
+  if (freeOn(brain.cfg)) return null;
   // 1.5.133 lost-song fix: a job from another Bob is one job the owner already asked for over there, and the plan nudge
   // here made the brain talk about the song instead of making it (the owner's PC, Nov 8: nudged, then no make_music at all).
   if (ctx.job?.guest) return null;

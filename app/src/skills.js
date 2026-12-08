@@ -42,6 +42,7 @@ const SKILLS = [
     match: /\b(?:look (?:it |this |that )?up|search (?:for|the web|online)|google|latest|newest|current(?:ly)?|this year|today's|right now|news|price of|how much (?:is|does)|release(?:d| date)|is it (?:out|open)|opening hours|website|online|according to)\b|https?:\/\//i,
     text: `Looking things up:
 - Facts that can change (prices, hours, versions, news, who holds a job) need a real search, even if you think you know.
+- Use web_search, then fetch_page. Don't use curl or other commands for web pages.
 - A search result line is not the answer: open the page that has it (fetch_page) and answer from what that page says. Open a second page when two sources might disagree.
 - Prefer the newest dated page and the official source; say the date of what you found. If the newest thing isn't published yet, say that plainly instead of guessing.
 - Name the page you used. If nothing you opened says it, say you couldn't find it.`

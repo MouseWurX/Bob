@@ -739,7 +739,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/chat/save-test') {
       if (!isLocal) return send(res, 403, { error: 'Tests can only be saved on this replicant matrix itself.' });
       const b = await body(req).catch(() => ({}));
-      const c = caseFor(brain.session(String(b.sessionId || 'main')), String(b.id || ''), { why: typeof b.why === 'string' ? b.why : '' });
+      const c = caseFor(brain.session(String(b.sessionId || 'main')), String(b.id || '').trim().split(/\s+/).pop() /* an answer made of several messages carries all their ids: the last is the answer */, { why: typeof b.why === 'string' ? b.why : '' });
       if (!c) return send(res, 400, { error: 'That answer is in the older part of the chat, or has no question before it.' });
       // Dec 6: a question that is one of your lessons can't be a test (the brain learned its answer)
       if (isChatLesson(path.join(labDirOf(cfg), 'lessons'), c.text)) return send(res, 409, { error: `That question is already one of your lessons (${CHAT_SET_NAME}), so it can't be a test too.` });
@@ -751,7 +751,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/chat/save-lesson') {
       if (!isLocal) return send(res, 403, { error: 'Lessons can only be saved on this replicant matrix itself.' });
       const b = await body(req).catch(() => ({}));
-      const l = lessonFor(brain.session(String(b.sessionId || 'main')), String(b.id || ''));
+      const l = lessonFor(brain.session(String(b.sessionId || 'main')), String(b.id || '').trim().split(/\s+/).pop() /* an answer made of several messages carries all their ids: the last is the answer */);
       if (!l) return send(res, 400, { error: 'That answer is in the older part of the chat, or has no question before it.' });
       try {
         const r = saveChatLesson(cfg, path.join(labDirOf(cfg), 'lessons'), l);

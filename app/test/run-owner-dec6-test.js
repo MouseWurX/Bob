@@ -18,7 +18,8 @@ import { lessonFor, saveChatLesson, isChatLesson, CHAT_SET } from '../src/chat-l
 import { saveTest, caseFor } from '../src/my-tests.js';
 import { brainDefaults, modelFor, QWEN4_CTX } from '../src/sessions.js';
 import { fileActions } from '../src/hands-files.js';
-import { launchPlan } from '../src/hands-run.js';
+import { launchPlan, splitLine } from '../src/hands-run.js';
+import { planGate } from '../src/plan.js';
 import { textCalls, noRpcBuild } from '../src/llamacpp.js';
 import { NO_THIS_TIME } from '../src/brain-tool-runs.js';
 import { applyEdits } from '../src/tools.js';
@@ -158,6 +159,22 @@ check('make_folder is there by default', fileActions({}).includes('make_folder')
   check('removing it empties it and switches the helper off', saved.GEMINI_API_KEY === '' && cfg.cloudHelpers.gemini.enabled === false);
   check('a key with spaces is refused, and nothing is saved', saveCloudKey(cfg, 'anthropic', 'not a key', opts).error && !('ANTHROPIC_API_KEY' in saved));
   check('a key saved after a miss counts at once (no one-minute wait)', /return hit\.value \|\| savedKey\(k\)/.test(read('src/cloud.js')));
+}
+
+// ---- Dec 6 real-app check on npc: what still failed ----
+{
+  const calls = [1, 2, 3].map((i) => ({ function: { name: 'run_command', arguments: { cmd: 'echo', args: [String(i)] } } }));
+  const logs = [];
+  const fakeBrain = (hands) => ({ cfg: { planFirst: true, hands }, log: (...a) => logs.push(a.join(' ')), tools: { run_command: { check: () => true } }, usable: () => true });
+  check('Plan before big jobs still asks for a plan with Autonomy off', (await planGate(fakeBrain({ enabled: true, free: false }), calls, {}))?.hold);
+  logs.length = 0;
+  check('Plan before big jobs doesn\'t stop Bob when Autonomy is on', (await planGate(fakeBrain({ enabled: true, free: true }), calls, {})) === null && !logs.some((l) => /without a plan/.test(l)));
+  check('splitLine: a whole command line becomes program and arguments, quotes kept together', JSON.stringify(splitLine('mkdir "C:\\My Projects\\made by mkdir"')) === JSON.stringify(['mkdir', 'C:\\My Projects\\made by mkdir']) && JSON.stringify(splitLine("git commit -m 'two words'")) === JSON.stringify(['git', 'commit', '-m', 'two words']));
+  check('run_command splits a whole line given as the program', /splitLine\(cmd\)/.test(read('src/hands-run.js')));
+  check('the skills line is a plain chat line (announce), not a hidden step', /type: 'announce', text: skillsLine\(sk\)/.test(read('src/brain-run-on.js')));
+  check('the web sheet says web_search then fetch_page, not curl', /Use web_search, then fetch_page/.test(skillsPrompt(skillsFor('look up the price of a 5070 Ti online'))));
+  check('Save as a lesson/test sends the answer\'s last id (an answer of several messages carries them all)', (read('public/app.js').match(/split\(\/\\s\+\/\)\.pop\(\); if \(!mid\)/g) || []).length === 2 && (read('src/server.js').match(/String\(b\.id \|\| ''\)\.trim\(\)\.split\(\/\\s\+\/\)\.pop\(\)/g) || []).length === 2);
+  check('the opened report bubble covers most of the window', /\.think\.open \{ position: fixed; inset: 5vh 5vw/.test(read('public/style.css')));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

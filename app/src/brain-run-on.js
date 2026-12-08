@@ -212,7 +212,7 @@ export const runOnParts = {
     if (skillsOn(this.cfg) && !again && !job?.guest && !ctx.noTools) {
       const sk = skillsFor(text);
       if (sk.length) {
-        emit({ type: 'tool', name: 'skill', summary: skillsLine(sk) });
+        emit({ type: 'announce', text: skillsLine(sk) }); // a plain chat line (a 'tool' event only showed inside the thinking steps)
         earlier = [earlier, skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command) })].filter(Boolean).join('\n\n');
         this.log('skills', `using ${sk.map((x) => x.id).join(', ')}`);
       }

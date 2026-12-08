@@ -277,9 +277,23 @@ export const OFFLINE_NOTE = 'This command can still reach the internet: this com
 
 // Runs it. Resolves with { code, out, killed, why } and never throws for the program's own failure.
 // net: 'off' runs it without internet where this system can (offline: true in the answer), 'open' as it is.
+export function splitLine(line) {
+  const out = []; let cur = '', q = '', any = false;
+  for (const ch of String(line).trim()) {
+    if (q) { if (ch === q) q = ''; else cur += ch; continue; }
+    if (ch === '"' || ch === "'") { q = ch; any = true; continue; }
+    if (/\s/.test(ch)) { if (cur || any) { out.push(cur); cur = ''; any = false; } continue; }
+    cur += ch;
+  }
+  if (cur || any) out.push(cur);
+  return out;
+}
 export function runCommand({ cmd, args = [], cwd, timeoutMs = 15 * 60_000, signal, onOutput = () => {}, onStart = () => {}, env, net = 'open', way, sandboxExe = '' } = {}) {
   return new Promise((resolve) => {
     const w = net === 'off' ? (way ?? offlineWay()) : '';
+    // Dec 6 2026 (real-app check: run_command got the whole line "mkdir \"C:\\...\\made-by-mkdir\"" as the program):
+    // a bare program name with spaces and no args is split into program and arguments, quotes kept together.
+    if (!args.length && !path.isAbsolute(cmd) && /\s/.test(String(cmd).trim())) { const parts = splitLine(cmd); if (parts.length > 1 && !/[\\/]/.test(parts[0])) { cmd = parts[0]; args = parts.slice(1); } }
     let base;
     try { base = launchPlan(path.isAbsolute(cmd) || !/[\\/]/.test(cmd) ? cmd : path.resolve(cwd, cmd), args); } catch (e) { return resolve({ code: null, out: '', killed: '', why: e.message }); }
     const plan = offlinePlan(base, w, { exe: sandboxExe, cwd });
