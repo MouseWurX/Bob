@@ -1,0 +1,8 @@
+# quick-ladder-pod.sh's declared intent. The owner, 7-8 Dec 2026: build a quick model test, check it ranks like the full
+# one, "move build and plan to a cheap rental".
+model=tvall43/Qwen3.5-4B-heretic
+revision=7b57a5573ef4191a6aa0e52338250046ad051ed2
+lamplight=e8a2bcb2aaff7a70689459e5a38382284db3d0ba   # Lamplight 49
+chunks=32
+# one cheap 24 GB+ card, about 45 minutes; the cap is the only limit
+cap_usd=3

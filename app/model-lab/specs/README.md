@@ -9,8 +9,11 @@ no Lab code here.
 | [quality-bar.md](quality-bar.md): the 3% / 5% Surprise rule with worked numbers | 17 |
 | [lesson-scorer/RULES.md](lesson-scorer/RULES.md): the lesson filter (clean tool calls, job done well, right answer) and its guards (never-train list, held-out jobs), with 30 pass/fail examples. Reference scorer `../lesson-scorer.mjs`, test `../../test/run-lesson-scorer-test.js` | 7, 9 |
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
+| [quick-check.md](quick-check.md) and [quick-check.json](quick-check.json): the quick check, a few-minute screen (4-chunk drift against a small cached reference, 12 held-out jobs one round) run on every made model; only finalists get the full checks. Reference program `../quick-check.mjs`, test `../../test/run-quick-check-test.js` | 3, 16, 17 |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
-| [word-table.md](word-table.md): Qwen 4's word-pair table (36% of the 35B): count which rows are read, sweep the A11 row-mask dial to see where quality goes, then bits by row use and hot rows in RAM | quality dials |
+| [word-table.md](word-table.md): Qwen 4's word-pair table (36% of the 35B): count which rows are read, sweep the A11 row-mask dial to see where quality goes, row cuts lost (run 1); Q2_KV table saves 5.1 GB at KLD 0.054 (table-bits) | quality dials |
+| [knowledge-lookup/embedding.md](knowledge-lookup/embedding.md): which small embedding model for meaning-based lookup (EmbeddingGemma 2), how to blend with keyword search, measured | knowledge lookup |
+| [knowledge-lookup/lessons.md](knowledge-lookup/lessons.md): lessons that teach the model to use looked-up passages (answer from them, cite, say when they miss), scorer rules G5 and K1-K4 | knowledge lookup |
 
 ## heal.json and wicktrim.json
 
