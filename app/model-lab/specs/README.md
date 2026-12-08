@@ -10,6 +10,8 @@ no Lab code here.
 | [lesson-scorer/RULES.md](lesson-scorer/RULES.md): the lesson filter (clean tool calls, job done well, right answer) and its guards (never-train list, held-out jobs), with 30 pass/fail examples. Reference scorer `../lesson-scorer.mjs`, test `../../test/run-lesson-scorer-test.js` | 7, 9 |
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
+| [knowledge-lookup/embedding.md](knowledge-lookup/embedding.md): which small embedding model for meaning-based lookup (EmbeddingGemma 2), how to blend with keyword search, measured | knowledge lookup |
+| [knowledge-lookup/lessons.md](knowledge-lookup/lessons.md): lessons that teach the model to use looked-up passages (answer from them, cite, say when they miss), scorer rules G5 and K1-K4 | knowledge lookup |
 
 ## heal.json and wicktrim.json
 
