@@ -83,6 +83,11 @@ for f in "$W/STOCK-IQ2_XXS.gguf" "$W/f/$WB_NAME"; do n=$(basename "$f" .gguf)
   "$B/llama-bench" -m "$f" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-$n.csv" 2> "$OUT/bench-$n.log" || say "bench $n failed"
   python3 -c "import csv, sys; [print(sys.argv[2], 'prompt' if int(r['n_prompt']) else 'write', r['avg_ts'], 't/s') for r in csv.DictReader(open(sys.argv[1]))]" "$OUT/bench-$n.csv" "$n" >> "$S"
 done
+# 8 Dec (Lamplight PR 79 9e559361a): the int8 tile-loop prompt product, off unless LAMPLIGHT_WICKBOOK_CUDA_MM=mmq
+for mm in mmq q8; do
+  LAMPLIGHT_WICKBOOK_CUDA_MM=$mm "$B/llama-bench" -m "$W/f/$WB_NAME" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-wb-$mm.csv" 2> "$OUT/bench-wb-$mm.log" || say "bench MM=$mm failed"
+  python3 -c "import csv, sys; [print(sys.argv[2], 'prompt' if int(r['n_prompt']) else 'write', r['avg_ts'], 't/s') for r in csv.DictReader(open(sys.argv[1]))]" "$OUT/bench-wb-$mm.csv" "WickBook MM=$mm" >> "$S"
+done
 # where the model's weights live (Lamplight: must be CUDA0, not CPU)
 "$B/llama-completion" -m "$W/f/$WB_NAME" -ngl 99 --temp 0 -n 32 -p "The capital of France is" -no-cnv > "$OUT/words-wickbook.txt" 2> "$OUT/load-wickbook.log"
 grep -iE "model buffer size|CUDA0|offloaded" "$OUT/load-wickbook.log" | sed 's/^/load: /' >> "$S"
