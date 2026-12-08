@@ -120,8 +120,11 @@ always in the table beside it.
 - **Forward tune** ([fwtune.md](fwtune.md), Bob PR 482): a no-training step on the processor that folds per-channel gains
   into the norm weights and block scales of the squeezed file. Same bytes, same speed, and it already edits every stock
   type GSQ-RCO files use. Offered after jobs 1 to 3 as "Forward tune it", off by default, kept only if the quick check
-  shows less drift than the file it started from. Its gain on a GSQ-RCO file: unproven in our lab, as we have yet to
-  test (first try: IST's small GSQ files, Qwen3.5-4B-GGUF-GSQ or Qwen3-8B-GGUF-GSQ).
+  shows less drift than the file it started from. On a stock IQ2_XXS (Qwen3.5 4B Heretic, owner's PC, 3 rounds, 8 Dec)
+  it cut tool-text drift 1.121 -> 1.031 (-8%) and wiki drift 0.5585 -> 0.5346 (-4.3%, paired -0.024 +- 0.003) at the
+  same speed (prompt 11,498 vs 11,577, write 268.7 vs 269.0 t/s); the full-model probe took 74 s on the processor
+  (Bob PR 482, specs/fwtune/README.md). Its gain on a GSQ-RCO file: unproven in our lab, as we have yet to test (next:
+  IST's Qwen3.5-4B-GGUF-GSQ).
 - **Heal** ([heal.md](heal.md)) does not apply: stock types have no scale vectors for it to tune.
 
 ## When it becomes the default for a model
