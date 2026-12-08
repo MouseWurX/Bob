@@ -26,7 +26,11 @@ First rented-card run (RTX 5090, PR 84 at 668b766, 7 Dec night):
 - One-token expert product at the 35B shape: Vulkan 20 us; CUDA 87 us, moved to Vulkan's method, rerun queued.
 Second run (RTX 5090, PR 84 at 5293453): CUDA's one-token WickBook expert product at the 35B shape is 17.8 us (was
 80.7; Vulkan 20), faster at every prompt length up to 512; all model tests pass on CUDA; A3 F32 groups now KLD 0 (the
-earlier word change was a tie). Vulkan rows rerunning.
+earlier word change was a tie).
+
+Third run (RTX 5090, PR 84 at 86710ea): every test passes on CUDA and Vulkan (WickBook op tests 36/36 each; A2 same
+words, KLD 0.00009 on Vulkan; A1 same words, KLD 0.0005; A3 F32 KLD 0, Q8_0 same words; A4 matches 0001's mask; A5
+passes). Still to do in Lamplight: WickBook experts with groups or skip, and a faster expert product for long prompts.
 - Not in a Lamplight release yet. WickBook experts with groups or skip are still refused. Speed with groups or tiers (each group or tier runs every pick): unproven in our lab, as we
 have yet to test.
 
