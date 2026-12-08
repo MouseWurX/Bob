@@ -1,0 +1,9 @@
+# Blender Decimate (collapse) on each smooth-blend mesh. Error = distance between the reduced and the full mesh,
+# 20,000 points sampled each way. scripts/decimate_check.py, 6 December 2026. Units: mm (bracket), metres (others).
+bracket ratio 0.05 faces 367984 -> 18399 max_err 2.022e-06 mean_err 1.08e-09 closed False (full mesh closed True)
+bracket ratio 0.02 faces 367984 -> 7359 max_err 4.151e-06 mean_err 1.78e-08 closed False (full mesh closed True)
+bracket ratio 0.01 faces 367984 -> 3679 max_err 4.674e-06 mean_err 2.37e-08 closed False (full mesh closed True)
+bracket ratio 0.01 measured: size 60.00 x 40.00 x 50.00 | holes 6.00, 6.00 | slot 20.00 x 6.00 | wall 4.00, base 4.00
+tree ratio 0.05 faces 96942 -> 4847 max_err 0.006962 (0.16% of size) mean_err 0.000765 closed False (full mesh closed False)
+dog ratio 0.05 faces 63064 -> 3152 max_err 0.002846 (0.23% of size) mean_err 0.000337 closed True (full mesh closed True)
+head ratio 0.05 faces 70540 -> 3526 max_err 0.0007423 (0.29% of size) mean_err 8.45e-05 closed False (full mesh closed False)
