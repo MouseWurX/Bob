@@ -1,0 +1,7 @@
+# word-table-pod.sh's declared intent. The owner, 7 Dec 2026: "how do we optimize the word pair table?" and "i want to
+# watch this too, see where we lose quality on the model". Spec: app/model-lab/specs/word-table.md.
+model=unsloth/Qwen4-35B-A3B-GGUF
+revision=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c
+lamplight=340700fc5996fff464f23ad53a3f9d0279c73e44   # Lamplight PR 83: A11 mask 0305, A11b counts, A13 hot rows 0306
+# one 48 GB card (L40S), about 2.5 hours; the cap is the only limit
+cap_usd=5
