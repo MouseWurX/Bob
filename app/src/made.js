@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { writeJsonAtomic } from './util.js';
 import path from 'node:path';
 import { describe, allowedFile } from './files.js';
+import { wayOf } from './blender-blend.js';
 
 const MAX = 400;
 const MEDIA = /\.(png|jpe?g|webp|gif|mp4|webm|mov|wav|mp3|ogg|flac|m4a|stl|glb)$/i;
@@ -56,7 +57,7 @@ export class Made {
     const s = cleanSong(song);
     list.unshift({ path: d.path, at: Date.now(), tool: String(tool).slice(0, 40), chat: String(chat).slice(0, 80), ...(s ? { song: s } : {}) });
     this.save(list);
-    return view(d, list[0]);
+    return view(d, list[0], wayOf(this.cfg, d.path));
   }
 
   // Whether Bob made (or saved) this file.
@@ -71,7 +72,8 @@ export class Made {
     return this.load().find((x) => path.resolve(x.path).toLowerCase() === key)?.song || null;
   }
 
-  // Newest first. kind: image / video / audio / document / model / folder / file (or empty for all). q: words in the name.
+  // Newest first. kind: image / video / audio / document / model / folder / file (or empty for all); blend or mesh =
+  // the 3D models Bob built in Blender that way (src/blender-blend.js). q: words in the name.
   list({ kind = '', q = '', limit = 60 } = {}) {
     const seen = new Set();
     const rows = [];
@@ -106,8 +108,8 @@ export class Made {
       if (!allowedFile(this.cfg, x.path)) continue;
       const d = describe(this.cfg, x.path);
       if (!d.ok) continue;
-      const v = view(d, x);
-      if (kind && v.kind !== kind) continue;
+      const v = view(d, x, wayOf(this.cfg, d.path));
+      if (kind === 'blend' || kind === 'mesh' ? v.way !== kind : kind && v.kind !== kind) continue;
       out.push(v);
     }
     return out;
@@ -124,8 +126,8 @@ export function cleanSong(song) {
   return out.title || out.style || out.lyrics ? out : null;
 }
 
-function view(d, x) {
-  return { type: 'file', kind: kindOf(d), name: d.name, path: d.path, url: d.url, bytes: d.bytes, canOpen: d.canOpen, at: x.at, tool: x.tool || '', ...(x.song?.title ? { title: x.song.title, sound: x.song.sound } : {}) };
+function view(d, x, way = '') {
+  return { type: 'file', kind: kindOf(d), name: d.name, path: d.path, url: d.url, bytes: d.bytes, canOpen: d.canOpen, at: x.at, tool: x.tool || '', ...(way ? { way } : {}), ...(x.song?.title ? { title: x.song.title, sound: x.song.sound } : {}) };
 }
 
 const WORDS = { picture: 'image', pictures: 'image', image: 'image', images: 'image', photo: 'image', pic: 'image', video: 'video', clip: 'video', clips: 'video', sound: 'audio', sounds: 'audio', song: 'audio', music: 'audio', audio: 'audio', document: 'document', documents: 'document', doc: 'document', spreadsheet: 'document', model: 'model', models: 'model', '3d': 'model', stl: 'model', part: 'model', parts: 'model', file: '', files: '', anything: '' };

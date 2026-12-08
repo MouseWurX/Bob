@@ -34,7 +34,9 @@ import { undoJob } from './hands-files.js';
 import { selfTest } from './hands-selftest.js';
 import { pwnedRange } from './security-web.js';
 import { setToolOn, deleteTool, toolCode, sandboxHolds } from './selftools.js';
-import { addServer, importSetup, setServerOn, removeServer, checkServer } from './mcp.js';
+import { addServer, importSetup, setServerOn, removeServer, checkServer, loadServers } from './mcp.js';
+import { setBlenderWay } from './blender-blend.js';
+import { installLink, LINK_URL } from './blender-link.js';
 import { addPack, setPackOn, removePack, packCode } from './toolpacks.js';
 import { track } from './hands.js';
 import { VERSION } from './config.js';
@@ -107,6 +109,18 @@ export async function handsRoute({ req, p, isLocal, brain, cfg, body, send, res 
       let note = '';
       if (b.add) { const s = addServer(cfg, b.add); brain.log('hands', `connected app added (switched off): ${s.name}`); note = `Added ${s.name}, switched off. Press Check to see if Bob can reach it, then switch it on.`; }
       else if (typeof b.paste === 'string') { const list = importSetup(cfg, b.paste); brain.log('hands', `connected apps added from a pasted setup (switched off): ${list.map((s) => s.name).join(', ')}`); note = `Added ${list.map((s) => s.name).join(', ')}, switched off. Press Check on each, then switch on the ones you want.`; }
+      else if (b.blenderLink) {
+        const r = await installLink();
+        brain.log('hands', `Bob's Blender link: ${r.note}`);
+        note = r.note;
+        if (r.ok) { // its connected app: added and switched on (the button was the ask), unless one already points there
+          // the address carries the add-on's new secret; an older Blender entry for Bob's link is replaced
+          for (const x of loadServers(cfg)) if (x.url && x.url.startsWith(LINK_URL)) removeServer(cfg, x.id);
+          const s = addServer(cfg, { name: 'Blender', url: r.url });
+          setServerOn(cfg, s.id, true);
+        }
+      }
+      else if (typeof b.way3d === 'string') { const w = setBlenderWay(cfg, b.way3d); brain.log('hands', `3D in Blender: ${w === 'mesh' ? 'mesh' : 'smooth blend'} (your click)`); note = w === 'mesh' ? 'Bob builds 3D in Blender as meshes now.' : 'Bob builds 3D in Blender by smooth blend now.'; }
       else if (b.id && b.remove) { removeServer(cfg, String(b.id)); brain.log('hands', `connected app removed: ${b.id}`); note = 'Removed.'; }
       else if (b.id && 'on' in b) { setServerOn(cfg, String(b.id), b.on === true); brain.log('hands', `connected app ${b.id} switched ${b.on ? 'on' : 'off'}`); note = b.on ? 'On. Bob still asks before each step.' : 'Off. Bob stopped it if it was running.'; }
       else if (b.id && b.check) {

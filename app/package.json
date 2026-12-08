@@ -152,6 +152,7 @@
     "test/run-toolbox-test.js",
     "test/run-free-test.js",
     "test/run-made-test.js",
+    "test/run-blender-blend-test.js",
     "test/run-quarantine-test.js",
     "test/run-handoff-test.js",
     "test/run-handoff-trim-test.js",

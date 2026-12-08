@@ -196,7 +196,7 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
 
   const sepEl = document.createElement('span'); sepEl.className = 'sep'; sepEl.setAttribute('aria-hidden', 'true');
   const keyOfBob = (b) => `bob:${b.chat}`, keyOfAgent = (a) => `agent:${a.id}`, keyOfRoom = (r) => `room:${r.id}`, keyOfCompany = (c) => `company:${c.id}`;
-  // Chat heads (Discord, Telegram, and each company switched on in Settings, Agents) show whether or not Bob-Net icons is on.
+  // Chat heads (Discord, Telegram, and each company switched on in Settings, Connectors) show whether or not Bob-Net icons is on.
   const heads = () => [...(view.rooms || []).map((r) => ({ kind: 'room', key: keyOfRoom(r), it: r })), ...(view.companies || []).map((c) => ({ kind: 'company', key: keyOfCompany(c), it: c }))];
   const all = () => [...view.bobs.map((b) => ({ kind: 'bob', key: keyOfBob(b), it: b })), ...heads(), ...view.agents.map((a) => ({ kind: 'agent', key: keyOfAgent(a), it: a }))];
   const returnTo = () => { try { return store?.getItem('bob-net-return') || 'main'; } catch { return 'main'; } };

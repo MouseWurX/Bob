@@ -1,5 +1,5 @@
-// 1.5.137: Bob's newest brain list. With "Auto-update the brain list" on (setting catalogUpdates; Nov 30 2026: on
-// unless you turn it off, the owner's call), Bob reads catalog.json from his own GitHub repository once a day (and when you press Check now), so
+// 1.5.137: Bob's newest brain list. With "Auto-update the brain list" on (setting catalogUpdates; Dec 7 2026: off
+// unless you turn it on, the owner's call; first-time setup asks, and a Bob already set up keeps it on), Bob reads catalog.json from his own GitHub repository once a day (and when you press Check now), so
 // brains that came out between releases show up without waiting for a new Bob. Only a list that passes every check
 // is used: newer than the one he has, every file pinned to an exact Hugging Face commit with its size and sha256 (the
 // same rule as the list that ships), no brain claiming to be Bob's own or yours. A newer list adds brains and updates
@@ -24,7 +24,7 @@ const PINNED = /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{
 const SHA = /^[0-9a-f]{64}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
-export const onFor = (cfg) => cfg?.catalogUpdates !== false;
+export const onFor = (cfg) => cfg?.catalogUpdates === true; // Dec 7 2026: off unless switched on
 const VER = /^\d{1,3}\.\d{1,3}\.\d{1,5}$/;
 // -1, 0 or 1, for "1.5.255"-style versions.
 export function cmpVersion(a, b) {

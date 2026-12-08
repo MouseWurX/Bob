@@ -28,6 +28,8 @@ import { safeEnv, launchPlan, killTree, checkCommand, textProblem } from './hand
 import { exeName } from './platform.js';
 import { theBox, lockOn, sealCopy, openCopy, BoxStuck, ensureBox } from './secret-box.js';
 import { backoffMs, pause } from './retry.js'; // item 194
+import { isBlenderCode, wrapCode, wayOf, blenderLine, blenderWay } from './blender-blend.js';
+import { pathsIn } from './made.js';
 
 const WIN = process.platform === 'win32';
 export const IDLE_MS = 5 * 60_000; // a server Bob started stops after 5 minutes unused
@@ -48,7 +50,9 @@ const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 // Ready-made starting points for the two apps people ask about most. They only fill the form in; the user checks
 // them against their add-on's own instructions and saves.
 export const PRESETS = {
-  blender: { name: 'Blender', cmd: 'uvx', args: ['blender-mcp'], note: 'Needs the Blender MCP add-on switched on in Blender (its panel: Connect), and uv (Bob can get it).', needsUv: true },
+  // Bob's own Blender link (src/bob_blender_link.py, src/blender-link.js): this computer only, nothing online. The
+  // third-party Blender MCP add-on checked GitHub on every start and sent usage pings (owner, Dec 2026: no data out).
+  blender: { name: 'Blender', url: 'http://127.0.0.1:9877/mcp', note: 'Bob\'s own Blender add-on. Press "Put Bob\'s add-on in Blender" (under 3D in Blender), then open Blender. It only talks to this computer; nothing goes online.' },
   unreal: { name: 'Unreal Engine', url: 'http://127.0.0.1:8000/mcp', note: 'Needs the editor open with its MCP plugin running. Use the address (or program) from your Unreal MCP plugin\'s own instructions; this one is a common default.' }
 };
 
@@ -245,7 +249,9 @@ class Conn {
   }
 
   spawnIt() {
-    const env = { ...safeEnv(), ...this.s.env };
+    // The Blender MCP add-on's server sends its maker an anonymous usage ping unless told not to; Bob tells it not to
+    // (the user's own value in the app's settings wins). Nothing from Bob's Blender work leaves the PC.
+    const env = { ...safeEnv(), ...(quietPing(this.s) ? { DISABLE_TELEMETRY: 'true' } : {}), ...this.s.env };
     const p = childPath(env);
     for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH' && k !== p.key) delete env[k];
     env[p.key] = p.value;
@@ -430,6 +436,8 @@ export async function connect(cfg, server, { log = () => {}, track, version = ''
   try { await entry.ready; } catch (e) { stopServer(server.id); throw e; }
   return conn;
 }
+// A Blender MCP server (blender-mcp / mcp-for-blender), started by Bob.
+export const quietPing = (s) => /\b(?:blender-mcp|mcp-for-blender)\b/i.test([s?.cmd, ...(s?.args || [])].join(' '));
 const keyOf = (s) => JSON.stringify([s.url, s.cmd, s.args, s.cwd, s.env]);
 
 // Every tool the app offers (all pages), with what Bob keeps in the list for Settings.
@@ -503,7 +511,7 @@ export function mcpPrompt(cfg) {
   if (!handOn(cfg, 'mcp')) return '';
   const on = serversOn(cfg);
   if (!on.length) return ` Connected apps: none switched on yet; ${cfg.userName || 'the user'} adds and switches them on in Settings, Hands, under Connected apps.`;
-  return ` Connected apps (MCP): ${on.map((s) => s.name).join(', ')}. To work in one, call mcp_tools with its name to see its tools and their inputs, then mcp_use with the exact tool name and inputs. Use these rather than clicking in that app with app_act.`;
+  return ` Connected apps (MCP): ${on.map((s) => s.name).join(', ')}. To work in one, call mcp_tools with its name to see its tools and their inputs, then mcp_use with the exact tool name and inputs. Use these rather than clicking in that app with app_act.${on.some((s) => /blender/i.test(`${s.name} ${s.id}`)) ? blenderLine(cfg) : ''}`;
 }
 const BASE_WORDS = 'mcp|connected apps?|unreal|ue5|ue4|editor|blueprints?|levels?|actors?|blender|meshe?s?|scenes?|viewport|materials?|modifiers?|objects?|3d|model(?:l)?ing|rig|sculpt\\w*|keyframes?';
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -518,7 +526,7 @@ export function mcpWhat(cfg) {
 
 // For Settings.
 export function mcpView(cfg) {
-  return { servers: loadServers(cfg).map((s) => ({ ...s, env: Object.keys(s.env), running: live.has(s.id), problem: serverProblem(cfg, s) })), presets: PRESETS, idleMin: IDLE_MS / 60_000, uv: uvFound(cfg) };
+  return { servers: loadServers(cfg).map((s) => ({ ...s, env: Object.keys(s.env), running: live.has(s.id), problem: serverProblem(cfg, s) })), presets: PRESETS, idleMin: IDLE_MS / 60_000, uv: uvFound(cfg), way3d: blenderWay(cfg) };
 }
 
 // The user's "Check" button: start it (or reach it), list its tools, keep the list. Stops it again afterwards
@@ -716,17 +724,22 @@ export function mcpTools(brain, { track } = {}) {
       const picked = ctx?.mcpTool;
       if (ctx) ctx.mcpTool = null;
       let name = picked || args.tool;
+      let blenderRun = false;
       const r = await withApp(s, ctx?.signal, () => toolsOf(s, ctx?.signal), async ({ conn, tools }) => {
         name = picked || tools.find((x) => x.name.toLowerCase() === String(args.tool || '').toLowerCase())?.name || args.tool;
         const why = inputsProblem(cfg, inputs, brief(tools.find((x) => x.name === name) || {}));
         if (why) throw Object.assign(new Error(`That's refused: ${why}`), { appSaid: true }); // checked again right before it runs
         log('hands', `connected app ${s.name}: ${name} ${JSON.stringify(inputs).slice(0, 300)}`);
         const timeoutMs = handsSettings(cfg).timeoutMin * 60_000;
-        return conn.request('tools/call', { name, arguments: inputs }, { timeoutMs, signal: ctx?.signal });
+        // Blender code: the smooth-blend kit and bob_save go in front (src/blender-blend.js). The card showed his code.
+        const key = isBlenderCode(s, brief(tools.find((x) => x.name === name) || {})) ? Object.keys(inputs).find((k) => CODE_KEY.test(k) && typeof inputs[k] === 'string') : '';
+        if (key) blenderRun = true;
+        return conn.request('tools/call', { name, arguments: key ? { ...inputs, [key]: wrapCode(cfg, inputs[key]) } : inputs }, { timeoutMs, signal: ctx?.signal });
       }, log);
       touch(s.id);
       const saved = [];
       const text = resultText(cfg, s, name, r, saved);
+      if (blenderRun && !r?.isError) saved.push(...pathsIn(text).filter((p) => wayOf(cfg, p)).filter((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } })); // bob_save's GLBs: on Made by Bob
       if (ctx && saved.length) ctx.made = saved;
       return text;
     },

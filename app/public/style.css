@@ -730,6 +730,9 @@ button.big { padding: 9px 18px; font-size: 15px; min-height: 40px; }
 .hands-mcp li.mcp-app { border-bottom: 1px solid var(--line); padding: 6px 0; }
 .hands-mcp ul.mcp-tools { margin: 4px 0 0 1.2em; }
 .hands-mcp .mcp-starts code { white-space: normal; overflow-wrap: anywhere; }
+.hands-mcp .mcp-3d { margin: 8px 0; }
+.hands-mcp .mcp-3d label { margin-left: 12px; }
+.hands-mcp .mcp-3d p { margin: 4px 0 0; }
 .hands-mcp.dim { opacity: 0.7; }
 .hands-mcp textarea, .hands-mcp .pick input { width: 100%; }
 .hands-card tr.blocked td { opacity: 0.6; }
@@ -2621,7 +2624,7 @@ dialog.fade-ask .fade-row button.danger { color: var(--on-accent); background: v
 .lab-pipe-steps [aria-current] { font-weight: 600; }
 .lab-differs th, .lab-differs td { font-weight: 600; }
 
-/* 1.5.228 Settings, Agents: each company and chat app is named with its own little cube, in its chat head's colour
+/* 1.5.228 Settings, Connectors: each company and chat app is named with its own little cube, in its chat head's colour
    (public/net-overlay.js AGENT_LOOKS and ROOM_LOOKS), never the company's logo. */
 .set-nav [data-topic="adv-claude"], .set-nav [data-topic="adv-openai"], .set-nav [data-topic="adv-gemini"], .set-nav [data-topic="adv-qwen"], .set-nav [data-topic="adv-opencode"], .set-nav [data-topic="adv-discord"], .set-nav [data-topic="adv-telegram"],
 #sub-adv-claude > summary h3, #sub-adv-openai > summary h3, #sub-adv-gemini > summary h3, #sub-adv-qwen > summary h3, #sub-adv-opencode > summary h3, #sub-adv-discord > summary h3, #sub-adv-telegram > summary h3 { --cube: hsl(0 0% 62%); }
@@ -3014,3 +3017,7 @@ body.still .phone-menu { animation: none; }
 #lab-page-forge input:not([type=checkbox]):not([type=radio]):not([type=range]) { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .setup-offer.ended { opacity: 0.6; filter: grayscale(0.6); } /* Dec 6: a folder or switch card whose job is over */
 .bench-canvas .pick-inline { display: block; max-width: 100%; min-width: 0; } .bench-canvas select, .bench-canvas input { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; } /* Dec 6 (the real-app check): the brain menu ran over into the settings panel */
+
+/* Dec 7: search results name their section; hidden when not searching. */
+.spanel-sec { opacity: 0.7; font-size: 0.85em; margin-right: 0.4em; }
+.settings:not(.searching) .spanel-sec { display: none; }

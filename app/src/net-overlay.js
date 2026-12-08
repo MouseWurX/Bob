@@ -6,7 +6,7 @@
 //   - another of your Bobs, while he's paired and answering on Bob-Net right now. His icon is a little porthole like
 //     Bob's own, in a colour of his own, and its cube follows his state over there (no brain, loading, thinking,
 //     replying, ready), read from him every few seconds while the icons show (GET /api/bob-net/cube, signed in);
-//   - a coding agent you added (Settings, Agents), with a moving sign in its app's colours.
+//   - a coding agent you added (Settings, Connectors), with a moving sign in its app's colours.
 // Click a Bob: his chat opens here in guest mode, and what you type goes to him (a "chat" job over Bob-Net, like the
 // whole jobs in share-jobs.js) and never runs on this computer. Over there he has thinking, plus web search when it's on
 // here: no files, folders, programs, Hands, reminders or memory on either computer. The chat isn't saved (a guest chat,

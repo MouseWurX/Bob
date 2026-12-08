@@ -218,6 +218,12 @@ function mcpHtml(m, on) {
   return `<div class="hands-mcp${on ? '' : ' dim'}"><strong>Connected apps</strong>
     <p class="muted">Apps with an MCP add-on can offer Bob their tools. Each app here starts switched off. Bob only starts or reaches one when a job needs it, and lets it go after ${m.idleMin} minutes unused.${on ? '' : ' Turn on the Connected apps (MCP) Hand above to use these.'}</p>
     ${m.servers.length ? `<ul>${rows}</ul>` : '<p class="muted">None yet.</p>'}
+    <div class="mcp-3d" role="radiogroup" aria-label="3D in Blender"><strong>3D in Blender</strong>
+      <label><input type="radio" name="h3d" data-h3d="blend" ${m.way3d !== 'mesh' ? 'checked' : ''}> Smooth blend</label>
+      <label><input type="radio" name="h3d" data-h3d="mesh" ${m.way3d === 'mesh' ? 'checked' : ''}> Mesh</label>
+      <button type="button" data-hblenderlink>Put Bob's add-on in Blender</button>
+      <p class="muted">Bob's own Blender add-on: it only talks to this computer, and nothing goes online. Press it once, then open Blender.</p>
+      <p class="muted">Smooth blend: Bob builds from simple shapes that melt together. Best for animals, faces and anything rounded. Mesh: he places every point himself. Lighter files and crisp edges. Made by Bob keeps each kind under its own button.</p></div>
     ${on ? `<details class="more"><summary>More</summary>    <details class="mcp-add"><summary>Add a connected app</summary>
       <div class="row"><button type="button" data-hmcppreset="blender">Fill in for Blender</button><button type="button" data-hmcppreset="unreal">Fill in for Unreal Engine</button></div>
       <p class="muted mcp-presetnote"></p>${m.uv ? '' : '<p class="muted mcp-uv" hidden>uv isn\'t on this replicant matrix yet. <button type="button" data-hgetengine="uv">Get uv for me</button></p>'}
@@ -477,6 +483,7 @@ export async function mountHandsSettings(box) {
       if ('hstrict' in el.dataset) return await set({ strictOffline: el.checked }, el.checked ? 'Strict offline commands is on: while Web is off, commands run with no network.' : 'Strict offline commands is off: commands work as before.');
       if (el.dataset.hmytool) { v = await post('/api/hands/mytools', { name: el.dataset.hmytool, on: el.checked }); draw(); return say(el.checked ? 'Tool on.' : 'Tool off. Bob won\'t use it until you turn it back on.'); }
       if (el.dataset.hpack) { const r = await post('/api/hands/packs', { id: el.dataset.hpack, on: el.checked }); v = r; draw(); return say(r.note); }
+      if (el.dataset.h3d) { const r = await post('/api/hands/mcp', { way3d: el.dataset.h3d }); v = r; draw(); return say(r.note); }
       if (el.dataset.hmcp) { const r = await post('/api/hands/mcp', { id: el.dataset.hmcp, on: el.checked }); v = r; draw(); return say(r.note); }
       if (el.dataset.hsched) { sched = await post('/api/hands/schedules', { id: el.dataset.hsched, on: el.checked }); draw(); return say(el.checked ? 'Schedule on.' : 'Schedule off.'); }
       if (el.dataset.hrt) { try { await post('/api/routines', { id: el.dataset.hrt, on: el.checked }); await loadRt(); draw(); say(el.checked ? 'Routine on.' : 'Routine off.'); } catch (err) { el.checked = !el.checked; say(err.message); } return; }
@@ -541,6 +548,7 @@ export async function mountHandsSettings(box) {
       if (b.dataset.hmcpcheck) { b.disabled = true; say('Checking (the first time can take a minute while it gets ready)…'); const r = await post('/api/hands/mcp', { id: b.dataset.hmcpcheck, check: true }); v = r; draw(); return say(r.note); }
       if (b.dataset.hmcptools) { const ul = b.closest('li').querySelector('.mcp-tools'); ul.hidden = !ul.hidden; b.textContent = ul.hidden ? 'Show tools' : 'Hide tools'; return; }
       if (b.dataset.hmcpdel) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Click again to remove'; return; } const r = await post('/api/hands/mcp', { id: b.dataset.hmcpdel, remove: true }); v = r; draw(); return say(r.note); }
+      if ('hblenderlink' in b.dataset) { b.disabled = true; say('Putting Bob\'s add-on in Blender…'); const r = await post('/api/hands/mcp', { blenderLink: true }); v = r; draw(); return say(r.note); }
       if (b.dataset.hmcppreset) {
         const pr = v.mcp?.presets?.[b.dataset.hmcppreset];
         if (!pr) return;

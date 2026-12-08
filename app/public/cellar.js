@@ -48,7 +48,7 @@ import { WSTEPS, ENGINE_GROUPS, WELCOME_OWN_KEYS, splitWelcomeRows, welcomeRowNa
 import { mountPresets } from './presets.js'; // Assistant presets
 import { LANGS, LANG_KEY, pickLang } from './i18n.js';
 import { makeBackupPanel } from './backup-panel.js';
-import { GROUPS as SET_GROUPS, CARDS as SET_CARDS, VIEW_KEY, cardOf, startView, topicFor } from './settings-map.js';
+import { GROUPS as SET_GROUPS, CARDS as SET_CARDS, VIEW_KEY, cardOf, startView, topicFor, sectionOf } from './settings-map.js';
 import { createShopParts } from './cellar-shop.js';
 import { createVoiceParts } from './cellar-voice.js';
 import { createEngineParts } from './cellar-engines.js';
@@ -347,7 +347,7 @@ export function createCellar({ popOut = null } = {}) {
   // Dec 6 2026 (the owner: "options hidden behind options behind options"): one Settings layout. Every section is one
   // click away in the list down the side (a wrapped row of buttons on a phone), and opens whole. No Simple cards.
   let view = 'advanced';
-  let curTopic = (() => { try { return topicFor(localStorage.getItem('bob-settings-topic') || '') || 'ev-bob'; } catch { return 'ev-bob'; } })(); // Advanced: the section showing
+  let curTopic = (() => { try { return topicFor(localStorage.getItem('bob-settings-topic') || '') || 'ev-pc'; } catch { return 'ev-pc'; } })(); // the panel showing; its whole section shows (Dec 7: opens on General)
   let curCard = ''; // Simple: '' is the cards, else the card that's open
   let lastTab = 'catalogue'; // the page to stay on when Settings opens in its own window
   let settingsQuery = '';
@@ -505,14 +505,14 @@ export function createCellar({ popOut = null } = {}) {
     tune: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     style: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'
   };
-  const EV_NAMES = { 'ev-pc': '💻 This replicant matrix and updates', 'ev-bob': '🙂 Bob himself', 'ev-how': '⚡ How Bob works' };
+  const EV_NAMES = { 'ev-pc': '⚙ General', 'ev-bob': '🌓 Appearance', 'ev-how': '⚡ How Bob works', 'ev-persona': '🎚 Personal touches', 'ev-voice': '🔊 Voice', 'ev-chat': '💬 Chat', 'ev-tools': '🔎 Web, documents and tools', 'ev-models': '🧠 Models' };
   const topicName = (id) => EV_NAMES[id] || EVERY_EXTRA.find(([k]) => k === id)?.[1] || ADV.find(([k]) => 'adv-' + k === id)?.[1] || id;
   const TOP_PANELS = '.set-page > .everyday > .spanel, .set-page > .advanced > .adv-sec';
   const topPanels = () => [...dlg.querySelectorAll(TOP_PANELS)];
   function settingsHtml() {
     const top = `<div class="set-top">
       <input type="search" data-ssearch placeholder="Search settings" aria-label="Search settings" value="${esc(settingsQuery)}">${helpLink('settings-everyday', 'Settings', '? Help with these settings')}</div>`;
-    const nav = view === 'advanced' ? `<nav class="set-nav" aria-label="Settings sections">${SET_GROUPS.map(([g, ids]) => `<h4>${esc(g)}</h4>${ids.map((id) => `<button type="button" data-topic="${id}">${esc(topicName(id))}</button>`).join('')}`).join('')}</nav>` : '';
+    const nav = view === 'advanced' ? `<nav class="set-nav" aria-label="Settings sections">${SET_GROUPS.map(([g, ids]) => `<button type="button" data-topic="${ids[0]}" data-section="${esc(g)}">${esc(g)}</button>`).join('')}</nav>` : '';
     // Nov 15 (the owner, phone): at phone width the cards read as a list with the app's line icons, under a short
     // Models and looks list that stands in for the two rows of tabs. Wide windows keep the cards as they were.
     const line = (d) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${d}</svg>`;
@@ -534,8 +534,10 @@ export function createCellar({ popOut = null } = {}) {
     const panels = topPanels(), ids = panels.map((p) => p.dataset.panel);
     if (view === 'advanced') {
       if (!ids.includes(curTopic)) curTopic = ids[0] || '';
-      for (const p of panels) { const on = p.dataset.panel === curTopic; p.hidden = !on; if (on) p.open = true; }
-      for (const n of sec.querySelectorAll('.set-nav [data-topic]')) { n.hidden = !ids.includes(n.dataset.topic); if (n.dataset.topic === curTopic) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); }
+      // Dec 7: the whole section shows, every panel in it open (Lightsmith's layout).
+      const [secName, mine] = sectionOf(curTopic) || ['', [curTopic]];
+      for (const p of panels) { const on = mine.includes(p.dataset.panel); p.hidden = !on; if (on) p.open = true; }
+      for (const n of sec.querySelectorAll('.set-nav [data-topic]')) { const [, has] = sectionOf(n.dataset.topic) || ['', []]; n.hidden = !has.some((t) => ids.includes(t)); if (n.dataset.section === secName) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); }
     } else {
       const card = SET_CARDS.find((c) => c.id === curCard);
       const mine = card ? card.topics.filter((t) => ids.includes(t)) : [];
@@ -569,6 +571,9 @@ export function createCellar({ popOut = null } = {}) {
         }
       } else if (!hit) hit = sec.textContent.toLowerCase().includes(q);
       sec.hidden = !hit; if (hit) { any = true; sec.open = true; }
+      // Dec 7: a search result names its section (General, Connectors...), so you know where it lives.
+      const sum = sec.querySelector(':scope > summary');
+      if (sum && !sum.querySelector('.spanel-sec')) { const [g] = sectionOf(sec.dataset.panel) || ['']; if (g) sum.insertAdjacentHTML('afterbegin', `<span class="spanel-sec">${esc(g)} ›</span> `); }
     }
     const none = dlg.querySelector('.adv-none'); if (none) none.hidden = any;
   }
@@ -650,6 +655,7 @@ export function createCellar({ popOut = null } = {}) {
     else if (step === 'privacy') body = page('Privacy', 'I run here, on this replicant matrix. Nothing goes online unless you start a download or switch on something that needs it, like web search.', `
       <ul class="packlist wantlist"><li><label class="switch"><input type="checkbox" data-wharness="amnesiaOffer" ${wHarness?.amnesiaOffer === true ? 'checked' : ''}><span><strong>Offer Amnesia mode</strong><br><span class="muted">Adds 🫥 Amnesia beside Web search. Turn it off and I forget that stretch: chats, notes, memory and Topics.</span> <span class="want-said muted" aria-live="polite"></span></span></label></li></ul>
       <p class="muted">Off until you tick it. The same switch is in Settings, How Bob works, Chat extras.</p>
+      <ul class="packlist wantlist"><li><label class="switch"><input type="checkbox" data-set="catalogUpdates" ${s.catalogUpdates === true ? 'checked' : ''}><span><strong>Auto-update the brain list</strong><br><span class="muted">Once a day I read my brain list from my own GitHub page, so new brains show up without a new Bob. Nothing about you is sent. Off: I use the list that came with this version. The same switch is in Settings, General, under Updates.</span></span></label></li></ul>
       <p class="muted">Passcodes are up to each person, later, in Settings. This setup never asks for one or changes one.</p>`);
     else if (step === 'helpers') body = page('Helpers', '', wantsHtml(s, esc, { full: jumpTo === 'wants', leave: WELCOME_OWN_KEYS }));
     else {
@@ -1568,7 +1574,7 @@ export function createCellar({ popOut = null } = {}) {
       if (el.dataset.set === 'quantPicker') { const r = await api('/api/settings', { quantPicker: el.checked }); settings.quantPicker = r.quantPicker === true; el.checked = settings.quantPicker; draw(); return; } // Nov 19 2026
       if (el.dataset.set === 'naughtyList') { const r = await api('/api/settings', { naughtyList: el.checked }); settings.naughtyList = r.naughtyList === true; el.checked = settings.naughtyList; if (!settings.naughtyList && catView === 'naughty') setCatView('well'); flash(el, settings.naughtyList ? 'On. The Naughty list side (the red devil) is at the top of the Brain catalogue.' : 'Off. The naughty list is out of every list again.'); return; }
       if (el.dataset.set === 'hfGated') { const r = await api('/api/settings', { hfGated: el.checked }); settings.hfGated = r.hfGated === true; settings.hfKeySaved = r.hfKeySaved === true; el.checked = settings.hfGated; flash(el, settings.hfGated ? (settings.hfKeySaved ? 'On. Brains that need a Hugging Face account can download now.' : 'On. Now save your read-only Hugging Face key as HF_TOKEN in 🔐 Locked secrets.') : 'Off. Brains that need a Hugging Face account stay locked, and Bob never sends your key.'); return; } // Nov 22 2026
-      if (el.dataset.set === 'catalogUpdates') { const r = await api('/api/settings', { catalogUpdates: el.checked }); settings.catalogUpdates = r.catalogUpdates !== false; el.checked = settings.catalogUpdates; flash(el, settings.catalogUpdates ? (r.listCheck?.why ? `On. ${r.listCheck.why}` : 'On. Bob looks for a newer brain list once a day.') : 'Off. Bob uses the brain list that came with this version.'); await load().catch(() => {}); return; } // 1.5.137
+      if (el.dataset.set === 'catalogUpdates') { const r = await api('/api/settings', { catalogUpdates: el.checked }); settings.catalogUpdates = r.catalogUpdates === true; el.checked = settings.catalogUpdates; flash(el, settings.catalogUpdates ? (r.listCheck?.why ? `On. ${r.listCheck.why}` : 'On. Bob looks for a newer brain list once a day.') : 'Off. Bob uses the brain list that came with this version.'); await load().catch(() => {}); return; } // 1.5.137
       if (el.dataset.set === 'webSearch') { const r = await api('/api/settings', { webSearch: el.checked }); settings.webSearch = r.webSearch; el.checked = r.webSearch; window.dispatchEvent(new CustomEvent('bob-web', { detail: { webSearch: r.webSearch } })); flash(el, r.webSearch ? 'On. Bob can search the web when a question needs it.' : 'Off. Bob won\'t go online to look things up.'); return; }
       if (el.dataset.gcard) {
         const r = await api('/api/settings', { gamingCard: el.dataset.gcard }); settings.gamingCard = r.gamingCard; settings.gamingCardNow = r.gamingCardNow;
@@ -1615,7 +1621,7 @@ export function createCellar({ popOut = null } = {}) {
         return;
       }
       // Voice, phone and Bob-Net (items 133 to 142): plain switches, off unless turned on.
-      if (/^chatHead-[a-z]+$/.test(el.dataset.set || '')) { const id = el.dataset.set.slice(9); const r = await api('/api/settings', { chatHeads: { [id]: el.checked } }); settings.chatHeads = r.chatHeads || {}; el.checked = settings.chatHeads[id] === true; window.dispatchEvent(new CustomEvent('bob-net-overlay', { detail: settings.netOverlay === true })); flash(el, el.checked ? 'On. The cube is under mine.' : 'Off.'); return; } // 1.5.228 Settings, Agents
+      if (/^chatHead-[a-z]+$/.test(el.dataset.set || '')) { const id = el.dataset.set.slice(9); const r = await api('/api/settings', { chatHeads: { [id]: el.checked } }); settings.chatHeads = r.chatHeads || {}; el.checked = settings.chatHeads[id] === true; window.dispatchEvent(new CustomEvent('bob-net-overlay', { detail: settings.netOverlay === true })); flash(el, el.checked ? 'On. The cube is under mine.' : 'Off.'); return; } // 1.5.228 Settings, Connectors
       if (['talkOver', 'readDocs', 'netVoices', 'carryIn', 'phoneGlance', 'netOverlay', 'netFiles'].includes(el.dataset.set)) { const k = el.dataset.set; const r = await api('/api/settings', { [k]: el.checked }); settings[k] = r[k]; el.checked = r[k] === true; window.dispatchEvent(new CustomEvent('bob-voice-net', { detail: { [k]: r[k] === true } })); if (k === 'netOverlay') window.dispatchEvent(new CustomEvent('bob-net-overlay', { detail: r[k] === true })); flash(el, r[k] ? 'On.' : 'Off.'); return; }
       if (el.dataset.netvoice) { const r = await api('/api/settings', { netVoiceMap: { [el.dataset.netvoice]: el.value } }); settings.netVoiceMap = r.netVoiceMap || {}; window.dispatchEvent(new CustomEvent('bob-voice-net', { detail: {} })); flash(el, 'Saved.'); return; }
       if (el.dataset.set === 'editOwn') { const r = await api('/api/settings', { editOwn: el.checked }); settings.editOwn = r.editOwn; el.checked = r.editOwn; flash(el, r.editOwn ? 'On. Bob can fix his own earlier messages.' : 'Off. Bob sends a new message for any fix.'); return; }
