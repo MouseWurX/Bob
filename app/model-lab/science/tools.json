@@ -1,0 +1,52 @@
+{
+  "_about": "The tool contract shared by the Models project (lessons) and Lightsmith (the app). Lessons are written with exactly these names and inputs, so the model learns the tools the app really has. Change it only in step with Lightsmith; see PLAN.md, part 4.",
+  "version": 1,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "run_code",
+        "description": "Run a short program and get back what it prints. Use it to work out maths, science and engineering answers exactly, to test code you wrote, and to check a Lean proof or Lean program. Python has numpy, scipy, sympy, pint (units), rdkit (chemistry), biopython (biology) and qutip (quantum) ready. No internet; files written go to a scratch folder.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "language": {
+              "type": "string",
+              "enum": [
+                "python",
+                "javascript",
+                "lean"
+              ],
+              "description": "python for maths and science; javascript for web code; lean for proofs and Lean programs (Mathlib is ready)."
+            },
+            "code": {
+              "type": "string",
+              "description": "The whole program. Print the results you need to see."
+            },
+            "tests": {
+              "type": "string",
+              "description": "Optional. Extra code run after it, such as asserts or Lean #eval and example lines, to check the program."
+            }
+          },
+          "required": [
+            "language",
+            "code"
+          ]
+        }
+      }
+    }
+  ],
+  "results": {
+    "ok": "Printed output, cut to the last 4,000 characters. \"(It printed nothing.)\" when it printed nothing.",
+    "error": "\"Error: \" then the error text, cut to the last 2,000 characters. With no error text: \"Error: it stopped with exit code N.\"",
+    "lean_ok": "\"Lean accepts it.\" plus any #eval output.",
+    "lean_sorry": "Error: the proof uses sorry, so Lean doesn't accept it. (then Lean's output)",
+    "lean_axiom": "Error: it adds an axiom of its own, so Lean doesn't accept it.",
+    "time_limit": "Error: it ran past 60 seconds and was stopped. (Lean: 300 seconds)",
+    "bad_language": "Error: <language> isn't a language I can run. Use python, javascript or lean.",
+    "no_code": "Error: there is no code to run.",
+    "setting_up": "Error: Python is being set up for the first time (its libraries are downloading). This takes a few minutes; try again shortly. (JavaScript / Lean with Mathlib the same)",
+    "not_installed": "Error: <what> isn't installed on this computer. (Lightsmith's exact text per language, e.g. \"Python 3 isn't installed on this computer.\")",
+    "_source": "Matches Lightsmith PR 56 (brain/src/agent/run_code.rs), 7 Dec 2026."
+  }
+}

@@ -1,0 +1,66 @@
+safety: cap $4.75, live mirror every 90 s, quiet stop after 900 s
+brain: qwen4-iq4xs = MouseWurX/Qwen4-35B-A3B-Uncensored-GGUF@main Qwen4-35B-A3B-Uncensored-IQ4_XS.gguf (sha 57b1455a9ba1)
+Lamplight e8a2bcb2aaff built in 19 min: version: 1.0.0-dev (build 1, commit e8a2bcb)
+Lean Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release); Mathlib ready in 2 min (7.3G)
+references: 70 of 70 reference proofs pass in 4 min
+brain file sha256 checked; card 46 GB
+brain served in 5 s (-ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c 65536 -np 1)
+off: 0 thinking words, 38 tokens: Is 1001 a prime number? Answer yes or no.
+off: 0 thinking words, 142 tokens: How many primes are below 500?
+EFFORT OFF OK: no thinking
+generation: 102 tokens a second
+# Lean trial
+
+Problems: 70. Checked with Lean: yes. Rounds: 3. Effort: Minimus (reasoning_effort doing off).
+
+| Bucket | Problems | Right first try | Right after Lean feedback |
+|---|---|---|---|
+| easy | 20 | 9 | 13 |
+| medium | 20 | 2 | 4 |
+| hard | 20 | 0 | 1 |
+| disprove | 10 | 4 | 5 |
+
+Most common last failure:
+
+- 9 x the proof changed the statement it was asked to pr
+- 1 x Lean rejects it: Error: main.lean:115:83: error: u
+- 1 x Lean rejects it: rableSpace Ω
+μ : Measure Ω
+p q : 
+- 1 x Lean rejects it: expected identifier; expected 'le
+- 1 x Lean rejects it: f ∈ feasibleFlows ι qCRV ∧ IsLoca
+- 1 x Lean rejects it:  → (x = j ∨ x ∈ S) ∧ x < t
+main.l
+Minimus missed 47 of 70
+default 167 words (795 tok), low 88 words (497 tok), xhigh 282 words (1994 tok): How many primes are below 500?
+default 506 words (1982 tok), low 103 words (815 tok), xhigh 591 words (1821 tok): Find all integer solutions of x^2 - 7y^2 = 1 with 0 < x < 200.
+EFFORT LOW OK: clearly less thinking than the default
+# Lean trial
+
+Problems: 47. Checked with Lean: yes. Rounds: 3. Effort: Medius (reasoning_effort plan low, doing off).
+
+| Bucket | Problems | Right first try | Right after Lean feedback |
+|---|---|---|---|
+| easy | 7 | 4 | 4 |
+| medium | 16 | 6 | 8 |
+| hard | 19 | 1 | 1 |
+| disprove | 5 | 1 | 1 |
+
+Most common last failure:
+
+- 3 x the proof changed the statement it was asked to pr
+- 1 x Lean rejects it: Error: main.lean:115:83: error: u
+- 1 x Lean rejects it: in.lean:402:31: error(lean.unknow
+- 1 x Lean rejects it: on type mismatch: The argument
+  
+- 1 x Lean rejects it: ield `size`: The environment does
+- 1 x Lean rejects it: % n, ⋯⟩)
+  but is expected to hav
+| Bucket | Problems | Minimus solved | Only Medius solved | Neither |
+|---|---|---|---|---|
+| easy | 20 | 13 | 4 | 3 |
+| medium | 20 | 4 | 8 | 8 |
+| hard | 20 | 1 | 1 | 18 |
+| disprove | 10 | 5 | 1 | 4 |
+brain calls: 337; generation median 95 tokens a second
+LEAN TRIAL DONE

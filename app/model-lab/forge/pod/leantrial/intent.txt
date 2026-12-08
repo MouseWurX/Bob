@@ -1,0 +1,5 @@
+effort=minimus+medius
+keep=eval
+cap_usd=5
+# the brain was published from main with no commit recorded; its sha256 (checked on the pod) is the pin
+allow_unpinned=qwen4-iq4xs
