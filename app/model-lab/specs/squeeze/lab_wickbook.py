@@ -251,6 +251,30 @@ def main():
                 + sum(B.book_bytes(B.parse_opt(o)) for p in plan.values() for o in set(p))
             if used <= budget: break
             slack += used - budget
+        # 7 Dec (canary 2: "does not fit" at 4.4 bits and up): the planner charges each tile a share of its width's book,
+        # but a width used by few tiles of a part still costs its whole book (up to 16 KB at d4b12), so a plan with many
+        # widths a part can sit over the budget however much slack is taken off. Repair: retire the width whose tiles
+        # move to the part's next narrower width for the least drift per byte saved (its book goes too), until it fits.
+        names_by_bpw = sorted({B.opt_name(o) for o in opts}, key=lambda n: (B.parse_opt(n)[1] / B.parse_opt(n)[0], -B.parse_opt(n)[0]))
+        cheapest = names_by_bpw[0]
+        def cost(g, p):
+            r = lad[g]
+            return sum(B.opt_bytes(min(B.TILE, r["N"] - t * B.TILE), r["K"], B.parse_opt(on)) for t, on in enumerate(p)) \
+                + sum(B.book_bytes(B.parse_opt(o)) for o in set(p))
+        while used > budget:
+            best = None
+            for g, p in plan.items():
+                widths = sorted(set(p), key=names_by_bpw.index)
+                for i, o in enumerate(widths):
+                    if o == cheapest: continue
+                    to = widths[i - 1] if i > 0 else cheapest
+                    q = [to if x == o else x for x in p]
+                    saved = cost(g, p) - cost(g, q)
+                    if saved <= 0: continue
+                    d = sum(lad[g]["opts"][to][t] - lad[g]["opts"][o][t] for t, x in enumerate(p) if x == o)
+                    if best is None or d / saved < best[0]: best = (d / saved, g, q, saved)
+            if best is None: break
+            plan[best[1]] = best[2]; used -= best[3]
         if used > budget: L.fail(f"The plan does not fit {bits:g} bits a weight with these widths; try more bits.")
 
         L.step(f"Write the {bits:g}-bit WickBook file" + (" and its preview" if L.truthy(a.twin) or str(a.twin).lower() == "f32" else ""), lo, hi)
