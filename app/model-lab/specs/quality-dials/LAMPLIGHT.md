@@ -15,7 +15,16 @@ rules say. Nothing here is measured: unproven in our lab, as we have yet to test
 | A2 WickBook experts | 0309 | file format: `wickbook.shape.<stem>` = [K, N, E]; `wb_idx` and `wb_book` hold every expert's bytes back to back; `wickbook.books` offsets into the whole `wb_book`; `wickbook.desc` lists every expert's tiles in expert order (offsets into the whole `wb_idx`, no gaps); `wb_book_scale` one a book; `wb_row_scale` F16 [N*E]; `wb_sign` I8 [K*E] | processor and CUDA; tiny 8-expert file: same words as its F32 twin, KLD 0. Vulkan falls back to the processor. Not yet with groups or skip (refused with a message) |
 | A1 mixed-file check | 0311 | `lamplight/tests/quality-mix.py` | passes: one tiny file with WickBook, TRL3, Q4_K and Q8_0 parts (dense and experts) writes its twin's words; KLD 0.00015 against the twin with stock parts kept, 0.0084 against an all-F32 twin (stock parts round the input to 8 bits) |
 
-None has run on a card yet (first CUDA and Vulkan run queued for the night of 7 Dec). Speed with groups or tiers (each group or tier runs every pick): unproven in our lab, as we
+First rented-card run (RTX 5090, PR 84 at 668b766, 7 Dec night):
+- WickBook op tests with experts: 36/36 on CUDA and Vulkan.
+- A2: the F32 twin's words, KLD 0.00006 (CUDA) and 0.00009 (Vulkan); swapping two experts' tables gives KLD 4.35, so
+  each expert reads its own table.
+- A1: the twin's words; KLD 0.0005 (Vulkan), 0.0069 (CUDA, which rounds the input to 16 bits).
+- A3 and A4: match 0001's live mask on both. In F32 the words differ on CUDA only (likely a different F32 kernel for
+  the smaller group); a rerun checks it by KLD.
+- A5: same words.
+- One-token expert product at the 35B shape: Vulkan 20 us; CUDA 87 us, moved to Vulkan's method, rerun queued.
+- Not in a Lamplight release yet. WickBook experts with groups or skip are still refused. Speed with groups or tiers (each group or tier runs every pick): unproven in our lab, as we
 have yet to test.
 
 ## The asks as sent
