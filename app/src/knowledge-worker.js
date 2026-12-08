@@ -112,7 +112,6 @@ export function writeJsonSafe(f, v) {
   fs.writeFileSync(tmp, JSON.stringify(v, null, 1));
   for (let i = 0; ; i++) { try { fs.renameSync(tmp, f); return; } catch (e) { if (i >= 10) { try { fs.writeFileSync(f, JSON.stringify(v, null, 1)); fs.rmSync(tmp, { force: true }); } catch {} return; } const t = Date.now() + 100; while (Date.now() < t) { /* Windows holds the file a moment */ } } }
 }
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r) + '\n').join('');
 
 // What a job has read so far: piece id -> its entries, and the ids that failed (read again on Resume).
 export function progressOf(dir) {
@@ -124,35 +123,54 @@ export function progressOf(dir) {
   return { got, failed };
 }
 
-// Writes the pack and its facts pack from every job folder in `jobsDir` that reads into `pack` (oldest job first; a
-// passage read again by a later job replaces the earlier one). Returns { passages, read, facts, conflicts }.
-export function writePack(knowledgeDir, jobsDir, pack, { today = new Date().toISOString().slice(0, 10) } = {}) {
-  if (!validPackId(pack)) throw new Error('A pack name needs a letter or digit in it.');
+// The file a passage came from (Bob writes `file`; older passages carry it in their id, "<file>-<n>").
+export const fileKeyOf = (p) => String(p?.file || String(p?.id || '').replace(/-\d+$/, ''));
+// Every job folder in `jobsDir` that reads into `pack`, oldest first.
+export function packJobs(jobsDir, pack) {
   let dirs = [];
   try { dirs = fs.readdirSync(jobsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(jobsDir, d.name)); } catch {}
-  const jobs = dirs.map((d) => ({ d, job: readJson(path.join(d, 'job.json'), null) })).filter((x) => x.job?.pack === pack).sort((a, b) => (a.job.createdAt || 0) - (b.job.createdAt || 0));
-  const passages = new Map(), entries = new Map();
-  let name = pack, licence = '', roots = [];
-  for (const { d, job } of jobs) {
-    name = job.packName || name; licence = job.licence || licence; roots = [...new Set([...roots, ...(job.roots || []).map((r) => path.basename(String(r).replace(/[\\/]+$/, '')))])];
-    for (const p of readLines(path.join(d, 'passages.jsonl'))) if (p?.id) passages.set(p.id, p);
-    for (const [id, list] of progressOf(d).got) entries.set(id, list);
+  return dirs.map((d) => ({ d, job: readJson(path.join(d, 'job.json'), null) })).filter((x) => x.job?.pack === pack).sort((a, b) => (a.job.createdAt || 0) - (b.job.createdAt || 0));
+}
+// What a pack holds, file by file: the latest job that read each file, its passages there, and whether all were read.
+// A file read again (changed, or added again) belongs to its latest job only, so its old passages and facts drop out.
+export function packFiles(jobsDir, pack) {
+  const files = new Map();
+  for (const { d, job } of packJobs(jobsDir, pack)) {
+    const { got } = progressOf(d), mine = new Map();
+    for (const p of readLines(path.join(d, 'passages.jsonl'))) {
+      if (!p?.id) continue;
+      const k = fileKeyOf(p);
+      if (!mine.has(k)) mine.set(k, { key: k, d, job, stamp: p.stamp || '', passages: [], read: 0 });
+      const f = mine.get(k); f.passages.push(p); if (got.has(p.id)) f.read++;
+    }
+    for (const [k, f] of mine) files.set(k, { ...f, got, done: f.read === f.passages.length });
   }
-  const all = [...passages.keys()].flatMap((id) => (entries.get(id) || []).map((e) => ({ thing: e.thing, property: e.property, value: e.value, unit: e.unit || '', pack, piece: id, source: e.source || passages.get(id)?.source || '' })));
+  return files;
+}
+// Writes the pack and its facts pack from every job folder that reads into `pack` (a file's latest job wins).
+// Returns { passages, read, facts, conflicts, files }. Written line by line, so a pack of many thousand files fits.
+export function writePack(knowledgeDir, jobsDir, pack, { today = new Date().toISOString().slice(0, 10) } = {}) {
+  if (!validPackId(pack)) throw new Error('A pack name needs a letter or digit in it.');
+  const jobs = packJobs(jobsDir, pack), files = packFiles(jobsDir, pack);
+  let name = pack, licence = '', roots = [];
+  for (const { job } of jobs) { name = job.packName || name; licence = job.licence || licence; roots = [...new Set([...roots, ...(job.roots || []).map((r) => path.basename(String(r).replace(/[\\/]+$/, '')))])]; }
+  const passages = [...files.values()].flatMap((f) => f.passages.map((p) => ({ p, got: f.got })));
+  const all = passages.flatMap(({ p, got }) => (got.get(p.id) || []).map((e) => ({ thing: e.thing, property: e.property, value: e.value, unit: e.unit || '', pack, piece: p.id, source: e.source || p.source || '' })));
   const bad = conflicts(all), disputed = new Set(bad.map((g) => keyOf(g[0])));
   const source = `folder: ${roots.join(', ') || 'my files'}`;
-  const put = (id, meta, pieces, extra = {}) => {
+  const writeLines = (file, rows) => { const fd = fs.openSync(file, 'w'); try { for (const r of rows) fs.writeSync(fd, JSON.stringify(r) + '\n'); } finally { fs.closeSync(fd); } };
+  const put = (id, meta, pieces, count, extra = {}) => {
     const dir = path.join(knowledgeDir, id);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'pieces.jsonl'), jsonl(pieces));
-    for (const [f, rows] of Object.entries(extra)) fs.writeFileSync(path.join(dir, f), jsonl(rows));
-    writeJsonSafe(path.join(dir, 'pack.json'), { id, ...meta, facts: pieces.length, built: today });
+    writeLines(path.join(dir, 'pieces.jsonl'), pieces);
+    for (const [f, rows] of Object.entries(extra)) writeLines(path.join(dir, f), rows);
+    writeJsonSafe(path.join(dir, 'pack.json'), { id, ...meta, facts: count, built: today });
   };
-  put(pack, { name, kind: 'yours', licence, source }, [...passages.values()].map((p) => ({ id: p.id, topic: name, title: p.title, text: p.text, patch: '', source: p.source, licence })));
+  put(pack, { name, kind: 'yours', licence, source }, (function* () { for (const { p } of passages) yield { id: p.id, topic: name, title: p.title, text: p.text, patch: '', source: p.source, licence }; })(), passages.length);
   put(`${pack}-facts`, { name: `${name}: facts`, kind: 'yours', licence, source: `Facts read from ${name} by a brain` },
-    all.map((e, n) => ({ id: `f${n}`, topic: e.thing, title: e.thing, text: `${lineOf(e)}${disputed.has(keyOf(e)) ? ' (sources disagree on this; check the others)' : ''}`, patch: '', source: `${e.source} (${e.pack}, ${e.piece})`, licence })),
+    all.map((e, n) => ({ id: `f${n}`, topic: e.thing, title: e.thing, text: `${lineOf(e)}${disputed.has(keyOf(e)) ? ' (sources disagree on this; check the others)' : ''}`, patch: '', source: `${e.source} (${e.pack}, ${e.piece})`, licence })), all.length,
     { 'facts.jsonl': all, 'conflicts.jsonl': bad });
-  return { passages: passages.size, read: [...passages.keys()].filter((id) => entries.has(id)).length, facts: all.length, conflicts: bad.length };
+  return { passages: passages.length, read: passages.filter(({ p, got }) => got.has(p.id)).length, facts: all.length, conflicts: bad.length, files: files.size };
 }
 
 // ---- running a job ----

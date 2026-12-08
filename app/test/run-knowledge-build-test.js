@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { FORMAT, RULES, parse, conflicts, promptFor, bodyFor, runJob, writePack, progressOf, readLines, validPackId, MAX_PER_PASSAGE, FAILS_IN_A_ROW, serverTries } from '../src/knowledge-worker.js';
-import { readPassages, packIdOf, defaultBrain, start, stop, resume, jobView, tick, setQueueDir, queueEntry, knowledgeTool, chatOn, setChat, knowledgeRoute, listPacks, check, knowledgeDir, jobsDir } from '../src/knowledge-build.js';
+import { readPassages, packIdOf, defaultBrain, start, stop, resume, jobView, tick, setQueueDir, queueEntry, knowledgeTool, chatOn, setChat, knowledgeRoute, listPacks, check, knowledgeDir, jobsDir, ramFor } from '../src/knowledge-build.js';
 import { TOOLS } from '../public/lab-bench.js';
 import { createKnowledge } from '../public/lab-knowledge.js';
 
@@ -44,11 +44,13 @@ fs.writeFileSync(path.join(src, 'notes.txt'), `${para(80, 'Box')}\n\n${para(80, 
 fs.writeFileSync(path.join(src, 'moe', 'cut.md'), `# Cut\n\n${para(60, 'Expert')}`);
 fs.writeFileSync(path.join(src, 'page.html'), `<html><script>x()</script><p>${para(30, 'Page')}</p></html>`);
 fs.writeFileSync(path.join(src, 'empty.txt'), '');
+fs.writeFileSync(path.join(src, 'short.txt'), 'Iron melts at 1538 C.\nLead: 327 C');
 fs.writeFileSync(path.join(src, 'old.doc'), 'binary');
 fs.writeFileSync(path.join(src, 'picture.png'), 'png');
 const got = await readPassages([src]);
-ok('text, Markdown and web pages become passages; pictures are skipped', got.files === 3 && got.passages.length >= 4, JSON.stringify({ files: got.files, n: got.passages.length }));
+ok('text, Markdown and web pages become passages; pictures are skipped', got.files === 4 && got.passages.length >= 4, JSON.stringify({ files: got.files, n: got.passages.length }));
 ok('an empty file and an old .doc are listed as unreadable, with why', got.unreadable.length === 2 && got.unreadable.every((u) => u.why), JSON.stringify(got.unreadable));
+ok('a short file is one passage, not called a scanned PDF', got.passages.some((p) => p.title === 'short.txt' && /1538/.test(p.text)) && !got.unreadable.some((u) => /scanned/.test(u.why)));
 ok('a passage\'s title is its file under the picked folder, and its source names the folder', got.passages.some((p) => p.title === 'moe/cut.md' && p.source === 'folder: papers: moe/cut.md'));
 ok('web page scripts are left out', !got.passages.some((p) => p.text.includes('x()')));
 ok('passage ids are unique', new Set(got.passages.map((p) => p.id)).size === got.passages.length);
@@ -144,7 +146,7 @@ const lab = { cfg, brains: () => brains, tools: () => ({ server: { path: path.jo
 const spawned = [];
 const fakeSpawn = (exe, args, o) => { spawned.push({ exe, args, o }); return { pid: process.pid, unref() {} }; };
 const c1 = await check(lab, { roots: [src], packName: 'My papers' });
-ok('Check counts files and passages and guesses the time', c1.ok && c1.files === 3 && c1.passages === got.passages.length && c1.minutes > 0 && c1.pack === 'my-papers', JSON.stringify(c1));
+ok('Check counts files and passages and guesses the time', c1.ok && c1.files === 4 && c1.passages === got.passages.length && c1.minutes > 0 && c1.pack === 'my-papers', JSON.stringify(c1));
 const c2 = await check(lab, { roots: [path.join(tmp, 'nope')], packName: '' });
 ok('Check says what\'s missing in plain words', !c2.ok && c2.problems.some((p) => /isn't there/.test(p)) && c2.problems.some((p) => /Name the pack/.test(p)));
 const j1 = await start(lab, { roots: [src], packName: 'My papers' }, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 15) });
@@ -169,6 +171,7 @@ const j2 = await start(lab, { roots: [path.join(src, 'notes.txt')], packName: 'N
 const qfiles = fs.readdirSync(path.join(q, 'jobs'));
 const qj = JSON.parse(read(path.join(q, 'jobs', qfiles[0])));
 ok('with a queue, Start writes one job file there and starts nothing itself', qfiles.length === 1 && spawned.length === 1 && /^\d{8}-\d{6}-knowledge-notes\.json$/.test(qfiles[0]), qfiles.join());
+ok('the queue holds 8 GB of RAM at most: the engine maps the brain\'s file, it doesn\'t keep it in memory', qj.ram_gb <= 8 && ramFor(31) === 8 && ramFor(2) === 4 && ramFor(0) === 2, String(qj.ram_gb));
 ok('the queue job has every field the queue needs', ['name', 'project', 'thread', 'command', 'workdir', 'ram_gb', 'disk_gb', 'max_minutes'].every((k) => qj[k] !== undefined && qj[k] !== '') && qj.gpu === true && qj.heartbeat_minutes > 0 && qj.project === 'Bob');
 ok('the go stamp: by, and a time with its offset', qj.go.by === 'owner' && /[+-]\d\d:\d\d$/.test(qj.go.at) && qj.go.note);
 ok('the command runs the reader in the job folder on its job file', qj.command.includes('knowledge-worker.mjs') && qj.command.includes('--job') && qj.workdir === path.join(jobsDir(cfg), j2.id));
@@ -188,7 +191,8 @@ fs.writeFileSync(path.join(q, 'failed', qfiles[0]), JSON.stringify({ ...qj, resu
 await tick(lab);
 const v2 = jobView(lab, j2.id);
 ok('a job the queue stopped shows stopped, with the queue\'s reason', v2.state === 'stopped' && /longest run time/.test(v2.live.error), JSON.stringify(v2.live));
-const r2 = await resume(lab, j2.id, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 17) });
+const r2 = await resume(lab, j2.id, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 17), slots: 2 });
+ok('Resume takes the passages-at-once the page has now (fewer, after running out of memory)', JSON.parse(read(path.join(jobsDir(cfg), j2.id, 'job.json'))).slots === 2);
 const again = JSON.parse(read(path.join(q, 'jobs', fs.readdirSync(path.join(q, 'jobs'))[0])));
 ok('Resume queues it again with the same go stamp (never asks again)', r2.state === 'queued' && again.go.at === qj.go.at && again.go.by === 'owner');
 stop(lab, j2.id);
@@ -216,6 +220,34 @@ ok('the knowledge folder is Lightsmith\'s: <home>/knowledge', knowledgeDir(cfg) 
 writePack(knowledgeDir(cfg), jobsDir(cfg), 'notes');
 const np = readLines(path.join(knowledgeDir(cfg), 'notes', 'pieces.jsonl'));
 ok('two jobs into one pack: the pack holds both, each passage once', np.length === got.passages.filter((p) => p.title === 'notes.txt' || p.title === 'moe/cut.md').length && new Set(np.map((x) => x.id)).size === np.length, `${np.length} ${np.map((x) => x.title)}`);
+
+// ---- adding to a pack: new files join it, files it already read are skipped, a changed file is read again ----
+const gcfg = { dataDir: path.join(tmp, 'gdata'), agentDir: path.join(tmp, 'gagent'), models: { bob: 'main' } };
+const glab = { ...lab, cfg: gcfg };
+const more = path.join(tmp, 'more');
+fs.mkdirSync(more, { recursive: true });
+fs.writeFileSync(path.join(more, 'a.txt'), para(20, 'Anvil'));
+fs.writeFileSync(path.join(more, 'b.txt'), para(20, 'Barrel'));
+const runIt = async (id) => { const eg = fakeEngine(); await runJob(path.join(jobsDir(gcfg), id, 'job.json'), { spawnFn: eg.spawnFn, fetchFn: eg.fetchFn, log: quiet }); return eg; };
+const g1 = await start(glab, { roots: [more], packName: 'Grow' }, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 18) });
+await runIt(g1.id);
+const gp = () => readLines(path.join(knowledgeDir(gcfg), 'grow', 'pieces.jsonl'));
+const gf = () => readLines(path.join(knowledgeDir(gcfg), 'grow-facts', 'facts.jsonl'));
+ok('the first job makes the pack', gp().length === 2 && gf().some((x) => /Anvil/.test(x.thing)) && gf().some((x) => /Barrel/.test(x.thing)));
+const gc0 = await check(glab, { roots: [more], packName: 'Grow' });
+ok('the same folder again: nothing new, said plainly', !gc0.ok && gc0.skipped === 2 && gc0.problems.some((p) => /already holds all 2 files/.test(p)), JSON.stringify(gc0));
+fs.writeFileSync(path.join(more, 'c.txt'), para(20, 'Cask'));
+fs.writeFileSync(path.join(more, 'b.txt'), para(25, 'Bucket'));
+fs.utimesSync(path.join(more, 'b.txt'), new Date(), new Date(Date.now() + 60000));
+const gc1 = await check(glab, { roots: [more], packName: 'Grow' });
+ok('Check skips the file the pack already has and says it is adding', gc1.ok && gc1.skipped === 1 && gc1.files === 2 && gc1.adding, JSON.stringify(gc1));
+const g2 = await start(glab, { roots: [more], packName: 'Grow' }, { spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 8, 19) });
+const eg2 = await runIt(g2.id);
+ok('the second job reads only the new and the changed file', eg2.asked.length === 2 && !eg2.asked.some((t) => /Anvil/.test(t)), String(eg2.asked.length));
+const things = gf().map((x) => x.thing).join(' ');
+ok('the pack keeps the old file\'s facts and adds the new one\'s', /Anvil/.test(things) && /Cask/.test(things) && gp().length === 3, `${gp().length}`);
+ok('a changed file\'s old facts are replaced, not doubled', /Bucket/.test(things) && !/Barrel/.test(things));
+ok('each passage once across both jobs', new Set(gp().map((x) => x.id)).size === gp().length);
 
 // ---- the page ----
 ok('the Workbench lists Digest into knowledge', TOOLS.some((t) => t.id === 'knowledge' && t.label === 'Digest into knowledge'));

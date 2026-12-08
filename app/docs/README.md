@@ -8,6 +8,7 @@ Everything written about Bob, in one list. New here? Start with the [install gui
 |---|---|
 | **[Install guides](install/README.md)** | Installing and setting up Bob on every kind of device: Windows, Linux, Mac, laptops, handhelds, Raspberry Pi, Android and iPhone, with [which brain for which size](install/sizes.md) and the [setup picker](https://mousewurx.github.io/Bob/). |
 | **[User guide](USER-GUIDE.md)** | Everything Bob does, in plain English: setup, models, sessions, memory, Hands, voice, the Lab. |
+| [Digest into knowledge, step by step](KNOWLEDGE-BUILD.md) | Turn your files into facts Bob looks up: add files, pick the pack and brain, Check, Start, Stop and Resume, and what to do when something goes wrong. |
 | [Setting up Bob on a Windows handheld](HANDHELD-AGENT-SETUP.md) | Legion Go, ROG Ally and similar: step by step for a helper agent (or a person). Install, check memory, pick a brain, test, report. |
 | [How Bob stays fast and light](PERFORMANCE.md) | What Bob does to answer quickly and stay out of your game's way, with measurements. |
 | [Bob and similar projects](COMPARISON.md) | Bob next to other local AI apps, in their own words. |
