@@ -1,0 +1,45 @@
+# Forward tune, first proof on npc (Dec 8 2026). Queue job only; see ../specs/fwtune.md "First proof".
+# Probe on the processor (-ngl 0), drift and speed on the card. Both arms (POST, PRE) on the 4B Heretic stock IQ2_XXS.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File run-npc.ps1 [-Ik <wick-ik folder>] [-Bin <Lamplight bin>] [-Src <Lamplight checkout>]
+param([string]$Ik = "C:\Unreal Projects\Bob\tests\wick-ik",
+      [string]$Src = "C:\Unreal Projects\Bob\tests\lamplight-src\lane1",
+      [string]$Bin = "",
+      [string]$Work = "")
+$ErrorActionPreference = "Stop"
+$here = $PSScriptRoot
+if (-not $here) { $here = (Get-Location).Path }  # PS 5.1 under cmd: $PSScriptRoot can be empty in param defaults
+if (-not $Bin) { $Bin = "$Src\build\bin" }
+if (-not $Work) { $Work = "$here\work" }
+New-Item -ItemType Directory -Force -Path $Work | Out-Null
+function Say($m) { $l = "$(Get-Date -Format 'HH:mm:ss') $m"; Write-Host $l; Add-Content -Path "$Work\steps.log" -Value $l }
+try {
+  $py = "$here\.venv\Scripts\python.exe"
+  if (-not (Test-Path $py)) {
+    $base = $null
+    foreach ($cs in "py -3.12", "py -3.11", "py -3", "python") {
+      $p = $cs.Split(" ")
+      try { $v = & $p[0] @($p | Select-Object -Skip 1) -c "import sys; print(sys.version_info >= (3, 10))" 2>$null; if ($v -eq "True") { $base = $p; break } } catch {}
+    }
+    if (-not $base) { throw "no Python 3.10+ on this PC" }
+    Say "python venv ($($base -join ' '))"
+    & $base[0] @($base | Select-Object -Skip 1) -m venv "$here\.venv"
+    & $py -m pip install -q numpy pyyaml 2>&1 | Out-File "$Work\pip.log"
+    if ($LASTEXITCODE -ne 0) { throw "pip failed; see $Work\pip.log" }
+  }
+  $o = "$Ik\kit\out"
+  Say "forward tune: POST and PRE on STOCK-IQ2_XXS"
+  $ErrorActionPreference = "Continue"  # PS 5.1: a native stderr line under Stop would end the run
+  & $py -I "$here\lab_fwtune.py" --bin $Bin --gguf-py "$Src\gguf-py" `
+      --full "$Ik\Qwen3.5-4B-heretic-BF16.gguf" --squeezed "$o\STOCK-IQ2_XXS.gguf" `
+      --calib "$Ik\kit\calib.txt" --check "$Ik\kit\calib-test.txt" --wiki "$o\wiki-test.txt" `
+      --check-base "$o\base-tools.kld" --wiki-base "$o\base-wiki.kld" `
+      --pre 1 --imatrix "$o\imatrix.gguf" --types-file "$o\types-STOCK-IQ2_XXS.txt" --qtype IQ2_XXS `
+      --work $Work --out "$Work\STOCK-IQ2_XXS-FT.gguf" --report "$Work\report.json" 2>&1 | Tee-Object -FilePath "$Work\run.log" -Append
+  $rc = $LASTEXITCODE; $ErrorActionPreference = "Stop"
+  if ($rc -ne 0) { throw "lab_fwtune.py failed (exit $rc); see $Work\run.log" }
+  Say "DONE: $Work\report.json"
+} catch {
+  Say "FAILED: $_"
+  exit 1
+}
+# cleanup: lab_fwtune.py stops every engine process it started; the npc queue kills the job's whole process tree after
