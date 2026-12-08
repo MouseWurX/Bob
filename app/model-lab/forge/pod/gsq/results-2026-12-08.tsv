@@ -1,0 +1,18 @@
+tag	read_tps	write_tps	accept	vs_plain	same_words	think_leak
+full-DEF-mtp1	2415.8	120.0	0.77	1.10	0/3	no
+full-DEF-mtp2	2551.0	134.5	0.63	1.24	0/3	no
+full-DEF-mtp3	2798.2	136.3	0.53	1.25	0/3	no
+full-DEF-plain	3166.2	108.9				no
+full-GSQ-mtp1	2070.8	134.6	0.75	1.13	0/3	no
+full-GSQ-mtp2	2326.0	150.1	0.68	1.26	1/3	no
+full-GSQ-mtp3	2173.9	146.4	0.57	1.23	0/3	no
+full-GSQ-plain	2333.2	119.3				no
+hold16-DEF-mtp1	465.4	6.7	0.76	0.97	0/3	no
+hold16-DEF-mtp2	455.9	9.2	0.63	1.34	0/3	no
+hold16-DEF-mtp3	487.1	8.9	0.61	1.29	0/3	no
+hold16-DEF-plain	556.6	6.9				no
+hold16-GSQ-mtp1	1954.1	27.0	0.75	0.22	0/3	no
+hold16-GSQ-mtp2	2050.6	27.9	0.67	0.23	1/3	no
+hold16-GSQ-mtp3	2124.6	29.0	0.56	0.24	0/3	no
+hold16-GSQ-plain	2607.2	121.2				no
+hold16-GSQT-plain	3283.4	121.0				no
