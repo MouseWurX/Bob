@@ -434,6 +434,24 @@ Written before the run, so the result can prove it wrong:
 - **Single runs.** The seed spread measures the coding's own noise, not the run-to-run noise of the whole pipeline.
 - **Our implementations.** LDLQ, the k-means books and the NARIQ comparison row are our builds from papers.
 
+## 8.1 Proposals that answer these limits (owner, 7 December; untested)
+
+1. **Train on job outcomes, not only on closeness.** At size 2 the heal cut tool-work drift by about a fifth, yet
+   held-out passes moved only from 19 to 23 of 65, inside one round's noise. Matching next-token odds is not enough on
+   its own. The proposal: after the heal, a short reinforcement pass (GRPO-style) graded by whether tool jobs pass,
+   with the loss counted only on tokens the model chose itself (the same mask as the statistics in section 3), never on
+   held-out jobs. Whether this carries text closeness over to job success is the open question; it is a hypothesis.
+2. **Heal the books themselves.** With every tile's indices fixed, only the book values `E_b`, the book scales, the row
+   scales and the norms are trained. The trained values are exactly what the file stores, so no fresh rounding of
+   weights happens after training, unlike healing a trellis or K-quant file, whose codes cannot move. One small gap
+   remains in version 1: book entries are int8 with one fp32 scale a book, so trained entries are rounded to int8 when
+   written (at most half a step in 254 of the book's range). A later version could store books at fp16 (a 2-bit book
+   would grow from 1 KB to 2 KB) to close it. The book heal is designed, not built.
+3. **Qwen 4 35B: hit the two largest pieces at once.** The routed experts (about 57% of the weights) and the word-pair
+   table (about 36%) are where the bytes are. 0-bit cuts or folding of rarely used experts, per-expert tile widths for
+   the rest, and WickBook on the 128-wide table rows (about 11.5 GB down to about 5 to 7.7 GB) together act on both.
+   See section 10 for the build order.
+
 ## 9. Release gates
 
 WickBook is published, quantizer included, only if it passes these, in order:
