@@ -21,7 +21,9 @@ until WickBook's results are in; nothing here starts a rental.
 
 ## Merge grouping rule
 
-1. Keep layers 1, 2, 62 and 63 whole (Nota's cut found the edge layers most sensitive). Layer 0 is dense.
+1. Layers 1, 2, 62 and 63 keep more than the rest (Nota's cut found the edge layers most sensitive): the plan's highest
+   keep count, not all 256. (Changed 8 Dec: Lightsmith found that keeping them whole makes every masked cut store all
+   256 slots in every layer, so no BF16 heal could ever fit.) Layer 0 is dense.
 2. Pick the kept experts of each layer by REAP mass first.
 3. Each dropped expert folds into the kept expert of the **same layer** with the most alike output, as Lightsmith built,
    but only when that similarity is **at least 0.60**. Below 0.60 it is a plain 0-bit cut (masked), not a fold.
@@ -55,3 +57,12 @@ The cost tables in [README.md](README.md) assumed the 626 GB MXFP4 download. The
 about 2 to 3 hours of download (about $85 to $125) and a 4 TB disk to each table. The Nota and goutam MXFP4 cuts can
 be cut but not counted or healed by the Forge, so the BF16 model is the start; their kept-expert lists are a check on
 ours.
+
+## Update, 8 December 2026 (from Lightsmith's handshake)
+
+- Until the Forge can export an Ergo GGUF (needs Lamplight's release with the `ergo` arch), every Ergo cut heals with
+  the frozen-4-bit LoRA fallback (now in `lora.py`, Lightsmith PR 93). Our scale heal on the squeezed file needs that
+  export first, so it becomes the default only after it.
+- The Forge plan asks for a drive of about 7,000 GB (BF16 2.2 TB, the cut BF16, the 4-bit copy, outputs). On RunPod
+  network volume pricing (about $0.07 per GB a month, check on the day) that is about $16 a day, about $50 to $80 for a
+  3 to 5 day build. Add it to each cost table in [README.md](README.md), with the BF16 download time above.
