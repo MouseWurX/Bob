@@ -4,19 +4,21 @@
 #   llama-bench -ngl 99 pp512 / tg128 on the 4B WickBook file vs stock IQ2_XXS (the load log must put the model on CUDA0)
 #   test-backend-ops -o WICKBOOK -b CUDA0; perf -o WICKBOOK with and without LAMPLIGHT_WICKBOOK_CUDA_MV=v1; perf MUL_MAT iq2_xxs
 #   the 4B's KLD and words against its F32 twin on CUDA
-# The WickBook file is the ladder run's (private HF, sha checked); stock IQ2_XXS is remade with an imatrix on the same text.
+# WB_FILES (default WB-R-IQ2_XXS; e.g. "WB-R-IQ2_XXS WB-U2-IQ2_XXS WB-F-IQ2_XXS WB-A-IQ2_XXS") come from private HF, each checked
+# against its uploaded .sha256; stock IQ2_XXS and IQ2_S are remade with an imatrix on the same text. Each file: bench at
+# the engine defaults plus MM=mmq and MV=v1, KLD+words vs its F32 twin (kernel check) and KLD vs BF16 (quality).
 #   PRELAUNCH=1 bash wickbook-speed-pod.sh   checks the plan against wickbook-intent.txt (speed_cap_usd)
 # Env: BOB_SHA, LL_SHA (full commits), CAP_USD, HF_TOKEN (private repo read). Ends "SPEED DONE" or "SPEED FAILED <step>".
 set -uo pipefail
 OUT=${OUT:-/workspace/wbs-results}; W=${W:-/workspace/wbs}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-tvall43/Qwen3.5-4B-heretic}; HF_REPO=${HF_REPO:-MouseWurX/Qwen3.5-4B-heretic-WickBook-GGUF}
-WB_NAME=WB-R-IQ2_XXS.wb.gguf; WB_SHA256=6571c9fd4d8218891b41d2265c5833a3fa987ef7d3cb7ca1f5b0a4eb32c7ecd3
+WB_FILES=${WB_FILES:-WB-R-IQ2_XXS}; WB_SHA256=6571c9fd4d8218891b41d2265c5833a3fa987ef7d3cb7ca1f5b0a4eb32c7ecd3
 BOB_SHA=${BOB_SHA:-}; LL_SHA=${LL_SHA:-}; CAP_USD=${CAP_USD:-2}; CTX=2048
 HERE=$(cd "$(dirname "$0")" && pwd); KC=$HERE/kit-common
 if [ "${PRELAUNCH:-0}" = 1 ]; then
   I=$HERE/wickbook-intent.txt; bad=()
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
-  echo "speed recheck: $HF_REPO/$WB_NAME vs stock IQ2_XXS, Lamplight $LL_SHA, Bob $BOB_SHA, cap \$$CAP_USD"
+  echo "speed recheck: $HF_REPO $WB_FILES vs stock IQ2_XXS and IQ2_S, Lamplight $LL_SHA, Bob $BOB_SHA, cap \$$CAP_USD"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL")
   python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want speed_cap_usd)" || bad+=("cap \$$CAP_USD is over the kit's")
   [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit"); [[ "$LL_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("LL_SHA is not a full commit")
@@ -56,17 +58,22 @@ step "model, texts and the WickBook file"
 export HF_HUB_ENABLE_HF_TRANSFER=1
 kc_download "$W/hf" python3 "$HERE/wb_fetch.py" model "$HF_MODEL" "$W/hf" > "$OUT/download.txt" 2>&1 || fail download
 kc_download "$W/wiki" python3 "$HERE/wb_fetch.py" wiki "$W/wiki" > "$OUT/wiki.txt" 2>&1 || fail wiki
-kc_download "$W/f" python3 "$HERE/wb_fetch.py" file "$HF_REPO" "$WB_NAME" "$W/f" > "$OUT/wbfile.txt" 2>&1 || fail "WickBook file (private repo: HF_TOKEN?)"
-[ "$(sha256sum "$W/f/$WB_NAME" | cut -d' ' -f1)" = "$WB_SHA256" ] || fail "WickBook file sha256"
+# the WickBook files: WB_FILES (names on the private repo); each is checked against its .sha256 from the same run
+for n in $WB_FILES; do
+  for x in "$n.wb.gguf" "$n.wb.gguf.sha256"; do
+    kc_download "$W/f" python3 "$HERE/wb_fetch.py" file "$HF_REPO" "$x" "$W/f" >> "$OUT/wbfile.txt" 2>&1 || fail "WickBook file $x (private repo: HF_TOKEN?)"
+  done
+  [ "$n" != WB-R-IQ2_XXS ] || [ "$(cut -d' ' -f1 "$W/f/$n.wb.gguf.sha256")" = "$WB_SHA256" ] || fail "WB-R-IQ2_XXS is not the Dec 7 file"
+  ( cd "$W/f" && sha256sum -c "$n.wb.gguf.sha256" ) > /dev/null || fail "$n sha256"
+done
 python3 "$HERE/wb_texts.py" "$HERE/calib.txt" "$W/wiki" "$W" > "$OUT/texts.txt" 2>&1 || fail texts
 python3 "$LL/convert_hf_to_gguf.py" "$W/hf" --outtype bf16 --outfile "$W/ref-bf16.gguf" > "$OUT/convert.log" 2>&1 || fail convert
-python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import wb_format as F; F.write_twin(sys.argv[2], sys.argv[3], 'f32')" "$SQ" "$W/f/$WB_NAME" "$W/twin-f32.gguf" > "$OUT/twin.log" 2>&1 || fail "F32 twin"
 wait $BUILD; [ "$(cat "$W/build.rc")" = 0 ] || { tail -20 "$OUT/build.log"; fail build; }
 kc_job_saved "$OUT" setup
 
-step "stock IQ2_XXS (imatrix on the same text)"
+step "stock IQ2_XXS and IQ2_S (imatrix on the same text)"
 "$B/llama-imatrix" -m "$W/ref-bf16.gguf" -f "$W/imatrix-text.txt" -c 512 --chunks 200 -ngl 99 -o "$W/imatrix.gguf" > "$OUT/imatrix.log" 2>&1 || fail imatrix
-"$B/llama-quantize" --imatrix "$W/imatrix.gguf" "$W/ref-bf16.gguf" "$W/STOCK-IQ2_XXS.gguf" IQ2_XXS 8 > "$OUT/quant.log" 2>&1 || fail quantize
+for T in IQ2_XXS IQ2_S; do "$B/llama-quantize" --imatrix "$W/imatrix.gguf" "$W/ref-bf16.gguf" "$W/STOCK-$T.gguf" $T 8 > "$OUT/quant-$T.log" 2>&1 || fail "quantize $T"; done
 
 step "Lamplight's checks"
 "$B/test-backend-ops" -o WICKBOOK -b CUDA0 > "$OUT/tbo-wickbook.txt" 2>&1
@@ -78,25 +85,35 @@ for f in tbo-perf-wickbook tbo-perf-wickbook-mv-v1; do grep -E "t=1," "$OUT/$f.t
 grep -E "n=1," "$OUT/tbo-perf-iq2xxs.txt" | sed 's/^/iq2_xxs: /' >> "$S"
 kc_job_saved "$OUT" tbo
 
-step "speed (llama-bench -ngl 99 -r 3)"
-for f in "$W/STOCK-IQ2_XXS.gguf" "$W/f/$WB_NAME"; do n=$(basename "$f" .gguf)
+step "speed (llama-bench -ngl 99 -r 3), the engine's defaults"
+row() { python3 -c "import csv, sys; [print(sys.argv[2], 'prompt' if int(r['n_prompt']) else 'write', r['avg_ts'], '+-', r['stddev_ts'], 't/s') for r in csv.DictReader(open(sys.argv[1]))]" "$1" "$2" >> "$S"; }
+for f in "$W/STOCK-IQ2_XXS.gguf" "$W/STOCK-IQ2_S.gguf" $(for n in $WB_FILES; do echo "$W/f/$n.wb.gguf"; done); do n=$(basename "$f" .gguf)
   "$B/llama-bench" -m "$f" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-$n.csv" 2> "$OUT/bench-$n.log" || say "bench $n failed"
-  python3 -c "import csv, sys; [print(sys.argv[2], 'prompt' if int(r['n_prompt']) else 'write', r['avg_ts'], 't/s') for r in csv.DictReader(open(sys.argv[1]))]" "$OUT/bench-$n.csv" "$n" >> "$S"
+  row "$OUT/bench-$n.csv" "$n"
+  case $n in WB-*) for mm in mmq v1; do   # the other prompt path and the old one-token path, for before/after
+    [ $mm = v1 ] && e=LAMPLIGHT_WICKBOOK_CUDA_MV=v1 || e=LAMPLIGHT_WICKBOOK_CUDA_MM=mmq
+    env $e "$B/llama-bench" -m "$f" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-$n-$mm.csv" 2>> "$OUT/bench-$n.log" && row "$OUT/bench-$n-$mm.csv" "$n $e"
+  done ;; esac
 done
-# 8 Dec (Lamplight PR 79 9e559361a): the int8 tile-loop prompt product, off unless LAMPLIGHT_WICKBOOK_CUDA_MM=mmq
-for mm in mmq q8; do
-  LAMPLIGHT_WICKBOOK_CUDA_MM=$mm "$B/llama-bench" -m "$W/f/$WB_NAME" -ngl 99 -p 512 -n 128 -r 3 -o csv > "$OUT/bench-wb-$mm.csv" 2> "$OUT/bench-wb-$mm.log" || say "bench MM=$mm failed"
-  python3 -c "import csv, sys; [print(sys.argv[2], 'prompt' if int(r['n_prompt']) else 'write', r['avg_ts'], 't/s') for r in csv.DictReader(open(sys.argv[1]))]" "$OUT/bench-wb-$mm.csv" "WickBook MM=$mm" >> "$S"
-done
-# where the model's weights live (Lamplight: must be CUDA0, not CPU)
-"$B/llama-completion" -m "$W/f/$WB_NAME" -ngl 99 --temp 0 -n 32 -p "The capital of France is" -no-cnv > "$OUT/words-wickbook.txt" 2> "$OUT/load-wickbook.log"
-grep -iE "model buffer size|CUDA0|offloaded" "$OUT/load-wickbook.log" | sed 's/^/load: /' >> "$S"
-"$B/llama-completion" -m "$W/twin-f32.gguf" -ngl 99 --temp 0 -n 32 -p "The capital of France is" -no-cnv > "$OUT/words-twin.txt" 2>/dev/null
 kc_job_saved "$OUT" speed
 
-step "4B against its F32 twin on CUDA (8 chunks)"
-"$B/llama-perplexity" -m "$W/twin-f32.gguf" -f "$W/wiki-test.txt" -c "$CTX" --chunks 8 -ngl 99 --kl-divergence-base "$W/twin.kld" > "$OUT/twin-base.log" 2>&1 &&
-"$B/llama-perplexity" -m "$W/f/$WB_NAME" -f "$W/wiki-test.txt" -c "$CTX" --chunks 8 -ngl 99 --kl-divergence-base "$W/twin.kld" --kl-divergence > "$OUT/wb-vs-twin.log" 2>&1
-say "4B vs F32 twin: $(grep -hE 'Mean +KLD:|Same top p:' "$OUT/wb-vs-twin.log" | tr -s ' ' | tr '\n' ' '); same words: $(cmp -s "$OUT/words-twin.txt" "$OUT/words-wickbook.txt" && echo yes || echo no)"
+step "each WickBook file against its F32 twin on CUDA (kernel check) and against BF16 (quality), 8 chunks"
+"$B/llama-perplexity" -m "$W/ref-bf16.gguf" -f "$W/wiki-test.txt" -c "$CTX" --chunks 8 -ngl 99 --kl-divergence-base "$W/ref.kld" > "$OUT/ref-base.log" 2>&1 || fail "reference logits"
+for n in $WB_FILES; do f=$W/f/$n.wb.gguf   # one F32 twin at a time (16 GB each)
+  python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import wb_format as F; F.write_twin(sys.argv[2], sys.argv[3], 'f32')" "$SQ" "$f" "$W/twin-$n.gguf" > "$OUT/twin-$n.log" 2>&1 || fail "F32 twin $n"
+  "$B/llama-completion" -m "$f" -ngl 99 --temp 0 -n 32 -p "The capital of France is" -no-cnv > "$OUT/words-$n.txt" 2> "$OUT/load-$n.log"
+  grep -iE "model buffer size|CUDA0|offloaded" "$OUT/load-$n.log" | sed "s/^/load $n: /" >> "$S"
+  "$B/llama-completion" -m "$W/twin-$n.gguf" -ngl 99 --temp 0 -n 32 -p "The capital of France is" -no-cnv > "$OUT/words-twin-$n.txt" 2>/dev/null
+  "$B/llama-perplexity" -m "$W/twin-$n.gguf" -f "$W/wiki-test.txt" -c "$CTX" --chunks 8 -ngl 99 --kl-divergence-base "$W/twin-$n.kld" > "$OUT/twin-base-$n.log" 2>&1 &&
+  "$B/llama-perplexity" -m "$f" -f "$W/wiki-test.txt" -c "$CTX" --chunks 8 -ngl 99 --kl-divergence-base "$W/twin-$n.kld" --kl-divergence > "$OUT/vs-twin-$n.log" 2>&1
+  "$B/llama-perplexity" -m "$f" -f "$W/wiki-test.txt" -c "$CTX" --chunks 8 -ngl 99 --kl-divergence-base "$W/ref.kld" --kl-divergence > "$OUT/vs-bf16-$n.log" 2>&1
+  say "$n vs F32 twin: $(grep -hE 'Mean +KLD:|Same top p:' "$OUT/vs-twin-$n.log" | tr -s ' ' | tr '\n' ' '); same words: $(cmp -s "$OUT/words-twin-$n.txt" "$OUT/words-$n.txt" && echo yes || echo no)"
+  say "$n vs BF16: $(grep -hE 'Mean +KLD:|Median +KLD:|Same top p:' "$OUT/vs-bf16-$n.log" | tr -s ' ' | tr '\n' ' ')"
+  rm -f "$W/twin-$n.gguf" "$W/twin-$n.kld"
+done
+for T in IQ2_XXS IQ2_S; do
+  "$B/llama-perplexity" -m "$W/STOCK-$T.gguf" -f "$W/wiki-test.txt" -c "$CTX" --chunks 8 -ngl 99 --kl-divergence-base "$W/ref.kld" --kl-divergence > "$OUT/vs-bf16-STOCK-$T.log" 2>&1
+  say "STOCK-$T vs BF16: $(grep -hE 'Mean +KLD:|Median +KLD:|Same top p:' "$OUT/vs-bf16-STOCK-$T.log" | tr -s ' ' | tr '\n' ' ')"
+done
 kc_job_saved "$OUT" twin
 say "SPEED DONE"
