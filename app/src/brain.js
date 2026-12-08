@@ -81,6 +81,7 @@ import { promptParts } from './brain-prompting.js';
 import { queueParts } from './brain-queue.js';
 import { setupParts } from './brain-setup-offers.js';
 import { turnParts } from './brain-turns.js';
+import { gvs5hParts } from './gvs5h-bob.js';
 import { runOnParts } from './brain-run-on.js';
 import { hatParts } from './brain-hats.js';
 import { makingParts } from './brain-making.js';
@@ -408,6 +409,6 @@ export class Brain {
 }
 
 // The Brain class is written in parts: these files hold groups of its methods (same rules as the ones written here).
-for (const part of [loadingParts, chatParts, askingParts, toolRunParts, promptParts, queueParts, setupParts, turnParts, runOnParts, hatParts, makingParts]) {
+for (const part of [loadingParts, chatParts, askingParts, toolRunParts, promptParts, queueParts, setupParts, turnParts, runOnParts, hatParts, makingParts, gvs5hParts]) {
   for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(part))) Object.defineProperty(Brain.prototype, k, { ...d, enumerable: false });
 }
