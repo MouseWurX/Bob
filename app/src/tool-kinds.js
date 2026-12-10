@@ -22,7 +22,7 @@ export const TOOL_KINDS = {
   osint_lookup: { risk: 'look' }, check_exposure: { risk: 'look' }, security_tips: { risk: 'look' }, show_made: { risk: 'look' },
   app_look: { risk: 'look', volatile: true, own: true, half: true }, list_schedules: { risk: 'look', volatile: true },
   browser_read: { risk: 'look', own: true }, look_at_job: { risk: 'look' },
-  ask_user: { risk: 'look', waits: true },
+  ask_user: { risk: 'look', waits: true }, walk_me_through: { risk: 'look', waits: true },
   // Changes that are safe to run again (a new file each time, or the same content written again)
   write_file: { risk: 'change', again: true }, save_spreadsheet: { risk: 'change', again: true },
   save_reference: { risk: 'change', again: true }, save_as: { risk: 'change', again: true, min: 30 },

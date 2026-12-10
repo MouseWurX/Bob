@@ -1,0 +1,20 @@
+// Dec 10 2026: plain-reply.js (the owner: "final answers to the human should be unslopped") and assume.js decisions.
+import { unslop } from '../src/plain-reply.js';
+import { decisionsIn, confidenceIn, decidedLine } from '../src/assume.js';
+let pass = 0, fail = 0;
+const check = (name, ok, got) => { if (ok) { pass++; console.log('PASS', name); } else { fail++; console.log('FAIL', name, got === undefined ? '' : `(${got})`); } };
+check('an em dash between clauses becomes a comma', unslop('It works — mostly.') === 'It works, mostly.', unslop('It works — mostly.'));
+check('a number range keeps a plain hyphen', unslop('Pages 3–5.') === 'Pages 3-5.');
+check('code blocks are left exactly as they are', unslop('Run:\n```\na — b\n```') === 'Run:\n```\na — b\n```');
+check('inline code and links are left alone', unslop('Use `x — y` and https://a.b/c–d') === 'Use `x — y` and https://a.b/c–d');
+check('a praise opener goes', unslop('Great question! The port is 8080.') === 'The port is 8080.');
+check('a chatbot closer goes', unslop('Saved it.\n\nLet me know if you need anything else!') === 'Saved it.');
+check('filler and AI words go', unslop('In order to save, I utilized the cache. It\'s worth noting that it is fast.') === 'To save, I used the cache. It is fast.', unslop('In order to save, I utilized the cache. It\'s worth noting that it is fast.'));
+check('plain text is unchanged', unslop('Done. 3 files saved.') === 'Done. 3 files saved.');
+check('an answer that is only a closer is kept', unslop('Let me know if you need anything!') === 'Let me know if you need anything!');
+const d = decisionsIn('Decision: new file | Others: overwrite | Why: nothing lost | To change: easy\n- **Decision:** port 8080');
+check('a decision line is read with its parts', d[0].pick === 'new file' && d[0].others === 'overwrite' && d[0].why === 'nothing lost' && d[0].change === 'easy' && d[1].pick === 'port 8080', JSON.stringify(d));
+check('the lowest confidence is read', confidenceIn('Confidence: 8/10 ... confidence 6 out of 10') === 6 && confidenceIn('no score') === null);
+check('the end-of-job list has why, the other options and how hard to change', /1\. new file\n {3}Why: nothing lost\n {3}Other options: overwrite\n {3}To change: easy/.test(decidedLine(d)));
+console.log(`${pass} passed, ${fail} failed`);
+process.exitCode = fail ? 1 : 0;

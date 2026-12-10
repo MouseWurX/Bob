@@ -105,3 +105,62 @@ export function saveCloudKey(cfg, id, key, { save = saveKey, settings = saveSett
   settings(cfg, { cloudHelpers: { ...(cfg.cloudHelpers || {}), [p.id]: { ...(cfg.cloudHelpers?.[p.id] || {}), enabled: Boolean(v) } } }); // removing the key switches it off too
   return { name: p.name, saved: Boolean(v) };
 }
+
+// Dec 10 2026 (the owner keeps his Gemini key in a text file; Claude never reads keys): Settings, Connectors can point a
+// Cloud helper at a .txt file instead of pasting. Bob reads the file himself, takes the key out of it (a bare key, or a
+// NAME=key line), and saves it locked exactly as if it had been pasted. The path is remembered (cfg.cloudKeyFiles), and
+// the file is read again each time Bob starts, so a new key put in the file is picked up. Neither the key nor the file's
+// words are ever logged, shown or sent back: only whether a key was found.
+export function keyFromText(text) {
+  const words = String(text || '').split(/\r?\n/).map((l) => l.trim().replace(/^(export\s+|set\s+)?[A-Z][A-Z0-9_]{1,63}\s*[=:]\s*/i, '').replace(/^["']|["']$/g, '').trim()).filter(Boolean);
+  const looks = (w) => /^[\w.~+/-]{20,400}$/.test(w);
+  return words.find((w) => /^AIza[\w-]{30,}$/.test(w)) || words.find(looks) || '';
+}
+export async function loadCloudKeyFile(cfg, id, file, { read = (p) => import('node:fs').then((fs) => fs.readFileSync(p, 'utf8')), save = saveKey, settings = saveSettings } = {}) {
+  const p = CLOUD_PROVIDERS.find((x) => x.id === id);
+  if (!p) return { error: 'Unknown service.' };
+  const where = String(file || '').trim();
+  if (!where || !/\.(txt|key)$/i.test(where)) return { error: 'Pick a .txt file that holds the key.' };
+  let text;
+  try { text = await read(where); } catch { return { error: 'I couldn\'t open that file. Check the path.' }; }
+  const key = keyFromText(text);
+  text = '';
+  if (!key) return { error: 'I didn\'t find a key in that file. It should hold just the key, on a line of its own.' };
+  const r = saveCloudKey(cfg, id, key, { save, settings });
+  if (r.error) return r;
+  settings(cfg, { cloudKeyFiles: { ...(cfg.cloudKeyFiles || {}), [id]: where } });
+  return { name: p.name, saved: true, file: where };
+}
+// At start: every remembered key file read again (a missing file is left alone; the locked key stays).
+export async function reloadCloudKeyFiles(cfg, opts = {}) {
+  const out = [];
+  for (const [id, file] of Object.entries(cfg.cloudKeyFiles || {})) {
+    if (!file) continue;
+    const r = await loadCloudKeyFile(cfg, id, file, opts).catch(() => ({ error: 'unreadable' }));
+    out.push({ id, ok: !r.error });
+  }
+  return out;
+}
+
+// Dec 10 2026 (the owner, at the web-service form: "name, site, authorization, bearer? what the fuck?"): one plain
+// "GitHub token" box. Paste the token and Bob fills in the rest himself: the GitHub web service (api.github.com, sent
+// as a Bearer token), "Let Bob call web services" switched on, the token locked. The chat heads and Bob then read your
+// repositories (private ones too) with call_api; anything that changes a repository shows a card first. Empty removes it.
+export const GITHUB_API = { id: 'github', name: 'GitHub', base: 'https://api.github.com', header: 'Authorization', prefix: 'Bearer' };
+export async function saveGithubToken(cfg, token, { save = saveKey, settings = saveSettings } = {}) {
+  const { moreTools, cleanMoreTools, apiKeyName } = await import('./more-tools.js');
+  const v = String(token || '').trim();
+  if (v && (v.length < 20 || v.length > 400 || /\s/.test(v))) return { error: 'That doesn\'t look like a GitHub token. Copy the whole token, with no spaces.' };
+  const m = moreTools(cfg);
+  const old = m.apis.find((a) => /^https:\/\/api\.github\.com$/i.test(a.base));
+  const apis = [{ ...GITHUB_API, id: old?.id || GITHUB_API.id }, ...m.apis.filter((a) => a !== old)];
+  const id = apis[0].id;
+  settings(cfg, { moreTools: cleanMoreTools({ ...m, webApi: v ? true : m.webApi, apis }) });
+  save(cfg, apiKeyName(id), v);
+  return { saved: Boolean(v) };
+}
+export async function githubTokenSaved(cfg, { has = (k) => Boolean(savedKey(k)) } = {}) {
+  const { moreTools, apiKeyName } = await import('./more-tools.js');
+  const a = moreTools(cfg).apis.find((x) => /^https:\/\/api\.github\.com$/i.test(x.base));
+  return Boolean(a && has(apiKeyName(a.id)));
+}

@@ -911,7 +911,26 @@ export function createCellar({ popOut = null } = {}) {
         rent = await api('/api/rent').catch(() => rent); draw();
         return;
       }
-      if (b.dataset.cloudkeysave || b.dataset.cloudkeyforget) {
+      // Dec 10 2026: one GitHub token box (cloud.js saveGithubToken); Bob sets up the rest.
+      if (b.dataset.githubsave || b.dataset.githubforget) {
+        const input = b.closest('.cloud-github')?.querySelector('[data-githubtoken]');
+        const token = b.dataset.githubsave ? (input?.value || '').trim() : '';
+        if (b.dataset.githubsave && !token) { flash(b, 'Paste the token first.'); return; }
+        const r = await api('/api/settings', { githubToken: token });
+        if (input) input.value = '';
+        if (r.error) { flash(b, r.error); return; }
+        cloud = r.cloud || cloud; draw();
+        return;
+      }      // Dec 10 2026: the key read from a .txt file by Bob himself (cloud.js loadCloudKeyFile).
+      if (b.dataset.cloudkeyfile) {
+        const input = b.closest('.cloud-keyfile')?.querySelector('[data-cloudkeyfilepath]');
+        const file = (input?.value || '').trim().replace(/^"|"$/g, '');
+        if (!file) { flash(b, 'Type the path of the file first.'); return; }
+        const r = await api('/api/settings', { cloudKeyFile: { id: b.dataset.cloudkeyfile, file } });
+        if (r.error) { flash(b, r.error); return; }
+        cloud = r.cloud || cloud; draw();
+        return;
+      }      if (b.dataset.cloudkeysave || b.dataset.cloudkeyforget) {
         const id = b.dataset.cloudkeysave || b.dataset.cloudkeyforget;
         const input = b.closest('.cloud-key')?.querySelector('[data-cloudkey]');
         const key = b.dataset.cloudkeysave ? (input?.value || '').trim() : '';

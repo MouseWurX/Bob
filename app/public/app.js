@@ -35,6 +35,7 @@ import { createGames } from './games.js';
 import { createHelp } from './help.js';
 import { handsApproval, togetherApproval, onHandsEvent, endRuns } from './hands.js';
 import { planApproval } from './plan-card.js';
+import { walkApproval } from './walk-card.js'; // Dec 10 2026 Wizard card
 import { sortApproval } from './email-sort-card.js';
 import { createBrainBar } from './brain-bar.js';
 import { createStatusChip, PHONE_MAX } from './status-chip.js';
@@ -637,6 +638,11 @@ const turnUndo = new Set();
 async function loadTurnUndo() {
   try { const r = await (await fetch('/api/turn-changes?session=' + encodeURIComponent(sessionId))).json(); turnUndo.clear(); for (const id of r.asks || []) turnUndo.add(id); } catch {}
 }
+// Dec 10 2026: a chat head's saved thinking, drawn like the live one (think-bubble.js): a Thinking label, Gemini's **title** lines as headings.
+function thoughtBlock(t) {
+  const el = add('think-inline', '<span class="muted think-inline-head">Thinking</span><div class="think-thought"></div>');
+  el.querySelector('.think-thought').innerHTML = esc(String(t).replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n')).replace(/\n*\*\*([^*\n]+)\*\*\n*/g, '<strong class="think-title">$1</strong>');
+}
 async function loadHistory(n = 20) {
   loadTurnUndo();
   try {
@@ -649,6 +655,7 @@ async function loadHistory(n = 20) {
     drawFill([...h].reverse().find((m) => m.role === 'assistant' && m.fill)?.fill || null); // Nov 15: the meter is back after a reload
     for (const m of h.slice(-n)) {
       if (m.role === 'user') { flush(); askedAt = m.at || 0; endAt = 0; shown.push(m); continue; }
+      if (m.thought && thinkOn) { shown.push({ role: 'thought', thought: m.thought }); } // Dec 10 2026: a chat head's thinking, where it happened
       endAt = Math.max(endAt, m.at || 0);
       if (m.step && thinkOn) { held.push(m); continue; }
       shown.push(m);
@@ -666,6 +673,7 @@ async function loadHistory(n = 20) {
         let ans = null; for (let j = k + 1; j < shown.length && shown[j].role !== 'user'; j++) if (shown[j].steps?.length) { ans = shown[j]; break; }
         thinkBubbles.saved(m.bubble, m.ms, ans?.steps); if (ans) ans.stepsShown = true; continue;
       }
+      if (m.role === 'thought') { thoughtBlock(m.thought); continue; }
       if (m.forgotten) { if (m.role === 'user') note(m.content); continue; }
       // A reply with no words and nothing made shows only its note, never an empty bubble.
       if (m.role !== 'user' && !String(m.content || '').trim() && !m.media?.length) { if (m.correction) note(m.correction, 'error'); continue; }
@@ -1043,6 +1051,8 @@ function onEvent(ev) {
         const from = add('note', `🔔 A job in another chat needs your OK. You can answer it here. <button type="button" class="link">Open that chat</button>`);
         from.querySelector('button').onclick = () => openChat(ev.sessionId);
       } else endReply(ev);
+      // Dec 10 2026 Wizard card (walk_me_through): steps only you can do, one at a time.
+      if (walkApproval(ev, { add, post, answer: (note) => post('/api/approve', { id: ev.id, allow: true, note }) })) { ping('Bob needs you for a few steps', ev.walk.title); layout.needsYou(); break; }
       // Item 25: a question with choices (ask_user). The pick goes back as the card's note.
       if (ev.ask) {
         const card = add('approval ask-card', `<p><strong>Bob asks:</strong> ${esc(ev.ask.question)}</p><div class="row">${ev.ask.choices.map((c, i) => `<button type="button" class="big" data-pick="${i}">${esc(c)}</button>`).join('')}</div><form class="row ask-other"><label class="sr-only" for="ask-${esc(ev.id)}">Something else</label><input id="ask-${esc(ev.id)}" type="text" maxlength="500" placeholder="Something else…"><button type="submit">Send</button></form>`);
@@ -1565,7 +1575,7 @@ $('composer').onsubmit = async (e) => {
   if (lastJobs.some((j) => j.id === r.data.jobId && j.state !== 'waiting')) drawQueue(lastJobs); // it may already have run
 };
 // Keep Bob light: typing wakes the small brain (Wake when I type), so it's ready by the time you press Send.
-input.addEventListener('input', () => { if (input.value.trim()) brainBar.typing(); });
+input.addEventListener('input', () => { if (input.value.trim() && !/^head-/.test(sessionId)) brainBar.typing(); }); // Dec 10 2026: in a chat head's own chat the head answers, so Bob's brain isn't woken
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit(); }
 });

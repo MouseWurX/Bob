@@ -72,7 +72,7 @@ const until = async (f, ms = 4000) => { for (let i = 0; i < ms / 20; i++) { if (
   check('wrapUp fires once', wrapUp(ctx, msgs, 'stale', 'Sam') && !wrapUp(ctx, msgs, 'errors', 'Sam') && msgs.length === 1);
   check('wrapUp turns tools off and hides its note', ctx.noTools && ctx.lastRound && msgs[0].hidden && msgs[0].role === 'system');
   const d = droppedNote([{ function: { name: 'read_file' } }, { function: { name: 'read_file' } }, { function: { name: 'web_search' } }], 6);
-  check('158: the dropped calls are named once each', d === '(Not run: 3 more calls in that reply, past the 6 one reply may run: read_file, web_search. Call again any you still need.)', d);
+  check('158: the skipped copies are named once each', d === '(Not run: 3 exact copies of a call already in that reply: read_file, web_search. Each call ran once.)', d);
 }
 
 // ---------- 160: a real ending ----------
@@ -151,12 +151,13 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
 }
 { // 158: dropped calls are named back
   reset();
-  const many = Array.from({ length: MAX_CALLS_PER_REPLY + 2 }, (_, i) => ['web_search', { query: `q${i}` }]);
+  // Dec 10 2026 (the owner): no count cap; only exact copies within one reply are skipped.
+  const many = [...Array.from({ length: 8 }, (_, i) => ['web_search', { query: `q${i}` }]), ['web_search', { query: 'q0' }], ['web_search', { query: 'q1' }]];
   script = [calls(...many), { role: 'assistant', content: 'Here you go.' }];
   await run('search eight things');
-  check('158: only the first six ran', ran.length === MAX_CALLS_PER_REPLY);
+  check('158: all eight different calls ran, the two copies did not', ran.length === 8, String(ran.length));
   const second = seenMsgs[1] || [];
-  check('158: the brain is told which calls did not run', second.some((m) => m.role === 'system' && /^\(Not run: 2 more calls in that reply/.test(m.content)), JSON.stringify(second.slice(-3)));
+  check('158: the brain is told which copies did not run', second.some((m) => m.role === 'system' && /^\(Not run: 2 exact copies of a call already in that reply/.test(m.content)), JSON.stringify(second.slice(-3)));
 }
 { // 159: two all-error rounds -> answer
   reset();
@@ -213,6 +214,17 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
   ];
   await run('what is the weather?');
   check('152: no more than 3 asks (each kind of send-back once)', asked <= 3, String(asked));
+}
+{ // Dec 10 2026 (the owner): the same look-up after something changed is new work, in one reply or across replies
+  reset();
+  script = [calls(['web_search', { query: 'todo list' }], ['remember', { fact: 'likes tea' }], ['web_search', { query: 'todo list' }]), { role: 'assistant', content: 'Done.' }];
+  await run('find todos, note, find again');
+  check('Dec 10: a copy after a change in the same reply still runs', ran.filter((n) => n === 'web_search').length === 2, ran.join(',') + ' | ' + logs.filter((l) => l.startsWith('tool')).join(' / '));
+  reset();
+  script = [1, 2, 3, 4].map((i) => calls(i % 2 ? ['web_search', { query: 'todo list' }] : ['remember', { fact: 'fact ' + i }]));
+  script.push(calls(['web_search', { query: 'todo list' }]), { role: 'assistant', content: 'Done.' });
+  await run('search, note, search, note, search');
+  check('Dec 10: the same search three times with changes in between all ran', ran.filter((n) => n === 'web_search').length === 3, ran.join(',') + ' | ' + logs.filter((l) => l.startsWith('tool')).join(' / '));
 }
 { // 157, Nov 23: no calls-per-turn cap (was 40): 42 searches that keep finding new things all run
   reset();

@@ -19,7 +19,9 @@ export function tryFromHere(cfg, fromId, msgs, msgId, { now = Date.now() } = {})
   // Your own message: the copy stops just before it and it waits in the box. Bob's: the copy ends with it.
   const cut = JSON.parse(JSON.stringify(list.slice(0, mine ? at : at + 1)));
   for (const m of cut) { delete m.versions; delete m.images; }
-  const id = newChatId(now);
+  // Dec 10 2026 (Neon's chat: Try from here made a plain chat, so Bob's own brain answered the copy): a copy of a chat
+  // head's chat stays that head's chat (head-neon-chat-<time>), answered by the same head on the same key and limit.
+  const id = /^head-[a-z]+$/.test(String(fromId)) ? `${fromId}-${newChatId(now)}` : newChatId(now);
   const older = readOlder(cfg, fromId);
   const title = chatTitle([...older, ...list]);
   if (cut.length && !cut.some((m) => m.chatTitle)) { const first = cut.find((m) => m.role === 'user') || cut[0]; first.chatTitle = `${title.slice(0, 60)} (tried from here)`; }

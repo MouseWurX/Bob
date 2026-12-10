@@ -250,6 +250,7 @@ globalThis.bobLoginItem = loginItem(app);
 globalThis.bobShell = {
   openPath: (f) => shell.openPath(f),
   showItemInFolder: (f) => shell.showItemInFolder(f),
+  trashItem: (f) => shell.trashItem(f), // Dec 9 2026: Clear job sends folders to the Recycle Bin
   copy: (text) => clipboard.writeText(String(text)),
   // Settings, Jobs, Clickable file:line links: only an editor's own address (vscode://, cursor://, vscodium://).
   openUrl: (url) => (/^(?:vscode|cursor|vscodium):\/\/file\//.test(String(url)) ? shell.openExternal(String(url)) : null)

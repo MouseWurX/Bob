@@ -650,6 +650,19 @@ export function buildTools(cfg) {
     summary: ({ question }) => `ask: ${String(question || '').slice(0, 80)}`
   };
 
+  // Dec 10 2026 Wizard card (walk.js): the steps only the person can do, clicked through in the chat.
+  t.walk_me_through = {
+    schema: { type: 'function', function: { name: 'walk_me_through', description: 'Card taking {{USER}} through steps only they can do.', parameters: { type: 'object', properties: {
+      title: { type: 'string' },
+      steps: { type: 'array', items: { type: 'object', properties: {
+        do: { type: 'string' }, url: { type: 'string' }, ask: { type: 'string', description: 'Value to paste back' },
+        secret: { type: 'string', description: 'Key name, e.g. HF_TOKEN; hidden from you' }, run: { type: 'string' }, final: { type: 'boolean', description: 'Can\'t be undone' }
+      }, required: ['do'] } }
+    }, required: ['title', 'steps'] } } },
+    async run(args, ctx) { return ctx.brain.walkMeThrough(args, ctx); },
+    summary: ({ title }) => `walk through: ${String(title || '').slice(0, 80)}`
+  };
+
   // Item 24 (git-look.js): what changed in a project, read-only, no card.
   t.git_look = {
     schema: fn('git_look', 'See what changed in a project folder with git: status (changed files), changes (line by line) or history (recent commits). Read-only; never for running, building, testing or installing.', {
