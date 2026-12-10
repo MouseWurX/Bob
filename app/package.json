@@ -21,6 +21,11 @@
   },
   "testSolo": [],
   "testSuites": [
+    "test/run-knowledge-compare-test.js",
+    "test/run-pages-test.js",
+    "test/run-plain-reply-test.js",
+    "test/run-walk-test.js",
+    "test/run-workspace-skill-test.js",
     "test/run-install-guides-test.js",
     "test/run-changed-tests-test.js",
     "test/run-step-fit-test.js",
@@ -385,12 +390,12 @@
     "build": 308,
     "bundledLlamaTag": "b12359",
     "bundledLlamaSha": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
-    "brainEngineVersion": 47,
+    "brainEngineVersion": 50,
     "brainEngine": {
       "repo": "MouseWurX/Lamplight",
-      "tag": "lamplight-47b12359",
-      "win-x64": "sha256:06b01faabafa73e35fcedee4f853f74d4253a8034831bbf29318a53a60a6c9b8",
-      "linux-x64": "sha256:36b5092bd9b4abceffdbdf61fdfc56a61844c994c53630f9471ebdd415e02056"
+      "tag": "lamplight-50b12359",
+      "win-x64": "sha256:fd00a3d21518705d83de937f80a4387ee5473bdd8dd3362582e363bcf81d1ab0",
+      "linux-x64": "sha256:2eb641284d4c5cf015a828b3efc22cdde8f5c3e9c375f16329e850e3f0aefaf6"
     },
     "electronSha256": "5099bdc11c6a78edff35851491c1f8228a1c2e844e1b376eee219402c42c6011",
     "layout": "From 0.9.32 Bob app\\Bob.exe is Electron's official electron.exe (devDependencies.electron), only renamed, and Bob's files sit in Bob app\\resources\\app. Updates never build an exe. electronSha256 (optional) pins the official zip's checksum; otherwise it is checked against Electron's SHASUMS256.txt. electron-builder (dist scripts) is only for making a portable exe by hand.",
