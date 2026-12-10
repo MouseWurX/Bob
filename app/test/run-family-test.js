@@ -126,7 +126,8 @@ check('family: unknown stays unknown', familyOf('llama3:8b', ggufInfo(odd)) === 
 // Prompt: act, don't announce
 // 1.5.102: the picture half is said once, in the brain's picture line (withLimits), not in FRONT_DESK as well.
 check('front desk: the tool call goes in the same reply as "I\'ll draw it"', /the tool call goes in that same reply/.test(FRONT_DESK) && /call make_image yourself straight away, in the same reply/.test(brainText()) && !/To make an actual picture/.test(FRONT_DESK));
-check('front desk: an assumption is enough to act on', /If you can say "I assume\.\.\.", you know enough: do it/.test(FRONT_DESK) && /a spreadsheet, a schedule/.test(FRONT_DESK) && /wrong guess would delete, overwrite, move or send something\. Then ask first/.test(FRONT_DESK));
+// Dec 9 2026: autonomy never asks; the one ask-first rule (what can't be undone) lives in the core persona now.
+check('front desk: an assumption is enough to act on', /Don't ask for details first: assume, say so, and do it/.test(FRONT_DESK) && /a spreadsheet, a schedule/.test(FRONT_DESK) && /Ask first only before what can't be undone: deleting, overwriting, sending outside/.test(CORE));
 check('core: "mention it and ask" is only about extras nobody asked for', /only about extras nobody asked for/.test(CORE));
 
 

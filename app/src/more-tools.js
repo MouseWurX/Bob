@@ -155,6 +155,8 @@ export const GROUP_WORDS = {
   webtools: /\b(watch (?:a |the |this |that )?(?:page|site|price|link)|keep an eye on|tell me when (?:it|the|this|that) changes?|price (?:drop|change)|(?:new )?release|in stock|watches|api|web service|endpoint|webhook|json api|call (?:the |my )?(?:\w+ )?(?:api|service))\b/i,
   data: /\b(csv|tsv|sqlite|database|\.db\b|sql|query|rows?|columns?|table|spreadsheet data|chart|graph|plot|bar chart|line chart|pie chart|spell\w*|grammar|typos?|proofread\w*|compare|diff\w*|what changed|differences?|versions?)\b/i,
   scan: /\b(ocr|scan(?:ned|s)?|receipts?|invoices?|screenshots?|photo(?:graph)?s? of|pictures? of (?:a |the |my )?(?:table|page|list|form|receipt|invoice|sheet)|(?:table|text|numbers|words) (?:in|from|on) (?:a |the |this |that |my )?(?:picture|photo|image|screenshot|scan)|(?:picture|photo|image|screenshot|scan) (?:in)?to (?:excel|a spreadsheet|a table|xlsx|csv|text)|read (?:the |this |that )?(?:picture|photo|image|screenshot)|\.(?:png|jpe?g|bmp|gif))\b/i,
+  // Dec 10 2026 Wizard card (walk.js): steps only the person can do. In a group so the start of every chat stays small.
+  walk: /\b(walk (?:me|us) through|step by step|set ?up|setup|install\w*|configure|sign (?:me )?(?:in|up)|log ?in|account|api key|keys?|tokens?|passwords?|credentials?|bios|uefi|admin\w*|permission|enable|turn on|connect|link (?:my|the)|subscribe|register)\b/i,
   meeting: /\b(meeting|recording|recorded|transcri\w*|minutes|who said what|interview|lecture|podcast|voice memo|audio file|\.(?:mp3|wav|m4a|ogg|webm|flac))\b/i
 };
 export const GROUP_TOOLS = {
@@ -163,7 +165,8 @@ export const GROUP_TOOLS = {
   webtools: ['watch_page', 'call_api'],
   data: ['query_data', 'make_chart', 'check_spelling', 'compare_files'],
   scan: ['read_picture_text'],
-  meeting: ['meeting_notes']
+  meeting: ['meeting_notes'],
+  walk: ['walk_me_through']
 };
 export const GROUP_WHAT = {
   calc: 'exact sums and unit conversions with a calculator; make a password or passphrase',
@@ -171,5 +174,6 @@ export const GROUP_WHAT = {
   webtools: 'watch a web page for a change; call a web service the user saved',
   data: 'ask questions of a CSV or database file; draw a chart from data; check spelling and grammar; compare two files',
   scan: 'read the text or tables in a photo, scan or screenshot (OCR), checked, ready for a spreadsheet',
+  walk: 'a card for steps only a person can do (sign in, a key, BIOS)',
   meeting: 'turn a meeting recording into a transcript with who said what, for notes'
 };

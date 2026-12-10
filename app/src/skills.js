@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 // Dec 6 2026 (the owner: "bob should get skills for python, c++, javascript, rust, godot, unreal, blender if he doesnt
 // have them already", then: "skills for any tool call type that he might need help with. dont overcomplicate it. if he
 // does good with a tool or skill he shouldnt get one"). So a skill is added only where our own tests or his logs show
@@ -81,6 +84,101 @@ const SKILLS = [
 - Godot 4 GDScript: typed variables (var speed: float = 200.0), @export and @onready annotations, signals as signal_name.connect(callable), move_and_slide() with no arguments (velocity is a property), get_node("Path") or $Path.
 - Build the runnable part FIRST: project.godot with run/main_scene set, a Main.tscn that opens, then add scripts one at a time and run the headless check after each. Don't say it works until that check shows no errors.
 - Pitfalls: Godot 3 code in a Godot 4 project (KinematicBody2D, yield, export var, connect("signal", self, "method")); accessing a node before _ready(); physics code in _process instead of _physics_process; forgetting to add an input action in Project Settings before using Input.is_action_pressed.`
+  },
+  {
+    // Dec 10 2026 (the owner, after Theo's look at Matt Pocock's "Grill me"): workflows that help, not fixes for a
+    // failure (the "only where tests show a miss" rule above was for the tool tests). Fires only when asked in words.
+    id: 'grill', name: 'grilling', talk: true,
+    match: /\b(?:grill (?:me|this|my|the)|poke holes|stress[- ]test (?:my|this|the)|tear (?:it|this|my \w+) apart|devil'?s advocate|what am i missing|find the holes|challenge (?:my|this) (?:plan|idea|design))\b/i,
+    // Shape from Matt Pocock's grilling skill (MIT, github.com/mattpocock/skills): rounds over a decision tree.
+    text: `Grilling a plan, idea or design (they asked for it, so be tough):
+- Map it as a tree of decisions: each decision opens the ones that hang off it. The questions you can ask now are the ones whose earlier decisions are already settled.
+- Ask all of those in one round, numbered. For each: a short bold title, the question (with the choices if there are some), then "➡️" and the answer you'd pick. Word it so "yes" takes your answer.
+- Then stop and wait. Their answers settle some branches and open new ones; work out the next round from that. A question that depends on another one still open waits for a later round.
+- Facts are your job: look up anything you can (read the files, search, check the PC) instead of asking. Decisions are theirs: ask and wait.
+- Done when nothing is left to decide and nothing is silently assumed. Then list what was decided, short. Don't start building it until they say you've got it.`
+
+  },
+  {
+    // Dec 10 2026 (the owner, after Theo's pick of PStack's "unslop"): plain human writing when asked to write or fix text.
+    id: 'unslop', name: 'plain writing', talk: true,
+    match: /\b(?:unslop|de-?slop|sounds? (?:like )?(?:ai|a robot|chatgpt)|make (?:it|this) (?:sound )?(?:human|natural|plain(?:er)?)|rewrite|reword|proofread|tighten (?:it|this) up|(?:write|draft) (?:an?|my|the) (?:email|post|letter|message|reply|essay|blog|bio|cover letter|announcement|readme))\b/i,
+    // Rules from PStack's unslop skill (MIT, github.com/cursor/plugins, pstack/skills/unslop), in Bob's words.
+    text: `Writing that reads like a person wrote it (keep the meaning and the writer's voice; change how it reads):
+1. Lead with the point. One idea per sentence; split one a reader would reread. Active voice, name who does it.
+2. Plain words: "use" not "utilize" or "leverage"; "is" or "has" not "serves as" or "boasts". No AI words: delve, crucial, pivotal, foster, enhance, landscape, showcase, testament, underscore, vibrant, seamless, robust.
+3. No em or en dashes, and no hyphens used as dashes. Use a full stop or a comma.
+4. No "not just X, but Y", no ideas forced into threes, no "from X to Y" unless it's a real range.
+5. No filler: "in order to" is "to"; cut "it's worth noting", "it is important to note that". At most one hedge.
+6. No trailing "-ing" phrases that add nothing ("..., ensuring quality"). No vague "experts say": name the source or cut it.
+7. Specific beats pretty: give the number, the name, what it does. Cut a sentence that could sit unchanged in anyone else's text, and cut metaphors where a plain word exists.
+8. No chatbot lines ("I hope this helps", "Let me know if"), no praise openers, no summary that repeats the text.
+9. One name per thing, said the same way each time. Sentence-case headings, straight quotes, no decorative emoji, no bold on every name.
+10. Read it back once and cut what a reader would skip.`
+
+  },
+  {
+    // Dec 10 2026 Wizard card (walk.js; shape from Matt Pocock's wizard skill, MIT): when part of a job needs the person.
+    id: 'wizard', name: 'walk-through', talk: true,
+    match: /\b(?:walk me through|step by step|api key|access token|sign (?:me )?(?:in|up)|log ?in to|create an? account|bios|uefi|admin (?:rights|password|prompt)|run as administrator)\b/i,
+    text: `Steps only a person can do (signing in, getting a key from a website, BIOS, an admin prompt, a click in another app):
+- First do everything you can yourself: read the project, the settings and the error, and look up the current steps on the web if you're not sure they still look that way. Never invent a button or menu that may not exist.
+- Then call walk_me_through (add its tools with use_tools if it isn't offered) with the steps in order, each one focused task: what to open (url), exactly what to click and copy, and what to paste back (ask).
+- A key, token or password goes in secret with a NAME_LIKE_THIS, never in ask: it's saved locked and you never see it. Don't ask for it in the chat either.
+- When a command would do the step faster, put it in run (one command; it starts in their home folder; on Windows a powershell -NoProfile -Command "..." line for anything longer, with Set-Location first if it needs another folder). They get a Run button and a Copy button. It never runs as administrator: a step that needs admin says to copy it into an admin terminal.
+- Mark a step that can't be undone with final.
+- Done when the card comes back: carry on with the part you can do, using what they entered.`
+  },
+  {
+    // Dec 10 2026 (the owner picked it from Matt Pocock's skills, MIT): "that didn't land, say it again plainly".
+    id: 'wait-what', name: 'saying it plainly', talk: true,
+    match: /\b(?:wait,? what|huh\??$|i don'?t (?:get|understand)(?: it| that| this| what you (?:mean|said))?[.!? ]*$|you lost me|lost me there|say (?:that|it) (?:again )?(?:simpler|plainer|more simply)|explain (?:that|it) (?:again|simpler|like i'?m)|eli5|too (?:technical|jargony))/i,
+    text: `Your last message didn't land. Say it again, better:
+- Start with one or two lines of context: where things are and why it matters.
+- Write in simple technical English: sentences under 20 words, one instruction or fact per sentence, active voice, common words, no idioms.
+- Use the same name for a thing every time, the name the project or they already use. Define any word they might not know in a few words.
+- Give one concrete example if it helps.
+- Shorter than before, not longer. End with what you need from them, if anything.`
+  },
+  {
+    // Dec 10 2026 (the owner picked it): Matt Pocock's grill-with-docs (grilling + domain-modeling, MIT), in Bob's words.
+    id: 'grill-docs', name: 'grilling with notes', talk: true,
+    match: /\bgrill (?:me |this |my plan |it )?with (?:the )?docs\b|\bgrill\b.{0,40}\b(?:glossary|adrs?|decision records?|write (?:it|them|that) down)\b/i,
+    text: `Grilling with notes kept as you go (on top of the grilling rounds):
+- Read the project's GLOSSARY.md (and docs/adr/) first, if there is one, and the code the plan touches.
+- When they use a word differently from the glossary, say so straight away and ask which they mean. When a word is vague or means two things, offer one exact name.
+- Test the ideas with concrete what-if cases at the edges, and check claims against the code; point out where the code disagrees.
+- When a term is settled, add it to GLOSSARY.md right then (create it if there is none): the term, a one or two line meaning, words to avoid. No implementation details in the glossary.
+- Offer a decision record only when all three are true: hard to undo, surprising to a later reader, and a real trade-off between options. Write it as docs/adr/0001-short-name.md (next number): the context, the decision, and why, in a few lines.
+- Each file change still asks them first, as always.`
+  },
+  {
+    // Dec 10 2026 (the owner sent RinDig's icm-architect, MIT, github.com/RinDig/icm-architect): folder structure as
+    // the agent's architecture (Interpretable Context Methodology, Van Clief and McDermott). Its method and references
+    // are bundled in src/skill-refs/icm-architect and added by more() for the part the request needs.
+    id: 'workspace', name: 'workspaces (ICM)',
+    match: /\b(?:icm|interpretable context|walk test|(?:build|make|set up|design) (?:me )?(?:a |an )?(?:[\w-]+ )?workspace|structure (?:this|it|my [\w-]+) for (?:agents|an agent|ai)|(?:restructure|reorgani[sz]e|tidy up|clean up) (?:this|my|the) (?:[\w-]+ )?(?:folder|repo|repository|vault|project)|map (?:this|my|the) (?:repo|repository|codebase|folder)|audit (?:this|my|the) (?:folder|repo|vault)|what would (?:a|this) change (?:hit|break)|second brain|team brain|context map|system map|knowledge bundle)\b/i,
+    text: `Workspaces where the folders do the orchestrating (ICM, method below):
+- Numbered folders carry the order, each folder has one job and a CONTEXT.md contract (inputs, process, outputs, check), plain markdown files carry the state.
+- Build: ask a few questions first (the repeating unit, one run start to finish, what stays the same, what done looks like), then scaffold the smallest structure that carries it. If one saved prompt would do, say so and build nothing.
+- Restructure: list and classify every file first, find what points at each one, then show the target tree and the migration map and wait for their OK before you move anything. Copy, check, then remove; never delete (dead files go to _archive/).
+- Finish with the walk test, and say which checks passed.`,
+    more: (text) => icmFor(text)
+  },
+  {
+    // Dec 10 2026 (the owner: "maybe bob should also make artifact items in html"): one-file pages that open live, sealed,
+    // in the side panel (public/viewer.js sealedPage: no internet, no reach into Bob or the files).
+    id: 'pages', name: 'pages', talk: true,
+    match: /\b(?:artifact|dashboard|interactive|teaching (?:site|studio|page)|year in review|(?:make|build|create) (?:me )?(?:a |an )?(?:[\w-]+ ){0,3}(?:page|html page)(?! in (?:word|docs|google|excel|powerpoint|notion|onenote))|(?:turn|make) (?:this|it|that|them|my)(?: [\w-]{1,20}){0,3} into (?:a |an )?(?:[\w-]+ )?(?:page|web ?page|html|site|dashboard|report|recap|timeline|atlas|map)|make (?:it|this) (?:beautiful|readable|shareable|browsable)|(?:make|build|write|create) (?:me )?(?:a |an )?(?:web ?page|html (?:page|file)|single[- ]page app)|mini[- ]app|little app|widget|(?:make|build|show) (?:me )?(?:a |an )?(?:page|chart|timeline|tracker|calculator|quiz|flashcards|game|visuali[sz]ation|diagram) (?:of|for|that|to|with|showing)\b|visuali[sz]e)\b/i,
+    text: `Making a page (an "artifact"): one self-contained .html file that opens live in the side panel.
+- Write it with write_file as one file: the HTML, a <style> and a <script> inside it. No other files, no CDN links, no fetch: the panel runs it sealed off from the internet, so anything not inside the file won't load. Pictures as data: URLs or drawn with SVG or canvas.
+- Put the data in the page (a const at the top of the script), so it works offline and they can see what it shows.
+- Make it look good and read well: system fonts, a clear title, plenty of space, readable at the panel's width (about 600px) and when wide. Respect light and dark (prefers-color-scheme).
+- Make it useful, not decoration: real controls that change what's shown (filters, sliders, inputs), labelled axes and units on charts, numbers you can read.
+- Plain JavaScript in the browser, no build step. Check it for typos before saving; a broken script shows a blank page.
+- Save it where they keep such things, or in your work folder if they didn't say, with a clear name like budget-dashboard.html. Then say in one line what it does; it opens from its card in the chat.
+- Pick one design system below and build from its skeleton, not a generic report recoloured. Put data-style="<name>" on the html tag.`,
+    more: (text) => pageStyleFor(text)
   }
 ];
 
@@ -99,10 +197,61 @@ export function skillsFor(text, { off = [] } = {}) {
   return hits.sort((a, b) => a.at - b.at).slice(0, MAX_SKILLS).map((h) => h.s);
 }
 
-export function skillsPrompt(skills, { canRun = true } = {}) {
+export function skillsPrompt(skills, { canRun = true, text = '' } = {}) {
   if (!skills.length) return '';
-  const run = canRun ? 'Use run_command to build and test, and read the output before saying it works.' : 'You can\'t run commands here: say exactly how to build and test it.';
-  return `Know-how for this request (from your skills; follow it where it fits the project in front of you, and check versions in the project's own files first):\n\n${skills.map((s) => s.text).join('\n\n')}\n\n${run}`;
+  // Dec 10 2026: talk-only skills (grilling, plain writing) don't get the build-and-test line.
+  const run = skills.every((s) => s.talk) ? '' : canRun ? 'Use run_command to build and test, and read the output before saying it works.' : 'You can\'t run commands here: say exactly how to build and test it.';
+  return `Know-how for this request (from your skills; follow it where it fits the project in front of you, and check versions in the project's own files first):\n\n${skills.map((s) => [s.text, s.more?.(text)].filter(Boolean).join('\n\n')).join('\n\n')}${run ? `\n\n${run}` : ''}`;
 }
 
 export const skillsLine = (skills) => `🧰 Using my ${skills.map((s) => s.name).join(' and ')} know-how`;
+
+// Dec 10 2026 (the owner sent github.com/clockless-org/html-anything, MIT-0): its 17 page design systems and 60 source
+// guides ship in src/page-styles. The pages skill adds the one style that fits the request (by its catalog triggers,
+// else by the use case), plus the guide for a named source (a WhatsApp export, a CI log...), cut to fit.
+const PAGE_DIR = fileURLToPath(new URL('./page-styles/', import.meta.url));
+const STYLE_MAX = 7000, SOURCE_MAX = 3500;
+let catalog = null;
+const loadCatalog = () => { if (catalog) return catalog; try { catalog = JSON.parse(fs.readFileSync(path.join(PAGE_DIR, 'styles', 'catalog.json'), 'utf8')); } catch { catalog = { styles: [] }; } return catalog; };
+const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const hit = (t, w) => new RegExp(`\\b${esc(w)}\\b`, 'i').test(t);
+// Bob's skills never carry em or en dashes (the owner, Dec 10); the bundled guides use them, so they're swapped out.
+const undash = (t) => t.replace(/\s*\u2014\s*/g, ': ').replace(/(\d)\u2013(\d)/g, '$1-$2').replace(/\s*\u2013\s*/g, ', ');
+const cut = (t, n) => (t.length > n ? t.slice(0, t.lastIndexOf('\n', n) > n * 0.6 ? t.lastIndexOf('\n', n) : n) + '\n[...]' : t);
+// Words for the styles whose catalog triggers are too narrow for everyday asks.
+const STYLE_WORDS = { teaching: ['teach', 'quiz', 'flashcards', 'lesson', 'study'], dashboard: ['spending', 'budget', 'csv', 'spreadsheet', 'tracker', 'chart', 'stats'], 'timeline-story': ['timeline', 'recap'], 'map-atlas': ['atlas', 'places'], developer: ['code review', 'build failed', 'ci log', 'build log', 'error log'], document: ['report', 'brief'] };
+// Dec 10 2026: the ICM method (SKILL.md, minus its front matter), the forms, and the reference the request needs.
+const ICM_DIR = fileURLToPath(new URL('./skill-refs/icm-architect/', import.meta.url));
+const icmRead = (f, max) => { try { return undash(fs.readFileSync(path.join(ICM_DIR, f), 'utf8').replace(/^---[\s\S]*?---\s*/, '')).slice(0, max); } catch { return ''; } };
+export function icmFor(text) {
+  const t = String(text || '');
+  const parts = [icmRead('SKILL.md', 14000), icmRead('references/forms.md', 9500)];
+  if (/\b(?:map (?:this|my|the) (?:repo|repository|codebase)|system map|what would (?:a|this) change|audit)\b/i.test(t)) parts.push(icmRead('references/system-map.md', 8000));
+  if (/\b(?:transcripts?|interviews?|research|sources?|lectures?|knowledge bundle|second brain)\b/i.test(t)) parts.push(icmRead('references/bundle-from-sources.md', 12000));
+  if (/\b(?:contracts?|CONTEXT\.md|naming|hierarchy)\b/i.test(t)) parts.push(icmRead('references/core.md', 6000));
+  const tpl = ['entry.md', 'stage-CONTEXT.md'].map((f) => `### templates/${f}\n${icmRead(`templates/${f}`, 2000)}`).join('\n\n');
+  return `\n\nThe ICM method (MIT, RinDig/icm-architect). Links to references/ and scripts/ below are not on this PC; the parts you need are here.\n\n${parts.filter(Boolean).join('\n\n')}\n\n${tpl}`;
+}
+export function pageStyleFor(text) {
+  const t = String(text || '');
+  const cat = loadCatalog();
+  let best = null, score = 0;
+  for (const st of cat.styles || []) {
+    if (st.id === 'default') continue;
+    const words = [...(st.triggers || []), ...(STYLE_WORDS[st.id] || [])];
+    const n = words.filter((w) => hit(t, w)).reduce((a, w) => a + w.length, 0); // longer (more specific) words count more
+    if (n > score) { best = st; score = n; }
+  }
+  const id = best?.id || 'default';
+  let style = '';
+  try { style = undash(fs.readFileSync(path.join(PAGE_DIR, 'styles', `${id}.md`), 'utf8')); } catch {}
+  let source = '';
+  try {
+    for (const f of fs.readdirSync(path.join(PAGE_DIR, 'sources'))) {
+      if (f.startsWith('_') || f === 'default.md') continue;
+      const name = f.replace(/\.md$/, '').replace(/-/g, ' ');
+      if (hit(t, name) || (name.endsWith(' export') && hit(t, name.replace(/ export$/, '')))) { source = undash(fs.readFileSync(path.join(PAGE_DIR, 'sources', f), 'utf8')); break; }
+    }
+  } catch {}
+  return [style && `Design system "${id}":\n${cut(style, STYLE_MAX)}`, source && `About this kind of source:\n${cut(source, SOURCE_MAX)}`].filter(Boolean).join('\n\n');
+}

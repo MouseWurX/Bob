@@ -47,7 +47,9 @@ import { autostartOn, setAutostart } from './autostart.js';
 import { makePacker } from './pack-send.js'; // 1.5.211: pages sent packed (gzip) when the browser asks
 import { applyWindowState } from './app-icon.js';
 import { capabilities } from './capabilities.js';
-import { cloudStatus, saveCloudKey } from './cloud.js';
+import { cloudStatus, saveCloudKey, loadCloudKeyFile, reloadCloudKeyFiles, saveGithubToken } from './cloud.js';
+import { moreTools as moreToolsOf, apiKeyName as apiKeyNameOf } from './more-tools.js'; // Dec 10 2026: the GitHub token box
+import { keyValue as keyValueOf, saveKey as saveKeyIn } from './secret-box.js';
 import { rentRoute } from './rental-routes.js'; // 1.5.127 rented brains
 import { Lab, labRoute, labOn, labRoom } from './lab.js'; // 1.5.141 Computer Science Lab
 import { startCalibrate, useCalibrated, calResult, calibrated } from './brain-calibrate.js'; // 1.5.205
@@ -86,7 +88,9 @@ import { promptsRoute } from './prompts.js'; // saved prompts and the / menu
 import { discordRoute, startDiscord } from './discord.js';
 import { doorRoute, doorSettingsRoute } from './claude-door.js'; // Hands for Claude
 import { CodingAgents, agentsRoute } from './coding-agents.js'; // Nov 13 Coding agents
-import { handsSettings } from './hands-settings.js';
+import { handsSettings, handOn } from './hands-settings.js';
+import { runApproved } from './hands.js'; // Dec 10 2026 Wizard card Run button
+import { splitLine } from './hands-run.js';
 import { tuning, TUNING_KEYS, pictureFitReset } from './tuning.js';
 import { gatherFacts, tipsFrom } from './pc-check.js';
 import { speedTest, speedHistory } from './speed-test.js';
@@ -234,8 +238,16 @@ const brain = new Brain(cfg, broadcast);
 // Dec 6 2026 (head-chat.js): the Cloud helpers, each with its chat head's limit and this month's spending.
 function cloudWithHeads() {
   const heads = headsView(cfg, { env: rentKeyEnv(), rows: brain.rentals.ledger.load() });
-  return cloudStatus(cfg).map((c) => { const h = heads.find((x) => HEADS[x.id].cloud === c.id); return h ? { ...c, head: { id: h.id, limit: h.limit, spent: h.spent } } : c; });
+  // Dec 10 2026: head.id is the limit's own id; heads lists a key's fixed-model heads (Gemini: Carbon, Neon, Hydrogen).
+  return cloudStatus(cfg).map((c) => {
+    const h = heads.find((x) => HEADS[x.id].cloud === c.id);
+    const own = heads.filter((x) => HEADS[x.id].cloud === c.id && x.fixed && !x.hidden).map((x) => ({ id: x.id, name: x.name, model: x.model, what: x.what, chat: x.chat }));
+    const gh = moreToolsOf(cfg).apis.find((x) => /^https:\/\/api\.github\.com$/i.test(x.base)); let github = false; try { github = Boolean(gh && keyValueOf(apiKeyNameOf(gh.id))); } catch {}
+    return h ? { ...c, github, head: { id: h.limitId, limit: h.limit, spent: h.spent }, ...(own.length ? { heads: own } : {}), ...(cfg.cloudKeyFiles?.[c.id] ? { keyFile: cfg.cloudKeyFiles[c.id] } : {}) } : c;
+  });
 }
+// Dec 10 2026 (cloud.js): a key kept in a file (Settings, Connectors, Load from a file) is read again at each start.
+reloadCloudKeyFiles(cfg).then((r) => { for (const x of r) brain.log('settings', `${x.id}: key file ${x.ok ? 'read, key saved (locked)' : 'couldn\'t be read; the saved key stays'}`); }).catch(() => {});
 brain.netLog = installNetLog(new NetLog({ dir: cfg.dataDir, cfg, agents: () => brain.codingAgents?.summary?.().total || 0 })); // Nov 23 2026: Where Bob connected (net-log.js)
 // Nov 27 2026: No internet's gate for the desktop app's browser windows (electron/net-gate.cjs), which use Chromium's own
 // network, not Node's. Same rules, and each stop goes in Where Bob connected, tool 'Bob\'s browser'.
@@ -1282,6 +1294,18 @@ const server = http.createServer(async (req, res) => {
             if (r.error) out.error = r.error; else brain.log('settings', `${r.name}: API key ${r.saved ? 'saved (locked)' : 'removed'}`);
             out.cloud = cloudWithHeads();
           }
+          // Dec 10 2026 (cloud.js loadCloudKeyFile): the key read from a .txt file by Bob himself. Never logged or sent back.
+          if (b.cloudKeyFile && typeof b.cloudKeyFile === 'object') {
+            if (!isLocal) out.error = 'A key file can only be picked on this replicant matrix itself.';
+            else { const r = await loadCloudKeyFile(cfg, String(b.cloudKeyFile.id || ''), String(b.cloudKeyFile.file || '')); if (r.error) out.error = r.error; else brain.log('settings', `${r.name}: API key read from its file and saved (locked)`); }
+            out.cloud = cloudWithHeads();
+          }
+          // Dec 10 2026 (cloud.js saveGithubToken): one GitHub token box; Bob fills in the web service himself. Never logged or sent back.
+          if (typeof b.githubToken === 'string') {
+            if (!isLocal) out.error = 'The GitHub token can only be saved on this replicant matrix itself.';
+            else { const r = await saveGithubToken(cfg, b.githubToken); if (r.error) out.error = r.error; else brain.log('settings', `GitHub token ${r.saved ? 'saved (locked)' : 'removed'}`); }
+            out.cloud = cloudWithHeads();
+          }
           // Dec 6 2026 (head-chat.js): a chat head's monthly limit, beside its key in Settings, Connectors.
           if (b.headLimits && typeof b.headLimits === 'object') { saveSettings(cfg, { headLimits: { ...(cfg.headLimits || {}), ...cleanHeadLimits(b.headLimits) } }); out.cloud = cloudWithHeads(); }
           if (typeof b.look === 'string' && LOOK_ID_RE.test(b.look)) {
@@ -1559,6 +1583,30 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/setup/answer') {
       const b = await body(req);
       try { return send(res, 200, await brain.answerSetup(String(b.id || ''), b.yes === true)); } catch (e) { return send(res, 200, { ok: false, why: e.message }); }
+    }
+    // Dec 10 2026 Wizard card (walk.js): a key pasted on the card goes straight to the locked store, never to the brain.
+    // The card's id is the permission, as for /api/approve; only a step that asked for that key name can save it.
+    if (req.method === 'POST' && p === '/api/walk-key') {
+      const b = await body(req);
+      const w = brain.walks?.get(String(b.id || ''));
+      const step = w?.steps.find((s) => s.n === Number(b.step));
+      const value = String(b.value ?? '').trim();
+      if (!step?.secret || !value || value.length > 8192) return send(res, 400, { ok: false });
+      try { saveKeyIn(cfg, step.secret, value); w.saved.add(step.secret); brain.log('settings', `wizard card: saved ${step.secret} in the locked store`); return send(res, 200, { ok: true, name: step.secret }); }
+      catch (e) { return send(res, 200, { ok: false, why: e.message }); }
+    }
+    // Dec 10 2026 Wizard card: the Run button on a step with a command. The person's press is the OK (as for a recipe);
+    // it still goes through the Run Hand's checks (never-run programs, keys, Bob's own settings, no internet).
+    if (req.method === 'POST' && p === '/api/walk-run') {
+      const b = await body(req);
+      const w = brain.walks?.get(String(b.id || ''));
+      const step = w?.steps.find((s) => s.n === Number(b.step));
+      if (!step?.run) return send(res, 400, { ok: false });
+      if (!handOn(cfg, 'run')) return send(res, 200, { ok: false, why: 'The Run Hand is off (Settings, Hands, Run programs and scripts). Copy the command and run it yourself, or turn it on.' });
+      const [cmd, ...args] = splitLine(step.run);
+      brain.log('hands', `wizard card: step ${step.n} command started by your click`);
+      try { const out = await runApproved(cfg, { cmd, args, cwd: step.cwd || os.homedir() }, { emit: (ev) => brain.broadcast(ev), log: (k, t) => brain.log(k, t) }); w.runs[step.n] = out; return send(res, 200, { ok: true, result: String(out).split('\n')[0].slice(0, 200) }); }
+      catch (e) { return send(res, 200, { ok: false, why: e.message }); }
     }
     if (req.method === 'POST' && p === '/api/approve') {
       const { id, allow, rows, items, note } = await body(req);

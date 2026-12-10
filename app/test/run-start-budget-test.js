@@ -23,7 +23,11 @@ const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${o
 // Nov 28: the Apps hand on Mac and Linux (#392, off by default) adds its tool to "everything on" there, and with the
 // calculator Linux measured 49,410. ALL_CAP moved from 49,400 to 49,700: still under 50,000 (room about 300). The
 // default start is unchanged.
-const DEFAULT_CAP = 15500, ALL_CAP = 49700;
+// Dec 10 2026: walk_me_through (the Wizard card, on by default per the owner, in its own walk group, so the default
+// start is unchanged) adds about 450 with everything on, after cutting it to the bone and dropping a repeated sentence
+// from make_tool. Linux measured 49,965. ALL_CAP moved from 49,700 to 49,990: still under 50,000, but the room is
+// gone, so the next tool must pay for itself by trimming another.
+const DEFAULT_CAP = 15500, ALL_CAP = 49990;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-start-'));
 const conf = path.join(tmp, 'config.json');

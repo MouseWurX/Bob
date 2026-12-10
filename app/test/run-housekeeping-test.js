@@ -8,6 +8,8 @@ import { Brain } from '../src/brain.js';
 import { cleanHousekeeping, memoryRepeats, parseJson, folderRefusal, oldFolderFiles, cleanFolder } from '../src/housekeeping.js';
 import { mayRecycle, recycle, trashDir } from '../src/recycle.js';
 import { readChat, readOlder, chatFile, stampMessages, writeChat } from '../src/chats.js';
+import { historyKeep } from '../src/brain-words.js';
+import { chatBrain } from '../src/brain-mode.js';
 import { search } from '../src/search.js';
 import { overlap } from '../src/topics.js';
 
@@ -56,10 +58,12 @@ brain.engine = {
 // ---- rolling summary: old messages are kept, not dropped ----
 {
   const s = brain.session('long');
-  for (let i = 0; i < 50; i++) s.push({ role: i % 2 ? 'assistant' : 'user', content: `message ${i} about the art style of Starfall` });
+  // The recent part's size follows the chat brain's memory (historyKeep): 40 at 32K, more for a bigger default.
+  const keep = historyKeep(chatBrain(brain.cfg).ctx);
+  for (let i = 0; i < keep + 10; i++) s.push({ role: i % 2 ? 'assistant' : 'user', content: `message ${i} about the art style of Starfall` });
   brain.saveSession('long');
   const recent = readChat(cfg, 'long'), older = readOlder(cfg, 'long');
-  check('the recent part stays at 40 messages', recent.length === 40);
+  check(`the recent part stays at ${keep} messages`, recent.length === keep, String(recent.length));
   check('the 10 older messages are kept word for word, not dropped', older.length === 10 && older[0].content === 'message 0 about the art style of Starfall');
   check('every message has an id and a time', recent.every((m) => m.id && m.at) && older.every((m) => m.id && m.at));
   answers = [{ when: /Update the summary/, reply: { summary: 'Sam and Bob settled on a painterly art style for Starfall.', facts: ['Sam is making a game called Starfall', 'Sam is making a game called Starfall'] } }];

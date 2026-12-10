@@ -5,9 +5,12 @@
 //   brain-engine-5b12282  build 5 on llama.cpp b12282  -> "Brain Engine 5b12282"
 //   brain-engine-v4       builds 3 and 4 (as shipped)   -> "Brain Engine 4"
 //   brain-engine-b12282   builds 1 and 2, named by llama -> "Brain Engine on llama.cpp b12282"
+//   lamplight-47b12359    from build 47 (Dec 1 2026), released on Lamplight's own GitHub -> "Lamplight 47b12359"
 export function brainEngineBuild(tag) {
   const s = String(tag || '').trim();
-  let m = /^brain-engine-(\d+)b(\d+)$/.exec(s);
+  let m = /^lamplight-(\d+)b(\d+)$/.exec(s);
+  if (m) return { n: Number(m[1]), llama: `b${m[2]}`, short: `${m[1]}b${m[2]}`, name: `Lamplight ${m[1]}b${m[2]}` };
+  m = /^brain-engine-(\d+)b(\d+)$/.exec(s);
   if (m) return { n: Number(m[1]), llama: `b${m[2]}`, short: `${m[1]}b${m[2]}`, name: `Brain Engine ${m[1]}b${m[2]}` };
   m = /^brain-engine-v(\d+)$/.exec(s);
   if (m) return { n: Number(m[1]), llama: '', short: m[1], name: `Brain Engine ${m[1]}` };

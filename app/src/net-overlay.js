@@ -18,7 +18,7 @@
 // to the Bob doing it (share-jobs.js guestNote), and only on that job.
 import crypto from 'node:crypto';
 import { COMPANIES, COMPANY_IDS, cleanChatHeads } from '../public/agent-companies.js';
-import { HEADS, keyNameOf, headSession } from './head-chat.js'; // Dec 6 2026 chat heads on your own key
+import { HEADS, keyNameOf, headSession, headsOf } from './head-chat.js'; // Dec 6 2026 chat heads on your own key
 
 export const overlayOn = (cfg) => cfg?.netOverlay === true;
 export const NET_PREFIX = 'guest-net-';
@@ -69,12 +69,17 @@ export function companyHeads(cfg, agents, env = {}) {
   // Dec 6 (the owner: "the chat head should just show when you turn Claude on"): no separate switch. A company's head
   // shows while its chat is on (its helper ticked, with its key) or it has coding agents set up.
   const live = (c) => on[c.id] || (c.cloud && cfg?.cloudHelpers?.[c.cloud]?.enabled === true && HEADS[c.id] && env[keyNameOf(c.id)]) || list.some((a) => a.kind === c.kind);
-  return COMPANIES.filter(live).map((c) => {
+  return COMPANIES.filter(live).flatMap((c) => {
     const mine = list.filter((a) => a.kind === c.kind);
     const state = STATE_ORDER.find((st) => mine.some((a) => a.state === st)) || 'idle';
     const top = mine.find((a) => a.state === state);
     const keyed = Boolean(HEADS[c.id] && env[keyNameOf(c.id)]);
-    return { id: c.id, name: c.name, kind: c.kind, look: agentLook(c.kind), state, ...(keyed ? { chat: headSession(c.id) } : {}), agents: mine.length, needsYou: mine.filter((a) => a.state === 'needs-you').length, last: top ? clean([].concat(top.log || []).filter((l) => !/^[—!]/.test(l)).at(-1) || '', 160) : '' };
+    const one = { id: c.id, name: c.name, kind: c.kind, look: agentLook(c.kind), state, ...(keyed ? { chat: headSession(c.id) } : {}), agents: mine.length, needsYou: mine.filter((a) => a.state === 'needs-you').length, last: top ? clean([].concat(top.log || []).filter((l) => !/^[—!]/.test(l)).at(-1) || '', 160) : '' };
+    // Dec 10 2026: a company with several heads of its own (Gemini: Carbon, Neon, Hydrogen) shows each, once its key is
+    // saved; each opens its own chat on its own model. Its coding agents stay on the first.
+    const several = headsOf(c.id);
+    if (!keyed || several.length < 2) return [one];
+    return several.map((id, i) => ({ ...one, id, name: HEADS[id].name, look: { ...agentLook(c.kind), hue: HEADS[id].hue ?? agentLook(c.kind).hue, sat: HEADS[id].sat ?? agentLook(c.kind).sat }, chat: headSession(id), ...(i ? { state: 'idle', agents: 0, needsYou: 0, last: '' } : {}) }));
   });
 }
 

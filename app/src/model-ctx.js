@@ -13,9 +13,10 @@ export const ctxOn = (cfg) => cfg?.brainCtxOn === true;
 // it makes short chats a little worse, so it's only used while a stretched size is picked for that brain: at 256K
 // and below nothing changes. The stretch is the size picked over what the brain was made for (512K is 2x, 1M is 4x).
 export const stretchOn = (cfg) => cfg?.brainCtxStretch === true;
-export const STRETCH_CHOICES = [524288, 1048576];
+// 512K and 1M from Qwen's guide; 2M and 4M for Qwen4, made for 1M and stretched up to 4x (the owner, 2026-12-04).
+export const STRETCH_CHOICES = [524288, 1048576, 2097152, 4194304];
 export const ALL_CTX = [...new Set([...CTX_CHOICES, ...STRETCH_CHOICES])];
-export const STRETCH_MOST = 4; // the guide's own example goes to 4x (about 1M); never further
+export const STRETCH_MOST = 4; // four times what the brain was made for; never further
 // Which brains can stretch, and from what, from Qwen's own model cards (the owner's ask, 2026-11-09: Qwen3 and
 // Qwen3 Coder too). { native, most } or null:
 // - Qwen3.5/3.6 (qwen35, qwen35moe), made for 256K: the guide above, to 1M. Bob's ladder (Riker, Bill, Bobert and

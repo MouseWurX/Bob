@@ -23,10 +23,11 @@ check('it starts off', rentalsOf({}).enabled.gemini !== true);
   check('with a key it is ready', rentalReady(cfg, cfg.rentals.list[0], { GEMINI_API_KEY: KEY }).ok === true);
 }
 
-// thinking: Google's reasoning_effort, never chat_template_kwargs
-check('thinking off asks for Google\'s lowest level', googleThink(false).reasoning_effort === 'low');
-check('high or extreme asks for high', googleThink('high').reasoning_effort === 'high' && googleThink('extreme').reasoning_effort === 'high');
-check('otherwise Google\'s own default', Object.keys(googleThink(undefined)).length === 0 && Object.keys(googleThink(true)).length === 0);
+// thinking: Google's own thinking_config (Dec 10 2026: with include_thoughts, so the thoughts show), never chat_template_kwargs
+const tc = (t) => googleThink(t).extra_body?.google?.thinking_config || {};
+check('thinking off asks for Google\'s lowest level', tc(false).thinking_level === 'low' && tc(false).include_thoughts === true);
+check('high or extreme asks for high', tc('high').thinking_level === 'high' && tc('extreme').thinking_level === 'high');
+check('otherwise Google\'s own default', !('thinking_level' in tc(undefined)) && !('thinking_level' in tc(true)) && tc(true).include_thoughts === true);
 
 // a streamed tool call with its signature, read and sent back
 {
@@ -40,7 +41,7 @@ check('otherwise Google\'s own default', Object.keys(googleThink(undefined)).len
   const tools = [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object', properties: { path: { type: 'string' } } } } }];
   const { reply, usage } = await chatOpenAI({ url: g.baseUrl, key: KEY, model: 'gemini-4-neon', messages: [{ role: 'user', content: 'u' }], tools, think: false, google: true, fetchImpl });
   check('it posts to Google\'s chat/completions with the key as a Bearer header', url === 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions' && auth === `Bearer ${KEY}`);
-  check('the body has Google\'s thinking dial and no chat_template_kwargs', sent.reasoning_effort === 'low' && !('chat_template_kwargs' in sent));
+  check('the body has Google\'s thinking dial and no chat_template_kwargs', sent.extra_body?.google?.thinking_config?.thinking_level === 'low' && !('chat_template_kwargs' in sent));
   check('the model and tools go as asked', sent.model === 'gemini-4-neon' && sent.tools?.[0]?.function?.name === 'read_file');
   const c = reply.tool_calls?.[0];
   check('the tool call is read whole, with its id and signature', c?.function?.name === 'read_file' && c.function.arguments.path === 'a.txt' && c.id === 'fc_1' && c.extra_content?.google?.thought_signature === 'sig-abc');

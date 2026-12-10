@@ -47,7 +47,8 @@ export const setupParts = {
   // needs a step that did X; counts and sizes, quotes and web links need a result (or the chat) that holds them.
   // One short note under the answer when something is off; nothing is added to what the brain reads.
   checkRecord(ctx, reply) {
-    if (!reply || reply.correction || ctx.recordChecked || ctx.job?.guest) return;
+    // Dec 10 2026 (the owner: yes, off for the Gemini heads): a chat head's answers aren't checked against the record.
+    if (!reply || reply.correction || ctx.recordChecked || ctx.job?.guest || ctx.job?.head) return;
     ctx.recordChecked = true;
     let v = null;
     try {

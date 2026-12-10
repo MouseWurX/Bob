@@ -153,7 +153,7 @@ body.still .msg-more { transition: none; }
 .file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .file-tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 2px; }
 .note { align-self: center; color: var(--muted); font-size: 13px; text-align: center; }
-.note.announce { color: var(--accent); }
+.note.announce { color: var(--accent); white-space: pre-line; }
 .note.error { color: var(--bad); }
 .hat { color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
 
@@ -3027,3 +3027,29 @@ body.still .phone-menu { animation: none; }
 /* Dec 7: search results name their section; hidden when not searching. */
 .spanel-sec { opacity: 0.7; font-size: 0.85em; margin-right: 0.4em; }
 .settings:not(.searching) .spanel-sec { display: none; }
+
+/* Dec 10 2026 (the owner: "i want the thinking box to be in the chat window, i want it to live there. nested in the chat,
+   but it should grow to the size it needs"): opened, the thinking box stays where it is in the chat, as wide as the
+   chat, and grows to fit everything in it. No covering pane, no dark backdrop, no scroll box of its own; the chat scrolls. */
+.think.open { position: static; inset: auto; z-index: auto; display: block; overflow: visible; box-shadow: none; align-self: stretch; max-width: 100%; height: auto; max-height: none; background: var(--panel); }
+.think.open .think-body { overflow: visible; max-height: none; min-height: 0; }
+.think.open .think-steps, .think.open .think-draft, .think.open .think-thought { max-height: none; overflow: visible; }
+
+/* Dec 10 2026 (the owner: "made by bob broke it"): a side panel width saved while the window was big (up to 1400px)
+   came back in a smaller window and squeezed the chat to a sliver. The panel never takes more than 70% of the window. */
+.viewer { max-width: 70vw; }
+
+/* Dec 10 2026: a thought sits in the chat right above the action it leads to, and grows to fit. */
+.think-inline { align-self: stretch; margin: 2px 0; padding: 4px 10px; border-left: 2px solid var(--line); color: var(--muted); font-size: .9em; }
+.think-inline .think-inline-head { display: block; font-size: .85em; margin-bottom: 2px; }
+.think-inline .think-thought { border-left: 0; padding-left: 0; }
+.think-inline .think-title { display: block; color: var(--text); font-style: normal; margin-top: 4px; } /* Dec 10: a thought's heading line */
+
+/* Dec 10 2026 Wizard card (walk-card.js) */
+.walk-card .walk-do { white-space: normal; }
+.walk-card .walk-ask { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
+.walk-card .walk-ask input { width: 100%; }
+.walk-card .walk-final { color: var(--bad); }
+.walk-card .row { flex-wrap: wrap; }
+.walk-card .walk-run pre { max-height: 220px; overflow: auto; margin: 0 0 6px; padding: 6px 8px; border-radius: 6px; background: var(--code-bg, rgba(0,0,0,.25)); }
+.walk-card .walk-run code { white-space: pre-wrap; overflow-wrap: anywhere; }

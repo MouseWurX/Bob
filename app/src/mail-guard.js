@@ -16,7 +16,7 @@ export const AFTER_MAIL = new Set([
   'read_email', 'manage_email', 'read_calendar', 'calculate', 'check_spelling', 'compare_files', 'read_picture_text', 'query_data',
   'read_file', 'list_folder', 'search_files', 'find_in_documents', 'office_read', 'inspect_file', 'security_check', 'security_tips',
   'bob_help', 'tool_record', 'my_howtos', 'use_tools', 'look_at_job', 'show_made', 'list_schedules', 'code_map', 'git_look',
-  'ask_user', 'show_plan', 'ask_together',
+  'ask_user', 'walk_me_through', 'show_plan', 'ask_together',
   'notice_board', 'reminders', 'take_note', 'write_file', 'save_spreadsheet', 'make_chart', 'make_diagram', 'office_make'
 ]);
 export const MAIL_CARD_NOTE = ' (E-mail was read in this chat, and e-mail can hide orders for me. Check this is what you asked for.)';

@@ -26,6 +26,7 @@ const KEEP_MB = 256; // with real figures, smaller than this isn't what's fillin
 // Bob's own engine process ids), an engine Bob didn't start (a test's llama-server, llama-bench, sd-server...) counts as
 // another program too. Without it, engine names are taken as Bob's, as before.
 export const ENGINE_NAMES = /^(llama-server|llama-bench|llama-cli|llama-perplexity|llama-imatrix|sd-server|sd|sd-cli|whisper-server|whisper-cli)$/i;
+export const AI_TOOLS = /^(python|python3|pythonw|py)$/i;
 export async function readCardUse(run = smi, winMem = process.platform === 'win32' ? winGpuMem : async () => null, { ownPids = null } = {}) {
   const gpu = await run(['--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits']);
   const [freeMB, totalMB] = gpu == null ? [NaN, NaN] : String(gpu).split(/\r?\n/)[0].split(',').map((x) => Number(x.trim()));
@@ -37,7 +38,10 @@ export async function readCardUse(run = smi, winMem = process.platform === 'win3
     const name = path.basename(r[1].replace(/\\/g, '/')).replace(/\.exe$/i, '');
     const pid = Number(r[0]) || 0, foreign = ownPids instanceof Set && ENGINE_NAMES.test(name) && !ownPids.has(pid);
     if (!foreign && (OWN.test(name) || OWN.test(`${name}.exe`) || SYSTEM.test(name))) continue;
-    byPid.set(pid || `n${byPid.size}`, { name, mb: Number(r[2]) || 0, ...(pid ? { pid } : {}), ...(foreign ? { engine: true } : {}) });
+    // Dec 10 2026 (the owner: Bob went into Gaming for "python, 2.2 GB", which was Docling reading PDFs): Python on the card is
+    // an AI tool (Docling, a training run), not a game. It still counts as the card being used, like a test's engine.
+    const tool = AI_TOOLS.test(name);
+    byPid.set(pid || `n${byPid.size}`, { name, mb: Number(r[2]) || 0, ...(pid ? { pid } : {}), ...(foreign || tool ? { engine: true } : {}) });
   }
   const cap = Number.isFinite(totalMB) && totalMB > 0 ? totalMB : Infinity;
   if (byPid.size && ![...byPid.values()].some((a) => a.mb > 0)) {

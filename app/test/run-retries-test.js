@@ -249,21 +249,27 @@ const call = (name, args = {}) => ({ role: 'assistant', content: '', tool_calls:
   brain.approvalMs = 30;
   const f = path.join(tmp, 'outside.txt'); // outside the inn: writing it asks first
   cfg.readRoots.push(tmp);
-  let script = [call('write_file', { path: f, content: 'x' }), { role: 'assistant', content: 'Waiting for your OK.' }];
+  let script = [call('write_file', { path: f, content: 'x' }), call('write_file', { path: f, content: 'x' }), { role: 'assistant', content: 'Confidence: 5/10' }, { role: 'assistant', content: 'Did the rest \u2014 all of it.\nConfidence: 8/10\nDecision: the report goes next to the data | Others: Documents; the desktop | Why: it sits with what it describes | To change: easy, move the file\nI hope this helps!' }];
+  let cards = 0; const wasBroadcast0 = brain.broadcast;
   let toolsAfter = null;
-  chatImpl = async ({ tools }) => { if (!script.length) return { role: 'assistant', content: 'Done.' }; if (script.length === 1) toolsAfter = tools; return script.shift(); };
+  chatImpl = async ({ tools }) => { if (!script.length) return { role: 'assistant', content: 'Done.' }; if (script.length === 3) toolsAfter = tools; return script.shift(); };
   const job = { id: 'card-1', sessionId: 'card-s', text: 'save it', state: 'working', steps: [] };
   brain.queue.push(job);
   const evs = [];
   brain.turns.clear();
-  const done = new Promise((r) => { const was = brain.broadcast; brain.broadcast = (ev) => { evs.push(ev); was?.call(brain, ev); if (ev.type === 'done' && ev.turnId === 'card-1') { brain.broadcast = was; r(); } }; });
+  const done = new Promise((r) => { const was = brain.broadcast; brain.broadcast = (ev) => { evs.push(ev); if (ev.type === 'approval') cards++; was?.call(brain, ev); if (ev.type === 'done' && ev.turnId === 'card-1') { brain.broadcast = was; r(); } }; });
   brain.startTurn('card-s', 'save it', [], job, 'talk');
   await done;
   const said = brain.session('card-s').find((m) => m.role === 'tool' && m.tool_name === 'write_file')?.content || '';
   check('196 Bob is told it timed out, not that the user said no', said === NO_ANSWER_NOTE('Sam') && !/said no/.test(said.replace("didn't say no", '')), said);
-  check('196 the next round has no tools, so he just says so', Array.isArray(toolsAfter) && toolsAfter.length === 0, String(toolsAfter?.length));
-  check('196 the job is parked in Tasks, waiting for the OK (not failed, not done)', job.state === 'interrupted' && job.error === NO_ANSWER_PARKED && /timed out with no answer/.test(job.carryOn || ''), `${job.state} ${job.carryOn}`);
-  check('196 ...and the chat says so', evs.some((e) => e.type === 'announce' && /Waiting for your OK/.test(e.text)));
+  check('Dec 10: after a card nobody answered, the job keeps its tools and carries on', Array.isArray(toolsAfter) && toolsAfter.length > 0, String(toolsAfter?.length));
+  check('Dec 10: the same step asked again in that job gets no second card (no second wait)', cards === 1, String(cards));
+  check('Dec 10: a confidence under 7 is sent back to look it up first', logs.some((l) => /confidence 5\/10, under 7: sent back/.test(l)), logs.filter((l) => /decide/.test(l)).join(' | '));
+  check('Dec 10: the job\'s decisions are listed at its end, with why, the other options and how hard to change', evs.some((e) => e.type === 'announce' && /Decisions I made on my own/.test(e.text) && /1\. the report goes next to the data\n +Why: it sits with what it describes\n +Other options: Documents; the desktop\n +To change: easy, move the file/.test(e.text)));
+  check('Dec 10: the final answer is unslopped (no dash, no chatbot closer) in the saved chat', (() => { const a = brain.session('card-s').filter((m) => m.role === 'assistant' && !m.tool_calls?.length).at(-1)?.content || ''; return /^Did the rest, all of it\.\nConfidence/.test(a) && !/hope this helps/i.test(a); })(), brain.session('card-s').filter((m) => m.role === 'assistant').at(-1)?.content);
+  check('Dec 10: ...and kept in decisions.jsonl for later review', /the report goes next to the data/.test((() => { try { return fs.readFileSync(path.join(cfg.dataDir, 'decisions.jsonl'), 'utf8'); } catch { return ''; } })()));
+  check('196 the job is parked in Tasks, waiting for the OK (not failed, not done)', job.state === 'interrupted' && job.error === NO_ANSWER_PARKED && /left undone because nobody answered/.test(job.carryOn || ''), `${job.state} ${job.carryOn}`);
+  check('196 ...and the chat lists what was left, and says the rest went on', evs.some((e) => e.type === 'announce' && /Left for your OK/.test(e.text) && /Carry on/.test(e.text)));
   brain.pump = () => {}; // Carry on would start it again at once; here only its state is checked
   check('196 Carry on asks again', brain.retryJob('card-1') && job.pickUp === true);
   brain.queue = brain.queue.filter((j) => j !== job);

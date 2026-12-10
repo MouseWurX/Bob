@@ -60,7 +60,8 @@ export function currentSession(cfg) {
 export const CTX_CHOICES = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576];
 // Measured on a 16 GB RTX card (gemma4:26b, llama.cpp b12032): 32K is about 15% faster than 128K for chat.
 // Coding keeps the engine's full default; 256K is for one-off whole-project reads (slow).
-export const DEFAULT_CTX = { normal: 32768, light: 32768, art: 32768, office: 65536 };
+// Dec 4 2026 (the owner): Normal chat gets 64K by default (was 32K).
+export const DEFAULT_CTX = { normal: 65536, light: 32768, art: 32768, office: 65536 };
 export function sessionCtx(cfg, id, hat) {
   const v = cfg.sessionCtx?.[id];
   if (CTX_CHOICES.includes(v)) return v;
