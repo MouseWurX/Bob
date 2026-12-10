@@ -89,7 +89,7 @@ check('the glossary says coding always thinks and chat doesn\'t', /Thinking firs
   const hand = make('qwen3.6-35b-a3b', { sessionCtx: { normal: 32768 } });
   check('a context picked by hand for Normal still wins', chatBrain(hand.brain.cfg).ctx === 32768);
   const g = make('gemma4:26b');
-  check('other brains keep the Normal 32K', chatBrain(g.brain.cfg).ctx === 32768);
+  check('other brains keep the Normal 64K', chatBrain(g.brain.cfg).ctx === 65536);
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 

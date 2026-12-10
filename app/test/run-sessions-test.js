@@ -134,7 +134,7 @@ check('speed settings: bad numbers dropped', m.llamacpp.threads === null && m.ll
 check('speed settings: flags kept, file paths dropped', JSON.stringify(m.llamacpp.modelArgs.big) === JSON.stringify(['--n-cpu-moe', '8', '--log-file']), JSON.stringify(m.llamacpp.modelArgs.big));
 check('session context: only the offered sizes', m.sessionCtx.deep === 131072 && m.sessionCtx.art === null);
 check('session context reaches the brain', modelFor({ ...cfg({ session: 'coding' }), sessionCtx: { coding: 131072 } }, 'bob').ctx === 131072 && modelFor(cfg({ session: 'coding' }), 'bob').ctx === null);
-check('Normal chat defaults to 32K; coding copies keep the long default', modelFor(cfg(), 'bob').ctx === 32768 && modelFor(cfg(), 'tinker').ctx === null);
+check('Normal chat defaults to 64K; coding copies keep the long default', modelFor(cfg(), 'bob').ctx === 65536 && modelFor(cfg(), 'tinker').ctx === null);
 check('--fit is off on an old llama.cpp (no version file)', !lc.buildArgs('small').includes('--fit'));
 check('1.5.177: an unknown llama.cpp keeps its own page flags untouched (no --no-webui), so it still starts', !lc.buildArgs('small').includes('--no-webui'));
 check('item 2: an unknown llama.cpp gets no --cache-reuse either', !lc.buildArgs('small').includes('--cache-reuse'));
