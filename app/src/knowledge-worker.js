@@ -41,7 +41,7 @@ export const RULES = [
   '- One fact per line. A table row with three numbers is three facts.',
   '- scope: any condition or context ("at 20 C", "after 28 days", "for finite groups"), or "" when unconditional, so facts under different conditions never look like they disagree.',
   '- Skip opinions, examples, exercises, history told as a story, and anything vague ("very large", "about the same").',
-  // Dec 9 2026 (Squeak's review of the first test pack): the brain filled in years, values and authors from memory
+  // Dec 9 2026 (the owner's review of the first test pack): the brain filled in years, values and authors from memory
   // (Shannon's paper "1937", ∫ sinc = "√π", an author's affiliation from the wrong footnote mark) and wrote facts about
   // "Exercise 7.4.7(a)" that mean nothing alone.
   '- Copy every number, symbol, formula, date and name exactly as the passage prints it, character for character. Never fill one in or correct one from memory. If the passage does not state it, do not write it.',
@@ -63,7 +63,7 @@ export const CARD_WAIT_MS = 60e3; // how long to wait for Bob to take his own br
 export const LOAD_TIMEOUT_MS = 15 * 60e3;
 export const FINAL = ['done', 'stopped', 'failed'];
 
-// Dec 9 2026 (Squeak): no caps on a fact's fields. A value cut at 200 characters ended mid-word ("Project Man").
+// Dec 9 2026 (owner): no caps on a fact's fields. A value cut at 200 characters ended mid-word ("Project Man").
 const squash = (s) => String(s ?? '').split(/\s+/).filter(Boolean).join(' ');
 export const validPackId = (id) => /^[a-z0-9-]{1,58}$/.test(String(id || '')); // 58, so "<id>-facts" fits Lightsmith's 64
 
@@ -74,7 +74,7 @@ export function promptFor(title, text, rules = RULES) {
 // older passages only have `title`).
 export const headOf = (p) => String(p?.head ?? p?.title ?? '');
 
-// Dec 9 2026 (Squeak's review): passages that hold no facts worth a brain's time, found without one: a table of
+// Dec 9 2026 (the owner's review): passages that hold no facts worth a brain's time, found without one: a table of
 // contents, an index, a reference list or bibliography, a licence, a section of exercises or their answers. The job
 // skips them and says so in its log. Returns the kind, or ''.
 const SKIP_HEADS = [
@@ -221,7 +221,7 @@ export function quoteCheck(entry, text, head = '') {
   }
   return { ok: missing.length === 0, missing };
 }
-// Dec 9 2026 (Squeak's review): a unit the value already carries isn't added again ("65% to 100%", not "65% to 100%
+// Dec 9 2026 (the owner's review): a unit the value already carries isn't added again ("65% to 100%", not "65% to 100%
 // %"), and a date or year needs none ("1986", not "1986 year"; "over a century", not "over a century years").
 export function unitOf(e) {
   const u = String(e.unit || '').trim(), v = String(e.value || '').trim();
@@ -253,7 +253,7 @@ function norm(e) {
   return `${n} ${unitOf(e).toLowerCase()}`;
 }
 const fileOfPiece = (e) => String(e.piece || '').replace(/-\d+$/, '');
-// Entries that disagree. Dec 9 2026 (Squeak's review: 0 of the first pack's 48 groups were real disagreements; they
+// Entries that disagree. Dec 9 2026 (the owner's review: 0 of the first pack's 48 groups were real disagreements; they
 // were lists, like three NSF grants or six groups of order 540): different values for one thing and property are a
 // list when they come from the same file, and a disagreement only when two different files give different values.
 export function conflicts(all) {
@@ -321,7 +321,7 @@ export function packFiles(jobsDir, pack) {
 }
 // Writes the pack and its facts pack from every job folder that reads into `pack` (a file's latest job wins).
 // Returns { passages, read, facts, conflicts, files }. Written line by line, so a pack of many thousand files fits.
-// Dec 9 2026 (Squeak's review of the first test pack):
+// Dec 9 2026 (the owner's review of the first test pack):
 // - pack.json names the real sources ("Facts read from 4 PDFs: <their titles>"), not the first file's folder; a file's
 //   title is the book's own (the passage's `book`, or the job's `books`), else its file name, here only;
 // - licence: each piece carries its own file's licence (a CC or GFDL notice in that file's words), the pack lists them;
@@ -387,7 +387,7 @@ export function writePack(knowledgeDir, jobsDir, pack, { today = new Date().toIS
   return { passages: passages.length, read: passages.filter(({ p, got }) => got.has(p.id)).length, facts: all.length, conflicts: bad.length, files: files.size, skipped: skipped.size, dropped };
 }
 
-// ---- a pack's own test (Dec 9 2026, Squeak's rule: every pack passes an A/B test before Bob uses it) ----
+// ---- a pack's own test (Dec 9 2026, the owner's rule: every pack passes an A/B test before Bob uses it) ----
 // A = the brain alone, B = the same brain with the pack's facts for the question. Questions come from the pack itself,
 // no brain needed: facts whose value is printed word for word in the passage they came from, so the answer is the
 // source's, not the brain's.
@@ -396,7 +396,7 @@ export const TEST_SIZE = 50;
 const sqz = (s) => String(s ?? '').replace(/\\[lc]?dots\b/g, '...').replace(/\\(?:left|right|mathbf|mathbb|mathrm|mathcal)\b/g, '').normalize('NFKC').toLowerCase().replace(/[_^]/g, '').replace(/ϕ/g, 'φ').replace(/[−–—]/g, '-').replace(/×/g, 'x').replace(/[*`]/g, '').replace(/[\s{}\\]+/g, '');
 const words = (s) => String(s || '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+|[^\s\p{L}\p{N}.,;:!?'"()[\]{}]/gu) || [];
 const STOP = new Set('a an the of in on at to for and or is are was were be by with what which who whom whose how when where why does do did define from as that this it its'.split(' '));
-// Dec 9 2026 (Squeak's review of the first test, stage 3): kinds by what the value looks like, not the property's words.
+// Dec 9 2026 (the owner's review of the first test, stage 3): kinds by what the value looks like, not the property's words.
 // number = mainly a number with an optional unit; formula = maths symbols; name/date = a capitalised name or a
 // year/date; table cell = the value sits in a Markdown table row of its passage; definition = a value of 6+ words that
 // isn't mostly digits; else statement.
@@ -696,7 +696,7 @@ export const abPrompt = (q, cards = null) => cards
   : `${q.asked || q.question}\nAnswer in one short line. If you do not know, reply "Unknown".`;
 export const judgePrompt = (q, reply) => `A test question, the answer printed in the book, and a reply to grade.\n\nQuestion: ${q.asked || q.question}\nPrinted answer: ${q.answer}\nReply: ${reply}\n\nDoes the reply give the same answer as the printed one, in this book's sense? Other words or other notation are fine. Judge strictly: it is not the same if any part of it contradicts the printed answer, if it uses the term in another sense (another subject's meaning), if it answers something else, or if it says it doesn't know. If unsure, say no. Reply with yes or no only.`;
 export const judgeYes = (reply) => /^\W*yes\b/i.test(String(reply || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim());
-// Dec 9 2026 (Squeak): test questions mirror the fact's own words, which tests keyword lookup, not real questions. Before
+// Dec 9 2026 (owner): test questions mirror the fact's own words, which tests keyword lookup, not real questions. Before
 // the A/B run the brain rewords each one once as a person would ask it; kept only if it still holds every number and
 // doesn't give the answer away (else the original is asked).
 export const rewordPrompt = (q) => `Reword this question the way a person would naturally ask it. Keep its meaning and keep every name, number and symbol exactly as written. Do not answer it and do not add anything. Reply with the reworded question only.\n\nQuestion: ${q.question}`;
@@ -782,7 +782,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The engine's flags for a job: one server, `slots` passages side by side, each with its own SLOT_CTX of context. The
 // first try asks for the big batch (ubatch 2048 beat the default on Qwen 4, Dec 6) and lets the engine place the brain
 // (--fit); the second, for an engine that refuses either, leaves both to the engine's defaults.
-// Dec 9 2026 (Squeak): passages are never cut, so each slot's window fits the job's longest one: about a token for every
+// Dec 9 2026 (owner): passages are never cut, so each slot's window fits the job's longest one: about a token for every
 // 2.5 characters (maths runs denser than prose), plus room for the rules and the answer, in steps of 1,024.
 export const slotCtxFor = (longestChars = 0) => Math.max(SLOT_CTX, Math.ceil((Math.ceil(Number(longestChars || 0) / 2.5) + 2048) / 1024) * 1024);
 // Dec 10 2026: the engines a job may use, best first, without repeats (job.exes, or the one job.exe of an older job).

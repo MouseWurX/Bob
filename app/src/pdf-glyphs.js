@@ -1,4 +1,4 @@
-// Dec 9 2026 (npc, Squeak's knowledge review): glyph names and the PDF base encodings, for fonts that say what each
+// Dec 9 2026 (npc, the owner's knowledge review): glyph names and the PDF base encodings, for fonts that say what each
 // code draws by name (/Encoding with /Differences, e.g. TeX's Computer Modern re-encoded: 165 /infinity, 229
 // /summation) and carry no ToUnicode map. Before, such codes were read as Latin-1 bytes: ∞ came out "¥", ∑ "å", and
 // the fi/fl ligatures at codes 2 and 3 were lost ("boat16" for bfloat16, "Efcient"). Plain data, no packages.

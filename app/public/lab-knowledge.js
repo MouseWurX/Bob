@@ -28,7 +28,7 @@ export function createKnowledge({ api }) {
       ${j.active ? `<button type="button" class="link" data-knstop="${esc(j.id)}">Stop</button>` : ['stopped', 'failed'].includes(j.state) || (j.state === 'done' && L.failed) ? `<button type="button" class="link" data-knresume="${esc(j.id)}">${j.state === 'done' ? 'Read the missed passages again' : 'Resume'}</button>` : ''}${!j.active ? ` <button type="button" class="link" data-knclear="${esc(j.id)}" title="Removes this job and its facts from Bob. Your own files aren't touched.">Clear job</button>` : ''}</li>`;
   }
 
-  // Dec 9 2026 (Squeak's rule): every pack is tested before Bob uses it.
+  // Dec 9 2026 (the owner's rule): every pack is tested before Bob uses it.
   function testLine(p) {
     const r = p.results;
     const res = r ? `<br><strong>A/B test:</strong> A (brain alone) ${r.a}/${r.n}, B (with this pack) ${r.b}/${r.n}, B wrong ${r.bWrong}${r.aClose || r.bClose ? ` <span class="muted">(close, to check by hand: A ${r.aClose}, B ${r.bClose}; see test-results.md)</span>` : ''} ${r.ready ? '<strong>Ready for Bob</strong>' : '<span class="muted">Not ready for Bob</span>'}` : '';

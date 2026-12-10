@@ -16,5 +16,7 @@ const d = decisionsIn('Decision: new file | Others: overwrite | Why: nothing los
 check('a decision line is read with its parts', d[0].pick === 'new file' && d[0].others === 'overwrite' && d[0].why === 'nothing lost' && d[0].change === 'easy' && d[1].pick === 'port 8080', JSON.stringify(d));
 check('the lowest confidence is read', confidenceIn('Confidence: 8/10 ... confidence 6 out of 10') === 6 && confidenceIn('no score') === null);
 check('the end-of-job list has why, the other options and how hard to change', /1\. new file\n {3}Why: nothing lost\n {3}Other options: overwrite\n {3}To change: easy/.test(decidedLine(d)));
+check('a code name at a sentence start keeps its small letter', unslop('this.cfg is part of your paste. app.js loads it.') === 'this.cfg is part of your paste. app.js loads it.', unslop('this.cfg is part of your paste. app.js loads it.'));
+check('a plain word at a sentence start still gets its capital', unslop('Great question! it works.') === 'It works.', unslop('Great question! it works.'));
 console.log(`${pass} passed, ${fail} failed`);
 process.exitCode = fail ? 1 : 0;

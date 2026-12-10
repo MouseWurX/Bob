@@ -132,9 +132,9 @@ DATA = {
       date: "2026-01-04",
       time: "09:12:00",
       tsEpoch: 1767517920000,           // ms since epoch, for math
-      messageId: "<abc@example.com>",
-      inReplyTo: "<xyz@example.com>",   // or null
-      references: ["<xyz@example.com>"],
+      messageId: "<abc@example.test>",
+      inReplyTo: "<xyz@example.test>",   // or null
+      references: ["<xyz@example.test>"],
       threadId: "t_0001",               // grouping key
       from: { name: "Alex Chen", email: "alex@acme.co" },
       to:   [{ name: "...", email: "..." }],

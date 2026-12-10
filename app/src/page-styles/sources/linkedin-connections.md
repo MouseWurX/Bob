@@ -182,7 +182,7 @@ A virtualized card grid of every connection:
   - Name (truncated; missing name → italic "(no name)").
   - Company · Position chip below.
   - Industry badge.
-  - Email — masked by default (`r••••a@example.com`), per-card
+  - Email — masked by default (`r••••a@example.test`), per-card
     reveal.
   - Connected On chip (`Jan 2024`) + relative `(2y 4mo ago)`.
   - LinkedIn URL — shown but **not clickable** (the page is offline).
@@ -194,7 +194,7 @@ A virtualized card grid of every connection:
 
 Every email is **masked by default** in the rendered page:
 
-- `r••••a@example.com` — keep first letter and last letter of the
+- `r••••a@example.test` — keep first letter and last letter of the
   local part, full domain.
 
 The toolbar exposes a single eye toggle: `👁 Show real emails`. The
@@ -238,7 +238,7 @@ example. For fixtures and demos:
   `example.com`, `example.org`, `example.net`, `invalid.test`,
   `nowhere.example`. Never use a real consumer webmail domain
   attached to a fake person's name in a fixture (e.g. don't write
-  `john.smith@gmail.com` — write `samira.r@example.com`).
+  `john.smith@mail.test` — write `samira.r@example.test`).
 - **Use fake `linkedin.com/in/...` slugs that do not match any real
   account.** Slugs in synthetic data should look like
   `linkedin.com/in/synthetic-firstname-lastname-xxxxx` to make it
@@ -296,8 +296,8 @@ DATA = {
       lastName: "Acharya",
       fullName: "Riya Acharya",
       url: "https://www.linkedin.com/in/synthetic-riya-acharya-12af3" | null,
-      email: "riya.a@example.com" | null,
-      emailMasked: "r••••a@example.com" | null,
+      email: "riya.a@example.test" | null,
+      emailMasked: "r••••a@example.test" | null,
       emailDomain: "example.com" | null,
       emailDomainKind: "work" | "personal" | null,
       company: "Solare Global" | null,

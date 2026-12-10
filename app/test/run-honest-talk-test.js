@@ -24,7 +24,7 @@ check('the real-state line is short (under 70 tokens)', line.length / 3.8 < 70, 
 
 check('persona: no claims of noticing or checking without a tool', /Never say you did, noticed, checked or measured something unless a tool result shows it/.test(CORE));
 check('persona: the drives paragraph is gone from the default voice; turned up, ambition is a plain offer about the user\'s work', !/drives|dreams of what you'd build/i.test(CORE) && /want me to tidy that up next\?/.test(personalityPrompt({ drive: 3 }, 'Sam')));
-check('persona: no quizzing on technical topics', /never quiz \{\{USER\}\} on technical topics/.test(CORE));
+check('persona: no quizzing on technical topics', /Never quiz \{\{USER\}\} on tech\b/.test(CORE));
 const amb = DIALS.find((d) => d.id === 'drive');
 check('Ambition at the middle adds nothing; high ends talk about the user\'s real projects, never invented ones', amb.lines[2] === '' && /never invented ones/.test(amb.lines[4]) && !/what you would love to build/.test(amb.lines.join(' ')));
 check('Curiosity high ends ask easy questions about the user\'s own projects, never a quiz', /never a technical quiz/.test(personalityPrompt({ curiosity: 4 }, 'Sam')) && /easy, interested question/.test(personalityPrompt({ curiosity: 3 }, 'Sam')));

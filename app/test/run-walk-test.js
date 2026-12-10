@@ -32,8 +32,8 @@ check('the brain hears what was done and the plain value', /Sam did all 4 steps/
 check('a key step says saved, never the value, even if one slipped into values', /saved as OPENAI_API_KEY/.test(all) && !/sk-should-never/.test(all), all);
 const stopped = walkResult(w, JSON.stringify({ done: 1, stopped: true, values: {} }), 'Sam');
 check('Stop says how far they got', /stopped after 1 of 4/.test(stopped), stopped);
-const wr = cleanWalk({ title: 't', steps: [{ title: 'Install', do: 'Install the tool.', run: 'winget install Git.Git', cwd: 'C:\\Users\\Sam' }, { title: 'Check', do: 'Check it.', run: 'git --version' }] });
-check('a step keeps its command and folder', wr.steps[0].run === 'winget install Git.Git' && wr.steps[0].cwd === 'C:\\Users\\Sam');
+const wr = cleanWalk({ title: 't', steps: [{ title: 'Install', do: 'Install the tool.', run: 'winget install Git.Git', cwd: 'C:\\Users\\you' }, { title: 'Check', do: 'Check it.', run: 'git --version' }] });
+check('a step keeps its command and folder', wr.steps[0].run === 'winget install Git.Git' && wr.steps[0].cwd === 'C:\\Users\\you');
 const rr = walkResult(wr, JSON.stringify({ done: 2, values: {}, runs: { 1: 'Finished with exit code 0' } }), 'Sam');
 check('the brain hears a command ran from the card, and which one they did themselves', /the command ran: Finished with exit code 0/.test(rr) && /they did it themselves/.test(rr), rr);
 check('no answer says so', /didn't finish/.test(walkResult(w, '', 'Sam')));

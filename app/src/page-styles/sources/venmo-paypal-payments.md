@@ -155,7 +155,7 @@ privacy-conscious:
   note content; just style it like a private quote.
 - **Mask transaction IDs and email/handle identifiers** in the
   at-a-glance views. Show first 4 + last 4 with `…` between
-  (`vm_00…1234`, `j…@example.com`). Show full IDs only in the
+  (`vm_00…1234`, `j…@example.test`). Show full IDs only in the
   row-expand drill-down.
 - **Never fetch anything**. No avatars, no payment-rail logos hosted
   elsewhere, no "verify status" calls. The only network call allowed
@@ -183,7 +183,7 @@ DATA = {
       direction: "sent" | "received" | "internal" | "fee",
       status: "Complete" | "Pending" | "Held" | "Refunded" | ...,
       counterparty: "Riley Park" | null,
-      counterpartyHandle: "j@example.com" | null,
+      counterpartyHandle: "j@example.test" | null,
       isUserCounterparty: false,
       note: "rent · 🏠 March",
       story: "rent" | "food" | "rides" | "travel" | "gifts" | "subscriptions" | "reimbursement" | "marketplace" | "utilities" | "cash-out" | "other",

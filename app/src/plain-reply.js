@@ -12,7 +12,9 @@ const SWAPS = [
 ];
 const OPENER = /^(?:(?:great|good|excellent|fantastic) (?:question|idea|point)|absolutely|certainly|of course|sure thing)[!.,]\s+/i;
 const CLOSER = /\n*[ \t]*(?:i hope (?:this|that) helps|hope (?:this|that) helps|let me know if [^\n.!?]*|feel free to [^\n.!?]*|happy to help[^\n.!?]*|don't hesitate to [^\n.!?]*)[.!]?[ \t]*(?:[🙂😊👍])?\s*$/i;
-const cap = (s) => s.replace(/^(\s*)([a-z])/, (m, w, c) => w + c.toUpperCase());
+// Only a plain word gets its capital: "this.cfg", "npm_x" or "a/b" at a sentence start is code or a name and stays as it is.
+const WORD_END = "(?=[a-z']*(?:[\\s,;:!?)]|\\.(?:\\s|$)|$))";
+const cap = (s) => s.replace(new RegExp('^(\\s*)([a-z])' + WORD_END), (m, w, c) => w + c.toUpperCase());
 
 function dashes(t) {
   return t
@@ -25,7 +27,7 @@ function prose(t) {
   let s = dashes(t);
   for (const [re, to] of SWAPS) s = s.replace(re, to);
   // Sentences that started with a removed filler phrase start with a capital again.
-  return s.replace(/(^|[.!?]\s+|\n\s*)([a-z])/g, (m, a, c) => a + c.toUpperCase());
+  return s.replace(new RegExp('(^|[.!?]\\s+|\\n\\s*)([a-z])' + WORD_END, 'g'), (m, a, c) => a + c.toUpperCase());
 }
 // Splits off code and links, cleans the rest.
 export function unslop(text) {

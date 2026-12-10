@@ -1,4 +1,4 @@
-// Dec 10 2026 (Squeak: run the brain comparisons from the Lab): any .gguf can read or answer, a pack can reuse another
+// Dec 10 2026 (owner: run the brain comparisons from the Lab): any .gguf can read or answer, a pack can reuse another
 // pack's questions, the A/B test's answering brain is picked apart from the reading brain, and each pack says who read it.
 import fs from 'node:fs';
 import os from 'node:os';

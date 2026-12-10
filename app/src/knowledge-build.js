@@ -111,7 +111,7 @@ export function fileText(file, { read = fs.readFileSync } = {}) {
 // skips a file it has already read whole (`skip(key, stamp)` says so) without opening it, and reads a changed one again.
 // Dec 9 2026 (npc): a PDF's passages, from where its lines sit on the page (doc-text.js pdfLayout), no brain needed.
 // Before, each page was a passage: definitions were cut in half at page ends and long pages lost their tails past the
-// worker's 6,000 characters. Now (Squeak, Dec 9):
+// worker's 6,000 characters. Now (owner, Dec 9):
 // - running page headers and footers (the same line at the top or bottom of many pages, "CHAPTER 4. CYCLIC GROUPS 47")
 //   and bare page numbers are dropped;
 // - headings are found (a bigger font, "Chapter N", a bold or big "N.N Title") and lines are joined into paragraphs: a
@@ -131,7 +131,7 @@ const NUMBERED = /^(\d+(?:\.\d+){0,3})\.?\s+\S/;
 const mode = (vals) => { const m = new Map(); for (const [v, w] of vals) m.set(v, (m.get(v) || 0) + w); let best = null, n = -1; for (const [v, c] of m) if (c > n) { best = v; n = c; } return best; };
 const median = (a) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 
-// Dec 9 2026 (npc, Squeak): footnotes tied to their spot in the text. Per page, the footnote lines are the small-font
+// Dec 9 2026 (npc, owner): footnotes tied to their spot in the text. Per page, the footnote lines are the small-font
 // lines (under 0.92 of the body size) below the last body line, a note starting with a mark: a smaller-font digit,
 // symbol or letter, or a plain "1"/"*"/"†" and a space before a word. Lines after it without a mark continue it; a
 // page whose footnote area starts without a mark continues the last note of the page before when that one didn't end
@@ -242,7 +242,7 @@ export function tieFootnotes(pages, drop, body) {
   return out;
 }
 
-// Dec 9 2026 (Squeak's review): tables. A row of a table comes from the PDF reader as one line with cells (doc-text.js
+// Dec 9 2026 (the owner's review): tables. A row of a table comes from the PDF reader as one line with cells (doc-text.js
 // marks a gap of most of an em between two pieces of a line). Three or more lines in a row with two or more cells each
 // (two of them with three or more), set close together, are a table. Its columns are where the cells of its fullest
 // rows sit; every other row's cells go to the column they overlap most, so an empty cell stays empty ("209M | | | 0% |
@@ -464,7 +464,7 @@ export function pdfSections(structure, book) {
   return out;
 }
 
-// Dec 9 2026 (Squeak's review): the book's name never comes from the file or folder name. The brain read the slug
+// Dec 9 2026 (the owner's review): the book's name never comes from the file or folder name. The brain read the slug
 // "abstract-algebra-theory-and-applications-stephen-f-austin-state-university" as the book's title and wrote 33 facts
 // saying Stephen F. Austin wrote it. The name is the PDF's own /Title when it is a real one, else the title printed on
 // its first page (its biggest lines), else nothing: passages are then titled "Chapter > Section".
@@ -660,7 +660,7 @@ export async function readPassages(roots, { list = listFiles, text = fileText, l
           const L = layout(f.path);
           book = bookName(L?.title, f.path, L);
           laid = pdfPassages(L, f.path); t = laid.map((x) => x.text).join('\n\n');
-          // Dec 9 2026 (Squeak's review): a page that gave no words, or only garble, is never dropped silently: it goes
+          // Dec 9 2026 (the owner's review): a page that gave no words, or only garble, is never dropped silently: it goes
           // on the job's unreadable list with its page numbers (a blank page or a page that is only a picture too).
           const list = (a) => (a.length > 12 ? `${a.slice(0, 12).join(', ')} and ${a.length - 12} more` : a.join(', '));
           if (L?.empty?.length) unreadable.push({ file: f.path, pages: L.empty, why: `Page${L.empty.length > 1 ? 's' : ''} ${list(L.empty)} of ${L.pageCount}: no words read (blank, or only a picture).` });
@@ -702,7 +702,7 @@ export function knowledgeEngines(cfg, tools = {}, exists = fs.existsSync, chosen
   return [...new Set(list.filter(Boolean))];
 }
 
-// Dec 10 2026 (Squeak: run the brain comparisons from the Lab): any .gguf on this computer can read or answer, not only
+// Dec 10 2026 (owner: run the brain comparisons from the Lab): any .gguf on this computer can read or answer, not only
 // the brains in Bob's list (a test quant, a brain from Hugging Face...). A path only; its first part of a split file is fine.
 export function brainFileOf(file) {
   const f = String(file || '').trim().replace(/^"|"$/g, '');
@@ -884,7 +884,7 @@ export async function clear(lab, id) {
   }
   return { ok: true, pack: j.pack, packLeft: left.length > 0, note: 'Removed this job and its facts from Bob. Your own files aren\'t touched.' };
 }
-// Dec 9 2026 (Squeak's rule): a pack is tested before Bob uses it. Make a test (no brain), run the A/B test (a job like
+// Dec 9 2026 (the owner's rule): a pack is tested before Bob uses it. Make a test (no brain), run the A/B test (a job like
 // a knowledge job: the brain alone, then with the pack's facts), and only a pack that passed can be marked for Bob.
 export function packTest(lab, pack, from = '') {
   if (!validPackId(pack) || !listPacks(lab.cfg).some((x) => x.id === pack)) throw new Error('No pack by that name.');

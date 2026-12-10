@@ -375,14 +375,14 @@ function fontMaps(buf, streams) {
     // Dec 9 2026 (npc): TeX's maths fonts (CMSY, CMMI, CMEX, MSBM, CMR...) often have no ToUnicode map, or one that
     // lists only a few codes, so "{na : n ∈ Z}" read "fna : n 2 Zg". Their own TeX encoding fills the gaps.
     const tex = type0 ? null : texMap(base);
-    // Dec 9 2026 (Squeak's review): the font's own /Encoding (a base encoding and /Differences glyph names) comes next,
+    // Dec 9 2026 (the owner's review): the font's own /Encoding (a base encoding and /Differences glyph names) comes next,
     // so a re-encoded font reads 165 /infinity as ∞ and 229 /summation as ∑, not "¥" and "å"; a ToUnicode map, when
     // there is one, has the last word.
     const named = type0 ? null : encodingMap(body, base, objects, tex);
     if (tex || named) { const m = new Map(tex || []); if (named) for (const [k, v] of named) m.set(k, v); if (own) for (const [k, v] of own) m.set(k, v); else m.tex = true; fontMap.set(num, m); }
     else if (own) fontMap.set(num, own);
   }
-  // Dec 9 2026 (Squeak's review): some makers (xdvipdfmx) write each font's ToUnicode map with only part of the glyphs
+  // Dec 9 2026 (the owner's review): some makers (xdvipdfmx) write each font's ToUnicode map with only part of the glyphs
   // it uses: Judson's book read "odern coding theory began in RN93" for "Modern ... in 1948", and the brain made up a
   // year. Fonts of one family (LMRoman10-Regular, LMRoman10-BoldItalic, LMRoman12-Bold...) number their glyphs the same
   // way, so a code one family member's map lacks is taken from the others, when their maps agree wherever they overlap.
@@ -463,7 +463,7 @@ export function pdfPages(buf, { layout = false } = {}) {
   const merged = new Map(); // for a font we couldn't place: every map in the file, first one wins
   for (const c of names.values()) if (!c.tex) for (const [k, v] of c) if (!merged.has(k)) merged.set(k, v);
   const widthsOf = new Map();
-  // Dec 9 2026 (Squeak's review): what a show string reads as, tidied. Control codes left over from an unmapped font
+  // Dec 9 2026 (the owner's review): what a show string reads as, tidied. Control codes left over from an unmapped font
   // never reach the text (the layout marks use \u0001-\u0006, and a stray one swallowed letters: "boat16"); the
   // ligatures read as their letters; Word's private-use bullets read as bullets (in a Symbol font, as Symbol's glyph).
   const LIG = { 'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', 'ﬆ': 'st' };
@@ -502,13 +502,14 @@ export function pdfPages(buf, { layout = false } = {}) {
     let scale = 1, lineX = 0, lineY = 0, baseY = null, brk = false, endX = 0, lineSz = 0, rise = 0;
     // Layout mode (Dec 9 2026, knowledge passages): each line starts with \u0001x,y,size,bold,rise\u0002 and a font change
     // inside a line is marked \u0003size,bold,rise\u0004, so paragraphs and headings can be found from where lines sit.
-    // Dec 9 2026 (Squeak's review): rise marks a smaller font raised above the line (an exponent, 4^φ(15)) as 1 or
+    // Dec 9 2026 (the owner's review): rise marks a smaller font raised above the line (an exponent, 4^φ(15)) as 1 or
     // lowered below it (an index, g_1) as -1, so "4 φ(15) ≡ 48" keeps its exponents. A move along the line that leaves a
     // gap of most of an em (a table's next column) is marked \u0005start,end\u0006: where the next cell starts and where
     // the last one ended, so a table keeps its columns.
     const fkey = () => `${Math.round(size * scale * 10) / 10},${bold ? 1 : 0},${rise}`;
     const riseNow = () => { const sz = size * scale; lineSz = Math.max(lineSz, sz); const d = baseY == null ? 0 : lineY - baseY; rise = sz < 0.9 * lineSz ? (d > 0.18 * lineSz ? 1 : d < -0.1 * lineSz ? -1 : 0) : 0; };
-    const cell = (start, end) => { if (layout && out && !out.endsWith('\n')) out += '\u0005' + Math.round(start * 10) / 10 + ',' + Math.round(end * 10) / 10 + '\u0006'; };
+    // A column gap: marked for the layout reader; in plain text it is still a space between the words (Dec 10 2026).
+    const cell = (start, end) => { if (!out || out.endsWith('\n')) return; if (layout) out += '\u0005' + Math.round(start * 10) / 10 + ',' + Math.round(end * 10) / 10 + '\u0006'; else if (!/\s$/.test(out)) out += ' '; };
     // Dec 9 2026 (stage 2): a font change also says where it is (x, y), and a move up or down inside a line with the same
     // font is marked too, so a display formula's limits (∫ with ∞ above, 1 below) and a stacked fraction can be rebuilt.
     let lastFY = null;
@@ -642,7 +643,7 @@ export function spanText(spans) {
     return lead + (r > 0 ? '^' : '_') + ([...core].length > 1 ? `{${core}}` : core) + tail;
   }).join('');
 }
-// Dec 9 2026 (stage 2, Squeak's review): a display formula is drawn as pieces at different heights: ∫ with ∞ above and 1
+// Dec 9 2026 (stage 2, the owner's review): a display formula is drawn as pieces at different heights: ∫ with ∞ above and 1
 // below, a fraction's numerator over a rule over its denominator. Read line by line it came out "∫ ∞ 1 3 x^2 dx = 3".
 // Lines that follow on to the right (not back at the margin), sit within a few lines' height and hold a big operator
 // (∫ ∑ ∏ lim ...) or a stacked fraction are rebuilt as one line: ∫_{1}^{∞} (3)/(x^2) dx = 3. A group that turns out to

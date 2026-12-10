@@ -222,7 +222,7 @@ page. Two visual rules:
 
 - Phone: `+1 (415) ••• ••42` — keep country code, area code, last
   two digits.
-- Email: `j••••a@gmail.com` — keep first letter and last letter of
+- Email: `j••••a@mail.test` — keep first letter and last letter of
   local-part, full domain.
 
 The page exposes a single **eye toggle** in the toolbar:
@@ -270,8 +270,8 @@ who did not consent to being in a synthetic example.
   fake emails: `example.com`, `example.org`, `example.net`,
   `invalid.test`, `nowhere.example`. Never use a real consumer
   webmail domain attached to a fake person's name in a fixture
-  (e.g. don't write `john.smith@gmail.com` — write
-  `samira.r@example.com`).
+  (e.g. don't write `john.smith@mail.test` — write
+  `samira.r@example.test`).
 - **Use reserved phone-number ranges** for synthetic data. North
   American: 555-01xx (`+1-415-555-0123`). UK: `01632 960xxx`.
   Other regions: invented prefixes that don't collide with real
@@ -349,7 +349,7 @@ DATA = {
         { value: "+14155550149", type: "WORK", masked: "+1 (415) ••• ••49" }
       ],
       emails: [
-        { value: "riya.a@example.com", type: "WORK", masked: "r••••a@example.com" }
+        { value: "riya.a@example.test", type: "WORK", masked: "r••••a@example.test" }
       ],
       addresses: [
         {
