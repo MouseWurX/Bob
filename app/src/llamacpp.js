@@ -54,6 +54,71 @@ export function cleanHarmony(text) {
   if (final) return final[1].trim();
   return String(text).replace(/<\|start\|>assistant/g, '').replace(/<\|channel\|>analysis<\|message\|>[\s\S]*?<\|end\|>/g, '').replace(/<\|[a-z]+\|>/g, '').trim();
 }
+// A JSON object or list starting at text[start], or null if it doesn't close. Strings and escapes are honoured, so a
+// brace inside a quoted value doesn't end it.
+function scanJson(text, start) {
+  const stack = [];
+  let inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') {
+      const open = stack.pop();
+      if (!open || (ch === '}') !== (open === '{')) return null;
+      if (!stack.length) { const value = parseJson(text.slice(start, i + 1)); return value === undefined ? null : { value, end: i + 1 }; }
+    }
+  }
+  return null;
+}
+// Every {"name": ...} object anywhere in the text (also a list of them), whatever prose or stray tags surround it.
+function jsonObjects(text, add) {
+  let scans = 0;
+  for (let i = 0; i < text.length && scans < 64; i++) {
+    if (text[i] !== '{' && text[i] !== '[') continue;
+    const hit = scanJson(text, i);
+    if (!hit) continue;
+    scans++; i = hit.end - 1;
+    for (const c of Array.isArray(hit.value) ? hit.value : [hit.value]) {
+      if (c && typeof c === 'object' && typeof c.name === 'string') add(c.name, c.arguments ?? c.parameters ?? c.function?.arguments ?? {});
+    }
+  }
+}
+const XML_ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+function unxml(s) {
+  return String(s).replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, k) => {
+    const key = k.toLowerCase();
+    if (XML_ENT[key]) return XML_ENT[key];
+    if (key[0] === '#') { const n = key[1] === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1)); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
+    return m;
+  });
+}
+function paramValue(raw) {
+  const v = unxml(raw).trim();
+  if (/^[[{]/.test(v)) { const o = parseJson(v); if (o !== undefined) return o; }
+  if (/^(true|false)$/i.test(v)) return v.toLowerCase() === 'true';
+  if (v === 'null') return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(v)) return Number(v);
+  return v;
+}
+// Qwen's XML form: <function=name><parameter=key>value</parameter></function>. Spaces and newlines around the names,
+// and values that run over several lines, are all read.
+function xmlCalls(text, add) {
+  const open = /<\s*function\s*=\s*["']?([\w.:-]+)["']?\s*>/gi;
+  let m;
+  while ((m = open.exec(text))) {
+    const rest = text.slice(open.lastIndex);
+    const stop = rest.search(/<\s*\/\s*function\s*>|<\s*\/\s*tool_call\s*>|<\s*function\s*=|<\s*tool_call\s*>/i);
+    const add2 = stop < 0 ? rest : rest.slice(0, stop);
+    const args = {};
+    const pre = /<\s*parameter\s*=\s*["']?([\w.:-]+)["']?\s*>([\s\S]*?)(?=<\s*\/\s*parameter\s*>|<\s*parameter\s*=|$)/gi;
+    let p;
+    while ((p = pre.exec(add2))) args[p[1]] = paramValue(p[2]);
+    add(m[1], args);
+    if (stop >= 0) open.lastIndex += stop;
+  }
+}
 export function textCalls(content, names) {
   const text = String(content || '').trim();
   if (!text) return null;
@@ -63,17 +128,24 @@ export function textCalls(content, names) {
     const a = typeof args === 'string' ? parseJson(args) : args;
     calls.push({ function: { name, arguments: a && typeof a === 'object' ? a : {} } });
   };
-  // gpt-oss (Harmony)
-  for (const m of text.matchAll(/to=functions\.([\w.-]+)[^<]*?(?:<\|constrain\|>\s*\w+\s*)?<\|message\|>([\s\S]*?)(?:<\|call\|>|<\|end\|>|$)/g)) add(m[1], m[2].trim());
+  // gpt-oss (Harmony): "to=functions.NAME ... <|message|>{...}<|call|>", with or without spaces around "="
+  for (const m of text.matchAll(/to\s*=\s*functions\.\s*([\w.:-]+)[^<]*?(?:<\|constrain\|>\s*\w+\s*)?<\|message\|>([\s\S]*?)(?:<\|call\|>|<\|end\|>|<\|start\|>|$)/g)) add(m[1], m[2].trim());
   if (calls.length) return { calls, text: '' };
-  // <tool_call>{...}</tool_call>, possibly several
-  for (const m of text.matchAll(/<tool_call>\s*([\s\S]*?)\s*(?:<\/tool_call>|$)/g)) { const o = parseJson(m[1]); if (o?.name) add(o.name, o.arguments ?? o.parameters ?? {}); }
+  // Qwen's XML form, inside <tool_call> tags or on its own
+  xmlCalls(text, add);
   if (calls.length) return { calls, text: '' };
-  // A lone JSON object (or a list of them), maybe in ```json fences
-  const body = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  const o = parseJson(body);
-  for (const c of Array.isArray(o) ? o : [o]) if (c && typeof c === 'object' && typeof c.name === 'string') add(c.name, c.arguments ?? c.parameters ?? {});
+  // JSON calls anywhere: a <tool_call> block with a stray </think> before it, a sentence before or after, a fence, or bare
+  const body = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+  jsonObjects(body, add);
   return calls.length ? { calls, text: '' } : null;
+}
+// A reply that starts like a call, or says something short and then writes one, is held back while it streams.
+export function looksLikeTextCall(text) {
+  const t = String(text || '').trimStart();
+  if (!t) return false;
+  if (TEXT_CALL_START.test(t)) return true;
+  const at = t.search(/<tool_call>|<function\s*=|<\|\s*(?:channel|message|start)\s*\|>/i);
+  return at > 0 && at <= 400;
 }
 const samePath = (a, b) => Boolean(a && b) && path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
 export const DEFAULT_CTX = 32768;
@@ -2372,7 +2444,7 @@ export class LlamaCpp {
           // 1.5.29: a reply that starts like a tool call written as text is held back until the end, so a rescued
           // call (textCalls below) never shows up in the chat as raw JSON.
           if (!tools?.length) onToken && onToken(d.content);
-          else if (held === null) { if (content.trim()) { if (TEXT_CALL_START.test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
+          else if (held === null) { if (content.trim()) { if (looksLikeTextCall(content)) held = content; else { held = false; onToken && onToken(content); } } }
           else if (held === false) onToken && onToken(d.content);
           else held += d.content;
         }

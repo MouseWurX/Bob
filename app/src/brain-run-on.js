@@ -482,6 +482,15 @@ export const runOnParts = {
         reply = { ...reply, tool_calls: undefined };
         if (!String(reply.content || '').trim()) { reply.content = outOfStepsLine({ ...(ctx.trailSay || {}), lead: 'I stopped there.' }); emit({ type: 'token', text: reply.content }); }
       }
+      // A tool call written as XML that never became a real call (it leaked into the reply as text): ask again, twice at most.
+      if (!ctx.noTools && !reply?.tool_calls?.length && (ctx.leakRetries || 0) < 2 && /<\s*tool_call|<\s*function\s*=/i.test(String(reply?.content || ''))) {
+        ctx.leakRetries = (ctx.leakRetries || 0) + 1;
+        msgs.push(reply);
+        msgs.push({ role: 'system', content: 'Your last reply contained unexecuted XML tags. Emit valid tool calls now without extra prose.', hidden: true });
+        this.log('loop', `a tool call was written as text and did not run; asked again (${ctx.leakRetries} of 2)`);
+        ctx.retrying = true;
+        nudged(); continue;
+      }
       if (ctx.rentFellBack && reply && !reply.tool_calls?.length) reply.ranHere = true; // item 205: the record says it came from here
       msgs.push(reply);
       this.cutNote(reply, emit); // item 210
