@@ -16,7 +16,7 @@ export function run() {
   assert(ctx.noes?.length === 1, 'explicit denial should blacklist');
 
   // Timeout (NO_ANSWER_NOTE) should NOT trigger noteNo.
-  const text2 = "Not done: nobody answered the card in 10 minutes (it timed out; Squeak didn't say no). The job waits in Tasks for the OK.";
+  const text2 = "Not done: nobody answered the card in 10 minutes (it timed out; User didn't say no). The job waits in Tasks for the OK.";
   ctx.noes = [];
   noteNo(brain, ctx, 'read_file', { path: 'notes.txt' }, text2);
   assert(!ctx.noes?.length, 'timeout should not blacklist');

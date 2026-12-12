@@ -8,7 +8,7 @@ export function run() {
   // Create a mock Brain instance with required config and broadcast function.
   const cfg = { 
     dataDir: 'test/fixtures', 
-    userName: 'Squeak',
+    userName: 'User',
     readRoots: ['test/fixtures'],
     writeRoots: ['test/fixtures'],
     innDir: 'test/fixtures'
