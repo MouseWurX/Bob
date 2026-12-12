@@ -370,7 +370,8 @@
     "test/run-welcome-steps-test.js",
     "test/run-lesson-kit-test.js",
     "test/run-model-list-test.js",
-    "test/run-prefix-stability-test.js"
+    "test/run-prefix-stability-test.js",
+    "test/run-output-cap-test.js"
   ],
   "bob": {
     "release": "1.5",

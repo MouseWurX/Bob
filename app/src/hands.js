@@ -119,6 +119,16 @@ function winSandbox(cfg, cmd, cwd) {
   return { sandboxExe: exe, env: { ...safeEnv(), TEMP: tmp, TMP: tmp } };
 }
 
+// Milestone 7: the run_command output cap is 25,000 chars. Over it, keep the first 5,000 and the
+// last 20,000 with a marker between, so compiler errors at the top and test summaries at the bottom survive.
+export const OUT_CAP = 25000, HEAD_KEEP = 5000, TAIL_KEEP = 20000;
+export function capOutput(text) {
+  const s = String(text ?? '');
+  if (s.length <= OUT_CAP) return s;
+  const dropped = s.length - HEAD_KEEP - TAIL_KEEP;
+  return s.slice(0, HEAD_KEEP) + `\n... [truncated ${dropped} chars] ...\n` + s.slice(-TAIL_KEEP);
+}
+
 // Runs an approved command: live output to the chat (emit), registered so Stop can reach it.
 export async function runApproved(cfg, { cmd, args = [], cwd }, { emit = () => {}, signal, log = () => {} } = {}) {
   const c = checkCommand(cfg, { cmd, args, cwd }); // checked again right before it starts
@@ -144,7 +154,7 @@ export async function runApproved(cfg, { cmd, args = [], cwd }, { emit = () => {
   emit({ type: 'run-end', runId: id, code: res.code, killed: res.killed, why: res.why, offline: Boolean(res.offline) });
   saveRun(cfg, { id, at: Date.now(), line: c.line, cwd, code: res.code, killed: res.killed || '', why: res.why || '' });
   log('hands', `run ended: ${c.line} -> ${res.why || (res.killed ? res.killed : `exit ${res.code}`)}`);
-  const tail = res.out.length > 6000 ? '[...]\n' + res.out.slice(-6000) : res.out;
+  const tail = capOutput(res.out);
   if (res.why) return `It didn't start: ${res.why}`;
   const netLine = commandNet(cfg) === 'off' ? (res.offline ? `\nIt ran without internet (${offlineWhy(cfg)})${offlineWay() === 'appcontainer' ? ', in a Windows sandbox that sees only the folder it ran in' : ''}. If it failed for want of the internet${offlineWay() === 'appcontainer' ? ' or of files in another folder' : ''}, say so: ${noInternetOn(cfg) ? 'the person can switch No internet off in Settings, Online services' : 'the person can turn on Web, or switch Strict offline commands off in Settings, Hands'}.` : `\n${OFFLINE_NOTE}`) : '';
   return `${res.killed === 'stopped' ? 'Stopped by the user.' : res.killed === 'timeout' ? `Stopped: it ran past the ${handsSettings(cfg).timeoutMin}-minute limit.` : `Finished with exit code ${res.code}${res.code === 0 ? ' (success)' : ''}.`}\nOutput (end):\n${tail || '(no output)'}${netLine}`;
