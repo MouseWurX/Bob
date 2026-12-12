@@ -371,7 +371,8 @@
     "test/run-lesson-kit-test.js",
     "test/run-model-list-test.js",
     "test/run-prefix-stability-test.js",
-    "test/run-output-cap-test.js"
+    "test/run-output-cap-test.js",
+    "test/run-loop-key-test.js"
   ],
   "bob": {
     "release": "1.5",
