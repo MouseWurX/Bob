@@ -587,9 +587,15 @@ export function buildTools(cfg) {
       find: str('Optional: words to look for; you get the part they are in.'),
       line: { type: 'integer', description: 'Optional: a line number, like one from an error. You get the lines around it.' }
     }, ['path']),
-    async run({ path: p, part, find, line }) {
-      // 1.5.222 PC check: "read notes.txt" made a small brain guess the home folder and get refused. A bare file name is
-      // looked for in the folders Bob may read, and a refusal or a missing file says where those are (one line, only then).
+      // Milestone 10: deduplicate unchanged intra-turn read_file slices.
+      // Track (resolvedPath, startLine, endLine, fileMtimeMs) per agent turn; if the exact same slice is
+      // requested again with unchanged mtimeMs, return a short note instead of re-injecting duplicate lines.
+      const cacheKey = ctx?.turnId || ctx?.sessionId || 'default';
+      const cache = (ctx?.readCache ||= new Map());
+      if (!cache.has(cacheKey)) cache.set(cacheKey, new Map());
+      const turnCache = cache.get(cacheKey);
+
+      // Resolve the file path and get its mtime.
       const bare = typeof p === 'string' && p.trim() && !/[\\/]/.test(p) && !/^~/.test(p.trim());
       const roots = readableRoots(cfg);
       const found = bare ? roots.map((r) => path.join(r, p.trim())).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) : null;
@@ -598,7 +604,22 @@ export function buildTools(cfg) {
       const file = found || resolveUserPath(p);
       if (!insideAny(roots, file)) throw new Error(`I'm not allowed to read ${file}.${where()}`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
-      const size = fs.statSync(file).size;
+      const stat = fs.statSync(file);
+      const mtimeMs = stat.mtimeMs;
+
+      // Compute the slice key: (resolvedPath, startLine, endLine). For now we only cache whole-file reads (no line arg).
+      const sliceKey = `${file}|${Number(line) || 0}`;
+      const seen = turnCache.get(sliceKey);
+
+      // If this exact slice was read this turn and the file hasn't changed, return a short note.
+      if (seen && seen.mtimeMs === mtimeMs) {
+        const startLine = Math.max(1, Number(line) - 30);
+        const endLine = Math.min(stat.size, Number(line) + 30);
+        return `Already read above (lines ${startLine}\u2013${endLine}); file unchanged since last read.`;
+      }
+
+      // Otherwise, proceed with the read and cache it.
+      const size = stat.size;
       // "Read and search documents" (my-docs.js): Word, Excel, PowerPoint, OpenDocument, e-books, RTF and PDF as text.
       const ext = path.extname(file).slice(1).toLowerCase();
       if (docToolsOn(cfg) && isDoc(file)) {
@@ -615,7 +636,12 @@ export function buildTools(cfg) {
       }
       const text = buf.toString('utf8');
       if (Number(line) > 0) return linesAround(text, line); // Nov 11: straight to an error's file:line (code-map.js)
-      return pieceOf(text, { part, find }, MAX_READ, 'read_file again with the same path and');
+      const result = pieceOf(text, { part, find }, MAX_READ, 'read_file again with the same path and');
+
+      // Cache this slice for the turn.
+      turnCache.set(sliceKey, { mtimeMs });
+
+      return result;
     },
     summary: ({ path: p, part, find, line }) => `read ${p}${Number(line) > 0 ? ` (around line ${line})` : find ? ` (looking for ${find})` : part > 1 ? ` (part ${part})` : ''}`
   };
