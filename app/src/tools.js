@@ -587,11 +587,14 @@ export function buildTools(cfg) {
       find: str('Optional: words to look for; you get the part they are in.'),
       line: { type: 'integer', description: 'Optional: a line number, like one from an error. You get the lines around it.' }
     }, ['path']),
+    async run({ path: p, part, find, line }) {
       // Milestone 10: deduplicate unchanged intra-turn read_file slices.
       // Track (resolvedPath, startLine, endLine, fileMtimeMs) per agent turn; if the exact same slice is
       // requested again with unchanged mtimeMs, return a short note instead of re-injecting duplicate lines.
       const cacheKey = ctx?.turnId || ctx?.sessionId || 'default';
-      const cache = (ctx?.readCache ||= new Map());
+      if (!ctx) ctx = {};
+      ctx.readCache ||= new Map();
+      const cache = ctx.readCache;
       if (!cache.has(cacheKey)) cache.set(cacheKey, new Map());
       const turnCache = cache.get(cacheKey);
 

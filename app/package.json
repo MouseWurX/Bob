@@ -376,7 +376,8 @@
     "test/run-vs-paths-test.js",
     "test/run-autonomy-test.js",
     "test/run-read-dedup-test.js",
-    "test/run-hat-tools-test.js"
+    "test/run-hat-tools-test.js",
+    "test/run-thread-parallel-test.js"
   ],
   "bob": {
     "release": "1.5",
