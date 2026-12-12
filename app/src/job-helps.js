@@ -81,7 +81,11 @@ export function stepsRan(msgs, from = 0) {
 export const SOFT_STOP_LINE = '⏸ Stopping after this step, as asked. Wrapping up with what I have.';
 
 // ---------------- 53 A time limit per job ----------------
-export const timeLimitMs = (cfg) => (cleanJobHelps(cfg?.jobHelps).minutes) * 60000;
+export const timeLimitMs = (cfg) => {
+  const override = Number(cfg?.defaultJobTimeoutMinutes);
+  const mins = (Number.isFinite(override) && override >= 1 && override <= 480) ? Math.round(override) : cleanJobHelps(cfg?.jobHelps).minutes;
+  return mins * 60000;
+};
 export const TIME_ASK = (mins) => `keep going for ${mins} more minutes. This job has used the ${mins} minutes it was given. (Deny and I wrap up now with what I have.)`;
 export const TIME_UP_NOTE = (who, mins) => `This job has used its time limit (${mins} minutes), and ${who} didn't give more. No more tool calls: say plainly what you did and found, what is left, and how to carry on.`;
 export const TIME_ASK_WAIT_MS = 120000; // no answer in 2 minutes: he wraps up

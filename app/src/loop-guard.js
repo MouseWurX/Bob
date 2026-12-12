@@ -19,7 +19,10 @@ export const CALLS_PER_TURN = Infinity; // 157: was 40 tool calls per turn; Nov 
 // Nov 23 (the owner's rule: no step, time, thinking or reply caps): the always-on ceiling is off. The job time limit
 // (Settings, Jobs) still ends a job on time when that switch is on, with its card asking for more first.
 export const ALWAYS_ON_CEILING = false;
-export const ceilingMins = (cfg) => cleanJobHelps(cfg?.jobHelps).minutes;
+export const ceilingMins = (cfg) => {
+  const override = Number(cfg?.defaultJobTimeoutMinutes);
+  return (Number.isFinite(override) && override >= 1 && override <= 480) ? Math.round(override) : cleanJobHelps(cfg?.jobHelps).minutes;
+};
 export const ceilingMs = (cfg) => ceilingMins(cfg) * 60000;
 export const STALE_ROUNDS = 5;          // 154: rounds in a row that find nothing new
 // 159: rounds in a row where every call failed. Six: one tool is set aside after five fails in a row (item 200,
