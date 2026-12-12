@@ -268,3 +268,8 @@ export const hatParts = {
     return final || '(No answer.)';
   },
 };
+
+
+// Milestone 14: per-thread persistent specialist hat assignment.
+// Each thread can have a persistent hat (Tinker, Bobcat, Reader, or Default) so every turn
+// automatically runs with that hat's instructions and tool permissions.

@@ -850,3 +850,7 @@ export const runOnParts = {
     msgs.push({ role: 'assistant', content: ending });
   },
 };
+
+
+    // Milestone 14: per-thread persistent specialist hat assignment.
+    // The assigned hat runs every turn in that thread without manual re-invocation.
