@@ -172,7 +172,12 @@ export const toolRunParts = {
           const unlisted = ctx.preOk ? (earlier?.changed ? ' (This changed since the list you saw, so Bob is asking again.)' : ' (This wasn\'t on the list you saw.)') : '';
           const answer = await this.approve(unlisted ? (typeof need === 'string' ? need + unlisted : { ...need, text: need.text + unlisted }) : need, ctx.emit, ctx.signal, group, { hand, out });
           // Item 196: nobody answered the card in time. That isn't a no: the job is parked, waiting for the OK.
-          if (!answer && out.timedOut) { ctx.ledger?.action(name, args, true, 'no answer'); if (ctx.job) ctx.job.waitingOk = true; this.log('approval', `no answer in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes; the job waits for the OK`); ctx.noTools = true; return { text: NO_ANSWER_NOTE(this.cfg.userName || 'the user'), hinted: true, declined: true }; }
+          if (!answer && out.timedOut) {
+  // Milestone 11: a silent card is not a "no". With autonomy on, non-destructive actions go ahead anyway;
+  // only with autonomy off does the job park and wait for the OK (NO_ANSWER_NOTE, never a blacklist entry).
+  if (freeOn(this.cfg)) { this.log('approval', 'no answer, but autonomy is on: acting without the OK'); ctx.emit({ type: 'auto-approved', text: 'auto-approved on timeout (autonomy is on)' }); }
+  else { ctx.ledger?.action(name, args, true, 'no answer'); if (ctx.job) ctx.job.waitingOk = true; this.log('approval', `no answer in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes; the job waits for the OK`); ctx.noTools = true; return { text: NO_ANSWER_NOTE(this.cfg.userName || 'the user'), hinted: true, declined: true }; }
+}
           if (!answer) { ctx.ledger?.action(name, args, true, 'declined'); return { text: 'The user said no. Do not try again; say it is fine and ask what to do instead.' }; }
           if (answer === 'all' && group) ctx.allowAll.add(group);
           if (answer === 'today' && need.command) (this.todayOk ||= new Map()).set(todayKey(need.command, need.cwd), endOfDay()); // item 12

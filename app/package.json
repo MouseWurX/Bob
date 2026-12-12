@@ -373,7 +373,8 @@
     "test/run-prefix-stability-test.js",
     "test/run-output-cap-test.js",
     "test/run-loop-key-test.js",
-    "test/run-vs-paths-test.js"
+    "test/run-vs-paths-test.js",
+    "test/run-autonomy-test.js"
   ],
   "bob": {
     "release": "1.5",

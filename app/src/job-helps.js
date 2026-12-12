@@ -257,7 +257,7 @@ export function keepDenyNote(brain, note) {
 }
 export const NO_NOTE = (who, what, why) => `${who} said no to: ${what}${why ? ` (their reason: "${why}")` : ''}. Remember this for the rest of this chat: don't offer or try the same thing again, in other words or by another tool, unless ${who} asks for it. Ask what they'd like instead.`;
 export function noteNo(brain, ctx, name, args, text) {
-  if (!jobHelp(brain.cfg, 'rememberNo') || !ownJob(ctx.job) || !/said no/.test(String(text || ''))) return;
+  if (!jobHelp(brain.cfg, 'rememberNo') || !ownJob(ctx.job) || !/^The user said no\b/.test(String(text || ''))) return;
   let what = name; try { what = brain.tools?.[name]?.summary ? brain.tools[name].summary(args || {}) : name; } catch {}
   const why = brain.denyNote && Date.now() - brain.denyNote.at < 60000 ? brain.denyNote.text : '';
   brain.denyNote = null;
