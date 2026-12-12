@@ -165,6 +165,7 @@
     "test/run-save-to-test.js",
     "test/run-voice-phone-test.js",
     "test/run-textcalls-test.js",
+    "test/run-extra-roots-test.js",
     "test/run-songs-test.js",
     "test/run-auto-session-test.js",
     "test/run-bar-colours-test.js",

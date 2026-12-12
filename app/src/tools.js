@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { saveFile, saveJson, oneWriter, readSaved } from './saving.js'; // items 229, 231, 233
-import { isInside, insideAny, appDir, findOutput } from './config.js';
+import { isInside, insideAny, appDir, findOutput, extraWriteRoots, sourceRoot } from './config.js';
 import { writeZip } from './zip.js'; // "Let Bob save real Excel files" (tool-gaps.js)
 import { HATS } from './persona.js';
 import { cloudHelpers, askCloud } from './cloud.js';
@@ -46,8 +46,22 @@ const BLOCKED_EXT = new Set(['.exe', '.msi', '.bat', '.cmd', '.ps1', '.psm1', '.
 // ("I'm not allowed to look in ...\\work") even though Bob could move and rename files there.
 export function readableRoots(cfg) {
   const hands = handOn(cfg, 'files') || handOn(cfg, 'sort') ? handsSettings(cfg).folders || [] : [];
-  return [...new Set([...(cfg.readRoots || []), ...hands])];
+  return [...new Set([...(cfg.readRoots || []), ...hands, ...pyRoots(cfg)])];
 }
+
+// The folders where Bob may make or change a Python script: his work folder, the model-lab scripts beside his
+// own code, and every extraWriteRoots folder. Only .py ever opens up here; .exe, .dll, .bat, .ps1, .cmd and
+// the rest of BLOCKED_EXT stay blocked everywhere outside a project, in these folders too.
+export const workRoots = () => [path.join(sourceRoot(), 'work'), path.join(sourceRoot(), 'app', 'model-lab')];
+export function pyRoots(cfg) {
+  return [...new Set([...workRoots(), ...extraWriteRoots(cfg)])];
+}
+// Everything write_file and edit_file may land in: the read folders plus the extra folders (extraWriteRoots).
+export function writeRoots(cfg) {
+  return [...new Set([...(cfg.readRoots || []), ...extraWriteRoots(cfg)])];
+}
+// A .py Bob is allowed to create or change: inside one of the pyRoots folders, and nowhere else.
+const pyOk = (cfg, file) => path.extname(file).toLowerCase() === '.py' && insideAny(pyRoots(cfg), file);
 
 // read_file refuses files over this many bytes: a multi-GB file would otherwise be read whole into memory.
 const MAX_READ_BYTES = 20 * 1024 * 1024;
@@ -196,7 +210,7 @@ const SECRET_EXT = new Set(['.jks', '.keystore', '.p12', '.pfx', '.pem', '.key',
 // Bob's own config is always off-limits; the rest only while the "Keep secret files private" hard limit is on.
 export function isSensitive(cfg, file) {
   // Bob-Net link keys (sealed SCUT packets, src/scut-seal.js) are always off-limits, like config.json.
-  const own = [path.join(appDir, 'config.json'), process.env.BOB_CONFIG, cfg?.dataDir ? path.join(cfg.dataDir, 'bob-net-link-keys.json') : ''].filter(Boolean);
+  const own = [path.join(appDir, 'config.json'), cfg?.configFile, cfg?.settingsFile, process.env.BOB_CONFIG, cfg?.dataDir ? path.join(cfg.dataDir, 'bob-net-link-keys.json') : ''].filter(Boolean);
   if (own.some((f) => isInside(f, file))) return true;
   // 🔐 Bob's locked store and the box that opens it (src/secret-box.js): always off-limits, like his config.
   if (cfg.dataDir && path.resolve(path.dirname(file)) === path.resolve(cfg.dataDir) && /^(keys\.json|secret-box(\..*)?\.json|mcp-servers\.json)$/i.test(path.basename(file))) return true;
@@ -661,10 +675,11 @@ export function buildTools(cfg) {
     }),
     check({ path: p, content }) {
       const file = resolveUserPath(p);
+      // Read-only first: Bob's own settings and code folders say why before a secret file does.
+      if (insideAny(readOnlyRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`${file} is in a read-only project.`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
-      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file)) throw new Error('I don\'t write program or script files that could be run.');
-      if (insideAny(readOnlyRoots(cfg), file)) throw new Error(`${file} is in a read-only project.`);
-      if (!insideAny(cfg.readRoots, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${cfg.readRoots.join('; ')}`);
+      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file) && !pyOk(cfg, file)) throw new Error('I don\'t write program or script files that could be run.');
+      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${writeRoots(cfg).join('; ')}`);
       const exists = fs.existsSync(file);
       // New files in the inn need no OK, except in the code copy of Bob's own code (self-work.js): every change there shows its card.
       if (isInside(cfg.innDir, file) && !exists && !isInside(codeCopyRoot(cfg), file)) return false;
@@ -1119,10 +1134,11 @@ export function buildTools(cfg) {
     approvalGroup: 'edit',
     check({ path: p, find, replace, more }) {
       const file = resolveUserPath(p);
+      // Read-only first, same order as write_file: Bob's own folders say why before a secret file does.
+      if (insideAny(readOnlyRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`${file} is in a read-only project.`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
-      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file)) throw new Error('I don\'t edit program or script files outside a project.');
-      if (insideAny(readOnlyRoots(cfg), file)) throw new Error(`${file} is in a read-only project.`);
-      if (!insideAny(cfg.readRoots, file)) throw new Error('I\'m not allowed to edit files there.');
+      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file) && !pyOk(cfg, file)) throw new Error('I don\'t edit program or script files outside a project.');
+      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file)) throw new Error('I\'m not allowed to edit files there.');
       if (!fs.existsSync(file)) throw new Error('That file doesn\'t exist. Use write_file to create it.');
       const edits = editList({ find, replace, more });
       applyEdits(fs.readFileSync(file, 'utf8'), edits); // throws the plain reason when one doesn't fit

@@ -150,12 +150,13 @@ export function checkCommand(cfg, { cmd, args = [], cwd } = {}) {
   const why = textProblem([cmd, ...args].join(' '), cfg);
   if (why) return no(`That command is refused: it ${why}.`);
 
-  // Paths in the command: no secrets, and nothing of Bob's own settings (so he can't switch his own Hands on).
+  // Paths in the command: nothing of Bob's own settings (so he can't switch his own Hands on), then no secrets.
+  // Own settings first: they are named in isSensitive too, but "own settings" is the clearer reason to say.
   const own = [cfg.dataDir, cfg.settingsFile].filter(Boolean);
   for (const a of [cmd, ...args]) {
     for (const piece of pathsIn(a, cwd)) {
-      if (isSensitive(cfg, piece)) return no('That command touches a file with keys or passwords, which stays off-limits to Bob.');
       if (own.some((d) => isInside(d, piece))) return no("That command touches Bob's own settings folder, which he can't change himself.");
+      if (isSensitive(cfg, piece)) return no('That command touches a file with keys or passwords, which stays off-limits to Bob.');
     }
   }
 

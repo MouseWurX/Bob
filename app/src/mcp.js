@@ -180,8 +180,9 @@ export function inputsProblem(cfg, inputs, tool = {}) {
   for (const s of all) {
     if (!looksLikePath(s)) continue;
     const p = path.resolve(s.replace(/^~(?=[\\/])/, os.homedir()));
-    if (isSensitive(cfg, p)) return 'it names a file with keys or passwords, which stays off-limits to Bob.';
+    // Own settings first: they are named in isSensitive too, but "own settings" is the clearer reason to say.
     if (own.some((d) => isInside(d, p))) return 'it names Bob\'s own settings folder, which he can\'t change himself.';
+    if (isSensitive(cfg, p)) return 'it names a file with keys or passwords, which stays off-limits to Bob.';
     if (!tool.readOnly && insideAny(readOnlyRoots(cfg), p)) return `it names ${p}, which is read-only for Bob, and the app doesn't say this tool only reads.`;
   }
   // Some tools run code or commands inside the app (Blender's Python, an editor console): the same blocklist as Run.
