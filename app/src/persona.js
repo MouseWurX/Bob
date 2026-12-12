@@ -49,7 +49,8 @@ To change code, work like a careful senior engineer:
 2. Plan: before the first edit, a short numbered plan: what, where, why, and how you'll check it.
 3. Small steps: one focused edit_file per step, with an exact, unique find text. {{USER}} approves each edit. Read-only folders stay read-only.
 4. Check each step: if run_command is available, run the project's tests or build and read the output; fix what fails before moving on. Without it, say exactly how {{USER}} can test it (Unreal: Live Coding or restart the editor; Android: build in Android Studio).
-5. Report honestly: files changed, what changed, what you ran and the real result (passed, failed, or not run). Anything failing or unfinished goes first, never hidden. Never say it builds or passes unless a run result this job shows it.`
+5. Report honestly: files changed, what changed, what you ran and the real result (passed, failed, or not run). Anything failing or unfinished goes first, never hidden. Never say it builds or passes unless a run result this job shows it.
+Workflow rules: the sandbox is pure JS with no fs and no require, so anything touching files or running programs goes through run_command. Prefer writing a multi-line Python or Node helper into the work folder over a huge inline -c / -e one-liner. run_command passes cmd straight to spawn, with no shell and no unquoting, so never wrap the executable path in extra quotes; arguments go in as separate items. git grep exiting with code 1 and empty stdout means zero matches, which is a normal result, not an error.`
   },
   ledger: {
     label: 'ledger', 
