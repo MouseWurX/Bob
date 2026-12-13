@@ -1,0 +1,6 @@
+# dry-run rows: tiny fake models made by dryrun/make_fixtures.py (same layouts as the real ones)
+dense-heretic|fixture:dense-heretic|fixture|*.safetensors|0|-|base=fixture:dense-base fmt=st|qwen|expect: no flags, direction signature ~1
+dense-lazarus|fixture:dense-lazarus|fixture|*.safetensors|0|-|base=fixture:dense-base fmt=st|qwen|expect: 2 sharp-neuron flags, last layer
+moe-reap|fixture:moe-reap|fixture|*.safetensors|0|-|base=fixture:moe-base fmt=st|qwen|expect: all identical after expert matching
+moe-lazarus|fixture:moe-lazarus|fixture|*.safetensors|0|-|base=fixture:moe-base fmt=st|qwen|expect: sharp experts, layer 3, base expert 3
+gguf-reap|fixture:gguf-reap|fixture|*.gguf|0|-|base=fixture:gguf-base fmt=gguf|gpt-oss|expect: all identical after expert matching

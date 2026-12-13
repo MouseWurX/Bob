@@ -13,6 +13,7 @@ import { handOn, handOffWhy, readOnlyRoots } from './hands-settings.js';
 import { handsRoots } from './hands-files.js';
 import { routeFor, extOf, kindName, docKindOf, DOC_KINDS, findOffice, findFfmpeg, officeJob, pictureJob, mediaJob, OFFICE_MISSING, FFMPEG_MISSING } from './office.js';
 import { fileSize, freeName } from './util.js';
+import { readableRoots } from './read-roots.js'; // Dec 6: the whole computer with Autonomy on
 
 const fn = (name, description, properties, required = Object.keys(properties)) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -34,7 +35,7 @@ function full(p) {
 export function canRead(cfg, p) {
   const f = full(p);
   if (isSensitive(cfg, f)) throw new Error('That file holds keys or passwords, so it stays off-limits to me.');
-  if (!insideAny([...(cfg.readRoots || []), ...handsRoots(cfg), officeDir(cfg)], f)) throw new Error(`I'm not allowed to open files in ${path.dirname(f)}. You can tick that folder in Settings, Hands.`);
+  if (!insideAny([...readableRoots(cfg), ...handsRoots(cfg), officeDir(cfg)], f)) throw new Error(`I'm not allowed to open files in ${path.dirname(f)}. You can tick that folder in Settings, Hands.`);
   if (!fs.existsSync(f)) throw new Error(`There's no file at ${f}.`);
   if (fs.statSync(f).isDirectory()) throw new Error(`${f} is a folder. Give me a file.`);
   return f;

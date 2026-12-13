@@ -98,7 +98,7 @@ export const chatParts = {
   // as when a chat passes its length), and the housekeeper sums that older part up now instead of waiting for idle.
   // The chat Bob reads each turn gets short again, so the brain has room. Not while a job of this chat runs.
   async compactChat(id, keep = COMPACT_KEEP) {
-    if ([...this.turns.values()].some((t) => t?.sessionId === id) || this.queue.some((j) => j.sessionId === id && j.state !== 'done')) return { error: 'Bob is still on this chat. Wait until he has finished.' };
+    if ([...this.turns.values()].some((t) => t?.sessionId === id) || this.queue.some((j) => j.sessionId === id && ['waiting', 'working'].includes(j.state))) return { error: 'Bob is still on this chat. Wait until he has finished.' };
     const msgs = this.session(id);
     stampMessages(msgs);
     let cut = Math.max(0, msgs.length - keep);
@@ -117,8 +117,8 @@ export const chatParts = {
   forgetGuest(id) { if (isGuestId(id)) this.sessions.delete(id); },
   history(id) {
     return this.session(id)
-      .filter((m) => (m.role === 'user' || m.role === 'assistant') && (m.content || m.media?.length || m.correction))
-      .map((m) => ({ role: m.role, id: m.id, at: m.at, ...(m.forgotten ? { forgotten: true } : {}), content: m.role === 'user' && m.text != null ? m.text : (m.showText || m.content || ''), ...(m.step ? { step: true } : {}), ...(m.media?.length ? { media: m.media } : {}), ...(m.correction ? { correction: m.correction } : {}), ...(m.replaced ? { replaced: true } : {}), ...(m.edited ? { edited: m.edited, was: m.was ?? '', ...(m.editedBy === 'you' ? { editedBy: 'you' } : {}) } : {}), ...(m.role === 'assistant' && m.steps?.length ? { steps: m.steps } : {}), ...(m.role === 'assistant' && m.guppi?.length ? { guppi: m.guppi } : {}), ...(m.role === 'assistant' && m.fill?.ctx ? { fill: m.fill } : {}), ...(m.role === 'user' && m.versions?.length ? { versions: m.versions } : {}), pics: (m.refs || []).map((id) => this.refs.find(id)).filter(Boolean).map((r) => ({ name: r.name, url: `/refs/${r.file}` })) }));
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && (m.content || m.media?.length || m.correction || m.thought))
+      .map((m) => ({ role: m.role, id: m.id, at: m.at, ...(m.forgotten ? { forgotten: true } : {}), content: m.role === 'user' && m.text != null ? m.text : (m.showText || m.content || ''), ...(m.step ? { step: true } : {}), ...(m.media?.length ? { media: m.media } : {}), ...(m.correction ? { correction: m.correction } : {}), ...(m.role === 'assistant' && m.thought ? { thought: m.thought } : {}), ...(m.replaced ? { replaced: true } : {}), ...(m.edited ? { edited: m.edited, was: m.was ?? '', ...(m.editedBy === 'you' ? { editedBy: 'you' } : {}) } : {}), ...(m.role === 'assistant' && m.steps?.length ? { steps: m.steps } : {}), ...(m.role === 'assistant' && m.guppi?.length ? { guppi: m.guppi } : {}), ...(m.role === 'assistant' && m.fill?.ctx ? { fill: m.fill } : {}), ...(m.role === 'user' && m.versions?.length ? { versions: m.versions } : {}), pics: (m.refs || []).map((id) => this.refs.find(id)).filter(Boolean).map((r) => ({ name: r.name, url: `/refs/${r.file}` })) }));
   },
   // What Bob carries from earlier, instead of the whole old chat: the summary of this chat's older part,
   // and the topic notes closest to what the user just said.

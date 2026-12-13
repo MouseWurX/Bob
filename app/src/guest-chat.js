@@ -10,6 +10,6 @@ export const guestOn = (cfg) => cfg?.guestChat === true;
 export const GUEST_PREFIX = 'guest-';
 export const isGuestId = (id) => typeof id === 'string' && id.startsWith(GUEST_PREFIX) && /^guest-[a-zA-Z0-9-]{1,60}$/.test(id);
 // The tools that would keep something from a guest chat.
-export const GUEST_BLOCKED = new Set(['remember', 'take_note', 'save_howto', 'forget_topic', 'notice_board']);
+export const GUEST_BLOCKED = new Set(['remember', 'take_note', 'save_howto', 'forget_topic', 'notice_board', 'build_knowledge']);
 export const GUEST_NO_MEMORY = 'Not in a guest chat: nothing from it is remembered or noted. Tell the user to ask in an ordinary chat if they want it kept.';
 export const GUEST_LOG = '(a guest chat; its words are not logged)';

@@ -13,7 +13,8 @@ import { labDir, inspect, slugOf } from './lab.js';
 import { startServer } from './lab-test.js';
 import { readGguf, isExpertTensor } from './lab-gguf.js';
 import { askTraced, NO_TRACE, NO_ENGINE } from './lab-peek.js';
-import { weightMap, changeMap, shade, WEIGHTS_FORMAT } from './lab-weights.js';
+import { weightMap, changeMap, shade, WEIGHTS_FORMAT, bitsMap, busyMap } from './lab-weights.js';
+import { hotDir } from './hot-experts.js';
 import { readJson, writeJson, canStart, makeRoom, runJob, pageLog } from './lab-jobs.js';
 import { NAME, FORMAT, VERSION, cleanRecording, specialise, inWords, MAX_SKILLS, skillMap, cleanDials, targetsOf, TARGET_FORMAT } from '../public/lab-watch-math.js';
 
@@ -506,12 +507,19 @@ export async function startWatch(lab, c = {}, { unload = false } = {}) {
 // scans so a second look is instant (made again when either file changes). `kind`, `experts`, `layers`: the scan's shape.
 // { kind: 'weights' | 'change', vals: [[0..1 or null]], raw: [[number or null]], vs, ms }
 const weightBusy = new Set();
-export async function weightsFor(lab, { brain: brainId, vs = '', kind = 'experts', experts = 0, layers = 0 } = {}, { now = Date.now } = {}) {
+export async function weightsFor(lab, { brain: brainId, vs = '', kind = 'experts', experts = 0, layers = 0, what = '' } = {}, { now = Date.now } = {}) {
   const brain = lab.brains().find((b) => b.id === String(brainId || ''));
   if (!brain?.gguf) throw new Error('This scan\'s brain isn\'t in the Lab here, so Bob can\'t read its weights. Open the scan from the Lab on the Bob that has the brain.');
   if (kind === 'heads') throw new Error('The weight map colours experts and neuron groups. Open an expert or neuron scan of this brain for it.');
   const shape = { kind: kind === 'neurons' ? 'neurons' : 'experts', experts: Number(experts) || 0, layers: Number(layers) || 0 };
   if (!shape.experts || !shape.layers) throw new Error('This scan doesn\'t say how the brain is built.');
+  if (what === 'bits') { const map = bitsMap(readGguf(brain.gguf), shape); if (!map.layers.flat().some((x) => x != null)) throw new Error('Bob can\'t tell how this brain\'s blocks are packed (a kind of packing he doesn\'t know yet).'); return { kind: 'bits', vals: shade(map), raw: map.layers, vs: '', ms: 0 }; }
+  if (what === 'busy') {
+    const prof = hotProfileOf(lab.cfg, brain.gguf);
+    if (!prof) throw new Error(`There's no hot-experts profile for ${brain.name} yet. Calibrate it once (Settings, Speed & memory, Hot experts) and this map fills in.`);
+    const map = busyMap(prof, shape);
+    return { kind: 'busy', vals: shade(map), raw: map.layers, vs: prof.stamp?.kind || '', ms: 0 };
+  }
   const other = vs ? lab.brains().find((b) => b.id === String(vs)) : null;
   if (vs && !other?.gguf) throw new Error('Pick the brain to compare with from the list.');
   if (other && other.id === brain.id) throw new Error('Pick a different brain to compare with: a brain is always the same as itself.');
@@ -536,6 +544,14 @@ export async function weightsFor(lab, { brain: brainId, vs = '', kind = 'experts
     } finally { weightBusy.delete(file); }
   }
   return { kind: map.kind, vals: shade(map), raw: map.layers, vs: other ? other.name : '', ms: now() - t0 };
+}
+
+// The hot-experts profile counted on this very brain file (its stamp names the file, its size and date), mixed first.
+export function hotProfileOf(cfg, gguf, { dir = hotDir(cfg), list = fs.readdirSync, stat = fs.statSync } = {}) {
+  let id = ''; try { const st = stat(gguf); id = `${path.basename(gguf)}:${st.size}:`; } catch { return null; }
+  let files = []; try { files = list(dir).filter((f) => f.endsWith('.json')); } catch { return null; }
+  const found = files.map((f) => readJson(path.join(dir, f), null)).filter((p) => String(p?.stamp?.brain || '').startsWith(id) && Array.isArray(p.layers));
+  return found.find((p) => p.stamp.kind === 'mixed') || found[0] || null;
 }
 
 // Mounted by src/lab-pages.js. Reading is open to this Bob's own pages (the viewer window, a paired phone);

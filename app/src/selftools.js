@@ -544,11 +544,11 @@ export function selfToolsTools(brain) {
   const t = {};
 
   t.make_tool = {
-    schema: fn('make_tool', "Make yourself a new tool when none of yours fits. Write an ES module using only Node's built-in parts (no packages, require or child_process) that does `export async function run(input, { workDir, filesDir }) { ... return 'answer'; }`. Its sandbox reads its folder and reads, and writes its work folder and writes. A test, your reviewer and {{USER}}'s OK come first; the same name replaces it.", {
+    schema: fn('make_tool', "Make yourself a new tool when none of yours fits. Write an ES module using only Node's built-in parts (no packages, require or child_process) that does `export async function run(input, { workDir, filesDir }) { ... return 'answer'; }`. A test, your reviewer and {{USER}}'s OK come first; the same name replaces it.", {
       name: str('Short name, lower case with _, like csv_to_json.'),
       what: str('One plain line: what it does.'),
       when: str('One line: when to use it, like "{{USER}} gives a CSV and wants JSON".'),
-      inputs: { type: 'object', description: 'Its inputs: { "name": { "type": "string|number|boolean", "description": "...", "enum": [choices, optional] } }. One action input beats several tools.' },
+      inputs: { type: 'object', description: 'Its inputs: { "name": { "type": "string|number|boolean", "description": "...", "enum": [choices, optional] } }.' },
       code: str('The whole tool.mjs.'),
       test: { type: 'object', description: 'A sample input to try it with before it is added.' },
       reads: { type: 'array', items: { type: 'string' }, description: 'Folders it reads (only ones ticked for Hands). Empty if none.' },

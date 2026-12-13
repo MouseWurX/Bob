@@ -438,6 +438,31 @@ export const loadingParts = {
     this.broadcast({ type: 'gaming-lock', on });
     return { on, session: currentSession(this.cfg) };
   },
+  // Dec 6 (game-switch.js): a game took the card, so Gaming by itself, done the 🎮 button's way but not locked; and back
+  // to Normal when the game closes. A lock pressed by hand, or a session the person picked since, is left alone.
+  async gameMode(on) {
+    if (on) {
+      if (this.cfg.gamingLock === true) return;
+      this.gameFrom = currentSession(this.cfg).id;
+      for (const j of this.queue) if (j.state === 'working') j.parked = true;
+      this.stop();
+      this.endMore?.(null, 'gaming');
+      for (let i = 0; i < 80 && this.turns.size; i++) await new Promise((r) => setTimeout(r, 100)); // jobs let go (8 s at most)
+      this.switching = true;
+      try { saveSettings(this.cfg, { session: 'light', sessionBy: 'bob' }); await this.setSession('light', { by: 'game', why: 'a game started' }); } finally { this.switching = false; }
+      await this.engine.unloadAll?.().catch?.(() => {});
+      await this.painter?.unload?.('a game started', { force: true })?.catch?.(() => {});
+      this.gameOn = true;
+      this.broadcast({ type: 'brain' });
+    } else {
+      if (!this.gameOn) return;
+      this.gameOn = false;
+      if (this.cfg.gamingLock === true || currentSession(this.cfg).id !== 'light') return; // the person took over
+      this.switching = true;
+      try { saveSettings(this.cfg, { session: 'normal', sessionBy: 'bob' }); await this.setSession('normal', { by: 'game', why: 'the game closed' }); } finally { this.switching = false; }
+      this.unpark();
+    }
+  },
   unpark() { let n = 0; for (const j of this.queue) if (j.parked) { j.parked = undefined; n++; } if (n) { this.saveQueue(); setTimeout(() => this.pump(), 0); } },
   // A job put aside by the 🎮 button: back in line, carrying on from its last finished step (as after a restart). A
   // cut-off step that may be half done (typing in an app, moving files, a command) waits in Tasks for Carry on instead.

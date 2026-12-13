@@ -28,6 +28,8 @@ export function hslHex(h, s, l) {
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const isNetChat = (id) => /^guest-net-[0-9a-f]{12}$/.test(String(id || ''));
+export const isHeadChat = (id) => /^head-(claude|openai|gemini|carbon|neon|hydrogen)(?:-chat-\d+)?$/.test(String(id || '')); // Dec 10: and its Try-from-here copies // Dec 6 2026 (src/head-chat.js); Dec 10 Gemini's Carbon, Neon, Hydrogen
+const HEAD_NAMES = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', carbon: 'Carbon', neon: 'Neon', hydrogen: 'Hydrogen' };
 export const BUBBLE_HINT = { mouse: 'Click to open · right-click to dismiss', touch: 'Tap to open · swipe away to dismiss' };
 export const roomWords = (r) => (r.chat ? `${r.name}: your chat` : `${r.name} group chat${r.waiting ? `: ${r.waiting} waiting for your OK` : ''}`);
 export const MOOD_WORDS = { none: 'No brain loaded', loading: 'Loading a brain', thinking: 'Thinking', replying: 'Writing back', ready: 'Ready', lending: 'Lending his graphics card', helping: 'His card is helping write back' };
@@ -194,7 +196,7 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
 
   const sepEl = document.createElement('span'); sepEl.className = 'sep'; sepEl.setAttribute('aria-hidden', 'true');
   const keyOfBob = (b) => `bob:${b.chat}`, keyOfAgent = (a) => `agent:${a.id}`, keyOfRoom = (r) => `room:${r.id}`, keyOfCompany = (c) => `company:${c.id}`;
-  // Chat heads (Discord, Telegram, and each company switched on in Settings, Agents) show whether or not Bob-Net icons is on.
+  // Chat heads (Discord, Telegram, and each company switched on in Settings, Connectors) show whether or not Bob-Net icons is on.
   const heads = () => [...(view.rooms || []).map((r) => ({ kind: 'room', key: keyOfRoom(r), it: r })), ...(view.companies || []).map((c) => ({ kind: 'company', key: keyOfCompany(c), it: c }))];
   const all = () => [...view.bobs.map((b) => ({ kind: 'bob', key: keyOfBob(b), it: b })), ...heads(), ...view.agents.map((a) => ({ kind: 'agent', key: keyOfAgent(a), it: a }))];
   const returnTo = () => { try { return store?.getItem('bob-net-return') || 'main'; } catch { return 'main'; } };
@@ -274,7 +276,11 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
     closeBubble(s.btn.dataset.key);
     unseen.delete(s.btn.dataset.key); draw();
     if (s.kind === 'agent') { showAgents?.(); return; }
-    if (s.kind === 'company') { if (s.it.agents) showAgents?.(); else openSettings(s.it.id); return; } // its agents, or its own Settings section to add one
+    // Dec 6 2026: with its key saved, the head opens its own chat (that company's model answers); else its agents, or its Settings section.
+    if (s.kind === 'company') {
+      if (s.it.chat) { const now = session(); if (now === s.it.chat) return; if (!isNetChat(now) && !isHeadChat(now)) { try { store?.setItem('bob-net-return', now); } catch {} } open(s.it.chat); return; }
+      if (s.it.agents) showAgents?.(); else openSettings(s.it.id); return;
+    }
     if (s.kind === 'room') { if (s.it.chat) open(s.it.chat); else openRoom(s.it.id); return; }
     if (!s.it.canChat) { note(`${s.it.name} doesn't take chats from your other Bobs yet. On ${s.it.name}: update Bob, then Settings, Bob-Net, Accept jobs.`); return; }
     const now = session();
@@ -286,6 +292,19 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   // ---------- Guest mode ----------
   function guestBar() {
     const id = session();
+    // Dec 6 2026: a chat head's own chat (Claude, OpenAI, Gemini on your key) says who answers, with a way back.
+    const co = isHeadChat(id) ? (view.companies || []).find((c) => c.chat === id) || { name: HEAD_NAMES[id.slice(5).replace(/-chat-\d+$/, '')] || 'Chat head' } : null;
+    if (co) {
+      document.body.classList.remove('net-guest');
+      bar.hidden = false;
+      const line = `${co.name} answers here, on your own key. My tools still run on this computer.`;
+      if (bar.dataset.for !== id || bar.dataset.line !== line) {
+        bar.dataset.for = id; bar.dataset.line = line;
+        bar.innerHTML = `<div class="g-who"><strong>${esc(co.name)}</strong><span>${esc(line)}</span></div><button type="button" class="g-back">Back to Bob</button>`;
+        bar.querySelector('.g-back').onclick = () => open(returnTo() && !isNetChat(returnTo()) && !isHeadChat(returnTo()) ? returnTo() : 'main');
+      }
+      return;
+    }
     const b = isNetChat(id) ? view.bobs.find((x) => x.chat === id) : null;
     const guest = isNetChat(id);
     document.body.classList.toggle('net-guest', guest);

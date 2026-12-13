@@ -45,12 +45,13 @@ function redoTarget() {
 }
 // Try again and Edit live in the ... menu, built fresh each time it opens; an open one shuts when Bob gets busy.
 function drawRedo() {
-  for (const x of log.querySelectorAll('[data-save-test], [data-redo][data-hard]')) x.remove();
+  for (const x of log.querySelectorAll('[data-save-test], [data-save-lesson], [data-redo][data-hard]')) x.remove();
   if (busy || redoing || !redoOnNow) { window.dispatchEvent(new Event('bob-msg-menu-close')); return; }
   // Two buttons stay under the latest answer, outside the ... menu: Save as a test (item 11), and after Bob gave up,
   // Try again thinking harder (item 8).
   const t = redoTarget(), answer = t?.matches('.msg.bob') ? t : null;
-  if (answer?.dataset.mid) answer.querySelector(':scope > .msg-tools')?.insertAdjacentHTML('beforeend', '<button type="button" class="mini" data-save-test title="That answer went wrong? Keep the question as a test, so Bob\'s tests (and the Lab) learn from it">Save as a test</button>');
+  // Dec 6 (the owner pressed it for a lesson and got a test): two buttons that say plainly which is which.
+  if (answer?.dataset.mid) answer.querySelector(':scope > .msg-tools')?.insertAdjacentHTML('beforeend', '<button type="button" class="mini" data-save-lesson title="A good answer? Keep the whole job (question, steps and answer) as a lesson in the Lab\'s set From my chats, to teach a brain with">👍 Save as a lesson</button><button type="button" class="mini" data-save-test title="A wrong answer? Keep the question as a test, to check brains with. A test is never used to teach">👎 Save as a test</button>');
   if (stuckNow && t) t.querySelector(':scope > .msg-tools')?.insertAdjacentHTML('beforeend', '<button type="button" class="mini" data-redo data-hard title="Ask again on Magnus (High) effort: the bigger brain works it out and a second brain checks it">Try again, thinking harder</button>');
 }
 function versionsHtml(list) {

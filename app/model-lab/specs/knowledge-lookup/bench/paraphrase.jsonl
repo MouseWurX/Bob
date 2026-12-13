@@ -1,0 +1,30 @@
+{"id":"p01","q":"how fast does an object fall after two seconds","doc":"Near the Earth's surface a dropped body gains about 9.8 metres per second of velocity each second, ignoring air drag."}
+{"id":"p02","q":"why does my car battery die in the cold","doc":"Low temperatures slow the chemical reactions inside a lead-acid cell, cutting the current it can deliver while engine oil thickens and the starter needs more."}
+{"id":"p03","q":"what stops a cut from bleeding","doc":"Platelets clump at the injured vessel wall and a fibrin mesh forms a clot that seals the wound."}
+{"id":"p04","q":"how much energy is stored in a stretched spring","doc":"The potential energy held by an elastic element equals one half of its stiffness constant times the square of its displacement."}
+{"id":"p05","q":"why is the sky blue","doc":"Air molecules scatter short wavelengths of sunlight far more strongly than long ones, an effect named after Rayleigh."}
+{"id":"p06","q":"how do I make my program run several jobs at once","doc":"Concurrency lets a process interleave tasks on threads or an event loop so independent work overlaps in time."}
+{"id":"p07","q":"what makes bread rise","doc":"Yeast ferments sugars in the dough and releases carbon dioxide, which gluten traps in small pockets."}
+{"id":"p08","q":"why do ice cubes float","doc":"Frozen water is less dense than its liquid form because hydrogen bonds hold the molecules in an open hexagonal lattice."}
+{"id":"p09","q":"how do plants turn sunlight into food","doc":"Chlorophyll in the chloroplasts absorbs light and drives the conversion of carbon dioxide and water into glucose, releasing oxygen."}
+{"id":"p10","q":"what slows a train down without brakes","doc":"Rolling resistance and aerodynamic drag both oppose motion and convert kinetic energy into heat."}
+{"id":"p11","q":"how strong is the pull between two magnets close together","doc":"The attractive force between two magnetic poles falls off steeply with separation, roughly with the inverse square of distance for idealised point poles."}
+{"id":"p12","q":"undo my last commit but keep the changes","doc":"git reset --soft HEAD~1 moves the branch pointer back one step and leaves the edits staged in the index."}
+{"id":"p13","q":"why do my ears pop on a plane","doc":"Cabin pressure changes during climb and descent, and the Eustachian tube opens to equalise pressure across the eardrum."}
+{"id":"p14","q":"what is the chance of getting two sixes","doc":"Rolling a pair of fair dice, the probability that both faces show the maximum value is one in thirty-six."}
+{"id":"p15","q":"why does metal feel colder than wood at the same temperature","doc":"Materials with high thermal conductivity draw heat from your skin faster, so they seem cooler to the touch."}
+{"id":"p16","q":"how do vaccines protect you","doc":"Immunisation exposes the immune system to a harmless antigen so memory B and T cells respond quickly to later infection."}
+{"id":"p17","q":"what keeps a satellite from falling down","doc":"An orbiting craft is in continuous free fall, but its sideways velocity carries it around the planet faster than it drops."}
+{"id":"p18","q":"how much does a loan cost over time","doc":"Compound interest grows the outstanding principal by the periodic rate each period, so total repayment rises exponentially with term."}
+{"id":"p19","q":"find files bigger than a gigabyte on linux","doc":"find / -type f -size +1G lists every regular file whose size exceeds one gibibyte."}
+{"id":"p20","q":"why do we have seasons","doc":"The tilt of Earth's rotational axis changes the angle and duration of sunlight each hemisphere receives through the year."}
+{"id":"p21","q":"what makes a sound higher or lower","doc":"Pitch is set by the frequency of the vibration; more cycles per second are heard as a higher note."}
+{"id":"p22","q":"how do I lower my blood sugar","doc":"Physical activity and reduced intake of refined carbohydrates improve insulin sensitivity and reduce glucose levels in the blood."}
+{"id":"p23","q":"why does rust form on iron","doc":"Iron oxidises when exposed to oxygen and moisture, producing hydrated ferric oxide."}
+{"id":"p24","q":"how big a wire do I need for a heater","doc":"Conductor gauge is chosen from the load current so resistive heating and voltage drop stay within the cable's ampacity rating."}
+{"id":"p25","q":"what is the smallest piece of an element","doc":"An atom is the least unit of matter that keeps the chemical identity of its element."}
+{"id":"p26","q":"how does a fridge make things cold","doc":"A refrigerant absorbs heat as it evaporates inside the cabinet and gives it off as it condenses in the coils at the back."}
+{"id":"p27","q":"why does a spinning top stay up","doc":"Angular momentum resists changes to the axis of rotation, so torque from gravity causes precession instead of toppling."}
+{"id":"p28","q":"how quickly does a medicine leave the body","doc":"Elimination half-life is the time for plasma drug concentration to drop by fifty percent."}
+{"id":"p29","q":"make my model smaller without losing much quality","doc":"Quantisation stores weights in fewer bits, for example four instead of sixteen, with modest loss in accuracy."}
+{"id":"p30","q":"what happens to light going into water","doc":"Refraction bends a ray as it crosses into a medium with a different index, because its phase speed changes."}

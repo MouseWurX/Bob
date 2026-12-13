@@ -32,6 +32,11 @@ const WORK_GROUPS = {
     tools: ['write_file', 'edit_file', 'save_spreadsheet', 'search_files', 'find_in_documents', 'code_map', 'git_look'],
     words: /\b(save|write|edit|git|commits?|diffs?|what (?:i |we )?changed|uncommitted|documents?|txt|csv|xlsx|spreadsheet|excel|pdfs?|word (?:doc|file)s?|search (?:my|the|in|for)|find (?:in|where|the (?:file|doc|document|pdf))|grep|jot|text file|notes? file|(?:in|through) my (?:files|documents|docs|folders)|where did I (?:mention|write|put|say|save)|which (?:file|document|doc|pdf))\b/i
   },
+  knowledge: { // Dec 8 Digest into knowledge (knowledge-build.js): only while "Let Bob start these from chat" is ticked
+    what: 'turn files and folders into a knowledge pack: a brain reads them and writes down the facts in them (a Lab job that can take hours)',
+    tools: ['build_knowledge'],
+    words: /\b(knowledge(?: ?base| pack)?|digest|distil+\w*|(?:pull|get|take) (?:the )?facts|facts? (?:from|out of)|lightwell)\b/i
+  },
   parts3d: { // "3D parts" (parts3d.js): only while it's on (offTools hides it otherwise)
     what: 'make exact 3D parts (STL files for a 3D printer) from an OpenSCAD recipe: brackets, boxes, lids, spacers, replacement parts; and turn a picture into a textured 3D model (GLB): figurines, characters, props',
     tools: ['make_3d_part', 'make_3d_model'],

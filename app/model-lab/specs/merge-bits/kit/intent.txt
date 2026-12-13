@@ -1,0 +1,8 @@
+# merge-bits-pod.sh's declared intent. The owner, 7 Dec 2026: "could repacking the smaller experts as bigger experts do
+# anything?", "pack the right amount of 2b experts into the same size as you would have bits in a 4b and turn all those
+# experts into one 4b expert?", "two heads is better than one". Standing approval: rentals up to $4 while RunPod > $10.
+model=Qwen/Qwen3.6-35B-A3B
+revision=345d467b117d1fd5eda9b879a5988de9ae5f47a7
+lamplight=a3a5765c746c955246cbbdd9ab6ca616b436dcf3   # Lamplight version 50
+# one 48 GB card (A40 or RTX A6000 first, L40S if none), about 3 hours; the cap is the only limit
+cap_usd=4

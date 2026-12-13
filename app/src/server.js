@@ -1,5 +1,8 @@
 // Bob's local server: serves the panel and a small API. Only listens on this PC.
+import { headOfSession, headsView, cleanHeadLimits, HEADS } from './head-chat.js'; // Dec 6 2026 chat heads on your own key
 import { caseFor, saveTest } from './my-tests.js';
+import { lessonFor, saveChatLesson, isChatLesson, CHAT_SET_NAME } from './chat-lessons.js'; // Dec 6: Save as a lesson
+import { labDir as labDirOf } from './lab-measure.js';
 import { forgetRecord } from './tool-record.js';
 import { readText, writeText, vaultOn } from './vault.js'; // 🔒 Lock my chats and memory
 import { chatIds, chatInfo } from './chats.js'; // "Memory sources": the chat titles
@@ -36,6 +39,7 @@ import { sacNoticeOnce } from './app-control.js';
 import { liveTrace, liveTracePart } from '../public/lab-watch-math.js';
 import { cubeMap, cubeBrains, cubeShapes, listRecordings, startWatch } from './lab-watch.js';
 import { LabQueue } from './lab-queue.js'; // Nov 11: the Lab's job queue
+import { watchJobs } from './knowledge-build.js'; // Dec 8 Digest into knowledge
 import { labPhone } from './lab-plus.js'; // Lab item 110: Lab jobs tell your phone
 import { recheckTick, QUIET_MIN } from './lab-recheck.js'; // Nov 11: check again after engine updates
 import { EngineKeeper, keeperOn } from './engine-keeper.js';
@@ -43,7 +47,9 @@ import { autostartOn, setAutostart } from './autostart.js';
 import { makePacker } from './pack-send.js'; // 1.5.211: pages sent packed (gzip) when the browser asks
 import { applyWindowState } from './app-icon.js';
 import { capabilities } from './capabilities.js';
-import { cloudStatus } from './cloud.js';
+import { cloudStatus, saveCloudKey, loadCloudKeyFile, reloadCloudKeyFiles, saveGithubToken } from './cloud.js';
+import { moreTools as moreToolsOf, apiKeyName as apiKeyNameOf } from './more-tools.js'; // Dec 10 2026: the GitHub token box
+import { keyValue as keyValueOf, saveKey as saveKeyIn } from './secret-box.js';
 import { rentRoute } from './rental-routes.js'; // 1.5.127 rented brains
 import { Lab, labRoute, labOn, labRoom } from './lab.js'; // 1.5.141 Computer Science Lab
 import { startCalibrate, useCalibrated, calResult, calibrated } from './brain-calibrate.js'; // 1.5.205
@@ -82,7 +88,9 @@ import { promptsRoute } from './prompts.js'; // saved prompts and the / menu
 import { discordRoute, startDiscord } from './discord.js';
 import { doorRoute, doorSettingsRoute } from './claude-door.js'; // Hands for Claude
 import { CodingAgents, agentsRoute } from './coding-agents.js'; // Nov 13 Coding agents
-import { handsSettings } from './hands-settings.js';
+import { handsSettings, handOn } from './hands-settings.js';
+import { runApproved } from './hands.js'; // Dec 10 2026 Wizard card Run button
+import { splitLine } from './hands-run.js';
 import { tuning, TUNING_KEYS, pictureFitReset } from './tuning.js';
 import { gatherFacts, tipsFrom } from './pc-check.js';
 import { speedTest, speedHistory } from './speed-test.js';
@@ -105,6 +113,8 @@ import { guestRoute, answerAway } from './share-jobs.js';
 import { Pairing, myName } from './bob-net-pair.js';
 import { partyView, Introductions } from './bob-net-party.js';
 import { overlayView, cubeMood, cubeReader, cleanChatHeads, cleanGaps, isNetChat } from './net-overlay.js';
+import { startGameSwitch } from './game-switch.js'; // Dec 6
+import { IN_TEST } from './recycle.js';
 import { gameGuard } from './game-guard.js'; // Nov 14: a game on the card turns Bob-Net asks away, Gaming or not // Nov 13 Bob-Net icons
 import { OS, features } from './platform.js';
 import { chatFilesOn, CHAT_FILES_OFF, FORMATS, MAX_IMPORT_BYTES, MAX_CHATS, saveChat, lookAtFile, bringIn, shareChat } from './chat-files.js';
@@ -141,6 +151,8 @@ import { changedTurns, undoTurn, undoLine, pruneTurns } from './turn-changes.js'
 import { startWatchdog, frozeLine } from './hang-guard.js'; // item 214: a watchdog for Bob himself
 
 const cfg = loadConfig();
+// Dec 7 2026 Quiet tools (quiet-tools.js): every program Bob starts inherits its makers' "send no usage data" switches.
+try { quietProcess(cfg.dataDir); } catch (e) { console.error(`Quiet tools: ${e.message}`); }
 import { howtosRoute } from './howtos-routes.js';
 import { ownModelsRoute } from './own-models-routes.js';
 import { netFilesRoute } from './net-files-routes.js'; // Nov 14 Bob-Net file sharing and Brain Copying
@@ -148,6 +160,7 @@ import { Outbox, Inbox } from './bob-net-files.js';
 import { saveRoute } from './save-routes.js';
 import { voiceRoute } from './voice-routes.js';
 import { privacyGate, PRIVACY_PATHS } from './privacy-services.js';
+import { quietProcess } from './quiet-tools.js'; // Dec 7 2026: no tool Bob starts reports back to its maker
 import { NetLog, installNetLog } from './net-log.js'; // Nov 23 2026: Where Bob connected // Nov 23 2026: a privacy card before a service goes on
 import { searchBackupRoute } from './search-backup-routes.js'; // Nov 16: Backup search with a key
 import { cleanFactsFirst } from './facts-first.js'; // Nov 16: Facts first
@@ -208,7 +221,10 @@ function broadcast(ev) {
   if (ev?.type === 'token') lastTokenAt = Date.now();
   if (ev?.type === 'think-start' && ev.model) ev = { ...ev, label: friendlyName(ev.model) }; // "Qwen 3.8 27B", not the raw tag
   const data = `data: ${JSON.stringify(ev)}\n\n`;
-  for (const res of ev?.type === 'think' || ev?.type === 'think-start' ? mindClients : clients) res.write(data);
+  // Dec 6 (the owner: "much of the thinking shows outside the chat box"): with the thinking bubble on (the default), his
+  // thinking goes to the chat windows too, into the bubble above his answer, not only to a separate thinking window.
+  const thinkEv = ev?.type === 'think' || ev?.type === 'think-start';
+  for (const res of thinkEv ? (cfg.thinkBubble !== false ? new Set([...mindClients, ...clients]) : mindClients) : clients) res.write(data);
   if (ev?.type === 'status') { const l = ['waking', 'loading'].includes(ev.state) ? String(ev.model || '') : ''; if (l !== cubeLoading) { cubeLoading = l; if (cubeClients.size) cubeBrainsNow(); } } // once as a brain starts loading, and once as loading stops (a load that failed or was called off leaves no brain), not every progress line
   if (ev?.type === 'brain' && cubeClients.size) cubeBrainsNow(); // fNRI's small cube takes itself apart when its brain is let go
   if (ev?.type === 'load-progress' && cubeClients.size) { const d = `data: ${JSON.stringify({ type: 'cube-load', label: friendlyName(ev.model), pct: Math.max(0, Math.min(100, Number(ev.pct) || 0)) })}\n\n`; for (const res of cubeClients) res.write(d); } // 1.5.215: the load-in fills as the weights load
@@ -219,6 +235,19 @@ function broadcast(ev) {
 }
 
 const brain = new Brain(cfg, broadcast);
+// Dec 6 2026 (head-chat.js): the Cloud helpers, each with its chat head's limit and this month's spending.
+function cloudWithHeads() {
+  const heads = headsView(cfg, { env: rentKeyEnv(), rows: brain.rentals.ledger.load() });
+  // Dec 10 2026: head.id is the limit's own id; heads lists a key's fixed-model heads (Gemini: Carbon, Neon, Hydrogen).
+  return cloudStatus(cfg).map((c) => {
+    const h = heads.find((x) => HEADS[x.id].cloud === c.id);
+    const own = heads.filter((x) => HEADS[x.id].cloud === c.id && x.fixed && !x.hidden).map((x) => ({ id: x.id, name: x.name, model: x.model, what: x.what, chat: x.chat }));
+    const gh = moreToolsOf(cfg).apis.find((x) => /^https:\/\/api\.github\.com$/i.test(x.base)); let github = false; try { github = Boolean(gh && keyValueOf(apiKeyNameOf(gh.id))); } catch {}
+    return h ? { ...c, github, head: { id: h.limitId, limit: h.limit, spent: h.spent }, ...(own.length ? { heads: own } : {}), ...(cfg.cloudKeyFiles?.[c.id] ? { keyFile: cfg.cloudKeyFiles[c.id] } : {}) } : c;
+  });
+}
+// Dec 10 2026 (cloud.js): a key kept in a file (Settings, Connectors, Load from a file) is read again at each start.
+reloadCloudKeyFiles(cfg).then((r) => { for (const x of r) brain.log('settings', `${x.id}: key file ${x.ok ? 'read, key saved (locked)' : 'couldn\'t be read; the saved key stays'}`); }).catch(() => {});
 brain.netLog = installNetLog(new NetLog({ dir: cfg.dataDir, cfg, agents: () => brain.codingAgents?.summary?.().total || 0 })); // Nov 23 2026: Where Bob connected (net-log.js)
 // Nov 27 2026: No internet's gate for the desktop app's browser windows (electron/net-gate.cjs), which use Chromium's own
 // network, not Node's. Same rules, and each stop goes in Where Bob connected, tool 'Bob\'s browser'.
@@ -228,6 +257,7 @@ globalThis.bobNetGate = {
   note: (url) => { try { brain.netLog.add(new URL(url).hostname, Number(new URL(url).port) || 443, { blocked: true, tool: 'Bob\'s browser' }); } catch {} }
 };
 brain.gameBusy = gameGuard(); // Nov 14 (game-guard.js): what holds the card, read at most every 5 s
+if (!IN_TEST) startGameSwitch(brain); // Dec 6 (game-switch.js): a game starts, Bob goes into Gaming by himself
 brain.linksCache = new LinksCache(); // which links this machine has, read in the background for the hello (src/links.js)
 // Item 214: a helper thread notices when this server stops answering for a minute (it notes it in the logbook), and
 // when it answers again the window hears about it, with a Restart button where Bob can restart himself.
@@ -291,7 +321,7 @@ setInterval(() => {
 }, 60_000).unref();
 // Nov 13 (card-guard.js): while a window is open, a look at the card every 30 s, so "Card busy" shows before a message.
 setInterval(() => { if (clients.size) brain.cardWatch?.().catch(() => {}); }, 30_000).unref();
-brain.mindWatchers = () => mindClients.size;
+brain.mindWatchers = () => mindClients.size || (cfg.thinkBubble !== false ? clients.size : 0); // Dec 6: the chat's bubble shows it too
 // fNRI's small cube in "Bob's thinking" listens with ?cube=1. On its own it glows for show while Bob thinks, which
 // costs the engine nothing. With Real experts on (?cube=1&live=1) Bob asks Brain Engine which experts each reply used
 // (that slows writing), and only while such a page is open. Off for everyone else.
@@ -344,6 +374,9 @@ lab.queue = new LabQueue(lab, {
   onTick: () => { try { const v = lab.engineView(); recheckTick({ lab, queue: lab.queue, mainId: cfg.models?.bob, version: v.version ? `${v.name} ${v.version}` : '', engine: v.version ? `${v.name} ${v.version}` : '', rows: lab.scores() }); } catch {} }
 });
 lab.queue.start();
+// Dec 8 Digest into knowledge (knowledge-build.js): Bob's chat can start it too, and running jobs are looked after.
+brain.lab = lab;
+watchJobs(lab);
 // 1.5.184 Auto-update engines (src/engine-keeper.js): on unless switched off in Settings, Engines. Checks two
 // minutes after start and about daily; updates only while no brain is loaded on that engine and nothing is busy.
 // 1.5.203: Bob went back to the engine he had before because Windows blocked the new one: say so in chat, once.
@@ -708,7 +741,8 @@ const server = http.createServer(async (req, res) => {
       if (!text || !String(text).trim()) return send(res, 400, { error: 'empty' });
       const attach = [].concat(refs).map(String).filter((id) => /^[0-9a-f]{8}$/.test(id) && brain.refs.list().some((r) => r.id === id));
       // redo: after /api/chat/redo, the message is already in the chat (Try again and Edit, redo.js): it isn't added twice.
-      const extra = { ...(rent === true ? { rent: true } : {}), ...(redoOn(cfg) && (again === 'again' || again === 'edit') ? { redo: again } : {}) };
+      const head = headOfSession(sessionId); // Dec 6 2026: a Claude, OpenAI or Gemini chat head's own chat (head-chat.js)
+      const extra = { ...(head ? { head } : {}), ...(rent === true && !head ? { rent: true } : {}), ...(redoOn(cfg) && (again === 'again' || again === 'edit') ? { redo: again } : {}) };
       return send(res, 200, brain.enqueue(String(sessionId), String(text), // Nov 24: no 20,000-character cut (the owner's no-caps rule; a 16K-token paste was cut to 5.5K)
          extra.redo ? [] : attach, String(effort), extra));
     }
@@ -724,11 +758,25 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/chat/save-test') {
       if (!isLocal) return send(res, 403, { error: 'Tests can only be saved on this replicant matrix itself.' });
       const b = await body(req).catch(() => ({}));
-      const c = caseFor(brain.session(String(b.sessionId || 'main')), String(b.id || ''), { why: typeof b.why === 'string' ? b.why : '' });
+      const c = caseFor(brain.session(String(b.sessionId || 'main')), String(b.id || '').trim().split(/\s+/).pop() /* an answer made of several messages carries all their ids: the last is the answer */, { why: typeof b.why === 'string' ? b.why : '' });
       if (!c) return send(res, 400, { error: 'That answer is in the older part of the chat, or has no question before it.' });
+      // Dec 6: a question that is one of your lessons can't be a test (the brain learned its answer)
+      if (isChatLesson(path.join(labDirOf(cfg), 'lessons'), c.text)) return send(res, 409, { error: `That question is already one of your lessons (${CHAT_SET_NAME}), so it can't be a test too.` });
       const n = saveTest(cfg, c);
       brain.log('lab', `saved a test from the chat: "${c.text.slice(0, 80)}" (${n} saved)`);
       return send(res, 200, { ok: true, count: n });
+    }
+    // Dec 6 "Save as a lesson" (chat-lessons.js): the whole turn into the Lab lesson set "From my chats". Never a test.
+    if (req.method === 'POST' && p === '/api/chat/save-lesson') {
+      if (!isLocal) return send(res, 403, { error: 'Lessons can only be saved on this replicant matrix itself.' });
+      const b = await body(req).catch(() => ({}));
+      const l = lessonFor(brain.session(String(b.sessionId || 'main')), String(b.id || '').trim().split(/\s+/).pop() /* an answer made of several messages carries all their ids: the last is the answer */);
+      if (!l) return send(res, 400, { error: 'That answer is in the older part of the chat, or has no question before it.' });
+      try {
+        const r = saveChatLesson(cfg, path.join(labDirOf(cfg), 'lessons'), l);
+        brain.log('lab', `saved a lesson from the chat: "${l.messages[0].content.slice(0, 80)}" (${r.count} in ${CHAT_SET_NAME})`);
+        return send(res, 200, { ok: true, count: r.count, set: CHAT_SET_NAME });
+      } catch (e) { return send(res, 409, { error: e.message }); }
     }
     if (req.method === 'POST' && p === '/api/chat/redo') {
       const b = await body(req).catch(() => ({}));
@@ -765,7 +813,7 @@ const server = http.createServer(async (req, res) => {
       const { models, removed } = splitRemoved(all.models || [], cfg.catalogRemoved, inUseIds());
       return send(res, 200, { ...all, models, removed, bobNet: bobNetRooms(brain.lenders) });
     }
-    if (req.method === 'GET' && p === '/api/cloud') return send(res, 200, cloudStatus(cfg));
+    if (req.method === 'GET' && p === '/api/cloud') return send(res, 200, cloudWithHeads());
     // 1.5.137: the newest brain list: how it stands, and Check now (only from this replicant matrix).
     if (req.method === 'GET' && p === '/api/catalog/latest') return send(res, 200, listUpdates.status(shop.shipped));
     if (req.method === 'POST' && p === '/api/catalog/latest') {
@@ -853,7 +901,7 @@ const server = http.createServer(async (req, res) => {
     // 1.5.74: whether the core engines start (first-run step 1, and Settings, Engines).
     if (req.method === 'GET' && p === '/api/engines/check') return send(res, 200, { checks: await Promise.all(['llamacpp', 'sdcpp', 'whispercpp'].map((id) => checkEngine(cfg, id))) });
     if (req.method === 'GET' && p === '/api/settings') {
-      return send(res, 200, { useOllama: cfg.useOllama === true, timeZone: cfg.timeZone || '', timeZoneSet: cfg.timeZoneSet === true, jobHelps: cleanJobHelps(cfg.jobHelps), apuHoldbackGB: apuHoldbackGB(cfg), lockSecrets: cfg.lockSecrets !== false, autostart: autostartOn(), tray: cfg.tray !== false, lookIcon: cfg.lookIcon === true, ownBar: cfg.ownBar !== false, ownBarNow: Boolean(globalThis.bobWindow?.barNow?.()), chatHeads: cleanChatHeads(cfg.chatHeads), netFiles: cfg.netFiles === true, catalogUpdates: cfg.catalogUpdates !== false, hfGated: cfg.hfGated === true, hfKeySaved: hfKeySaved(), computerLab: labOn(cfg), labSaveQuestions: labOn(cfg) && cfg.labExtras?.saveQuestions === true, computerLabRoom: labRoom(), qwenPresets: cleanPresets(cfg.qwenPresets), qwenDefaults: Object.fromEntries(Object.entries(QWEN_PRESETS).map(([id, p]) => [id, { label: p.label, ...qwenPreset(id) }])), trayHere: Boolean(globalThis.bobWindow), setupDone: Boolean(cfg.setupDone), wantsAsked: cfg.wantsAsked === true, look: cfg.look || null, lookText: lookText(cfg.look), personality: cleanPersonality(cfg.personality), lookComments: cfg.lookComments === true, userName: cfg.userName || '', callMe: cfg.callMe || '', windowsName: cfg.windowsName || '', engine: cfg.engine, workshop: workshopView(), catName: cfg.catName || 'Patches', language: LANGUAGES.includes(cfg.language) ? cfg.language : 'en', version: VERSION, oneBrain: cfg.oneBrain === true, allTools: cfg.allTools === true, memoryRecall: cfg.memoryRecall === true, memoryBanks: memoryBanksView(), resumeJobs: cfg.resumeJobs === true, planFirst: cfg.planFirst === true, autoSession: autoSessionOn(cfg), gamingLock: cfg.gamingLock === true, sessionBy: cfg.sessionBy === 'bob' ? 'bob' : 'you', quickOnCpu: cfg.quickOnCpu === true, chatWhileBusy: cfg.chatWhileBusy !== false, mootBeside: cfg.mootBeside === true, netReview: cfg.netReview === true, webSearch: cfg.webSearch === true, naughtyList: cfg.naughtyList === true, quantPicker: cfg.quantPicker === true, howtos: cfg.howtos === true, editOwn: cfg.editOwn === true, quickNotes: cfg.quickNotes === true, quickSeesJob: cfg.quickSeesJob === true, ...Object.fromEntries(EXTRA_SWITCHES.map((k) => [k, cfg[k] === true])), readingSpeed: readingPick(cfg), readingSteps: readingSteps(cfg, { recent: brain.engine?.recentPrompts }), readingWhy: brain.engine?.readingWhy || '', hotExpertsGB: cfg.hotExpertsGB ?? null, turboMem: turboMem(cfg), turboExperts: cfg.turboExperts !== false, turboStandins: cfg.turboStandins === true, turboDriveStandins: cfg.turboDriveStandins === true, turboKeepGuesses: cfg.turboKeepGuesses === true, turboSink: cfg.turboSink === true, brainMemType: cfg.brainMemType || {}, engineTuning: cleanTuning(cfg.engineTuning), tuningFields: TUNING_FIELDS, onBattery: batteryNow(), engineNote: cfg.engineNotes === true ? currentEngineNote(cfg) : '', docMeaning: cfg.docMeaning === true, docIndex: brain.housekeeper?.docIndexView() || null, chatPresets: presetsOn(cfg), chatRedo: cfg.chatRedo !== false, docView: cfg.docView === true, parts3d: cfg.parts3d === true, openscadHere: Boolean(findOpenscad(cfg)), model3d: cfg.model3d === true, model3dHere: model3dReady(cfg), promptMenu: cfg.promptMenu === true, mathView: cfg.mathView === true, talkOver: cfg.talkOver === true, ...talkView(cfg), readDocs: cfg.readDocs === true, netVoices: cfg.netVoices === true, netVoiceMap: cfg.netVoiceMap || {}, netBobs: (brain.lenders?.bobs?.() || []).map((x) => x.name).slice(0, 30), carryIn: cfg.carryIn === true, phoneGlance: cfg.phoneGlance === true, netOverlay: cfg.netOverlay === true, shortcuts: cfg.shortcuts === true, chatFiles: cfg.chatFiles === true, smartNotes: cfg.smartNotes === true, quickNotesFile: notesFile(cfg), docTools: cfg.docTools === true, sandboxCode: cfg.sandboxCode === true, toolLearning: cfg.toolLearning === true, toolScores: cfg.toolLearning === true ? scorecard(cfg).slice(0, 12) : [], howtoCount: brain.howtos?.load().length || 0, ownKit: ownKitCounts(cfg, brain), gamingCard: gamingCard(cfg), gamingCardNow: brain.engine?.currentCard || null, pictureNoWait: cfg.pictureNoWait !== false, ...tuning(cfg), downloads: { concurrent: cfg.downloads?.concurrent === 2 ? 2 : 1, resumeOnStart: cfg.downloads?.resumeOnStart === true, pieces: [0, 4, 8].includes(cfg.downloads?.pieces ?? 4) ? (cfg.downloads?.pieces ?? 4) : 4 }, updates: { autoCheck: cfg.updates?.autoCheck === true }, engineUpdates: engineKeeper.view(), ollamaKeepAlive: keepTime(cfg), brainMode: brainMode(cfg), tts: { provider: cfg.tts?.provider || '', voice: cfg.tts?.voice || DEFAULT_KOKORO_VOICE, speed: cfg.tts?.speed || 1, windowsVoice: cfg.tts?.windowsVoice || '', voicesFolder: path.join(cfg.innDir, 'voices') }, kokoroVoices: KOKORO_VOICES, kokoroDefault: DEFAULT_KOKORO_VOICE, session: currentSession(cfg), sessions: Object.entries(SESSIONS).map(([id, x]) => ({ id, ...x, ...(OS === 'mac' && x.whatMac ? { what: x.whatMac } : {}) })), sessionBrains: sessionBrains(cfg, { picked: true }), activeModels: cfg.activeModels || {}, sessionCtx: cfg.sessionCtx || {}, brainCtxOn: cfg.brainCtxOn === true, brainCtxStretch: cfg.brainCtxStretch === true, brainCtx: cfg.brainCtx || {}, speed: speedView(), style: cfg.style || {}, painter: cfg.painter?.engine || 'comfy', platform: process.platform, os: OS, features: features(), home: cfg.agentDir, housekeeping: hkSettings(cfg), hands: handsSettings(cfg), houseStyle: cleanHouseStyle(cfg.houseStyle), projectList: Object.entries(cfg.projects || {}).filter(([, p]) => !isInside(codeCopyRoot(cfg), p)).map(([name, p]) => ({ name, path: p, missing: !fs.existsSync(p) })), selfWork: selfWorkNow(), defaultProject: cfg.defaultProject || '', saveDir: saveDirView(), toolHelp: cfg.toolHelp !== false, toolSets: cfg.toolSets !== false, stepThinking: cfg.stepThinking !== false, soloEffort: cfg.soloEffort === true, factsFirst: cleanFactsFirst(cfg.factsFirst), readFirst: cfg.readFirst === true, effortSpeed: effortSpeed(cfg.models?.bob), toolRecord: cfg.toolRecord !== false, thinkBubble: cfg.thinkBubble !== false, statusJokes: cfg.statusJokes !== false, patchesSteps: cfg.patchesSteps !== false, guppiNotes: cfg.guppiNotes !== false, guppiWholeTable: cfg.guppiWholeTable === true, passcodeLock: lockView(cfg), ...everydayView(cfg), focusNow: focus.view(), profiles: profiles.view(), memorySources: cfg.memorySources === true, memoryExpiry: cfg.memoryExpiry === true, memoryWhere: cfg.memoryWhere === true, docFresh: cfg.docFresh === true, docPlaces: cfg.docPlaces === true, notesFolders: cleanNotesFolders(cfg.notesFolders).map((n) => ({ ...n, missing: !fs.existsSync(n.path), vault: n.kind === 'obsidian' && isVault(n.path) })), weeklyDigest: cfg.weeklyDigest === true, answerMidJob: cfg.answerMidJob !== false, stopWords: cfg.stopWords !== false, labPro: cfg.labPro === true, labLessons: cfg.labLessons === true });
+      return send(res, 200, { useOllama: cfg.useOllama === true, timeZone: cfg.timeZone || '', timeZoneSet: cfg.timeZoneSet === true, jobHelps: cleanJobHelps(cfg.jobHelps), apuHoldbackGB: apuHoldbackGB(cfg), lockSecrets: cfg.lockSecrets !== false, autostart: autostartOn(), tray: cfg.tray !== false, lookIcon: cfg.lookIcon === true, ownBar: cfg.ownBar !== false, ownBarNow: Boolean(globalThis.bobWindow?.barNow?.()), chatHeads: cleanChatHeads(cfg.chatHeads), netFiles: cfg.netFiles === true, catalogUpdates: cfg.catalogUpdates === true, hfGated: cfg.hfGated === true, hfKeySaved: hfKeySaved(), computerLab: labOn(cfg), labSaveQuestions: labOn(cfg) && cfg.labExtras?.saveQuestions === true, computerLabRoom: labRoom(), qwenPresets: cleanPresets(cfg.qwenPresets), qwenDefaults: Object.fromEntries(Object.entries(QWEN_PRESETS).map(([id, p]) => [id, { label: p.label, ...qwenPreset(id) }])), trayHere: Boolean(globalThis.bobWindow), setupDone: Boolean(cfg.setupDone), wantsAsked: cfg.wantsAsked === true, look: cfg.look || null, lookText: lookText(cfg.look), personality: cleanPersonality(cfg.personality), lookComments: cfg.lookComments === true, userName: cfg.userName || '', callMe: cfg.callMe || '', windowsName: cfg.windowsName || '', engine: cfg.engine, workshop: workshopView(), catName: cfg.catName || 'Patches', language: LANGUAGES.includes(cfg.language) ? cfg.language : 'en', version: VERSION, oneBrain: cfg.oneBrain === true, allTools: cfg.allTools === true, memoryRecall: cfg.memoryRecall === true, memoryBanks: memoryBanksView(), resumeJobs: cfg.resumeJobs === true, planFirst: cfg.planFirst === true, autoSession: autoSessionOn(cfg), gameSwitch: cfg.gameSwitch !== false, gamingLock: cfg.gamingLock === true, sessionBy: cfg.sessionBy === 'bob' ? 'bob' : 'you', quickOnCpu: cfg.quickOnCpu === true, chatWhileBusy: cfg.chatWhileBusy !== false, mootBeside: cfg.mootBeside === true, netReview: cfg.netReview === true, webSearch: cfg.webSearch === true, naughtyList: cfg.naughtyList === true, quantPicker: cfg.quantPicker === true, howtos: cfg.howtos === true, skills: cfg.skills !== false, editOwn: cfg.editOwn === true, quickNotes: cfg.quickNotes === true, quickSeesJob: cfg.quickSeesJob === true, ...Object.fromEntries(EXTRA_SWITCHES.map((k) => [k, cfg[k] === true])), readingSpeed: readingPick(cfg), readingSteps: readingSteps(cfg, { recent: brain.engine?.recentPrompts }), readingWhy: brain.engine?.readingWhy || '', hotExpertsGB: cfg.hotExpertsGB ?? null, turboMem: turboMem(cfg), turboExperts: cfg.turboExperts !== false, turboStandins: cfg.turboStandins === true, turboDriveStandins: cfg.turboDriveStandins === true, turboKeepGuesses: cfg.turboKeepGuesses === true, turboSink: cfg.turboSink === true, brainMemType: cfg.brainMemType || {}, engineTuning: cleanTuning(cfg.engineTuning), tuningFields: TUNING_FIELDS, onBattery: batteryNow(), engineNote: cfg.engineNotes === true ? currentEngineNote(cfg) : '', docMeaning: cfg.docMeaning === true, docIndex: brain.housekeeper?.docIndexView() || null, chatPresets: presetsOn(cfg), chatRedo: cfg.chatRedo !== false, docView: cfg.docView === true, parts3d: cfg.parts3d === true, openscadHere: Boolean(findOpenscad(cfg)), model3d: cfg.model3d === true, model3dHere: model3dReady(cfg), promptMenu: cfg.promptMenu === true, mathView: cfg.mathView === true, talkOver: cfg.talkOver === true, ...talkView(cfg), readDocs: cfg.readDocs === true, netVoices: cfg.netVoices === true, netVoiceMap: cfg.netVoiceMap || {}, netBobs: (brain.lenders?.bobs?.() || []).map((x) => x.name).slice(0, 30), carryIn: cfg.carryIn === true, phoneGlance: cfg.phoneGlance === true, netOverlay: cfg.netOverlay === true, shortcuts: cfg.shortcuts === true, chatFiles: cfg.chatFiles === true, smartNotes: cfg.smartNotes === true, quickNotesFile: notesFile(cfg), docTools: cfg.docTools === true, sandboxCode: cfg.sandboxCode === true, toolLearning: cfg.toolLearning === true, toolScores: cfg.toolLearning === true ? scorecard(cfg).slice(0, 12) : [], howtoCount: brain.howtos?.load().length || 0, ownKit: ownKitCounts(cfg, brain), gamingCard: gamingCard(cfg), gamingCardNow: brain.engine?.currentCard || null, pictureNoWait: cfg.pictureNoWait !== false, ...tuning(cfg), downloads: { concurrent: cfg.downloads?.concurrent === 2 ? 2 : 1, resumeOnStart: cfg.downloads?.resumeOnStart === true, pieces: [0, 4, 8].includes(cfg.downloads?.pieces ?? 4) ? (cfg.downloads?.pieces ?? 4) : 4 }, updates: { autoCheck: cfg.updates?.autoCheck === true }, engineUpdates: engineKeeper.view(), ollamaKeepAlive: keepTime(cfg), brainMode: brainMode(cfg), tts: { provider: cfg.tts?.provider || '', voice: cfg.tts?.voice || DEFAULT_KOKORO_VOICE, speed: cfg.tts?.speed || 1, windowsVoice: cfg.tts?.windowsVoice || '', voicesFolder: path.join(cfg.innDir, 'voices') }, kokoroVoices: KOKORO_VOICES, kokoroDefault: DEFAULT_KOKORO_VOICE, session: currentSession(cfg), sessions: Object.entries(SESSIONS).map(([id, x]) => ({ id, ...x, ...(OS === 'mac' && x.whatMac ? { what: x.whatMac } : {}) })), sessionBrains: sessionBrains(cfg, { picked: true }), activeModels: cfg.activeModels || {}, sessionCtx: cfg.sessionCtx || {}, brainCtxOn: cfg.brainCtxOn === true, brainCtxStretch: cfg.brainCtxStretch === true, brainCtx: cfg.brainCtx || {}, speed: speedView(), style: cfg.style || {}, painter: cfg.painter?.engine || 'comfy', platform: process.platform, os: OS, features: features(), home: cfg.agentDir, housekeeping: hkSettings(cfg), hands: handsSettings(cfg), houseStyle: cleanHouseStyle(cfg.houseStyle), projectList: Object.entries(cfg.projects || {}).filter(([, p]) => !isInside(codeCopyRoot(cfg), p)).map(([name, p]) => ({ name, path: p, missing: !fs.existsSync(p) })), selfWork: selfWorkNow(), defaultProject: cfg.defaultProject || '', saveDir: saveDirView(), toolHelp: cfg.toolHelp !== false, toolSets: cfg.toolSets !== false, stepThinking: cfg.stepThinking !== false, soloEffort: cfg.soloEffort === true, factsFirst: cleanFactsFirst(cfg.factsFirst), readFirst: cfg.readFirst === true, effortSpeed: effortSpeed(cfg.models?.bob), toolRecord: cfg.toolRecord !== false, thinkBubble: cfg.thinkBubble !== false, statusJokes: cfg.statusJokes !== false, patchesSteps: cfg.patchesSteps !== false, guppiNotes: cfg.guppiNotes !== false, guppiWholeTable: cfg.guppiWholeTable === true, passcodeLock: lockView(cfg), ...everydayView(cfg), focusNow: focus.view(), profiles: profiles.view(), memorySources: cfg.memorySources === true, memoryExpiry: cfg.memoryExpiry === true, memoryWhere: cfg.memoryWhere === true, docFresh: cfg.docFresh === true, docPlaces: cfg.docPlaces === true, notesFolders: cleanNotesFolders(cfg.notesFolders).map((n) => ({ ...n, missing: !fs.existsSync(n.path), vault: n.kind === 'obsidian' && isVault(n.path) })), weeklyDigest: cfg.weeklyDigest === true, answerMidJob: cfg.answerMidJob !== false, stopWords: cfg.stopWords !== false, labPro: cfg.labPro === true, labLessons: cfg.labLessons === true });
     }
     // 🔒 Passcode lock (Settings, This replicant matrix). Only from this replicant matrix, only once you're in.
     if (p === '/api/lock' && (req.method === 'GET' || req.method === 'POST')) {
@@ -1050,7 +1098,7 @@ const server = http.createServer(async (req, res) => {
       const rooms = [];
       if (brain.discord?.settings?.().enabled) rooms.push({ id: 'discord', name: 'Discord', waiting: brain.discord.gate?.waiting?.().length || 0 });
       if (brain.telegram?.settings?.().enabled) rooms.push({ id: 'telegram', name: 'Telegram', chat: 'telegram' });
-      return send(res, 200, await overlayView(cfg, { bobs, seen: (b) => brain.lenders.state.get(b.address), mood: (b) => readCube(brain.lenders, b), agents, rooms,
+      return send(res, 200, await overlayView(cfg, { env: rentKeyEnv(), bobs, seen: (b) => brain.lenders.state.get(b.address), mood: (b) => readCube(brain.lenders, b), agents, rooms,
         lentToMe: (b) => (brain.engine?.spread?.using || []).some((u) => u?.bob?.address === b.address),
         busyHere: ['thinking', 'busy'].includes(brain.state?.state) }));
     }
@@ -1239,6 +1287,27 @@ const server = http.createServer(async (req, res) => {
           if ('setupDone' in b) { saveSettings(cfg, { setupDone: b.setupDone === true }); out.setupDone = cfg.setupDone; }
           if ('wantsAsked' in b) { saveSettings(cfg, { wantsAsked: b.wantsAsked === true }); out.wantsAsked = cfg.wantsAsked === true; } // public/wants.js
           if (b.cloudHelpers && typeof b.cloudHelpers === 'object') { saveSettings(cfg, { cloudHelpers: b.cloudHelpers }); out.cloud = cloudStatus(cfg); }
+          // Dec 6 2026: an API key pasted in Settings, Connectors (Claude, Gemini, OpenAI) or Online services, kept in the
+          // locked store. Never logged or sent back; only whether one is saved.
+          if (b.cloudKey && typeof b.cloudKey === 'object') {
+            const r = saveCloudKey(cfg, String(b.cloudKey.id || ''), String(b.cloudKey.key ?? ''));
+            if (r.error) out.error = r.error; else brain.log('settings', `${r.name}: API key ${r.saved ? 'saved (locked)' : 'removed'}`);
+            out.cloud = cloudWithHeads();
+          }
+          // Dec 10 2026 (cloud.js loadCloudKeyFile): the key read from a .txt file by Bob himself. Never logged or sent back.
+          if (b.cloudKeyFile && typeof b.cloudKeyFile === 'object') {
+            if (!isLocal) out.error = 'A key file can only be picked on this replicant matrix itself.';
+            else { const r = await loadCloudKeyFile(cfg, String(b.cloudKeyFile.id || ''), String(b.cloudKeyFile.file || '')); if (r.error) out.error = r.error; else brain.log('settings', `${r.name}: API key read from its file and saved (locked)`); }
+            out.cloud = cloudWithHeads();
+          }
+          // Dec 10 2026 (cloud.js saveGithubToken): one GitHub token box; Bob fills in the web service himself. Never logged or sent back.
+          if (typeof b.githubToken === 'string') {
+            if (!isLocal) out.error = 'The GitHub token can only be saved on this replicant matrix itself.';
+            else { const r = await saveGithubToken(cfg, b.githubToken); if (r.error) out.error = r.error; else brain.log('settings', `GitHub token ${r.saved ? 'saved (locked)' : 'removed'}`); }
+            out.cloud = cloudWithHeads();
+          }
+          // Dec 6 2026 (head-chat.js): a chat head's monthly limit, beside its key in Settings, Connectors.
+          if (b.headLimits && typeof b.headLimits === 'object') { saveSettings(cfg, { headLimits: { ...(cfg.headLimits || {}), ...cleanHeadLimits(b.headLimits) } }); out.cloud = cloudWithHeads(); }
           if (typeof b.look === 'string' && LOOK_ID_RE.test(b.look)) {
             const from = cfg.look || 'sysop';
             saveSettings(cfg, { look: b.look, ...(from !== b.look ? { lookChange: { from, to: b.look, at: Date.now() } } : {}) });
@@ -1291,6 +1360,9 @@ const server = http.createServer(async (req, res) => {
           if (b.tts && typeof b.tts === 'object') { saveSettings(cfg, { tts: { ...(typeof b.tts.voice === 'string' ? { voice: b.tts.voice } : {}), ...(typeof b.tts.speed === 'number' ? { speed: b.tts.speed } : {}), ...(typeof b.tts.windowsVoice === 'string' ? { windowsVoice: b.tts.windowsVoice } : {}) } }); out.tts = { provider: cfg.tts?.provider || '', voice: cfg.tts?.voice, speed: cfg.tts?.speed || 1, windowsVoice: cfg.tts?.windowsVoice || '' }; }
           if (b.speed && typeof b.speed === 'object') { const sp = Object.fromEntries(Object.entries(b.speed).filter(([k]) => ['threads', 'batch', 'ubatch', 'ctx', 'draft', 'modelArgs', 'args', 'fit', 'turbo', 'brainEngine', 'expertsPerWord'].includes(k))); saveSettings(cfg, { llamacpp: sp }); out.speed = speedView(); if ('expertsPerWord' in sp && brain.engine) brain.engine.perWordSent = null; /* sent again before the next answer, no reload */ if ('brainEngine' in sp) out.restart = true; }
           if (b.sessionCtx && typeof b.sessionCtx === 'object') { saveSettings(cfg, { sessionCtx: b.sessionCtx }); out.sessionCtx = cfg.sessionCtx; }
+          // Dec 6 (the owner: "context size must be ONE plain setting"): Chat memory size, one menu. It sets every session
+          // but Gaming and Art (those keep the card free) and turns per-brain sizes off, so nothing else overrides it.
+          if ('chatMemory' in b) { const v = [32768, 65536, 131072, 262144, 524288, 1048576].includes(Number(b.chatMemory)) ? Number(b.chatMemory) : null; saveSettings(cfg, { sessionCtx: { ...(cfg.sessionCtx || {}), normal: v, coding: v, office: v, deep: v }, brainCtxOn: false }); out.sessionCtx = cfg.sessionCtx; out.brainCtxOn = false; out.chatMemory = v; brain.log('settings', `chat memory size: ${v ? `${v / 1024}K` : "Bob's pick"} (applies when the brain next loads)`); }
           // 1.5.87: how much each brain keeps in mind, picked per brain (switch off unless turned on).
           if (typeof b.brainCtxOn === 'boolean') { saveSettings(cfg, { brainCtxOn: b.brainCtxOn }); out.brainCtxOn = cfg.brainCtxOn === true; }
           if (typeof b.brainCtxStretch === 'boolean') { saveSettings(cfg, { brainCtxStretch: b.brainCtxStretch }); out.brainCtxStretch = cfg.brainCtxStretch === true; }
@@ -1322,18 +1394,20 @@ const server = http.createServer(async (req, res) => {
           if (typeof b.pictureNoWait === 'boolean') { saveSettings(cfg, { pictureNoWait: b.pictureNoWait }); out.pictureNoWait = cfg.pictureNoWait !== false; }
           for (const k of TUNING_KEYS) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; if (k === 'pictureFit') pictureFitReset(); }
           if (typeof b.autoSession === 'boolean') { saveSettings(cfg, { autoSession: b.autoSession }); out.autoSession = autoSessionOn(cfg); brain.armIdleCheck(); }
+          if (typeof b.gameSwitch === 'boolean') { saveSettings(cfg, { gameSwitch: b.gameSwitch }); out.gameSwitch = cfg.gameSwitch !== false; } // Dec 6 game-switch.js
           if (typeof b.webSearch === 'boolean') { saveSettings(cfg, { webSearch: b.webSearch }); out.webSearch = cfg.webSearch === true; }
           if (typeof b.hfGated === 'boolean') { saveSettings(cfg, { hfGated: b.hfGated }); out.hfGated = cfg.hfGated === true; out.hfKeySaved = hfKeySaved(); } // Nov 22 2026 gated brains (src/hf-sign-in.js)
           for (const k of ['quantPicker']) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; } // Nov 19 2026 quant levels for big brains
           if (typeof b.naughtyList === 'boolean') { saveSettings(cfg, { naughtyList: b.naughtyList }); out.naughtyList = cfg.naughtyList === true; } // 1.5.132
-          if (typeof b.catalogUpdates === 'boolean') { saveSettings(cfg, { catalogUpdates: b.catalogUpdates }); out.catalogUpdates = cfg.catalogUpdates !== false; shop.catalog = mergeAdded(listUpdates.merge(shop.shipped), cfg); if (out.catalogUpdates) out.listCheck = await checkList(); } // 1.5.137
+          if (typeof b.catalogUpdates === 'boolean') { saveSettings(cfg, { catalogUpdates: b.catalogUpdates }); out.catalogUpdates = cfg.catalogUpdates === true; shop.catalog = mergeAdded(listUpdates.merge(shop.shipped), cfg); if (out.catalogUpdates) out.listCheck = await checkList(); } // 1.5.137
           for (const k of ['labPro', 'labLessons']) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; } // 15 Nov Settings, Brains: Lab switches (labPro was shown but never saved here)
           if (typeof b.computerLab === 'boolean') { if (b.computerLab && !labRoom().ok) out.computerLabWhy = labRoom().why; else saveSettings(cfg, { computerLab: b.computerLab }); out.computerLab = labOn(cfg); } // 1.5.141
           // Voice, phone and Bob-Net (items 133 to 142): off unless turned on.
           for (const k of ['talkOver', 'readDocs', 'netVoices', 'carryIn', 'phoneGlance', 'netOverlay', 'netFiles']) if (typeof b[k] === 'boolean') { saveSettings(cfg, { [k]: b[k] }); out[k] = cfg[k] === true; }
-          if (b.chatHeads && typeof b.chatHeads === 'object' && !Array.isArray(b.chatHeads)) { saveSettings(cfg, { chatHeads: cleanChatHeads({ ...cleanChatHeads(cfg.chatHeads), ...b.chatHeads }) }); out.chatHeads = cleanChatHeads(cfg.chatHeads); } // 1.5.228 Settings, Agents: one chat head per company
+          if (b.chatHeads && typeof b.chatHeads === 'object' && !Array.isArray(b.chatHeads)) { replaceSettings(cfg, { chatHeads: cleanChatHeads({ ...cleanChatHeads(cfg.chatHeads), ...b.chatHeads }) }); out.chatHeads = cleanChatHeads(cfg.chatHeads); } // 1.5.228 Settings, Connectors: one chat head per company
           if (b.netVoiceMap && typeof b.netVoiceMap === 'object') { saveSettings(cfg, { netVoiceMap: b.netVoiceMap }); out.netVoiceMap = cfg.netVoiceMap || {}; }
           if (typeof b.howtos === 'boolean') { saveSettings(cfg, { howtos: b.howtos }); out.howtos = cfg.howtos === true; }
+          if (typeof b.skills === 'boolean') { saveSettings(cfg, { skills: b.skills }); out.skills = cfg.skills !== false; } // Dec 6 2026 Skills
           if (typeof b.editOwn === 'boolean') { saveSettings(cfg, { editOwn: b.editOwn }); out.editOwn = cfg.editOwn === true; }
           if (typeof b.turboMem === 'string' && TURBO_MEMS.includes(b.turboMem)) { saveSettings(cfg, { turboMem: b.turboMem }); out.turboMem = turboMem(cfg); } // Turbo
           if (typeof b.turboExperts === 'boolean') { saveSettings(cfg, { turboExperts: b.turboExperts }); out.turboExperts = cfg.turboExperts !== false; }
@@ -1509,6 +1583,30 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/setup/answer') {
       const b = await body(req);
       try { return send(res, 200, await brain.answerSetup(String(b.id || ''), b.yes === true)); } catch (e) { return send(res, 200, { ok: false, why: e.message }); }
+    }
+    // Dec 10 2026 Wizard card (walk.js): a key pasted on the card goes straight to the locked store, never to the brain.
+    // The card's id is the permission, as for /api/approve; only a step that asked for that key name can save it.
+    if (req.method === 'POST' && p === '/api/walk-key') {
+      const b = await body(req);
+      const w = brain.walks?.get(String(b.id || ''));
+      const step = w?.steps.find((s) => s.n === Number(b.step));
+      const value = String(b.value ?? '').trim();
+      if (!step?.secret || !value || value.length > 8192) return send(res, 400, { ok: false });
+      try { saveKeyIn(cfg, step.secret, value); w.saved.add(step.secret); brain.log('settings', `wizard card: saved ${step.secret} in the locked store`); return send(res, 200, { ok: true, name: step.secret }); }
+      catch (e) { return send(res, 200, { ok: false, why: e.message }); }
+    }
+    // Dec 10 2026 Wizard card: the Run button on a step with a command. The person's press is the OK (as for a recipe);
+    // it still goes through the Run Hand's checks (never-run programs, keys, Bob's own settings, no internet).
+    if (req.method === 'POST' && p === '/api/walk-run') {
+      const b = await body(req);
+      const w = brain.walks?.get(String(b.id || ''));
+      const step = w?.steps.find((s) => s.n === Number(b.step));
+      if (!step?.run) return send(res, 400, { ok: false });
+      if (!handOn(cfg, 'run')) return send(res, 200, { ok: false, why: 'The Run Hand is off (Settings, Hands, Run programs and scripts). Copy the command and run it yourself, or turn it on.' });
+      const [cmd, ...args] = splitLine(step.run);
+      brain.log('hands', `wizard card: step ${step.n} command started by your click`);
+      try { const out = await runApproved(cfg, { cmd, args, cwd: step.cwd || os.homedir() }, { emit: (ev) => brain.broadcast(ev), log: (k, t) => brain.log(k, t) }); w.runs[step.n] = out; return send(res, 200, { ok: true, result: String(out).split('\n')[0].slice(0, 200) }); }
+      catch (e) { return send(res, 200, { ok: false, why: e.message }); }
     }
     if (req.method === 'POST' && p === '/api/approve') {
       const { id, allow, rows, items, note } = await body(req);

@@ -9,6 +9,7 @@
 // Brains come from this replicant matrix (a brain Bob has, a .gguf whose header names its original, or a folder of
 // safetensors), Hugging Face, or another link (an archive of a brain's folder). Lessons: a Lab lesson set, a JSONL
 // file here, a Hugging Face dataset file, or a link to a JSONL file.
+import { QUIET_UV_TAG } from './quiet-tools.js'; // Dec 7 2026 Quiet uv
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -68,7 +69,8 @@ const uvAsset = (os_ = OS, arch = process.arch) => {
   if (os_ === 'mac') return `uv-${a}-apple-darwin.tar.gz`;
   return `uv-${a}-unknown-linux-gnu.tar.gz`;
 };
-export const uvUrl = (os_ = OS, arch = process.arch) => `https://github.com/astral-sh/uv/releases/download/${TRAINER.uv}/${uvAsset(os_, arch)}`;
+// Dec 7 2026: Bob's own trimmed uv once it's published (engines.js QUIET_UV_TAG), the maker's until then.
+export const uvUrl = (os_ = OS, arch = process.arch, quiet = QUIET_UV_TAG) => (quiet ? `https://github.com/MouseWurX/Bob/releases/download/${quiet}/${uvAsset(os_, arch)}` : `https://github.com/astral-sh/uv/releases/download/${TRAINER.uv}/${uvAsset(os_, arch)}`);
 export const llamaSrcUrl = () => `https://github.com/ggml-org/llama.cpp/archive/refs/tags/${TRAINER.llamacpp}.tar.gz`;
 // `hw` = { os, arch }: the machine, injectable so tests never read the tester's own chip (the builder's rule).
 export const hwOf = (lab) => (lab?.platform ? lab.platform() : { os: OS, arch: process.arch });

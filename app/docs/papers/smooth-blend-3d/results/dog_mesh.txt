@@ -1,0 +1,4 @@
+faces 60390
+size 0.33 1.22 0.90
+build_s 0.3
+script_lines 38

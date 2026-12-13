@@ -253,8 +253,16 @@ body.look-lamplight .side-top .mind-cube.bob-cube.porthole .port { width: 56px; 
   /* the chat below: the bar's page name is already lit above, so the header row goes quiet */
   body.look-lamplight .mid { grid-column: 1; grid-row: 2; }
   /* the status line: the chat's old header row (brain, Hands, Stop Hands, downloads, Now running) sits under the typing box */
-  body.look-lamplight .ctx { order: 99; padding: 0 max(var(--s5), calc((100% - 760px) / 2)) var(--s2); min-height: 32px; border: 0; background: none; font: var(--t-xs)/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; color: var(--muted); }
+  /* Dec 6 (the owner: "you have the whole bottom of the screen and it's on two lines?"): the bar spans the whole width,
+     one row, the brain line never wraps (cut with ... only when the window is truly too narrow), room left for the version */
+  body.look-lamplight .ctx { order: 99; padding: 0 var(--s5) var(--s2); flex-wrap: nowrap; white-space: nowrap; min-width: 0; min-height: 32px; border: 0; background: none; font: var(--t-xs)/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; color: var(--muted); }
   body.look-lamplight .ctx .brain-pill { font: inherit; background: none; border: 0; box-shadow: none; padding: var(--s1) 0; color: inherit; }
+  body.look-lamplight .ctx .brainbar { min-width: 0; flex: 0 1 auto; }
+  body.look-lamplight .ctx .brain-pill { min-width: 0; max-width: 100%; overflow: hidden; }
+  body.look-lamplight .ctx #brainPillText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.look-lamplight .ctx .brainbar { flex-wrap: nowrap; }
+  body.look-lamplight .ctx :is(#handsQuick, .chat-fill, .chat-mem-size, #foldRight, .dlbar) { flex: none; }
+  body.look-lamplight .ctx .chat-mem-select { width: auto; min-width: 0; field-sizing: content; } /* as wide as the size picked, not the longest choice */
   body.look-lamplight .ctx .brain-pop { top: auto; bottom: calc(100% + 4px); font-family: system-ui, sans-serif; }
   body.look-lamplight .ctx #handsQuick { color: var(--bad, #e5484d); border: 1px solid currentColor; background: none; min-height: 28px; }
   body.look-lamplight .ctx #foldRight { width: auto; padding: var(--s1) var(--s2); font: inherit; color: inherit; border: 0; background: none; }
@@ -298,7 +306,7 @@ body.look-lamplight .effort .brain-switch, body.look-lamplight .effort .effort-b
 body.look-lamplight .effort .brain-switch .st { display: none; }
 body.look-lamplight .effort .brain-switch[aria-checked="true"], body.look-lamplight .effort .brain-switch[aria-pressed="true"] { color: var(--accent); text-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent); }
 /* Lamplight: the version sits at the end of the status line's row, on wide screens */
-@media (min-width: 1200px) { body.look-lamplight .ver { display: block; position: fixed; right: var(--s5); bottom: var(--s3); padding: 0; border: 0; background: none; font: var(--t-xs)/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: .7; } }
+@media (min-width: 1200px) { body.look-lamplight .ver { display: block; position: fixed; right: var(--s5); bottom: var(--s3); padding: 0; border: 0; background: none; font: var(--t-xs)/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); opacity: .7; } body.look-lamplight .ctx { padding-right: 110px; } }
 /* 1.5.210 Lamplight on a phone: the porthole cube and Bob's name lead the top line (the left menu is a sheet there) */
 .lamp-head { display: inline-flex; align-items: center; gap: var(--s2); flex: none; }
 .lamp-head .lamp-name { font-weight: 600; font-size: var(--t-md); }

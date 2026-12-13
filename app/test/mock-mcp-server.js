@@ -28,6 +28,13 @@ async function handle(m) {
     if (name === 'list_scene') return { content: [{ type: 'text', text: objects.join(', ') }] };
     if (name === 'add_object') { objects.push(a.name); return { content: [{ type: 'text', text: `Added ${a.name}${a.location ? ` at ${a.location.join(',')}` : ''}` }] }; }
     if (name === 'delete_all') { objects.length = 0; return { content: [{ type: 'text', text: 'Deleted all' }] }; }
+    if (name === 'run_code' && process.env.MOCK_ECHO === '1') {
+      // Blender stand-in: finds Bob's own code inside what was sent, and answers each "#SAVE path" line the way bob_save prints.
+      const m = /^__bob_code = (".*")$/m.exec(String(a.code));
+      const own = m ? JSON.parse(m[1]) : '';
+      const saves = own.split('\n').filter((l) => l.startsWith('#SAVE ')).map((l) => `Saved ${l.slice(6)} (smooth blend)`);
+      return { content: [{ type: 'text', text: [`sent ${String(a.code).length} chars${m ? ', own code found' : ''}${/BOB_3D_DIR = /.test(a.code) ? ', 3D folder set' : ''}${/def bob_save/.test(a.code) ? ', kit in' : ''}`, ...saves].join('\n') }] };
+    }
     if (name === 'run_code') return { content: [{ type: 'text', text: `ran ${String(a.code).length} chars` }] };
     if (name === 'save_file') return { content: [{ type: 'text', text: `saved ${a.path}` }] };
     if (name === 'screenshot') return { content: [{ type: 'image', data: PNG, mimeType: 'image/png' }] };

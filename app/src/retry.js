@@ -146,7 +146,7 @@ export function toolErrorText(e) {
 // the rest of it. A success clears its count. After the job, Bob offers once to look at it harder and fix it.
 export const STRIKES = 5; // Nov 23: was 3 (the owner: more generous, but loud)
 // ---------------------------------------------------------------------------------------------------------------
-const NEVER_STRUCK = new Set(['use_tools', 'ask_user', 'show_plan', 'ask_together', 'offer_setup']);
+const NEVER_STRUCK = new Set(['use_tools', 'ask_user', 'walk_me_through', 'show_plan', 'ask_together', 'offer_setup']);
 export class ToolStrikes {
   constructor() { this.fails = new Map(); this.off = new Set(); this.last = new Map(); }
   blocked(tool) { return this.off.has(tool); }

@@ -1,0 +1,100 @@
+# Quiet uv (Dec 7 2026, the owner: "If the tools are good we just rip out the part that talks to a 3rd party", and ship
+# our version so it can't be a risk for other people). Builds uv from the maker's source at one pinned version with
+# app/installer/quiet-uv/trim-uv.py applied: its User-Agent no longer carries this computer's details (system, CPU,
+# Python, libc, CI, the command that ran). Nothing else changes. Each build is then run against a recording package
+# index on the runner (check-uv.py) and fails unless it sends only "uv/<version>"; the maker's own uv is checked the
+# same way to show the check catches the details.
+# Runs by hand, and on ready pull requests that change it. Publishing (a pre-release quiet-uv-<version> that Bob
+# downloads once package.json bob.quietUv.tag names it) happens only by hand, with the owner's go.
+name: Quiet uv
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['app/installer/quiet-uv/**', '.github/workflows/quiet-uv.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'uv version to build (a tag of astral-sh/uv)'
+        type: string
+        default: '0.13.13'
+      publish:
+        description: 'Also put the builds on the pre-release quiet-uv-<version> (owner only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: ${{ inputs.version || '0.13.13' }}
+
+jobs:
+  build:
+    # draft pull requests run nothing
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, pack: zip }
+          - { os: macos-14, target: aarch64-apple-darwin, pack: tar }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, pack: tar }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, pack: tar }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get uv's source at the pinned version
+        shell: bash
+        run: git clone --depth 1 --branch "$UV_VERSION" https://github.com/astral-sh/uv.git uv-src
+      - name: Trim it (fails if uv's code moved)
+        shell: bash
+        run: python -I app/installer/quiet-uv/trim-uv.py uv-src
+      - name: Build
+        shell: bash
+        working-directory: uv-src
+        run: cargo build --release --locked -p uv --target ${{ matrix.target }}
+      - name: Prove it sends no computer details (recording index on this runner)
+        shell: bash
+        run: |
+          exe=uv-src/target/${{ matrix.target }}/release/uv
+          python -I app/installer/quiet-uv/check-uv.py "$exe"
+          python -m pip install --quiet "uv==$UV_VERSION"
+          python -I app/installer/quiet-uv/check-uv.py "$(python -c 'import uv; print(uv.find_uv_bin())')" --expect-linehaul
+      - name: Pack like the maker's release (same file names, same layout)
+        shell: bash
+        run: |
+          mkdir -p out
+          rel=uv-src/target/${{ matrix.target }}/release
+          if [ "${{ matrix.pack }}" = zip ]; then
+            cd "$rel" && 7z a "$GITHUB_WORKSPACE/out/uv-${{ matrix.target }}.zip" uv.exe uvx.exe uvw.exe
+          else
+            d=uv-${{ matrix.target }}; mkdir -p "$d" && cp "$rel/uv" "$rel/uvx" "$d/"
+            tar -czf "out/$d.tar.gz" "$d"
+          fi
+          cd "$GITHUB_WORKSPACE/out" && for f in *; do (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f") > "$f.sha256"; done; ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quiet-uv-${{ matrix.target }}
+          path: out/
+
+  publish:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only this job, only when run by hand with publish ticked
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: quiet-uv-*
+          merge-multiple: true
+          path: out
+      - name: Pre-release quiet-uv-<version>
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="quiet-uv-$UV_VERSION"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" -R "$GITHUB_REPOSITORY" --prerelease --title "Quiet uv $UV_VERSION" --notes "uv $UV_VERSION by Astral (MIT or Apache-2.0), built from its source with one change: app/installer/quiet-uv/trim-uv.py removes the computer details (linehaul) from its User-Agent. Credit: astral-sh/uv. Licences unchanged."
+          gh release upload "$tag" out/* -R "$GITHUB_REPOSITORY" --clobber

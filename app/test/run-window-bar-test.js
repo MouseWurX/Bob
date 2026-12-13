@@ -70,7 +70,7 @@ function fakePage({ visible = true, look = 'look-lamplight', narrow = false, sid
   startWindowBar({ doc: p.doc, view: p.view, send: (c) => sent.push(c) });
   check('own-bar class on with the overlay', p.classes.has('own-bar'));
   check('a strip to drag by, hidden from screen readers', p.doc.body.first?.className === 'win-strip' && p.doc.body.first.attrs['aria-hidden'] === 'true');
-  check('the buttons get the page colours and the bar height', sent.length === 1 && sent[0].color === '#0d0d0d' && sent[0].symbolColor === '#e8e8e8' && sent[0].height === 72);
+  check('the buttons get the page colours and the small Windows height', sent.length === 1 && sent[0].color === '#0d0d0d' && sent[0].symbolColor === '#e8e8e8' && sent[0].height === 32);
 }
 {
   const p = fakePage({ visible: false }), sent = [];
@@ -79,6 +79,7 @@ function fakePage({ visible = true, look = 'look-lamplight', narrow = false, sid
 }
 check('browser without the overlay: does nothing', startWindowBar({ doc: fakePage().doc, view: { navigator: {} } }) === null);
 check('Classic: thin strip height', barHeight(fakePage({ look: 'look-classic' }).doc, fakePage().view) === STRIP);
+check('Lamplight on a wide window: the small Windows size too (Dec 6)', barHeight(fakePage().doc, fakePage().view) === 32 && STRIP === 32);
 check('Lamplight on a narrow window: thin strip height', barHeight(fakePage().doc, fakePage({ narrow: true }).view) === STRIP);
 
 // ---- the window program and the brain ----

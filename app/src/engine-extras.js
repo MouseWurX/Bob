@@ -294,7 +294,10 @@ export const helpHasTiers = (text) => /\bLLAMA_KV_TIERS\b/.test(String(text ?? '
 // Progressive needs both; without them it falls back to Smaller too (the nearest in room).
 // Progressive 8+2 (Turbo only, Nov 20) needs the 2-bit type (patch 0046) and Progressive Memory.
 export function memTypeOf(cfg, model, { q3 = false, q2 = false, tiers = false } = {}) {
-  const t = cfg?.turbo === true ? turboMem(cfg) : cfg?.brainMemType?.[model];
+  // Dec 6 (the owner's Qwen 4 ran flat 4-bit under Turbo though Progressive was picked for it): a brain's own pick that is
+  // as small as Turbo's or tiered (Smallest, a Progressive kind) wins over Turbo's default; one Turbo's own setting names wins.
+  const own = cfg?.brainMemType?.[model];
+  const t = cfg?.turbo === true ? (!TURBO_MEMS.includes(cfg?.turboMem) && own && own !== 'small' && TURBO_MEMS.includes(own) ? own : turboMem(cfg)) : own;
   if (t === 'smallest') return q3 ? 'smallest' : 'small';
   if (t === 'progressive' || t === 'progressive2' || t === 'progressive83') return q3 && tiers ? t : 'small';
   if (t === 'progressive84') return tiers ? t : 'small'; // 4-bit base: needs Progressive Memory, not the 3-bit type

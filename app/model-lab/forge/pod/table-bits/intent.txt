@@ -1,0 +1,8 @@
+# table-bits-pod.sh's declared intent. The owner, 7 Dec 2026: "how do we optimize the word pair table?" and "i want to
+# watch this too, see where we lose quality on the model"; 8 Dec: row cuts lost (word-table run 1), so try fewer bits.
+# Spec: app/model-lab/specs/word-table.md (Step 3).
+model=unsloth/Qwen4-35B-A3B-GGUF
+revision=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c
+lamplight=c80fd76e4864c919fa7c81dc156bd5c71d92bae9   # Lamplight PR 83 head: Q3_0/Q2_0/Q2_KV tables, 0306 hot-row fix
+# one 48 GB card (A40 or L40S), about 1 hour; the cap is the only limit
+cap_usd=3

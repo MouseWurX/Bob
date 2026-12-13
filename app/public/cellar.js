@@ -48,12 +48,13 @@ import { WSTEPS, ENGINE_GROUPS, WELCOME_OWN_KEYS, splitWelcomeRows, welcomeRowNa
 import { mountPresets } from './presets.js'; // Assistant presets
 import { LANGS, LANG_KEY, pickLang } from './i18n.js';
 import { makeBackupPanel } from './backup-panel.js';
-import { GROUPS as SET_GROUPS, CARDS as SET_CARDS, VIEW_KEY, cardOf, startView, topicFor } from './settings-map.js';
+import { GROUPS as SET_GROUPS, CARDS as SET_CARDS, VIEW_KEY, cardOf, startView, topicFor, sectionOf } from './settings-map.js';
 import { createShopParts } from './cellar-shop.js';
 import { createVoiceParts } from './cellar-voice.js';
 import { createEngineParts } from './cellar-engines.js';
 import { createHomeParts } from './cellar-home.js';
 import { createSettingsParts } from './cellar-pages.js';
+import { newRentPick, rentPickEvent, loadHave } from './rent-pick.js'; // Dec 6 Add a rental by picking
 
 const $ = (id) => document.getElementById(id);
 
@@ -106,13 +107,16 @@ export function createCellar({ popOut = null } = {}) {
     lookExtrasHtml, jobsHtml, dailyHtml, holdbackHtml, agentSectionHtml, chatAppHtml
   } = createSettingsParts(() => ({
     EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent,
-    rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine
+    rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick
   }));
   const dlg = $('cellar');
   const backup = makeBackupPanel({ api, redraw: () => { const y = dlg.scrollTop; draw(); dlg.scrollTop = y; } }); // Back up and move
   let speedModel = '';
   let speedRuns = [], speedLogData = null; // speedLogData: 96 Speed history (/api/speed-log)
   let rent = { services: [], rentals: [], caps: {}, running: [], leftover: [], recent: [] }; // 1.5.127 rented brains
+  // Redraws only the Add a rented brain box, so the sections around it keep their place and stay open.
+  const swapQuick = () => { const old = dlg.querySelector('.rent-quick-box'); const t = document.createElement('div'); t.innerHTML = rentHtml(); const nu = t.querySelector('.rent-quick-box'); if (old && nu) old.replaceWith(nu); else { const y = dlg.scrollTop; draw(); dlg.scrollTop = y; } };
+  let rch = null; const setPick = newRentPick({ spend: 0 }); // Dec 6: Add a rental's drop-downs (/api/lab/rent-choices)
   let rentPickOpen = false; // 1.5.137: Add a rental opens by itself when you come from the catalogue's "Rented brains" link
   // 1.5.137: fills Add a rental from the brain picked in "Pick a brain from Bob's list", for the service picked.
   // Never more than 1 card by itself: a brain that needs several says so, and the many-cards warning comes when you change it.
@@ -340,8 +344,10 @@ export function createCellar({ popOut = null } = {}) {
   // 1.5.117: a long table folds, with what's set now on its one summary line (open it to change).
   const fold = (title, now, body, open = false) => `<details class="fold" ${open ? 'open' : ''}><summary><strong>${esc(title)}</strong> <span class="muted">· ${esc(now)}</span></summary>${body}</details>`;
   // Two views of the same panels, Simple (cards) and Advanced (a side list), and one toggle.
-  let view = (() => { try { return startView(localStorage.getItem(VIEW_KEY), localStorage.getItem('bob-settings-advanced')); } catch { return 'simple'; } })();
-  let curTopic = (() => { try { return topicFor(localStorage.getItem('bob-settings-topic') || '') || 'ev-bob'; } catch { return 'ev-bob'; } })(); // Advanced: the section showing
+  // Dec 6 2026 (the owner: "options hidden behind options behind options"): one Settings layout. Every section is one
+  // click away in the list down the side (a wrapped row of buttons on a phone), and opens whole. No Simple cards.
+  let view = 'advanced';
+  let curTopic = (() => { try { return topicFor(localStorage.getItem('bob-settings-topic') || '') || 'ev-pc'; } catch { return 'ev-pc'; } })(); // the panel showing; its whole section shows (Dec 7: opens on General)
   let curCard = ''; // Simple: '' is the cards, else the card that's open
   let lastTab = 'catalogue'; // the page to stay on when Settings opens in its own window
   let settingsQuery = '';
@@ -499,15 +505,14 @@ export function createCellar({ popOut = null } = {}) {
     tune: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     style: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>'
   };
-  const EV_NAMES = { 'ev-pc': '💻 This replicant matrix and updates', 'ev-bob': '🙂 Bob himself', 'ev-how': '⚡ How Bob works' };
+  const EV_NAMES = { 'ev-pc': '⚙ General', 'ev-bob': '🌓 Appearance', 'ev-how': '⚡ How Bob works', 'ev-persona': '🎚 Personal touches', 'ev-voice': '🔊 Voice', 'ev-chat': '💬 Chat', 'ev-tools': '🔎 Web, documents and tools', 'ev-models': '🧠 Models' };
   const topicName = (id) => EV_NAMES[id] || EVERY_EXTRA.find(([k]) => k === id)?.[1] || ADV.find(([k]) => 'adv-' + k === id)?.[1] || id;
   const TOP_PANELS = '.set-page > .everyday > .spanel, .set-page > .advanced > .adv-sec';
   const topPanels = () => [...dlg.querySelectorAll(TOP_PANELS)];
   function settingsHtml() {
-    const seg = (v, label) => `<button type="button" role="radio" aria-checked="${view === v}" data-sview="${v}">${label}</button>`;
-    const top = `<div class="set-top"><span class="ttabs set-view" role="radiogroup" aria-label="How Settings is laid out">${seg('simple', 'Simple')}${seg('advanced', 'Advanced')}</span>${tip('Simple shows eight cards. Advanced lists every section down the side. Both hold the same settings.', 'Simple or Advanced')}
+    const top = `<div class="set-top">
       <input type="search" data-ssearch placeholder="Search settings" aria-label="Search settings" value="${esc(settingsQuery)}">${helpLink('settings-everyday', 'Settings', '? Help with these settings')}</div>`;
-    const nav = view === 'advanced' ? `<nav class="set-nav" aria-label="Settings sections">${SET_GROUPS.map(([g, ids]) => `<h4>${esc(g)}</h4>${ids.map((id) => `<button type="button" data-topic="${id}">${esc(topicName(id))}</button>`).join('')}`).join('')}</nav>` : '';
+    const nav = view === 'advanced' ? `<nav class="set-nav" aria-label="Settings sections">${SET_GROUPS.map(([g, ids]) => `<button type="button" data-topic="${ids[0]}" data-section="${esc(g)}">${esc(g)}</button>`).join('')}</nav>` : '';
     // Nov 15 (the owner, phone): at phone width the cards read as a list with the app's line icons, under a short
     // Models and looks list that stands in for the two rows of tabs. Wide windows keep the cards as they were.
     const line = (d) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${d}</svg>`;
@@ -529,8 +534,10 @@ export function createCellar({ popOut = null } = {}) {
     const panels = topPanels(), ids = panels.map((p) => p.dataset.panel);
     if (view === 'advanced') {
       if (!ids.includes(curTopic)) curTopic = ids[0] || '';
-      for (const p of panels) { const on = p.dataset.panel === curTopic; p.hidden = !on; if (on) p.open = true; }
-      for (const n of sec.querySelectorAll('.set-nav [data-topic]')) { n.hidden = !ids.includes(n.dataset.topic); if (n.dataset.topic === curTopic) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); }
+      // Dec 7: the whole section shows, every panel in it open (Lightsmith's layout).
+      const [secName, mine] = sectionOf(curTopic) || ['', [curTopic]];
+      for (const p of panels) { const on = mine.includes(p.dataset.panel); p.hidden = !on; if (on) p.open = true; }
+      for (const n of sec.querySelectorAll('.set-nav [data-topic]')) { const [, has] = sectionOf(n.dataset.topic) || ['', []]; n.hidden = !has.some((t) => ids.includes(t)); if (n.dataset.section === secName) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); }
     } else {
       const card = SET_CARDS.find((c) => c.id === curCard);
       const mine = card ? card.topics.filter((t) => ids.includes(t)) : [];
@@ -564,6 +571,9 @@ export function createCellar({ popOut = null } = {}) {
         }
       } else if (!hit) hit = sec.textContent.toLowerCase().includes(q);
       sec.hidden = !hit; if (hit) { any = true; sec.open = true; }
+      // Dec 7: a search result names its section (General, Connectors...), so you know where it lives.
+      const sum = sec.querySelector(':scope > summary');
+      if (sum && !sum.querySelector('.spanel-sec')) { const [g] = sectionOf(sec.dataset.panel) || ['']; if (g) sum.insertAdjacentHTML('afterbegin', `<span class="spanel-sec">${esc(g)} ›</span> `); }
     }
     const none = dlg.querySelector('.adv-none'); if (none) none.hidden = any;
   }
@@ -645,6 +655,7 @@ export function createCellar({ popOut = null } = {}) {
     else if (step === 'privacy') body = page('Privacy', 'I run here, on this replicant matrix. Nothing goes online unless you start a download or switch on something that needs it, like web search.', `
       <ul class="packlist wantlist"><li><label class="switch"><input type="checkbox" data-wharness="amnesiaOffer" ${wHarness?.amnesiaOffer === true ? 'checked' : ''}><span><strong>Offer Amnesia mode</strong><br><span class="muted">Adds 🫥 Amnesia beside Web search. Turn it off and I forget that stretch: chats, notes, memory and Topics.</span> <span class="want-said muted" aria-live="polite"></span></span></label></li></ul>
       <p class="muted">Off until you tick it. The same switch is in Settings, How Bob works, Chat extras.</p>
+      <ul class="packlist wantlist"><li><label class="switch"><input type="checkbox" data-set="catalogUpdates" ${s.catalogUpdates === true ? 'checked' : ''}><span><strong>Auto-update the brain list</strong><br><span class="muted">Once a day I read my brain list from my own GitHub page, so new brains show up without a new Bob. Nothing about you is sent. Off: I use the list that came with this version. The same switch is in Settings, General, under Updates.</span></span></label></li></ul>
       <p class="muted">Passcodes are up to each person, later, in Settings. This setup never asks for one or changes one.</p>`);
     else if (step === 'helpers') body = page('Helpers', '', wantsHtml(s, esc, { full: jumpTo === 'wants', leave: WELCOME_OWN_KEYS }));
     else {
@@ -734,6 +745,7 @@ export function createCellar({ popOut = null } = {}) {
   }
   async function load() {
     [data, hw, settings, roles, cloud, caps, bctx, rent] = await Promise.all([api('/api/models'), api('/api/hardware'), api('/api/settings'), api('/api/roles'), api('/api/cloud'), api('/api/capabilities').catch(() => ({})), api('/api/brain-ctx').catch(() => ({ on: false, brains: [] })), api('/api/rent').catch(() => rent)]);
+    rch = await api('/api/lab/rent-choices').catch(() => rch);
     await placeLoad(); calWatch(); // 1.5.205 the Brains page: each brain's placement and calibration
     speedRuns = (await api('/api/speed-test').catch(() => ({}))).history || [];
     speedLogData = await api('/api/speed-log').catch(() => null); // 96
@@ -886,6 +898,49 @@ export function createCellar({ popOut = null } = {}) {
     try {
       if ((tab === 'style' || (tab === 'settings' && (b.dataset.motion || b.dataset.nowneed || b.dataset.lamp))) && mode === 'shop' && await stylePage.onClick(b, settings)) return;
       if (b.dataset.sampleEngine) { sampler.play(b); return; }
+      // Dec 6 2026 (the owner: "i got the chat head to work but i cant add the fucking api"): the Claude, Gemini and
+      // OpenAI sections only said to add an environment variable. Now the key is pasted here and kept locked.
+      // Dec 6 2026: a key pasted beside a rental service (Settings, Online services), saved locked under its own name.
+      if (b.dataset.keysave) {
+        const input = b.closest('.key-paste')?.querySelector('[data-keyval]');
+        const value = (input?.value || '').trim();
+        if (!value) { flash(b, 'Paste the key first.'); return; }
+        const r = await api('/api/secrets', { addKey: { name: b.dataset.keysave, value } }).catch((e) => ({ error: e.message }));
+        if (input) input.value = '';
+        if (r.error) { flash(b, r.error); return; }
+        rent = await api('/api/rent').catch(() => rent); draw();
+        return;
+      }
+      // Dec 10 2026: one GitHub token box (cloud.js saveGithubToken); Bob sets up the rest.
+      if (b.dataset.githubsave || b.dataset.githubforget) {
+        const input = b.closest('.cloud-github')?.querySelector('[data-githubtoken]');
+        const token = b.dataset.githubsave ? (input?.value || '').trim() : '';
+        if (b.dataset.githubsave && !token) { flash(b, 'Paste the token first.'); return; }
+        const r = await api('/api/settings', { githubToken: token });
+        if (input) input.value = '';
+        if (r.error) { flash(b, r.error); return; }
+        cloud = r.cloud || cloud; draw();
+        return;
+      }      // Dec 10 2026: the key read from a .txt file by Bob himself (cloud.js loadCloudKeyFile).
+      if (b.dataset.cloudkeyfile) {
+        const input = b.closest('.cloud-keyfile')?.querySelector('[data-cloudkeyfilepath]');
+        const file = (input?.value || '').trim().replace(/^"|"$/g, '');
+        if (!file) { flash(b, 'Type the path of the file first.'); return; }
+        const r = await api('/api/settings', { cloudKeyFile: { id: b.dataset.cloudkeyfile, file } });
+        if (r.error) { flash(b, r.error); return; }
+        cloud = r.cloud || cloud; draw();
+        return;
+      }      if (b.dataset.cloudkeysave || b.dataset.cloudkeyforget) {
+        const id = b.dataset.cloudkeysave || b.dataset.cloudkeyforget;
+        const input = b.closest('.cloud-key')?.querySelector('[data-cloudkey]');
+        const key = b.dataset.cloudkeysave ? (input?.value || '').trim() : '';
+        if (b.dataset.cloudkeysave && !key) { flash(b, 'Paste the key first.'); return; }
+        const r = await api('/api/settings', { cloudKey: { id, key } });
+        if (input) input.value = '';
+        if (r.error) { flash(b, r.error); return; }
+        cloud = r.cloud || cloud; draw();
+        return;
+      }
       if ('talkkeysave' in b.dataset || 'talkkeyforget' in b.dataset) { // 🗣 Talk with Bob's xAI key, kept in the locked store
         const box = b.closest('.talk-cloud');
         const key = box?.querySelector('[data-talkkey]')?.value.trim() || '';
@@ -1013,12 +1068,12 @@ export function createCellar({ popOut = null } = {}) {
       if (b.dataset.howtoedit) { howtoEditing = b.dataset.howtoedit; ownAsk = ownPurgeAsk = null; draw(); return; }
       if ('howtocancel' in b.dataset) { howtoEditing = null; draw(); return; }
       if ('owncancel' in b.dataset) { ownAsk = ownPurgeAsk = null; draw(); return; }
-      const ownPick = (v) => { const i = v.indexOf(':'); return { kind: v.slice(0, i), id: v.slice(i + 1) }; };
-      if (b.dataset.ownask) { ownAsk = ownPick(b.dataset.ownask); ownPurgeAsk = null; howtoEditing = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-owndel]')?.focus(); return; }
-      if (b.dataset.ownpurgeask) { ownPurgeAsk = ownPick(b.dataset.ownpurgeask); ownAsk = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-ownpurge]')?.focus(); return; }
+      const ownKey = (v) => { const i = v.indexOf(':'); return { kind: v.slice(0, i), id: v.slice(i + 1) }; };
+      if (b.dataset.ownask) { ownAsk = ownKey(b.dataset.ownask); ownPurgeAsk = null; howtoEditing = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-owndel]')?.focus(); return; }
+      if (b.dataset.ownpurgeask) { ownPurgeAsk = ownKey(b.dataset.ownpurgeask); ownAsk = null; ownLast = null; ownError = ''; draw(); dlg.querySelector('[data-ownpurge]')?.focus(); return; }
       if (b.dataset.owndel || b.dataset.ownundo || b.dataset.ownput || b.dataset.ownpurge) {
         const act = b.dataset.owndel ? 'delete' : b.dataset.ownpurge ? 'purge' : 'restore';
-        const pick = ownPick(b.dataset.owndel || b.dataset.ownundo || b.dataset.ownput || b.dataset.ownpurge);
+        const pick = ownKey(b.dataset.owndel || b.dataset.ownundo || b.dataset.ownput || b.dataset.ownpurge);
         ownAsk = ownPurgeAsk = null; ownError = '';
         try {
           const r = await api(`/api/own-kit/${act}`, pick);
@@ -1152,6 +1207,17 @@ export function createCellar({ popOut = null } = {}) {
       // Several cards at once: the warning card's answer. Yes keeps the count; no puts it back to 1 card.
       if (b.dataset.rentmultiok) { const box = b.closest('.rent-add'); box.querySelector('.rent-multi-warn').hidden = true; box.querySelector('[data-rentadd="cards"]').dataset.ok = b.dataset.rentmultiok; return; }
       if ('rentmultino' in b.dataset) { const box = b.closest('.rent-add'); box.querySelector('.rent-multi-warn').hidden = true; const sel = box.querySelector('[data-rentadd="cards"]'); sel.value = '1'; delete sel.dataset.ok; return; }
+      if (b.dataset.rpp === 'set' && (b.dataset.rpcard || b.dataset.rpspend)) { rentPickEvent(setPick, rch, b); rentPickOpen = true; swapQuick(); return; }
+      if ('rentquickgo' in b.dataset) { // Dec 6: add the picked brain: no names to type
+        b.disabled = true; const note = b.closest('[data-rentquick]')?.querySelector('.rent-quick-note');
+        try {
+          const r = await api('/api/lab/rent-quick', { service: setPick.service, brain: setPick.brain, card: setPick.card, cards: setPick.cards });
+          [rent, rch] = await Promise.all([api('/api/rent'), api('/api/lab/rent-choices').catch(() => rch)]);
+          Object.assign(setPick, newRentPick({ spend: 0 })); rentPickOpen = true; const y = dlg.scrollTop; draw(); dlg.scrollTop = y; // stays open, no jump
+          flash(dlg.querySelector('#sub-adv-online .rent-list') || dlg, `Added ${r.name} (${r.price}). Use this one puts it in the Rented brain slot.`);
+        } catch (e) { b.disabled = false; if (note) { note.textContent = e.message; note.classList.add('error'); } else alertIn(b, e.message); }
+        return;
+      }
       if (b.dataset.rentremove) { rent = await api('/api/rent/remove', { id: b.dataset.rentremove }); draw(); return; }
       if (b.dataset.rentprice) { try { rent = await api('/api/rent/price', { id: b.dataset.rentprice }); flash(b, 'Price read.'); } catch (e) { alertIn(b, e.message); } draw(); return; }
       if ('rentstop' in b.dataset) { b.disabled = true; b.textContent = 'Stopping…'; rent = await api('/api/rent/stop', {}); draw(); return; }
@@ -1485,6 +1551,7 @@ export function createCellar({ popOut = null } = {}) {
       if (el.dataset.set === 'brainCtxOn') { const r = await api('/api/settings', { brainCtxOn: el.checked }); settings.brainCtxOn = r.brainCtxOn; bctx = await api('/api/brain-ctx').catch(() => ({ ...bctx, on: r.brainCtxOn })); const box = el.closest('[data-bctxbox]'); if (box) box.innerHTML = brainCtxHtml(); flash(box || el, r.brainCtxOn ? 'On. Applies when each brain next loads.' : 'Off. Bob picks again.'); return; }
       if (el.dataset.set === 'brainCtxStretch') { const r = await api('/api/settings', { brainCtxStretch: el.checked }); settings.brainCtxStretch = r.brainCtxStretch; bctx = await api('/api/brain-ctx').catch(() => ({ ...bctx, stretch: r.brainCtxStretch })); const box = el.closest('[data-bctxbox]'); if (box) box.innerHTML = brainCtxHtml(); flash(box || el, r.brainCtxStretch ? 'On. The stretched sizes are in the Qwen menus now.' : 'Off. A stretched pick goes back to Bob\'s pick.'); return; }
       if (el.dataset.bctx) { const v = el.value ? Number(el.value) : null; const r = await api('/api/settings', { brainCtx: { [el.dataset.bctx]: v } }); settings.brainCtx = r.brainCtx; const b = (bctx.brains || []).find((x) => x.model === el.dataset.bctx); if (b) b.picked = v; flash(el, 'Saved. Applies when the brain next loads.'); return; }
+      if ('chatmem' in el.dataset) { const r = await api('/api/settings', { chatMemory: el.value ? Number(el.value) : null }); settings.sessionCtx = r.sessionCtx; settings.brainCtxOn = false; flash(el, 'Saved. Applies when the brain next loads.'); const m = document.getElementById('chatMemSize'); if (m) m.value = el.value; return; }
       if (el.dataset.sctx) { const v = el.value ? Number(el.value) : null; const r = await api('/api/settings', { sessionCtx: { [el.dataset.sctx]: v } }); settings.sessionCtx = r.sessionCtx; flash(el, 'Saved. Applies when the brain next loads.'); return; }
       if (el.dataset.sbrain) { const r = await api('/api/settings', { sessionBrains: { [el.dataset.sbrain]: el.value } }); settings.sessionBrains = r.sessionBrains; flash(el, 'Saved.'); return; }
       if (el.dataset.set === 'useOllama') { const r = await api('/api/settings', { useOllama: el.checked }); settings.useOllama = r.useOllama === true; el.checked = settings.useOllama; flash(el, settings.useOllama ? 'On. Bob can use Ollama too.' : 'Off. Bob uses only his own parts.'); return; }
@@ -1526,7 +1593,7 @@ export function createCellar({ popOut = null } = {}) {
       if (el.dataset.set === 'quantPicker') { const r = await api('/api/settings', { quantPicker: el.checked }); settings.quantPicker = r.quantPicker === true; el.checked = settings.quantPicker; draw(); return; } // Nov 19 2026
       if (el.dataset.set === 'naughtyList') { const r = await api('/api/settings', { naughtyList: el.checked }); settings.naughtyList = r.naughtyList === true; el.checked = settings.naughtyList; if (!settings.naughtyList && catView === 'naughty') setCatView('well'); flash(el, settings.naughtyList ? 'On. The Naughty list side (the red devil) is at the top of the Brain catalogue.' : 'Off. The naughty list is out of every list again.'); return; }
       if (el.dataset.set === 'hfGated') { const r = await api('/api/settings', { hfGated: el.checked }); settings.hfGated = r.hfGated === true; settings.hfKeySaved = r.hfKeySaved === true; el.checked = settings.hfGated; flash(el, settings.hfGated ? (settings.hfKeySaved ? 'On. Brains that need a Hugging Face account can download now.' : 'On. Now save your read-only Hugging Face key as HF_TOKEN in 🔐 Locked secrets.') : 'Off. Brains that need a Hugging Face account stay locked, and Bob never sends your key.'); return; } // Nov 22 2026
-      if (el.dataset.set === 'catalogUpdates') { const r = await api('/api/settings', { catalogUpdates: el.checked }); settings.catalogUpdates = r.catalogUpdates !== false; el.checked = settings.catalogUpdates; flash(el, settings.catalogUpdates ? (r.listCheck?.why ? `On. ${r.listCheck.why}` : 'On. Bob looks for a newer brain list once a day.') : 'Off. Bob uses the brain list that came with this version.'); await load().catch(() => {}); return; } // 1.5.137
+      if (el.dataset.set === 'catalogUpdates') { const r = await api('/api/settings', { catalogUpdates: el.checked }); settings.catalogUpdates = r.catalogUpdates === true; el.checked = settings.catalogUpdates; flash(el, settings.catalogUpdates ? (r.listCheck?.why ? `On. ${r.listCheck.why}` : 'On. Bob looks for a newer brain list once a day.') : 'Off. Bob uses the brain list that came with this version.'); await load().catch(() => {}); return; } // 1.5.137
       if (el.dataset.set === 'webSearch') { const r = await api('/api/settings', { webSearch: el.checked }); settings.webSearch = r.webSearch; el.checked = r.webSearch; window.dispatchEvent(new CustomEvent('bob-web', { detail: { webSearch: r.webSearch } })); flash(el, r.webSearch ? 'On. Bob can search the web when a question needs it.' : 'Off. Bob won\'t go online to look things up.'); return; }
       if (el.dataset.gcard) {
         const r = await api('/api/settings', { gamingCard: el.dataset.gcard }); settings.gamingCard = r.gamingCard; settings.gamingCardNow = r.gamingCardNow;
@@ -1573,7 +1640,7 @@ export function createCellar({ popOut = null } = {}) {
         return;
       }
       // Voice, phone and Bob-Net (items 133 to 142): plain switches, off unless turned on.
-      if (/^chatHead-[a-z]+$/.test(el.dataset.set || '')) { const id = el.dataset.set.slice(9); const r = await api('/api/settings', { chatHeads: { [id]: el.checked } }); settings.chatHeads = r.chatHeads || {}; el.checked = settings.chatHeads[id] === true; window.dispatchEvent(new CustomEvent('bob-net-overlay', { detail: settings.netOverlay === true })); flash(el, el.checked ? 'On. The cube is under mine.' : 'Off.'); return; } // 1.5.228 Settings, Agents
+      if (/^chatHead-[a-z]+$/.test(el.dataset.set || '')) { const id = el.dataset.set.slice(9); const r = await api('/api/settings', { chatHeads: { [id]: el.checked } }); settings.chatHeads = r.chatHeads || {}; el.checked = settings.chatHeads[id] === true; window.dispatchEvent(new CustomEvent('bob-net-overlay', { detail: settings.netOverlay === true })); flash(el, el.checked ? 'On. The cube is under mine.' : 'Off.'); return; } // 1.5.228 Settings, Connectors
       if (['talkOver', 'readDocs', 'netVoices', 'carryIn', 'phoneGlance', 'netOverlay', 'netFiles'].includes(el.dataset.set)) { const k = el.dataset.set; const r = await api('/api/settings', { [k]: el.checked }); settings[k] = r[k]; el.checked = r[k] === true; window.dispatchEvent(new CustomEvent('bob-voice-net', { detail: { [k]: r[k] === true } })); if (k === 'netOverlay') window.dispatchEvent(new CustomEvent('bob-net-overlay', { detail: r[k] === true })); flash(el, r[k] ? 'On.' : 'Off.'); return; }
       if (el.dataset.netvoice) { const r = await api('/api/settings', { netVoiceMap: { [el.dataset.netvoice]: el.value } }); settings.netVoiceMap = r.netVoiceMap || {}; window.dispatchEvent(new CustomEvent('bob-voice-net', { detail: {} })); flash(el, 'Saved.'); return; }
       if (el.dataset.set === 'editOwn') { const r = await api('/api/settings', { editOwn: el.checked }); settings.editOwn = r.editOwn; el.checked = r.editOwn; flash(el, r.editOwn ? 'On. Bob can fix his own earlier messages.' : 'Off. Bob sends a new message for any fix.'); return; }
@@ -1616,6 +1683,7 @@ export function createCellar({ popOut = null } = {}) {
         }
         rent = await api('/api/rent/settings', { enabled: { [id]: el.checked } }); flash(el.closest('.cloud'), el.checked ? 'On. Bob still asks before every hire.' : 'Off.'); draw(); return;
       }
+      else if (el.dataset.rp && el.dataset.rpp === 'set') { const r = rentPickEvent(setPick, rch, el); if (r === 'service') await loadHave(setPick, api); rentPickOpen = true; swapQuick(); return; }
       else if (el.dataset.rentcap) { const v = Number(String(el.value).replace(/[^0-9.]/g, '')) || 0; rent = await api('/api/rent/settings', { caps: { [el.dataset.rentcap]: v } }); el.value = String(rent.caps[el.dataset.rentcap]); flash(el, v ? 'Saved.' : 'Saved: 0 means nothing can be hired.'); return; }
       else if (el.dataset.rentadd === 'pick') { fillRentPick(el.closest('.rent-add')); return; } // 1.5.137
       else if (el.dataset.rentadd === 'service') { const s = (rent.services || []).find((x) => x.id === el.value); const box = el.closest('.rent-add'); fillRentPick(box); box.querySelector('.rent-card-pick').hidden = !s || s.kind === 'answer'; box.querySelector('.rent-cards-pick').hidden = !s || s.kind !== 'machine'; box.querySelector('.rent-multi-warn').hidden = true; const sel = box.querySelector('[data-rentadd="cards"]'); sel.value = '1'; delete sel.dataset.ok; for (const o of box.querySelectorAll('.rent-other')) o.hidden = el.value !== 'other'; return; }
@@ -1631,6 +1699,7 @@ export function createCellar({ popOut = null } = {}) {
         return;
       }
       else if (el.dataset.cloud) { const r = await api('/api/settings', { cloudHelpers: { [el.dataset.cloud]: { enabled: el.checked } } }); cloud = r.cloud || cloud; flash(el.closest('.cloud'), el.checked ? 'On. Bob still asks every time.' : 'Off.'); }
+      else if (el.dataset.headlimit) { const r = await api('/api/settings', { headLimits: { [el.dataset.headlimit]: Number(el.value) || 0 } }); cloud = r.cloud || cloud; flash(el, 'Saved.'); } // Dec 6 2026 chat head monthly limit
       else if (el.dataset.cloudmodel) { const r = await api('/api/settings', { cloudHelpers: { [el.dataset.cloudmodel]: { model: el.value.trim() } } }); cloud = r.cloud || cloud; flash(el, 'Saved.'); }
       else if (el.dataset.set === 'engine') { await api('/api/settings', { engine: el.value }); settings.engine = el.value; }
       else if ('brainsengine' in el.dataset) { const r = await api('/api/settings', { brainsEngine: el.value }); data.engineChoices = r.engineChoices || data.engineChoices; settings.engine = el.value === 'ollama' ? 'ollama' : 'llamacpp'; draw(); flashNote('Saved. Takes effect next time Bob starts.'); }

@@ -7,7 +7,7 @@
 // change the firewall (no admin), so he shows the one line to run if ufw or firewalld is on.
 import { execFile } from 'node:child_process';
 import { OS } from './platform.js';
-
+import { TAILSCALE_QUIET_PS, tailscaleQuietNow } from './quiet-tools.js'; // Dec 7 2026: Tailscale's logs off in the same prompt
 export const RULE = 'Bob (Tailscale only)';
 export const TAILSCALE_RANGE = '100.64.0.0/10';
 export const CARD_PORT = 50052; // Bigger Bobs: a lent graphics card's gate (src/share-card.js RPC_PORT)
@@ -40,6 +40,7 @@ export function ruleScript(port, exe = '', { home = false, udp = true } = {}) {
   ];
   // Same name, so Remove takes both halves away.
   if (udp) lines.push(`New-NetFirewallRule -DisplayName ${ps(RULE)} -Description ${ps('Added by Bob for SCUT, his fast link for a lent graphics card. UDP on the card port only.')} -Direction Inbound -Action Allow -Protocol UDP -LocalPort ${CARD_PORT} -RemoteAddress ${from(home)} -Profile Any | Out-Null`);
+  lines.push(TAILSCALE_QUIET_PS); // Dec 7 2026: Tailscale's own logs off, in the same prompt (quiet-tools.js)
   if (exe) lines.push(`Get-NetFirewallApplicationFilter -Program ${ps(exe)} -ErrorAction SilentlyContinue | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' } | ForEach-Object { Set-NetFirewallRule -Name $_.Name -Enabled False -Description (${ps(MARK)} + $_.Description) }`);
   return lines.join('; ');
 }
@@ -66,7 +67,7 @@ export function ruleSections(out) {
 }
 
 // Is Bob's rule there? Reading the rules needs no admin.
-export async function firewallState(port, { os_ = OS, run = runFile, home = false, udp = true } = {}) {
+export async function firewallState(port, { os_ = OS, run = runFile, home = false, udp = true, tsQuiet = tailscaleQuietNow } = {}) {
   if (os_ === 'mac') return { os: 'mac', canAdd: false, note: 'mac' };
   if (os_ === 'linux') {
     const ufw = await run('systemctl', ['is-active', '--quiet', 'ufw']);
@@ -85,18 +86,19 @@ export async function firewallState(port, { os_ = OS, run = runFile, home = fals
   const here = r.ok && has(Number(port));
   // An older rule (Bob's port only, or TCP only with no UDP half for SCUT), or one without the home network when
   // that's on: offered again, as Bring up to date.
-  const behind = here && (!has(CARD_PORT) || (home && !mine.some((b) => /LocalSubnet/i.test(b))) || (udp && !mine.some((b) => /\bUDP\b/i.test(b) && new RegExp(`\\b${CARD_PORT}\\b`).test(b))));
+  // Dec 7 2026: a Tailscale whose logs aren't off yet also offers Bring up to date (the same prompt adds the line).
+  const behind = here && (tsQuiet() === false || !has(CARD_PORT) || (home && !mine.some((b) => /LocalSubnet/i.test(b))) || (udp && !mine.some((b) => /\bUDP\b/i.test(b) && new RegExp(`\\b${CARD_PORT}\\b`).test(b))));
   return { os: 'win', canAdd: true, ruleHere: here && !behind, behind, otherPort: r.ok && !here, home: home === true, udp: udp === true };
 }
 
 // Add (or remove) the rule as admin. Windows shows its prompt; resolves { ok, why }.
-export async function changeRule(port, { add = true, exe = '', run = runFile, os_ = OS, home = false, udp = true } = {}) {
+export async function changeRule(port, { add = true, exe = '', run = runFile, os_ = OS, home = false, udp = true, tsQuiet = tailscaleQuietNow } = {}) {
   if (os_ !== 'win') return { ok: false, why: 'Only Windows needs this from me.' };
   const inner = encode(add ? ruleScript(port, exe, { home, udp }) : removeScript());
   const outer = `$p = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${inner}'; exit $p.ExitCode`;
   const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', outer]);
   if (!r.ok && /cancel/i.test(r.err)) return { ok: false, why: 'Windows asked, and the answer was No, so nothing changed.' };
-  const st = await firewallState(port, { os_, run, home, udp });
+  const st = await firewallState(port, { os_, run, home, udp, tsQuiet });
   if (add && !st.ruleHere) return { ok: false, why: `Windows didn't add the rule${r.err ? ` (${r.err.trim().slice(0, 160)})` : ''}.` };
   if (!add && st.ruleHere) return { ok: false, why: 'Windows didn\'t remove the rule.' };
   return { ok: true };

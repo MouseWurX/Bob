@@ -2,13 +2,15 @@
 // jobs: one at a time (lab.job), on the Lab's run list, stoppable, asking before Bob's own brain is unloaded. This is
 // the shared shape, so each page only says what its steps do. Same rules as the ladder (src/lab.js startLadder).
 import fs from 'node:fs';
+import { saveFile } from './saving.js';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { labOn, labDir } from './lab.js';
 import { gaming } from './sessions.js';
 
 export const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-export const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.part', JSON.stringify(v, null, 1)); fs.renameSync(f + '.part', f); };
+// Dec 6 (GUPPI calibrate died twice on npc: EPERM renaming runs.json while Windows held it): the saver that tries again
+export const writeJson = (f, v) => saveFile(f, JSON.stringify(v, null, 1), { fsync: false });
 export const isInsideDir = (f, root) => { const rel = path.relative(path.resolve(root), path.resolve(String(f || ''))); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
 export const exeName = (n) => (process.platform === 'win32' ? `${n}.exe` : n);
 

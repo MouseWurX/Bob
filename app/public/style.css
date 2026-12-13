@@ -153,7 +153,7 @@ body.still .msg-more { transition: none; }
 .file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .file-tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 2px; }
 .note { align-self: center; color: var(--muted); font-size: 13px; text-align: center; }
-.note.announce { color: var(--accent); }
+.note.announce { color: var(--accent); white-space: pre-line; }
 .note.error { color: var(--bad); }
 .hat { color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
 
@@ -163,6 +163,11 @@ body.still .msg-more { transition: none; }
 .approval button { padding: 6px 14px; }
 .approval .yes { background: var(--good-bg); border-color: var(--good); }
 .approval .done { color: var(--muted); font-size: 13px; }
+/* Dec 6 (the owner: "approved items stay red, never turn gray"): a card that has been answered, here or anywhere, goes
+   plain grey, so only the cards still waiting on you are red. */
+.approval:has(> .done), .approval.answered { background: var(--card); border-color: var(--line); opacity: 0.75; }
+.approval:has(> .done) .yes, .approval.answered .yes { background: transparent; border-color: var(--line); }
+.hands-run.ended { opacity: 0.8; }
 
 .composer { display: flex; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); }
 textarea {
@@ -725,6 +730,9 @@ button.big { padding: 9px 18px; font-size: 15px; min-height: 40px; }
 .hands-mcp li.mcp-app { border-bottom: 1px solid var(--line); padding: 6px 0; }
 .hands-mcp ul.mcp-tools { margin: 4px 0 0 1.2em; }
 .hands-mcp .mcp-starts code { white-space: normal; overflow-wrap: anywhere; }
+.hands-mcp .mcp-3d { margin: 8px 0; }
+.hands-mcp .mcp-3d label { margin-left: 12px; }
+.hands-mcp .mcp-3d p { margin: 4px 0 0; }
 .hands-mcp.dim { opacity: 0.7; }
 .hands-mcp textarea, .hands-mcp .pick input { width: 100%; }
 .hands-card tr.blocked td { opacity: 0.6; }
@@ -2402,11 +2410,11 @@ body.left-folded .nav-head:has(+ #labBtn[hidden]) { display: none; }
 .think-caret { flex: none; transition: transform .15s; }
 .think.open .think-caret { transform: rotate(90deg); }
 .think-body { padding: 0 10px 8px; }
-.think-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.think-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; } /* Dec 6 (the owner): the bubble grows to the size of the thoughts, no fixed height and no scroll box inside it */
 .think-row { display: flex; gap: 8px; align-items: baseline; color: var(--text); }
 .think-row.note { color: var(--muted); }
 .think-row .think-dot { position: relative; top: -1px; }
-.think-draft { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; max-height: 9em; overflow-y: auto; }
+.think-draft { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; }
 .think-foot { margin-top: 6px; }
 .think-empty { margin: 0; }
 body.still .think *, .think.finished * { animation: none !important; }
@@ -2616,7 +2624,7 @@ dialog.fade-ask .fade-row button.danger { color: var(--on-accent); background: v
 .lab-pipe-steps [aria-current] { font-weight: 600; }
 .lab-differs th, .lab-differs td { font-weight: 600; }
 
-/* 1.5.228 Settings, Agents: each company and chat app is named with its own little cube, in its chat head's colour
+/* 1.5.228 Settings, Connectors: each company and chat app is named with its own little cube, in its chat head's colour
    (public/net-overlay.js AGENT_LOOKS and ROOM_LOOKS), never the company's logo. */
 .set-nav [data-topic="adv-claude"], .set-nav [data-topic="adv-openai"], .set-nav [data-topic="adv-gemini"], .set-nav [data-topic="adv-qwen"], .set-nav [data-topic="adv-opencode"], .set-nav [data-topic="adv-discord"], .set-nav [data-topic="adv-telegram"],
 #sub-adv-claude > summary h3, #sub-adv-openai > summary h3, #sub-adv-gemini > summary h3, #sub-adv-qwen > summary h3, #sub-adv-opencode > summary h3, #sub-adv-discord > summary h3, #sub-adv-telegram > summary h3 { --cube: hsl(0 0% 62%); }
@@ -2955,6 +2963,32 @@ body.still .phone-menu { animation: none; }
   .net-log-box table.net-log td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; font-weight: bold; }
 }
 
+/* Dec 6 2026 (the owner): the right pane is gone. Now running, its resize grip and its buttons never show. */
+#now, #grab, #foldRight, #hideRight { display: none !important; }
+.think-thought { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-style: italic; border-left: 2px solid var(--line); padding-left: 8px; }
+/* Dec 6 2026 (the owner: opening the report bubble didn't make it any bigger to read): opened, it takes the chat's whole
+   width, its list grows to most of the window, and each draft or thought shows in full instead of in a small box. */
+.think.open { align-self: stretch; max-width: 100%; font-size: 1em; }
+/* (Dec 6: no height caps, open or not) */
+/* Dec 6 2026 (real-app check on npc: opened, it was still only the 760px chat column): opened, it covers most of the window
+   like a reading pane, so the report is big enough to read. A click on its top line or Esc closes it. */
+.think.open { position: fixed; inset: 5vh 5vw; z-index: 60; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--bg) 70%, transparent); }
+.think.open .think-head { flex: none; }
+.think.open .think-body { flex: 1; min-height: 0; overflow-y: auto; }
+.think.open .think-steps { max-height: none; }
+.think.open .think-draft, .think.open .think-thought { max-height: none; overflow-y: visible; }
+.think.open .think-line { white-space: normal; }
+
+/* Dec 6 2026 (the real-app check: the Size menu hid with the meter on a new chat, and was a white box on the dark theme):
+   always shown next to the chat meter, in the theme's colours. */
+.chat-mem-size { display: inline-flex; align-items: center; margin-left: 6px; }
+.chat-mem-select { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.chat-mem-select option { background: var(--panel); color: var(--text); }
+
+/* Dec 6 2026: the API key box in the dark theme */
+.cloud-key { gap: 6px; align-items: center; margin: 4px 0 8px; }
+.cloud-key input[type="password"] { font: inherit; padding: 5px 8px; border-radius: calc(var(--r) * 0.5); border: 1px solid var(--line); background: var(--panel); color: var(--text); min-width: 18em; }
+
 /* Dec 6 the Lab's Workbench (public/lab-bench.js): tools left, the brain in the middle, settings right, a status bar below */
 .bench { display: grid; grid-template-columns: 200px minmax(220px, 1fr) minmax(260px, 1.3fr); grid-template-areas: "tools canvas opts" "bar bar bar"; gap: 12px; align-items: start; }
 .bench-tools { grid-area: tools; display: flex; flex-direction: column; gap: 4px; }
@@ -2967,6 +3001,11 @@ body.still .phone-menu { animation: none; }
 .bench-opts { grid-area: opts; }
 .bench-opts label:not(.lab-opt) { display: block; margin: 6px 0; }
 .bench-opts input:not([type=checkbox]):not([type=radio]) { width: 100%; }
+.bench-opts input:not([type=checkbox]):not([type=radio]), .bench-opts select { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-weight: normal; box-sizing: border-box; } /* Dec 6: dark-theme boxes like the rest of the page */
+.bench-opts .forge-num input { width: 7em; height: auto; margin-left: 6px; border-radius: 6px !important; }
+.bench-opts button.get:disabled, .bench-opts button.link:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); } /* a greyed Start looks greyed */
+.bench-parent { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+.bench-path { overflow-wrap: anywhere; word-break: break-all; }
 .bench-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; margin: 8px 0 0; }
 .bench-facts dt { color: var(--muted); }
 .bench-facts dd { margin: 0; }
@@ -2974,3 +3013,43 @@ body.still .phone-menu { animation: none; }
 .bench-job { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bench-job progress { width: 140px; }
 @media (max-width: 820px) { .bench { grid-template-columns: 1fr; grid-template-areas: "canvas" "tools" "opts" "bar"; } .bench-tools { flex-direction: row; flex-wrap: wrap; } }
+
+/* Dec 6 rent-a-brain picker: long names stay inside the panel, greyed buttons look greyed, dark boxes everywhere */
+.rent-pick select, .bench-opts select, .bench select, .rent-add select, .rent-add input { max-width: 100%; min-width: 0; }
+.bench-opts, .bench-parent, .rent-pick { min-width: 0; overflow-wrap: anywhere; }
+.rent-pick fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
+.rent-quick button:disabled, .rent-pick button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
+.rent-quick select, .rent-pick select, .rent-add select, .rent-add input:not([type=checkbox]):not([type=radio]),
+#lab-page-forge input:not([type=checkbox]):not([type=radio]):not([type=range]) { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.setup-offer.ended { opacity: 0.6; filter: grayscale(0.6); } /* Dec 6: a folder or switch card whose job is over */
+.bench-canvas .pick-inline { display: block; max-width: 100%; min-width: 0; } .bench-canvas select, .bench-canvas input { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; } /* Dec 6 (the real-app check): the brain menu ran over into the settings panel */
+
+/* Dec 7: search results name their section; hidden when not searching. */
+.spanel-sec { opacity: 0.7; font-size: 0.85em; margin-right: 0.4em; }
+.settings:not(.searching) .spanel-sec { display: none; }
+
+/* Dec 10 2026 (the owner: "i want the thinking box to be in the chat window, i want it to live there. nested in the chat,
+   but it should grow to the size it needs"): opened, the thinking box stays where it is in the chat, as wide as the
+   chat, and grows to fit everything in it. No covering pane, no dark backdrop, no scroll box of its own; the chat scrolls. */
+.think.open { position: static; inset: auto; z-index: auto; display: block; overflow: visible; box-shadow: none; align-self: stretch; max-width: 100%; height: auto; max-height: none; background: var(--panel); }
+.think.open .think-body { overflow: visible; max-height: none; min-height: 0; }
+.think.open .think-steps, .think.open .think-draft, .think.open .think-thought { max-height: none; overflow: visible; }
+
+/* Dec 10 2026 (the owner: "made by bob broke it"): a side panel width saved while the window was big (up to 1400px)
+   came back in a smaller window and squeezed the chat to a sliver. The panel never takes more than 70% of the window. */
+.viewer { max-width: 70vw; }
+
+/* Dec 10 2026: a thought sits in the chat right above the action it leads to, and grows to fit. */
+.think-inline { align-self: stretch; margin: 2px 0; padding: 4px 10px; border-left: 2px solid var(--line); color: var(--muted); font-size: .9em; }
+.think-inline .think-inline-head { display: block; font-size: .85em; margin-bottom: 2px; }
+.think-inline .think-thought { border-left: 0; padding-left: 0; }
+.think-inline .think-title { display: block; color: var(--text); font-style: normal; margin-top: 4px; } /* Dec 10: a thought's heading line */
+
+/* Dec 10 2026 Wizard card (walk-card.js) */
+.walk-card .walk-do { white-space: normal; }
+.walk-card .walk-ask { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
+.walk-card .walk-ask input { width: 100%; }
+.walk-card .walk-final { color: var(--bad); }
+.walk-card .row { flex-wrap: wrap; }
+.walk-card .walk-run pre { max-height: 220px; overflow: auto; margin: 0 0 6px; padding: 6px 8px; border-radius: 6px; background: var(--code-bg, rgba(0,0,0,.25)); }
+.walk-card .walk-run code { white-space: pre-wrap; overflow-wrap: anywhere; }

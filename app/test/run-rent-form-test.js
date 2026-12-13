@@ -26,5 +26,15 @@ check('Another service first (the others switched off): its boxes show', shown(h
 h = html([]);
 check('no service: nothing extra shows', hidden(h, 'rent-other') && hidden(h, 'rent-card-pick') && hidden(h, 'rent-cards-pick'));
 
+// Dec 6: Add a rented brain: drop-downs and buttons first, typing only under "Or type it yourself".
+{
+  const rch = { services: [{ id: 'runpod', name: 'RunPod', kind: 'machine', keyFound: true, what: 'A machine.' }], cards: [{ id: '48', name: '48 GB card', perHour: 1.2 }], spend: [2, 5, 20, 50], goodAt: {}, brains: [{ id: 'b1', name: 'Brain One', big: true, hf: 'Org/One', needGB: 40, published: '2026-11-01' }] };
+  const state = { rent: { services: [svc.runpod], cards: [], cardCounts: [1], rentals: [] }, settings: {}, data: { models: [] }, eqCtx: () => 0, naughtyOn: () => false, srow: (a, b) => b, sswitch: () => '', more: () => '', panel: () => '', hw: {}, rentPickOpen: false, rch, setPick: { service: 'runpod', brain: 'b1', card: '48', cards: 1, spend: 0 } };
+  const q = createSettingsParts(() => state).rentHtml();
+  check('Add a rented brain is open with no rentals yet, and is drop-downs and card buttons', /<details class="more rent-quick-box" open>/.test(q) && /data-rp="service" data-rpp="set"/.test(q) && /data-rp="brain" data-rpp="set"/.test(q) && /data-rpcard="48"/.test(q));
+  check('with a service, brain and card picked, Add this rental can be pressed', /data-rentquickgo >Add this rental/.test(q));
+  check('typing the model is only under Or type it yourself', /<details class="more rent-add"><summary>Or type it yourself/.test(q));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -11,7 +11,12 @@ import { writeZip } from './zip.js'; // "Let Bob save real Excel files" (tool-ga
 import { HATS } from './persona.js';
 import { cloudHelpers, askCloud } from './cloud.js';
 import { copyName } from './clan.js';
-import { limitOn, readOnlyRoots, handOn, handsSettings } from './hands-settings.js';
+import { limitOn, readOnlyRoots, handOn, handsSettings, freeOn } from './hands-settings.js';
+// Dec 6 (the owner: "autonomy shouldn't ask for anything... if it works outside the allowed folders, we note it; any
+// change should be revertable with the receipt system"): under 🔓 Autonomy a write outside the allowed folders goes ahead,
+// is marked on the job's receipt with its Undo, and goes in the logbook. Never Bob's own program or data folders.
+export const outsideOk = (cfg, file) => freeOn(cfg) && !insideAny([appDir, cfg.dataDir, cfg.settingsFile].filter(Boolean), file);
+import { readableRoots as baseReadableRoots } from './read-roots.js';
 import { listWorkflows, workshopDir } from './workshop.js';
 import { bobHelp } from './self-help.js';
 import { recallOn, tagLine } from './recall.js';
@@ -41,12 +46,10 @@ import { saveAs } from './save-as.js';
 const MAX_READ = 20000;
 // Runnable file types Bob won't write outside a project, on every platform (Windows, Mac and Linux kinds together).
 const BLOCKED_EXT = new Set(['.exe', '.msi', '.bat', '.cmd', '.ps1', '.psm1', '.vbs', '.js', '.mjs', '.cjs', '.jse', '.wsf', '.hta', '.scr', '.lnk', '.reg', '.dll', '.com', '.jar', '.sh', '.bash', '.zsh', '.py', '.pyw', '.command', '.desktop', '.app']);
-// 1.5.239 (reliability, on by default): the folders ticked for Hands count as readable for list_folder, read_file and
-// search while the Files or Sort Hand is on. Before, a Hands folder that wasn't also a read folder was refused
-// ("I'm not allowed to look in ...\\work") even though Bob could move and rename files there.
-export function readableRoots(cfg) {
-  const hands = handOn(cfg, 'files') || handOn(cfg, 'sort') ? handsSettings(cfg).folders || [] : [];
-  return [...new Set([...(cfg.readRoots || []), ...hands, ...pyRoots(cfg)])];
+// 1.5.239: the Hands folders count as readable; Dec 6: with Autonomy on, the whole computer does (read-roots.js).
+// The .py work folders (pyRoots) count too, so Bob can read what he may write there.
+export function readableRoots(cfg, opts) {
+  return [...new Set([...baseReadableRoots(cfg, opts), ...pyRoots(cfg)])];
 }
 
 // The folders where Bob may make or change a Python script: his work folder, the model-lab scripts beside his
@@ -168,14 +171,47 @@ export function editList({ find, replace, more } = {}) {
   return list.map((e) => ({ find: String(e?.find ?? ''), replace: String(e?.replace ?? '') }));
 }
 // Each change in turn, on the text as the earlier ones left it. Throws, naming the change, when one doesn't fit.
+// Dec 6 2026 (the owner's saved debug: "The find text isn't in the file" 12 times in one afternoon, on Windows files):
+// a brain copies text with plain line breaks (\n) from a file that has Windows ones (\r\n), or drops spaces at line
+// ends, so the exact text never matched however often he re-read it. When the exact text isn't there, the same lines
+// with the file's own line breaks, and then ignoring spaces and tabs at line ends, count too, as long as that finds
+// exactly one place. The new text gets the file's own line breaks. And a miss now says where the first line is.
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function looseFind(out, find) {
+  const crlf = out.includes('\r\n');
+  const eol = crlf ? '\r\n' : '\n';
+  if (crlf) {
+    const f = find.replace(/\r?\n/g, '\r\n');
+    const n = out.split(f).length - 1;
+    if (n) return { n, at: f, eol };
+  }
+  const lines = find.replace(/\r/g, '').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  if (lines.length < 2 && !/[ \t]$/.test(find)) return { n: 0 };
+  const re = new RegExp(lines.map(escRe).join('[ \\t]*\\r?\\n'), 'g');
+  const hits = [...out.matchAll(re)];
+  return hits.length ? { n: hits.length, at: hits[0][0], eol } : { n: 0 };
+}
+function missHint(out, find) {
+  const first = find.replace(/\r/g, '').split('\n').map((l) => l.trim()).find(Boolean);
+  if (!first) return '';
+  const lines = out.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim() === first);
+  if (at < 0) return ' Its first line isn\'t in the file either: read the file again (use find to jump to it) and copy the text exactly.';
+  return ` Its first line is at line ${at + 1}, but the lines after it are different: read lines ${at + 1} to ${at + find.split('\n').length + 2} again and copy them exactly.`;
+}
 export function applyEdits(body, edits) {
   let out = String(body);
   edits.forEach((e, i) => {
     const which = edits.length > 1 ? ` (change ${i + 1} of ${edits.length}; nothing was changed)` : '';
-    const count = e.find ? out.split(e.find).length - 1 : 0;
-    if (!count) throw new Error(`The find text isn't in the file${which}. Read the file again and copy the text exactly.`);
+    let find = e.find, replace = e.replace;
+    let count = find ? out.split(find).length - 1 : 0;
+    if (!count && find) {
+      const l = looseFind(out, find);
+      if (l.n) { count = l.n; find = l.at; replace = String(replace).replace(/\r?\n/g, l.eol); }
+    }
+    if (!count) throw new Error(`The find text isn't in the file${which}.${e.find ? missHint(out, e.find) : ' Read the file again and copy the text exactly.'}`);
     if (count > 1) throw new Error(`The find text appears ${count} times${which}. Include more surrounding lines so it is unique.`);
-    out = out.replace(e.find, () => e.replace);
+    out = out.replace(find, () => replace);
   });
   return out;
 }
@@ -660,6 +696,19 @@ export function buildTools(cfg) {
     summary: ({ question }) => `ask: ${String(question || '').slice(0, 80)}`
   };
 
+  // Dec 10 2026 Wizard card (walk.js): the steps only the person can do, clicked through in the chat.
+  t.walk_me_through = {
+    schema: { type: 'function', function: { name: 'walk_me_through', description: 'Card taking {{USER}} through steps only they can do.', parameters: { type: 'object', properties: {
+      title: { type: 'string' },
+      steps: { type: 'array', items: { type: 'object', properties: {
+        do: { type: 'string' }, url: { type: 'string' }, ask: { type: 'string', description: 'Value to paste back' },
+        secret: { type: 'string', description: 'Key name, e.g. HF_TOKEN; hidden from you' }, run: { type: 'string' }, final: { type: 'boolean', description: 'Can\'t be undone' }
+      }, required: ['do'] } }
+    }, required: ['title', 'steps'] } } },
+    async run(args, ctx) { return ctx.brain.walkMeThrough(args, ctx); },
+    summary: ({ title }) => `walk through: ${String(title || '').slice(0, 80)}`
+  };
+
   // Item 24 (git-look.js): what changed in a project, read-only, no card.
   t.git_look = {
     schema: fn('git_look', 'See what changed in a project folder with git: status (changed files), changes (line by line) or history (recent commits). Read-only; never for running, building, testing or installing.', {
@@ -673,7 +722,7 @@ export function buildTools(cfg) {
       if (project && !all[project]) throw new Error(`Unknown project. I know: ${Object.keys(all).join(', ') || 'none yet'}`);
       const root = folder ? resolveUserPath(folder) : all[project] || all[cfg.defaultProject] || Object.values(all)[0];
       if (!root) throw new Error('No project is set up yet. Name a folder.');
-      if (!insideAny(cfg.readRoots, root)) throw new Error(`I'm not allowed to look in ${root}.`);
+      if (!insideAny(readableRoots(cfg), root)) throw new Error(`I'm not allowed to look in ${root}.`);
       if (isSensitive(cfg, root) || (file && isSensitive(cfg, path.resolve(root, String(file))))) throw new Error(SECRET_MSG);
       return gitAnswer(what, await (ctx.runGit || runGit)(gitArgs(what, file), root));
     },
@@ -690,7 +739,7 @@ export function buildTools(cfg) {
       if (project && !all[project]) throw new Error(`Unknown project. I know: ${Object.keys(all).join(', ') || 'none yet'}`);
       const root = folder ? resolveUserPath(folder) : all[project] || all[cfg.defaultProject] || Object.values(all)[0];
       if (!root) throw new Error('No projects are set up yet. Give me a full folder path to map.');
-      if (!insideAny(cfg.readRoots, root) && !Object.values(all).some((r) => isInside(r, root))) throw new Error(`I'm not allowed to read ${root}.`);
+      if (!insideAny(readableRoots(cfg), root) && !Object.values(all).some((r) => isInside(r, root))) throw new Error(`I'm not allowed to read ${root}.`);
       if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`There's no folder at ${root}.`);
       return codeMap(root, { skip: (f) => isSensitive(cfg, f) });
     },
@@ -708,7 +757,7 @@ export function buildTools(cfg) {
       if (insideAny(readOnlyRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`${file} is in a read-only project.`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
       if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file) && !pyOk(cfg, file)) throw new Error('I don\'t write program or script files that could be run.');
-      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${writeRoots(cfg).join('; ')}`);
+      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file) && !outsideOk(cfg, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${writeRoots(cfg).join('; ')}`);
       const exists = fs.existsSync(file);
       // New files in the inn need no OK, except in the code copy of Bob's own code (self-work.js): every change there shows its card.
       if (isInside(cfg.innDir, file) && !exists && !isInside(codeCopyRoot(cfg), file)) return false;
@@ -1167,7 +1216,7 @@ export function buildTools(cfg) {
       if (insideAny(readOnlyRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`${file} is in a read-only project.`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
       if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file) && !pyOk(cfg, file)) throw new Error('I don\'t edit program or script files outside a project.');
-      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file)) throw new Error('I\'m not allowed to edit files there.');
+      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file) && !outsideOk(cfg, file)) throw new Error('I\'m not allowed to edit files there.');
       if (!fs.existsSync(file)) throw new Error('That file doesn\'t exist. Use write_file to create it.');
       const edits = editList({ find, replace, more });
       applyEdits(fs.readFileSync(file, 'utf8'), edits); // throws the plain reason when one doesn't fit

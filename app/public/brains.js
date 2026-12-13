@@ -161,7 +161,7 @@ function budgetHtml(ctx) {
   if (hw.ramGB) rows.push(line('Memory', top?.memGB || 0, hw.ramGB, `${gb(top?.memGB || 0) || '0 GB'} of ${gb(hw.ramGB)}`));
   rows.push(line('Storage', top?.storageGB ? 1 : 0, 1, top?.storageGB ? `${gb(top.storageGB)} read from the drive as needed` : 'nothing read from the drive'));
   return `<section class="brains-panel"><h3>This replicant matrix ${tipHtml('What my biggest brain in use takes when it is loaded. I load one big brain at a time and swap when a job needs another (about 20 seconds), so they don\'t add up.', 'About these bars')}</h3>
-    ${rows.join('')}<p class="muted">${top ? `With ${esc(top.name)} loaded, my biggest brain in use.` : 'No brain in use yet.'}</p></section>`;
+    ${rows.join('')}<p class="muted">${top ? `What ${esc(top.name)}, my biggest brain in use, takes when it is loaded. This is a plan, not what is loaded now: the brain label at the top of the chat says that.` : 'No brain in use yet.'}</p></section>`;
 }
 
 const jobSelect = (value, jobs, label) => (jobs.length ? `<select class="job-add" data-brainjob="${esc(value)}" aria-label="${esc(label)}"><option value="">+ job</option>${jobs.map((s) => `<option value="${esc(s.id)}">${s.icon} ${esc(s.name)}</option>`).join('')}</select>` : '');
@@ -429,7 +429,7 @@ export function brainsHtml(ctx) {
     <section class="brains-panel"><div class="panel-head"><h3>My brains</h3>${calAllHtml(ctx)}</div>
       ${specHtml(ctx)}${calStatusHtml(ctx)}
       ${main ? `<ul class="brain-list">${mainRowHtml(main, ctx)}${shownOthers.map((b) => otherRowHtml(b, ctx)).join('')}</ul>` : noMain}
-      ${kept}${main ? addRowHtml(ctx, main) : ''}
+      ${kept}${main ? addRowHtml(ctx, main) : `<div class="add-file">${ownFormHtml(ctx) || OWN_BUTTONS}</div>`}
       <p class="get-more"><button type="button" class="get-more-btn" data-tab="catalogue">📚 Brain catalogue</button> <span class="muted">Another Bob has it? <strong>Brain Copying</strong> sends it over Bob-Net instead: Settings, Bob-Net. <button type="button" class="mini help-link" data-help="net-files" aria-label="Help: Files and brains">? Help</button></span></p></section>
     ${budgetHtml(ctx)}
     <section class="brains-panel"><h3>Senses and tools</h3>

@@ -25,6 +25,8 @@ check('both numbers come out of it', b.n === 12 && b.llama === 'b13001' && b.sho
 check('Brain Engine 4 stays as it shipped', brainEngineName('brain-engine-v4') === 'Brain Engine 4' && brainEngineBuild('brain-engine-v4').llama === '');
 check('the first builds keep their llama.cpp names', brainEngineName('brain-engine-b12032') === 'Brain Engine on llama.cpp b12032' && brainEngineBuild('brain-engine-b12032').n === 0);
 check('anything else is left as it is', brainEngineName('b12282') === 'b12282' && brainEngineBuild('') === null && brainEngineBuild('brain-engine-5b') === null);
+check('Lamplight builds (from 47) take Lamplight\'s name', brainEngineName('lamplight-47b12359') === 'Lamplight 47b12359' && brainEngineBuild('lamplight-47b12359').llama === 'b12359' && brainEngineNumber('lamplight-47b12359') === 47 && buildWords('lamplight-47b12359') === 'Lamplight 47b12359');
+check('the running build is checked against a Lamplight name too', buildMatches('lamplight-47b12359', 'b12359-3cb77a4') === true && buildMatches('lamplight-47b12359', 'b12360-abc') === false);
 check('the release name is made the same way', brainEngineTag(5, 'b12282') === 'brain-engine-5b12282' && brainEngineTag(5, '12282') === 'brain-engine-5b12282');
 check('the build number reads from either name', brainEngineNumber('brain-engine-5b12282') === 5 && brainEngineNumber('brain-engine-v4') === 4 && brainEngineNumber('brain-engine-b12282') === 0);
 check('Brain Engine 4 keeps its plain-words note', /sealed/.test(plainEngineNotes('brainengine', { to: 'brain-engine-v4' })));
@@ -40,7 +42,7 @@ check('the fall-back message names a new build plainly', buildWords('brain-engin
   const pkg = JSON.parse(read(path.join(here, '..', 'package.json')));
   const bev = `${pkg.bob.brainEngineVersion}b${pkg.bob.bundledLlamaTag.replace(/^b/, '')}`;
   check('the workflow\'s name and the app\'s agree', `brain-engine-${bev}` === brainEngineTag(pkg.bob.brainEngineVersion, pkg.bob.bundledLlamaTag));
-  check('the pinned build uses the new name (N then b and the llama.cpp build, from Brain Engine 5 on)', /^brain-engine-\d+b\d+$/.test(pkg.bob.brainEngine.tag) && pkg.bob.brainEngine.tag.endsWith(`b${pkg.bob.bundledLlamaTag.replace(/^b/, '')}`));
+  check('the pinned build uses the new name (N then b and the llama.cpp build, from Brain Engine 5 on)', /^(?:brain-engine|lamplight)-\d+b\d+$/.test(pkg.bob.brainEngine.tag) && pkg.bob.brainEngine.tag.endsWith(`b${pkg.bob.bundledLlamaTag.replace(/^b/, '')}`));
   const pub = read(path.join(here, '..', 'engine', 'publish.sh'));
   check('the release title says the name and both parts', /--title "Brain Engine \$\{ver#v\} \(Brain Engine \$\{ver%%b\*\} on llama\.cpp \$tag/.test(pub));
   const cel = publicText('cellar.js');

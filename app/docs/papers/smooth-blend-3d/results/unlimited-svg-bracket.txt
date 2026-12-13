@@ -1,0 +1,20 @@
+# Unlimited-SVG (baidu/Unlimited-SVG, MIT, 3.3B) redrawing front, side and top views of the same L-bracket, temperature 0, 6 December 2026.
+What it drew vs the real bracket (mm). Each view scaled by its own 60 or 40 mm width.
+Side: depth                      drew  40.0  real  40.0  off  +0.0
+Side: height                     drew  49.0  real  50.0  off  -1.0
+Side: wall thickness             drew   3.9  real   4.0  off  -0.1
+Side: base thickness             drew   3.9  real   4.0  off  -0.1
+Front: height                    drew  50.0  real  50.0  off  +0.0
+Front: base line height          drew  17.2  real   4.0  off +13.2
+Front: slot width                drew  19.8  real  20.0  off  -0.2
+Front: slot height               drew   5.4  real   6.0  off  -0.6
+Front: slot centre height        drew  35.3  real  35.0  off  +0.3
+Front: slot centre across        drew  30.0  real  30.0  off  +0.0
+Front: hole 1 across             drew  15.0  real  15.0  off  +0.0
+Front: hole 2 across             drew  45.0  real  45.0  off  -0.0
+Top: depth                       drew  42.5  real  40.0  off  +2.5
+Top: wall line                   drew   4.9  real   4.0  off  +0.9
+Top: hole 1 across               drew  15.0  real  15.0  off  -0.0
+Top: hole 2 across               drew  45.1  real  45.0  off  +0.1
+Top: hole distance from back     drew  27.6  real  25.0  off  +2.6
+Top: hole size                   drew   5.9  real   6.0  off  -0.1

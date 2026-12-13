@@ -6,7 +6,7 @@
 //   - another of your Bobs, while he's paired and answering on Bob-Net right now. His icon is a little porthole like
 //     Bob's own, in a colour of his own, and its cube follows his state over there (no brain, loading, thinking,
 //     replying, ready), read from him every few seconds while the icons show (GET /api/bob-net/cube, signed in);
-//   - a coding agent you added (Settings, Agents), with a moving sign in its app's colours.
+//   - a coding agent you added (Settings, Connectors), with a moving sign in its app's colours.
 // Click a Bob: his chat opens here in guest mode, and what you type goes to him (a "chat" job over Bob-Net, like the
 // whole jobs in share-jobs.js) and never runs on this computer. Over there he has thinking, plus web search when it's on
 // here: no files, folders, programs, Hands, reminders or memory on either computer. The chat isn't saved (a guest chat,
@@ -18,6 +18,7 @@
 // to the Bob doing it (share-jobs.js guestNote), and only on that job.
 import crypto from 'node:crypto';
 import { COMPANIES, COMPANY_IDS, cleanChatHeads } from '../public/agent-companies.js';
+import { HEADS, keyNameOf, headSession, headsOf } from './head-chat.js'; // Dec 6 2026 chat heads on your own key
 
 export const overlayOn = (cfg) => cfg?.netOverlay === true;
 export const NET_PREFIX = 'guest-net-';
@@ -61,14 +62,24 @@ export { COMPANIES, COMPANY_IDS, cleanChatHeads };
 export const companyOf = (kind) => COMPANIES.find((c) => c.kind === kind) || null;
 // The most pressing state among one company's agents: needs you, then working, failed, done, then ready.
 const STATE_ORDER = ['needs-you', 'working', 'failed', 'done', 'stopped', 'idle'];
-export function companyHeads(cfg, agents) {
+// Dec 6 2026 (head-chat.js): with that company's key saved, its head opens its own chat (chat: head-<id>).
+export function companyHeads(cfg, agents, env = {}) {
   const on = cleanChatHeads(cfg?.chatHeads);
   const list = [].concat(agents?.agents || []);
-  return COMPANIES.filter((c) => on[c.id]).map((c) => {
+  // Dec 6 (the owner: "the chat head should just show when you turn Claude on"): no separate switch. A company's head
+  // shows while its chat is on (its helper ticked, with its key) or it has coding agents set up.
+  const live = (c) => on[c.id] || (c.cloud && cfg?.cloudHelpers?.[c.cloud]?.enabled === true && HEADS[c.id] && env[keyNameOf(c.id)]) || list.some((a) => a.kind === c.kind);
+  return COMPANIES.filter(live).flatMap((c) => {
     const mine = list.filter((a) => a.kind === c.kind);
     const state = STATE_ORDER.find((st) => mine.some((a) => a.state === st)) || 'idle';
     const top = mine.find((a) => a.state === state);
-    return { id: c.id, name: c.name, kind: c.kind, look: agentLook(c.kind), state, agents: mine.length, needsYou: mine.filter((a) => a.state === 'needs-you').length, last: top ? clean([].concat(top.log || []).filter((l) => !/^[—!]/.test(l)).at(-1) || '', 160) : '' };
+    const keyed = Boolean(HEADS[c.id] && env[keyNameOf(c.id)]);
+    const one = { id: c.id, name: c.name, kind: c.kind, look: agentLook(c.kind), state, ...(keyed ? { chat: headSession(c.id) } : {}), agents: mine.length, needsYou: mine.filter((a) => a.state === 'needs-you').length, last: top ? clean([].concat(top.log || []).filter((l) => !/^[—!]/.test(l)).at(-1) || '', 160) : '' };
+    // Dec 10 2026: a company with several heads of its own (Gemini: Carbon, Neon, Hydrogen) shows each, once its key is
+    // saved; each opens its own chat on its own model. Its coding agents stay on the first.
+    const several = headsOf(c.id);
+    if (!keyed || several.length < 2) return [one];
+    return several.map((id, i) => ({ ...one, id, name: HEADS[id].name, look: { ...agentLook(c.kind), hue: HEADS[id].hue ?? agentLook(c.kind).hue, sat: HEADS[id].sat ?? agentLook(c.kind).sat }, chat: headSession(id), ...(i ? { state: 'idle', agents: 0, needsYou: 0, last: '' } : {}) }));
   });
 }
 
@@ -112,11 +123,11 @@ const clean = (s, n = 40) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').t
 // 'telegram') your own Telegram chat.
 // lentToMe(bob): his card holds part of the brain I'm running; busyHere: that brain is working now. Both are known here,
 // so his icon shows it even when he's an older Bob who can't say "lending" himself.
-export async function overlayView(cfg, { bobs = [], seen = () => null, mood = async () => 'ready', agents = null, rooms = [], lentToMe = () => false, busyHere = false } = {}) {
+export async function overlayView(cfg, { bobs = [], seen = () => null, mood = async () => 'ready', agents = null, rooms = [], lentToMe = () => false, busyHere = false, env = {} } = {}) {
   // 1.5.228 chat heads: a chat bot you turned on (Discord, Telegram) shows its own head under Bob's cube, whether or
   // not Bob-Net icons is on. The owner, Nov 14: "they would only appear if you have them activated".
   const heads = [].concat(rooms || []).filter((r) => r && /^[a-z]{2,20}$/.test(String(r.id))).map((r) => ({ id: String(r.id), name: clean(r.name) || 'Group chat', waiting: Math.max(0, Number(r.waiting) || 0), ...(r.chat ? { chat: clean(r.chat, 40) } : {}) }));
-  const companies = companyHeads(cfg, agents);
+  const companies = companyHeads(cfg, agents, env);
   if (!overlayOn(cfg)) return { on: false, bobs: [], agents: [], rooms: heads, companies };
   const headed = new Set(companies.map((c) => c.kind)); // an agent whose company has its own head shows there, not twice
   const up = bobs.filter((b) => seen(b)?.up === true); // only while he's on Bob-Net right now

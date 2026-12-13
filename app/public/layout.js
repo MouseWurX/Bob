@@ -57,7 +57,10 @@ export function createLayout({ post, openTasks, openDownloads }) {
     mindOnly = on; body.classList.toggle('now-mind-only', on);
     const t = $('nowTitle'); if (t) t.textContent = on ? 'Bob\'s thinking' : 'Now running';
   }
+  // Dec 6 2026 (the owner: "the right pane still exists, it should be gone"): Now running never opens. Its thinking is in
+  // the chat's bubble now, his brain's memory is on the brain label, and the card and Bob-Net live in their pages.
   function setRight(hidden, remember = true) {
+    hidden = true; remember = false;
     setMindOnly(false);
     body.classList.toggle('right-hidden', hidden);
     $('foldRight').setAttribute('aria-expanded', String(!hidden));
@@ -200,7 +203,7 @@ export function createLayout({ post, openTasks, openDownloads }) {
   // so with Now running hidden it costs nothing, just like a closed window.
   mindView = createMindView({ log: $('mindDockLog'), now: $('mindDockNow'), follow: $('mindDockFollow'), clear: $('mindDockClear'), order: $('mindDockOrder') });
   const dockBtn = $('mindDock');
-  docked = store.get('bob-mind-dock', '1') === '1'; // open to begin with, so the cube is there (1.5.196)
+  docked = false; // Dec 6: no Now running, so his thinking is never docked there (it's in the chat's bubble)
   function mindListen() {
     if (!mindView) return;
     const on = docked && seen('mind') && !document.hidden;

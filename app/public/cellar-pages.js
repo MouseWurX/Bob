@@ -4,12 +4,14 @@ import { esc } from './util.js';
 import { findTheme, DEFAULT_THEME, LAMPS, lampId } from './themes.js';
 import { LANGS, pickLang } from './i18n.js';
 import { dayWords, rentPicks, visibleModels } from './catalogue.js';
+import { rentPickHtml } from './rent-pick.js'; // Dec 6 Add a rental by picking
 import { appsDoorHtml } from './apps-door.js';
 import { claudeDoorHtml } from './claude-door.js';
 import { agentsSettingsHtml } from './coding-agents.js'; // Nov 13 Coding agents
 import { telegramHtml } from './telegram.js';
 import { discordHtml } from './discord.js';
-import { COMPANIES, COMPANY_CLOUDS } from './agent-companies.js'; // 1.5.228 Settings, Agents
+import { COMPANIES, COMPANY_CLOUDS } from './agent-companies.js';
+const KIND_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen Code', opencode: 'OpenCode' }; // Dec 6 2026 // 1.5.228 Settings, Connectors
 import { phoneAccessHtml } from './phone-access.js';
 import { shareBrainsHtml } from './share-brains.js';
 import { netFilesHtml } from './net-files.js'; // Nov 14 Files and brains
@@ -17,8 +19,8 @@ import { TEXT_MIN, TEXT_MAX, TEXT_STEP } from './everyday.js';
 
 // now() hands over createCellar's own values as they are at the moment of each call; fresh() copies them in.
 export function createSettingsParts(now) {
-  let EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine;
-  const fresh = () => { ({ EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine } = now()); };
+  let EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick;
+  const fresh = () => { ({ EVERY_EXTRA, cloud, data, eqCtx, howSumNow, hw, kokoroDefault, more, naughtyOn, notesFoldersHtml, panel, rent, rentPickOpen, settings, srow, sswitch, voicePickHtml, zoneLine, rch, setPick } = now()); };
   // "Work on repositories" (src/self-work.js): the switch, then (when on) the brain he uses, how much he keeps
   // in mind, and the list of repositories (his own first), each with its own code copy. Originals are never changed.
   const selfWorkHtml = () => {
@@ -58,70 +60,80 @@ export function createSettingsParts(now) {
     const bobSum = `Voice: ${voiceSum} · Look: ${lookName} · Theme: ${theme?.name || 'Moondust'}`;
     const howSum = howSumNow();
     // 1.5.117: the version and Check for updates sit on the closed panel's line, so no scrolling to check.
-    const pcSum = `<span class="pc-ver">Bob ${esc(settings.version?.label || '')}</span> <button type="button" class="mini" data-checkupdate>Check for updates</button> <span class="update-out"></span><span class="pc-spec">· ${esc(hw?.spec || 'specs not read yet')} · graphics card: ${hw?.gpu ? `${esc(hw.gpu.name)}, ${hw.gpu.vramGB} GB` : 'not detected'} · ${hw?.freeGB ?? '?'} GB free</span>`;
-    return `<div class="everyday">${panel('ev-pc', '💻 This replicant matrix and updates', pcSum, `
-      <div class="updates srow-foot"><span class="muted">${hw?.gpu?.integrated && hw.installedRamGB ? `Built-in graphics: ${esc(hw.gpu.name.replace(/ \(shared memory\)$/, ''))} · Memory: ${hw.installedRamGB} GB ${hw.reservedGraphicsGB >= 2 ? `shared, ${hw.reservedGraphicsGB} GB set aside for graphics` : 'shared with graphics as needed'} (about ${hw.gpu.vramGB} GB of it for models)` : hw?.gpu?.integrated ? `Built-in graphics: ${esc(hw.gpu.name.replace(/ \(shared memory\)$/, ''))}, about ${hw.gpu.vramGB} GB of memory shared with it` : hw?.gpu?.unified ? `Chip: ${esc(hw.gpu.name)}, about ${hw.gpu.vramGB} GB of it for graphics` : `Graphics card: ${hw?.gpu ? `${esc(hw.gpu.name)}, ${hw.gpu.vramGB} GB` : 'not detected'}`} · Free disk: ${hw?.freeGB ?? '?'} GB</span>
+    const pcSum = `<span class="pc-ver">Bob ${esc(settings.version?.label || '')}</span> <button type="button" class="mini" data-checkupdate>Check for updates</button> <span class="update-out"></span><span class="pc-spec">${esc(hw?.spec || 'specs not read yet')}</span>`;
+    return `<div class="everyday">${panel('ev-pc', '⚙ General', pcSum, `
+      <div class="updates srow-foot"><span class="muted">${hw?.gpu?.integrated && hw.installedRamGB ? `Built-in graphics: ${esc(hw.gpu.name.replace(/ \(shared memory\)$/, ''))} · Memory: ${hw.installedRamGB} GB ${hw.reservedGraphicsGB >= 2 ? `shared, ${hw.reservedGraphicsGB} GB set aside for graphics` : 'shared with graphics as needed'} (about ${hw.gpu.vramGB} GB of it for models)` : hw?.gpu?.integrated ? `Built-in graphics: ${esc(hw.gpu.name.replace(/ \(shared memory\)$/, ''))}, about ${hw.gpu.vramGB} GB of memory shared with it` : hw?.gpu?.unified ? `Chip: ${esc(hw.gpu.name)}, about ${hw.gpu.vramGB} GB of it for graphics` : (hw?.gpu ? '' : 'Graphics card: not detected')}${hw?.gpu && !hw.gpu.integrated && !hw.gpu.unified ? '' : ' · '}Free disk: ${hw?.freeGB ?? '?'} GB</span>
         ${srow('Time zone', zoneLine(settings), tip(settings.timeZoneSet ? 'Set by hand in Bob\'s config file, so he keeps it.' : `Read from ${settings.platform === 'win32' ? 'Windows\'' : 'this replicant matrix\'s'} own clock when Bob starts, and again every half hour. Change the clock's time zone there and Bob follows. Quiet hours, reminders and the logbook use it.`, 'Time zone'), 'pc-zone')}
         ${sswitch('autoCheck', settings.updates?.autoCheck, 'Check for updates at start', 'Checks GitHub for a newer version and tells you. Updating always takes your click.')}
+      <h4 class="ssub">Updates</h4>
+      ${sswitch('catalogUpdates', settings.catalogUpdates === true, 'Auto-update the brain list', keep('Off to start with. When on, checks GitHub once a day for new brains for the Brain catalogue, without waiting for a new Bob. Nothing about you is sent, and downloads still ask first.'))}
+      <p class="muted list-date">${data?.updated ? `Bob's brain list is from ${esc(dayWords(data.updated))}.` : ''} ${settings.catalogUpdates === true ? '<button type="button" class="mini" data-listcheck>Check now</button>' : ''}</p>
+      <h4 class="ssub">Starting and closing</h4>
+      ${sswitch('autostart', settings.autostart, 'Launch at start-up', '', settings.platform === 'win32' || settings.platform === 'darwin' || settings.loginItems ? '' : 'disabled')}
+      ${sswitch('tray', settings.tray !== false, 'Minimise to tray', `Closing or minimising tucks Bob into ${settings.platform === 'darwin' ? 'the menu bar at the top of the screen' : settings.platform === 'win32' ? 'the tray by the clock' : 'your desktop\'s tray'} and he keeps running. To close him fully, ${settings.platform === 'darwin' ? 'click' : 'right-click'} his icon and pick <strong>Quit Bob</strong>.${settings.trayHere ? '' : ' Only in Bob\'s own window, not in a browser.'}`, settings.trayHere ? '' : 'disabled')}
+      <h4 class="ssub">Language and keys</h4>
+      ${srow('Language', `<select data-set="language" data-no-translate aria-label="Language">${LANGS.map((l) => `<option value="${l.code}" ${l.code === pickLang(settings.language) ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select> ${tip('The words on Bob\'s screens. English unless you pick another. Help and Bob\'s replies stay as they are: write to him in your language and he answers in it.', 'Language')}`)}
+      ${sswitch('shortcuts', settings.shortcuts === true, 'Keyboard shortcuts', 'Ctrl+Shift+O new chat, Ctrl+K search, Esc stops Bob, Ctrl+/ shows them all.')}
         <div class="row"><button type="button" data-welcome>Run first-time setup</button><button type="button" data-helpbundle>Save a help bundle</button>${tip('One zip of Bob\'s logs, recent chats, errors and this replicant matrix\'s facts, scrubbed of passcodes, keys and your name. Nothing is sent anywhere: you pick where it goes.', 'Save a help bundle')}${settings.features?.pcCheck === false ? '' : '<button type="button" data-pccheck>Check this replicant matrix</button>'}</div>
-        <div class="help-bundle muted" aria-live="polite"></div><div class="update-steps"></div><div class="pc-check" aria-live="polite"></div></div>`, '', true)}${panel('ev-bob', '🙂 Bob himself', bobSum, `
-      ${srow('Bob\'s voice', voicePickHtml(), '<button type="button" class="mini" data-tab="speech">More voice settings</button>')}
+        <div class="help-bundle muted" aria-live="polite"></div><div class="update-steps"></div><div class="pc-check" aria-live="polite"></div></div>`, '', true)}${panel('ev-bob', '🌓 Appearance', bobSum, `
+      ${srow('Theme', esc(theme?.name || 'Bob\'s Inn'), '<button type="button" class="mini" data-tab="style">Change</button>')}
       ${srow('Bob\'s look', esc(lookName), '<button type="button" class="mini" data-tab="style">Change</button>')}
+      ${srow('Animations', `<span class="ttabs" role="radiogroup" aria-label="Animations">${mopt('on', 'On')}${mopt('system', settings.platform === 'win32' ? 'Follow Windows' : 'Follow the system')}${mopt('off', 'Off')}</span>`)}
       ${sswitch('lookIcon', settings.lookIcon === true, 'Use Bob\'s look as his icon', `On: his icon on the ${settings.platform === 'darwin' ? 'Dock' : 'taskbar'}, in the tray and in the corner of his window shows the game look you picked, and changes the moment you save a new one (a shortcut pinned to the taskbar may keep the usual icon: Windows draws those from the shortcut). Off: his own icon, the tesseract, in your lamp's colour.${settings.trayHere ? '' : ' Only in Bob\'s own window, not in a browser.'}`, settings.trayHere ? '' : 'disabled')}
       ${sswitch('ownBar', settings.ownBar !== false, 'Window buttons on Bob\'s bar', `Hides the system title bar. ${settings.platform === 'darwin' ? 'The red, yellow and green buttons' : 'Minimise, maximise and close'} sit on Bob's top bar instead. Drag the bar to move him${settings.platform === 'darwin' ? '' : ', double-click it to maximise'}. On unless you turn it off. Shows next time Bob opens.${settings.trayHere ? '' : ' Only in Bob\'s own window, not in a browser.'} <span class="own-bar-next" ${settings.trayHere && (settings.ownBar !== false) !== Boolean(settings.ownBarNow) ? '' : 'hidden'}>Quit Bob and open him again to see it.</span>`, settings.trayHere ? '' : 'disabled')}
-      ${srow('Theme', esc(theme?.name || 'Bob\'s Inn'), '<button type="button" class="mini" data-tab="style">Change</button>')}
-      ${srow('Animations', `<span class="ttabs" role="radiogroup" aria-label="Animations">${mopt('on', 'On')}${mopt('system', settings.platform === 'win32' ? 'Follow Windows' : 'Follow the system')}${mopt('off', 'Off')}</span>`)}
-      ${srow('Language', `<select data-set="language" data-no-translate aria-label="Language">${LANGS.map((l) => `<option value="${l.code}" ${l.code === pickLang(settings.language) ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select> ${tip('The words on Bob\'s screens. English unless you pick another. Help and Bob\'s replies stay as they are: write to him in your language and he answers in it.', 'Language')}`)}
       ${sswitch('mathView', settings.mathView === true, 'Render maths', 'Shows LaTeX in replies as formulas. Drawn here, nothing goes online.')}
-      ${sswitch('shortcuts', settings.shortcuts === true, 'Keyboard shortcuts', 'Ctrl+Shift+O new chat, Ctrl+K search, Esc stops Bob, Ctrl+/ shows them all.')}
+`)}${panel('ev-persona', '🎚 Personal touches', '', `
       ${srow('Bob\'s cat', `<input data-set="catName" maxlength="24" value="${esc(settings.catName || 'Patches')}" aria-label="Cat's name" style="width:12em"> ${tip('The cat in Bob\'s stories.', 'Bob\'s cat')}`)}
+      ${sswitch('patchesSteps', settings.patchesSteps !== false, `${esc(settings.catName || 'Patches')} tells the steps`, 'The cat narrates the short step lines in the thinking bubble. Bob still gives the answers. Off: plain step lines.')}
+      ${sswitch('statusJokes', settings.statusJokes !== false, 'Funny status line', 'The line under my name says what I\'m doing, in my own words. Off: plain words.')}
+`)}${panel('ev-voice', '🔊 Voice', '', `
+      ${srow('Bob\'s voice', voicePickHtml(), '<button type="button" class="mini" data-tab="speech">More voice settings</button>')}
+`)}${panel('ev-chat', '💬 Chat', '', `
+      ${sswitch('thinkBubble', settings.thinkBubble !== false, 'Thinking bubble', 'One folded bubble above the answer holds every step, draft and fix. Off: it all types out in the chat.')}
+      ${sswitch('editOwn', settings.editOwn === true, 'Edit his own messages', 'Bob corrects his earlier message instead of sending a new one. It says edited; press that to see the original.')}
+      ${sswitch('chatRedo', settings.chatRedo !== false, 'Try again, Edit and Delete', 'Adds them to each message\'s … menu.')}
+      ${sswitch('chatFiles', settings.chatFiles === true, 'Export and import chats', 'Past chats get Save as Markdown, JSON or PDF, and Share. Bring in chats imports a ChatGPT, Claude or Open WebUI export. Nothing goes online.')}
+      ${sswitch('docView', settings.docView === true, 'Documents in the side panel', 'Office, OpenDocument, e-book, Rich Text and PDF files open beside the chat. Off: an Open in its app button.')}
 `)}${panel('ev-how', '⚡ How Bob works', howSum, `
-      <h4 class="ssub">How he works</h4>
-      ${sswitch('autoSession', settings.autoSession !== false, 'Auto session', 'Bob switches to the session that suits the job (Art, Coding, Office or Gaming) and returns to Normal after 2 quiet minutes. He stays in Gaming while a game uses the GPU. A session you pick is kept while you work.')}
-      ${sswitch('oneBrain', settings.oneBrain, 'One brain', 'The main brain does every job, the Quick brain is off, and so is the Gaming brain. No swaps (about 20 seconds each). Other picks are kept, greyed on the Brains page.')}
       ${sswitch('soloEffort', settings.soloEffort === true, 'Effort on one brain', 'The Effort button changes how the main brain works, not which brain. Low: no thinking. Medium: thinks to plan. High: also checks his work and improves it once. Max: plans small jobs, checks the plan and the result.')}
       ${srow('Facts first', `<select data-set="factsFirst" aria-label="Facts first">${[['high', 'Magnus and Maximus'], ['all', 'Every level'], ['off', 'Off']].map(([v, n]) => `<option value="${v}" ${(settings.factsFirst || 'off') === v ? 'selected' : ''}>${n}</option>`).join('')}</select> ${tip('On a question of fact, Bob notes what he remembers, looks it up, answers from the source and says where the two differ. Chat and questions about your own files are left alone. Needs web search on.', 'Facts first')}`)}
       ${sswitch('readFirst', settings.readFirst === true, 'Read what you were given', 'Bob reads a file or folder you name before he answers or asks about it, and looks in his folders before asking which file. Off unless you turn it on.')}
       ${sswitch('planFirst', settings.planFirst === true, 'Plan before big jobs', keep('Before a multi-step job, or one that changes files or runs programs, Bob shows the steps on one card and waits for your OK.'))}
+      ${sswitch('stepThinking', settings.stepThinking !== false, 'Think to plan and review, not on each step', 'Bob thinks when he plans a job and when he checks the answer, not before each tool step. Tests showed thinking on tool steps made picks slower and often worse. On GPT-OSS brains, off means Reasoning: low.')}
+      ${sswitch('skills', settings.skills !== false, 'Skills', 'Short know-how Bob reads before a kind of job he has got wrong in our tests (code work, looking things up, Office files, Blender, Godot), plus grilling a plan, plain writing, the 🧭 walk-through card, live pages and ICM workspaces. He reads it only when your request is about it, and the chat says so.')}
       ${sswitch('howtos', settings.howtos === true, 'Learn how-tos', 'After a multi-step job goes well, Bob offers to save the steps as a how-to and follows it for similar asks. Nothing is kept without your click. Your how-tos are in 🧰 Tools and how-tos below.')}
-      ${sswitch('editOwn', settings.editOwn === true, 'Edit his own messages', 'Bob corrects his earlier message instead of sending a new one. It says edited; press that to see the original.')}
-      ${sswitch('thinkBubble', settings.thinkBubble !== false, 'Thinking bubble', 'One folded bubble above the answer holds every step, draft and fix. Off: it all types out in the chat.')}
-      ${sswitch('patchesSteps', settings.patchesSteps !== false, `${esc(settings.catName || 'Patches')} tells the steps`, 'The cat narrates the short step lines in the thinking bubble. Bob still gives the answers. Off: plain step lines.')}
-      ${sswitch('statusJokes', settings.statusJokes !== false, 'Funny status line', 'The line under my name says what I\'m doing, in my own words. Off: plain words.')}
-      ${sswitch('chatRedo', settings.chatRedo !== false, 'Try again, Edit and Delete', 'Adds them to each message\'s … menu.')}
+      ${sswitch('resumeJobs', settings.resumeJobs, 'Resume jobs after restart', 'If Bob closes mid-job, he carries on when he opens again; finished steps aren\'t redone. Downloads resume too. A cut-off step that typed into an app, changed files or ran a command waits in Tasks for your check.')}
       ${sswitch('quickNotes', settings.quickNotes === true, 'Quick notes', 'Say "note: ..." or "jot this down" in any chat, here, on your phone, in Discord DMs or Telegram. Find notes by a word or #tag.')}
       ${sswitch('smartNotes', settings.smartNotes === true, 'Auto notes', 'Bob also notes what\'s worth keeping (a decision, a number, a plan, a link) and says 📝 Noted. Notes are tagged with the project and updated, not duplicated.')}
       ${`<div class="srow"><button type="button" data-opennotes>Open my notes</button> <span class="muted">One plain text file, one note per line. Notes Bob takes away are kept in the archive folder.</span></div>`}
+      ${notesFoldersHtml()}
+`)}${panel('ev-tools', '🔎 Web, documents and tools', '', `
+      <h4 class="ssub">Web</h4>
+      ${sswitch('webSearch', settings.webSearch === true, 'Web search', keep('Searches DuckDuckGo and reads pages when needed. Only search terms and addresses leave this replicant matrix.'))}
+      <h4 class="ssub">Documents</h4>
       ${sswitch('docTools', settings.docTools === true, 'Read and search documents', 'Reads Word, Excel, PowerPoint, OpenDocument, PDF, e-book and Rich Text files and searches them in Documents, Desktop and Downloads. Nothing leaves this replicant matrix or is kept on disk. Old .doc, .xls and .ppt files need the Office documents Hand.')}
       ${sswitch('docMeaning', settings.docMeaning === true, 'Semantic document search', 'Also finds files that mean what you asked. Bob indexes documents while idle with the Memory slot\'s embedding model; the index stays here and is deleted when this is off. Needs Read and search documents.')}
       ${settings.docIndex ? `<div class="srow muted" data-docindex>${settings.docIndex.files ? `${settings.docIndex.files} ${settings.docIndex.files === 1 ? 'document' : 'documents'} in the index${settings.docIndex.building ? ', adding more now' : ''}.` : (settings.docIndex.building ? 'Making the index now.' : 'The index is made while Bob is idle.')}</div>` : ''}
       ${sswitch('docFresh', settings.docFresh === true, 'Live document index', 'Re-indexes a document within a minute of a change instead of waiting for idle. Never in Gaming or mid-answer. Needs Semantic document search.')}
       ${sswitch('docPlaces', settings.docPlaces === true, 'Cite page and line', 'Answers from your documents say where: page, slide, sheet, paragraph or line. Click it to open the file at that spot. Needs Read and search documents.')}
-      ${notesFoldersHtml()}
       ${sswitch('weeklyDigest', settings.weeklyDigest === true, 'Sunday digest', 'Each Sunday from 9 AM, one short note in the chat: the week\'s chats, reminders and what Bob noticed. Also saved in the digests folder. No brain is loaded and nothing goes online.')}
       <div class="srow"><button type="button" data-digestnow>Make this week's digest now</button> <span class="muted digest-out"></span></div>
-      ${sswitch('docView', settings.docView === true, 'Documents in the side panel', 'Office, OpenDocument, e-book, Rich Text and PDF files open beside the chat. Off: an Open in its app button.')}
+      <h4 class="ssub">Tools</h4>
       ${sswitch('toolHelp', settings.toolHelp !== false, 'Better tool calling', 'Repairs malformed tool calls, adds a hint after common errors, runs look-ups in parallel and shrinks old tool results. Helps small brains most.')}
       ${sswitch('toolRecord', settings.toolRecord !== false, 'Keep a record of my tool calls', 'Code writes each tool call down word for word: your ask, the inputs, the result and the end of Bob\'s thinking. When you ask why, or a tool keeps missing, Bob reads it instead of guessing. Newest 500, never email. Off deletes it.')}
       ${sswitch('toolSets', settings.toolSets !== false, 'Tool wording for each brain family', 'Same tools, same names. A brain family gets its own tool wording only once a test proves it helps; none has yet, so every brain gets the usual wording.')}
-      ${sswitch('stepThinking', settings.stepThinking !== false, 'Think to plan and review, not on each step', 'Bob thinks when he plans a job and when he checks the answer, not before each tool step. Tests showed thinking on tool steps made picks slower and often worse. On GPT-OSS brains, off means Reasoning: low.')}
       ${sswitch('toolLearning', settings.toolLearning === true, 'Learn from tool errors', 'When a tool fails and then works, Bob keeps one line on the fix. He counts failures and offers to fix a tool that keeps failing. It all stays here.')}
       ${settings.toolLearning ? `<div class="srow">${(settings.toolScores || []).length ? `<span class="muted">${settings.toolScores.slice(0, 6).map((t) => `${esc(t.name.replace(/^use_my_tool:/, ''))} ${t.wins}✓ ${t.misses}✗${t.often ? ' (keeps failing)' : ''}`).join(' · ')}</span> <button type="button" data-forgettools>Forget what he learned</button>` : '<span class="muted">Nothing learned yet.</span>'}</div>` : ''}
-      ${sswitch('chatFiles', settings.chatFiles === true, 'Export and import chats', 'Past chats get Save as Markdown, JSON or PDF, and Share. Bring in chats imports a ChatGPT, Claude or Open WebUI export. Nothing goes online.')}
       ${sswitch('sandboxCode', settings.sandboxCode === true, 'Code sandbox', 'For sums, dates, money and counting, Bob runs code in a sandbox instead of guessing. No file access, no network, 20-second limit.')}
       ${sswitch('parts3d', settings.parts3d === true, '3D parts', `Ask for a bracket, box or spacer: Bob writes it in OpenSCAD (mm) and makes an STL, shown in a 3D viewer. Recipes can't read files, run programs or go online. ${settings.openscadHere ? 'OpenSCAD is on this replicant matrix.' : 'Needs OpenSCAD (about 30 MB, free): Settings, Engines, or openscad.org.'}`)}
       ${sswitch('model3d', settings.model3d === true, 'Pictures to 3D models', `Bob turns a picture (his or yours) into a textured 3D model with TRELLIS.2. Takes 1 to 5 minutes. Needs an NVIDIA GPU. ${settings.model3dHere ? 'The 3D workshop is set up.' : 'Needs the 3D workshop (about 28 GB): Settings, Engines. On a Mac, send the job to a PC Bob over Bob-Net.'}`)}
-      ${sswitch('resumeJobs', settings.resumeJobs, 'Resume jobs after restart', 'If Bob closes mid-job, he carries on when he opens again; finished steps aren\'t redone. Downloads resume too. A cut-off step that typed into an app, changed files or ran a command waits in Tasks for your check.')}
-      <h4 class="ssub">Starting and closing</h4>
-      ${sswitch('autostart', settings.autostart, 'Launch at start-up', '', settings.platform === 'win32' || settings.platform === 'darwin' || settings.loginItems ? '' : 'disabled')}
-      ${sswitch('tray', settings.tray !== false, 'Minimise to tray', `Closing or minimising tucks Bob into ${settings.platform === 'darwin' ? 'the menu bar at the top of the screen' : settings.platform === 'win32' ? 'the tray by the clock' : 'your desktop\'s tray'} and he keeps running. To close him fully, ${settings.platform === 'darwin' ? 'click' : 'right-click'} his icon and pick <strong>Quit Bob</strong>.${settings.trayHere ? '' : ' Only in Bob\'s own window, not in a browser.'}`, settings.trayHere ? '' : 'disabled')}
-      <h4 class="ssub">Going online</h4>
-      ${sswitch('webSearch', settings.webSearch === true, 'Web search', keep('Searches DuckDuckGo and reads pages when needed. Only search terms and addresses leave this replicant matrix.'))}
-      ${sswitch('catalogUpdates', settings.catalogUpdates !== false, 'Auto-update the brain list', keep('On to start with. Checks GitHub once a day for new brains for the Brain catalogue, without waiting for a new Bob. Nothing about you is sent, and downloads still ask first.'))}
-      <p class="muted list-date">${data?.updated ? `Bob's brain list is from ${esc(dayWords(data.updated))}.` : ''} ${settings.catalogUpdates !== false ? '<button type="button" class="mini" data-listcheck>Check now</button>' : ''}</p>
+`)}${panel('ev-models', '🧠 Models', '', `
+      ${sswitch('autoSession', settings.autoSession !== false, 'Auto session', 'Bob switches to the session that suits the job (Art, Coding, Office or Gaming) and returns to Normal after 2 quiet minutes. He stays in Gaming while a game uses the GPU. A session you pick is kept while you work.')}
+      ${sswitch('gameSwitch', settings.gameSwitch !== false, 'Switch to Gaming when a game starts', 'When a game takes the graphics card, Bob puts his job aside in Tasks, clears the card and RAM, and goes into Gaming. He carries on when the game closes.')}
+      ${sswitch('oneBrain', settings.oneBrain, 'One brain', 'The main brain does every job, the Quick brain is off, and so is the Gaming brain. No swaps (about 20 seconds each). Other picks are kept, greyed on the Brains page.')}
       ${sswitch('hfGated', settings.hfGated === true, 'Download brains that need a Hugging Face account', keep('Some brains only download for a signed-in Hugging Face account that accepted their terms. Bob uses the HF_TOKEN you save in 🔐 Locked secrets (make it a read-only key) and sends it to huggingface.co only, only for those brains. Every other download stays signed out.'))}
       ${settings.hfGated === true ? `<p class="muted">${settings.hfKeySaved ? '✓ A Hugging Face key is saved.' : 'No Hugging Face key saved yet: Settings, This replicant matrix, 🔐 Locked secrets, Save a key, name HF_TOKEN.'}</p>` : ''}
-      <h4 class="ssub">Brains</h4>
+      <h4 class="ssub">Lab</h4>
       ${sswitch('computerLab', settings.computerLab !== false, 'Show the Lab', keep('Shows 🧪 Lab, where you make your own brain from one you have: remove senses, cut experts, build and test. Runs here, free. Off: hidden; brains you made stay.' + (settings.computerLabRoom?.ok === false ? ' ' + settings.computerLabRoom.why : '')), settings.computerLabRoom?.ok === false && settings.computerLab === false ? 'disabled' : '')}
       ${sswitch('labPro', settings.labPro === true, 'Lab: Professional mode', keep('Shows every control, the test logs and each method\'s proper name. The same switch is at the top of the Lab.'))}
       ${sswitch('labLessons', settings.labLessons === true, 'Lab: Lessons', keep('Adds Lessons to Lab, Learn: a short course from tokens to cutting and healing a brain. Each lesson is read, try it on your loaded brain, then two quick questions.'))}
@@ -155,25 +167,33 @@ export function createSettingsParts(now) {
       <p class="muted">Apps Bob works inside (Unreal Engine, Blender) are under Hands, Connected apps (MCP). Claude, OpenAI, Gemini, Qwen and OpenCode each have their own section under Agents.</p>
       ${agentsSettingsHtml()}`;
   }
-  // 1.5.228 Settings, Agents: one section per company, holding everything Bob does with it (the owner, Nov 14: "all
+  // 1.5.228 Settings, Connectors: one section per company, holding everything Bob does with it (the owner, Nov 14: "all
   // the big company agents should get their whole section"). Nothing new underneath: the Cloud helper, the coding agent
   // and Hands for Claude are the same settings as before, only shown here. Each part is off unless you turn it on.
   const cloudRow = (c) => `<div class="cloud row${c.keyFound ? '' : ' dim'}">
-          <label class="switch"><input type="checkbox" data-cloud="${esc(c.id)}" ${c.enabled ? 'checked' : ''} ${c.keyFound ? '' : 'disabled'}><span><strong>${esc(c.name)}</strong><br><span class="muted">${c.keyFound ? `Key found (${esc(c.apiKeyEnv)})` : `No key yet. Add a user variable named ${esc(c.apiKeyEnv)}.`}</span></span></label>
+          <label class="switch"><input type="checkbox" data-cloud="${esc(c.id)}" ${c.enabled ? 'checked' : ''} ${c.keyFound ? '' : 'disabled'}><span><strong>${esc(c.name)}</strong><br><span class="muted">${c.keyFound ? (c.keySaved ? 'Key saved (locked on this computer).' : `Key found (${esc(c.apiKeyEnv)})`) : 'No key yet. Paste one below.'}</span></span></label>
+          <div class="cloud-key row"><input type="password" data-cloudkey="${esc(c.id)}" autocomplete="off" spellcheck="false" aria-label="${esc(c.name)} API key" placeholder="${c.keySaved ? 'Paste a new key to replace it' : 'Paste your API key here'}"><button type="button" class="mini" data-cloudkeysave="${esc(c.id)}">Save key</button>${c.keySaved ? `<button type="button" class="link mini" data-cloudkeyforget="${esc(c.id)}">Remove key</button>` : ''}${c.keyPage ? ` <a href="${esc(c.keyPage)}" target="_blank" rel="noopener">Get a key</a>` : ''}</div>
           ${c.models.length ? `<select data-cloudmodel="${esc(c.id)}" aria-label="${esc(c.name)} model" ${c.keyFound ? '' : 'disabled'}>${c.models.map((m) => `<option ${m === c.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` : `<input data-cloudmodel="${esc(c.id)}" aria-label="${esc(c.name)} model" placeholder="model name" value="${esc(c.model)}" ${c.keyFound ? '' : 'disabled'}>`}
         </div>`;
   function agentSectionHtml(id) {
     const co = COMPANIES.find((c) => c.id === id);
     if (!co) return '';
-    const heads = settings.chatHeads || {};
     const helper = co.cloud ? cloud.find((c) => c.id === co.cloud) : null;
-    return `<p class="muted">Everything I do with ${esc(co.name)} (${esc(co.maker)}), in one place. Each part is off unless you turn it on.</p>
-      <h4 class="ssub">Chat head</h4>
-      ${sswitch('chatHead-' + co.id, heads[co.id] === true, `Show ${co.name}'s cube under mine`, `${co.name}'s own cube sits under my picture, with a dot for working, needs you or done. Click it to open its agents.`)}
-      ${helper ? `<h4 class="ssub">${esc(co.name)}'s brain for jobs</h4>
-      ${more(`A Cloud helper: I hand ${co.name} one job at a time, with an API key you pay per use. I ask every time, with the rough cost and exactly what text would leave this replicant matrix. I never store or see the key: you add it as an environment variable yourself.`)}
-      ${cloudRow(helper)}` : ''}
-      <h4 class="ssub">Coding agent</h4>
+    // Dec 6 2026 (the owner: "options hidden behind options behind options"): the thing people come here for is first.
+    // Paste the key, turn the head on, click it to chat. One spending guard: the monthly limit (src/head-chat.js).
+    const h = helper?.head;
+    const chat = helper ? `<h4 class="ssub">Chat with ${esc(co.name)}</h4>
+      <p class="muted">Paste your ${esc(co.maker)} API key and tick ${esc(co.name)}: its cube shows under my picture. Click it to chat. ${esc(co.name)} answers with your key; my tools still run here.</p>
+      ${cloudRow(helper)}
+      <div class="cloud-keyfile row"><input data-cloudkeyfilepath="${esc(helper.id)}" spellcheck="false" aria-label="${esc(co.name)} key file" placeholder="Or the path of a .txt file that holds the key" value="${esc(helper.keyFile || '')}" style="flex:1"><button type="button" class="mini" data-cloudkeyfile="${esc(helper.id)}">Load from file</button></div>
+      ${helper.keyFile ? `<span class="muted">I read the key from that file myself, lock it on this computer, and read the file again each time I start. The key is never shown.</span>` : ''}
+      ${helper.heads?.length ? `<p class="muted"><strong>${helper.heads.length} heads on this key</strong>, each always on its own model, sharing the one monthly limit below:</p><ul class="muted">${helper.heads.map((x) => `<li><strong>${esc(x.name)}</strong> (${esc(x.model)}): ${esc(x.what)}</li>`).join('')}</ul>` : ''}
+      <div class="cloud-github row"><strong>GitHub</strong> <span class="muted">${helper.github ? 'Token saved: the heads can read your repositories, private ones too. Changes show you a card first.' : 'Paste a GitHub token so the heads can reach your private repositories too.'}</span>
+        <input type="password" data-githubtoken autocomplete="off" spellcheck="false" aria-label="GitHub token" placeholder="${helper.github ? 'Paste a new token to replace it' : 'Paste your GitHub token here'}" style="flex:1"><button type="button" class="mini" data-githubsave="1">Save token</button>${helper.github ? '<button type="button" class="link mini" data-githubforget="1">Remove</button>' : ''} <a href="https://github.com/settings/personal-access-tokens/new?name=Bob&description=Bob%20chat%20heads%20(Neon%2C%20Carbon%2C%20Hydrogen)&target_name=MouseWurX&contents=write&pull_requests=write&issues=write" target="_blank" rel="noopener">Get a token</a> <span class="muted">(pick All repositories there, then Generate)</span></div>
+      ${h ? `<label class="pick"><strong>Monthly limit</strong> $<input data-headlimit="${esc(h.id)}" inputmode="decimal" value="${esc(String(h.limit))}" aria-label="${esc(co.name)} monthly limit in dollars" style="width:6em"> <span class="muted">Spent this month: $${Number(h.spent || 0).toFixed(2)}. I stop and tell you when it's reached. Resets on the 1st.</span></label>` : ''}` : `<h4 class="ssub">Chat head</h4>
+      <p class="muted">${esc(co.name)}'s cube shows under my picture once an agent below is added, with a dot for working, needs you or done.</p>`;
+    return `${chat}
+      <h4 class="ssub">${esc(KIND_NAMES[co.kind] || co.name)} (the program)</h4>
       ${agentsSettingsHtml(co.kind)}
       ${co.id === 'claude' ? `<h4 class="ssub">Let Claude use my hands</h4>${claudeDoorHtml()}` : ''}`;
   }
@@ -184,9 +204,10 @@ export function createSettingsParts(now) {
     const r = rent || {};
     const caps = r.caps || {};
     const svc = (s) => {
-      const keyLine = s.id === 'other' ? 'You name the variable that holds each key when you add a rental.' : s.keyFound ? `Key found (${esc(s.keyEnv)})` : settings.platform === 'win32' ? `No key yet. Add a user variable named ${esc(s.keyEnv)}.` : `No key yet. Put a line ${esc(s.keyEnv)}=… in ~/.config/bob/env.`;
+      const keyLine = s.id === 'other' ? 'You name the variable that holds each key when you add a rental.' : s.keyFound ? 'Key saved.' : 'No key yet. Paste it below.';
       return `<div class="cloud row rent-service${s.keyFound === false ? ' dim' : ''}" data-rentsvc="${esc(s.id)}">
         <label class="switch"><input type="checkbox" data-rentenable="${esc(s.id)}" ${s.enabled ? 'checked' : ''} ${s.keyFound === false ? 'disabled' : ''}><span><strong>Let Bob hire from ${esc(s.name)}</strong><br><span class="muted">${esc(s.what)} ${keyLine}${s.keyPage ? ` <a href="${esc(s.keyPage)}" target="_blank" rel="noopener">Get a key</a>` : ''}</span></span></label>
+        ${s.id === 'other' ? '' : `<div class="key-paste row"><input type="password" data-keyval autocomplete="off" spellcheck="false" aria-label="${esc(s.name)} key" placeholder="${s.keyFound ? 'Paste a new key to replace it' : 'Paste your key here'}"><button type="button" class="mini" data-keysave="${esc(s.keyEnv)}">Save key</button></div>`}
         <div class="confirm rent-warn" hidden></div></div>`;
     };
     const rentalRow = (x) => `<li class="rent-row${x.id === r.current ? ' worn' : ''}"><strong>${esc(x.name)}</strong> <span class="muted">${esc(x.model)} on ${esc(x.serviceName)}${x.kind === 'answer' ? '' : `, ${esc(x.cardsText || `${x.card} GB card`)}`} · ${esc(x.price || '')}</span>${(x.cards || 1) > 1 ? '<span class="tag warn">Several cards: costs more</span>' : ''}${x.id === r.current ? '<span class="tag good">in the slot</span>' : ''}${x.ready?.ok ? '' : `<span class="tag warn">${esc(x.ready?.why || '')}</span>`}${x.running ? '<span class="tag">Running</span>' : ''}
@@ -216,7 +237,13 @@ export function createSettingsParts(now) {
       ${(r.services || []).map(svc).join('')}
       <h4 class="ssub">Rentals</h4>
       ${(r.rentals || []).length ? `<ul class="rent-list">${r.rentals.map(rentalRow).join('')}</ul>` : '<p class="muted">None yet.</p>'}
-      <details class="more rent-add"${rentPickOpen ? ' open' : ''}><summary>Add a rental</summary>
+      ${(() => { // Dec 6 (the owner: "a few drop down boxes ... a few buttons of radio buttons"): pick, don't type
+        const qs = (rch?.services || []).find((x) => x.id === setPick?.service);
+        const ready = setPick?.service && setPick.brain && (qs?.kind === 'answer' || setPick.card) && qs?.keyFound !== false;
+        return `<details class="more rent-quick-box"${rentPickOpen || !(r.rentals || []).length ? ' open' : ''}><summary>Add a rented brain</summary><div class="rent-quick" data-rentquick>${rentPickHtml(setPick || {}, rch, { prefix: 'set', spend: false })}
+          <p class="row"><button type="button" class="get" data-rentquickgo ${ready ? '' : 'disabled'}>Add this rental</button><span class="muted rent-quick-note">Picking a service switches it on. Nothing is hired until you use it.</span></p></div></details>`;
+      })()}
+      <details class="more rent-add"><summary>Or type it yourself (any model, or another service by its address)</summary>
         ${pickSel}
         <label class="pick"><strong>Service</strong><select data-rentadd="service" aria-label="Service">${svcOpts}</select></label>
         <label class="pick"><strong>Model</strong><input data-rentadd="model" placeholder="as the service lists it, e.g. qwen/qwen3.6-35b-a3b, or Owner/Repo/file.gguf" aria-label="Model name" style="width:24em"> <button type="button" class="mini" data-rentfind hidden>Find it on this service</button></label>
