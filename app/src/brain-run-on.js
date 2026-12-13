@@ -1,6 +1,7 @@
 // runOn: the loop of one turn on one brain (ask the brain, run its tool calls, check, repeat until it answers).
 // A method of the Brain class. Split out of brain.js.
-import { headRental } from './head-chat.js'; // Dec 6 2026 chat heads on your own key
+import { headRental, headMessages } from './head-chat.js';
+import { thinkStream } from './brain-words.js'; // Dec 10 2026: a chat head's thinking in the box // Dec 6 2026 chat heads on your own key
 import { newMsgId } from './chats.js';
 import { chatOpenAI } from './rental.js';
 import { recentPicture, wantsPictureEdit, editHint } from './intent.js';
@@ -8,7 +9,7 @@ import { switchedNote, switchLine } from './auto-session.js';
 import { EDIT_NOTE, REDO_NOTE } from './redo.js';
 import { isGuestId, GUEST_LOG } from './guest-chat.js';
 import { namedType } from './save-as.js';
-import { lastFinished, giveIds, toolMessage } from './tool-kinds.js';
+import { lastFinished, giveIds, toolMessage, isReadOnly } from './tool-kinds.js';
 import { turnNow } from './turn-log.js';
 import { traced, traceNow, replyText } from './trace-log.js'; // Nov 16 Monitoring log
 import { Ledger, doneBefore, doneBeforeNote } from './handoff.js';
@@ -27,6 +28,7 @@ import { jobHelpsPrompt, askFirstNote, SOFT_STOP_NOTE, stepsRan, SOFT_STOP_LINE,
 import { cleanPersonality, personalityPrompt } from '../public/personality.js';
 import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
+import { decisionsIn, confidenceIn, saveDecisions, DECIDE_MIN, LOW_CONFIDENCE_NOTE } from './assume.js';
 import { skillsOn, skillsFor, skillsPrompt, skillsLine } from './skills.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
 import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING, extraSteps } from './loop-guard.js';
@@ -213,7 +215,7 @@ export const runOnParts = {
       const sk = skillsFor(text);
       if (sk.length) {
         emit({ type: 'announce', text: skillsLine(sk) }); // a plain chat line (a 'tool' event only showed inside the thinking steps)
-        earlier = [earlier, skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command) })].filter(Boolean).join('\n\n');
+        earlier = [earlier, skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command), text })].filter(Boolean).join('\n\n');
         this.log('skills', `using ${sk.map((x) => x.id).join(', ')}`);
       }
     }
@@ -295,7 +297,9 @@ export const runOnParts = {
     let step = 0;
     const loopView = (list, step) => {
       if (this.plainLoop) return list;
-      const { list: out, tidied } = this.helpOff('tidy') ? { list, tidied: 0 } : tidyOld(list, turnStart, brainCtx);
+      // Dec 10 2026: a chat head keeps every tool result word for word (the owner: no cutting heads' chats; and a changed
+      // early message spoils Google's cache for everything after it).
+      const { list: out, tidied } = this.helpOff('tidy') || job?.head ? { list, tidied: 0 } : tidyOld(list, turnStart, brainCtx);
       if (tidied && !ctx.tidySaid) { ctx.tidySaid = true; this.log('chat', `the chat is long: ${tidied} older tool results set aside as one line each`); }
       const who = this.cfg.userName || 'the user';
       const note = ctx.lastRound ? LAST_ROUND_NOTE(who) : this.helpOff('note') ? '' : onTrackNote({ ask: text, turn: out.slice(turnStart), step, max: maxSteps, who });
@@ -407,9 +411,22 @@ export const runOnParts = {
         if (!ctx.rentSaid && !job?.head) { ctx.rentSaid = true; emit({ type: 'rent', action: 'thinking', rental: rName, service: this.rentals.view().rentals.find((r) => r.id === rented.id)?.serviceName || '' }); }
         let rentShown = 0;
         try {
-          reply = await traced('rented', 'rented brain', () => this.rentals.chat(rented, { messages: [sys, ...loopView(staleHandErrors(msgs, turnStart), step)], tools, signal, think: thinkNow, job, emit, onToken: (t) => { rentShown += String(t).length; if (!ctx.quiet) emit({ type: 'token', text: t }); } }), (r) => ({ chars: String(r?.content ?? '').length, detail: { reply: replyText(r) } }), { signal }); // Monitoring log: a rented brain's request, no names
+          // Dec 10 2026 (the owner): a chat head's thinking shows in the thinking box between its steps, as Bob's does.
+          const headMind = job?.head ? thinkStream(emit, 'bob', rented.model) : null;
+          reply = await traced('rented', 'rented brain', () => this.rentals.chat(rented, { ...(headMind ? { onThink: headMind.push } : {}), messages: job?.head ? headMessages(steadySys, loopView(staleHandErrors(msgs, turnStart), step), turnNote) : [sys, ...loopView(staleHandErrors(msgs, turnStart), step)], tools, signal, think: thinkNow, job, emit, onToken: (t) => { rentShown += String(t).length; if (!ctx.quiet) emit({ type: 'token', text: t }); } }), (r) => ({ chars: String(r?.content ?? '').length, detail: { reply: replyText(r) } }), { signal }); // Monitoring log: a rented brain's request, no names
+          headMind?.flush();
+      // Dec 10 2026 (the owner: "the thinking just disappeared now"): a head's thought is kept with its reply (never sent back to the head), so it shows again when the chat is drawn again.
+      if (headMind?.text().trim() && reply && typeof reply === 'object') reply.thought = headMind.text().replace(/<\/?thought>/g, '').trim().slice(-20000);
         } catch (e) {
           if (signal?.aborted) throw e;
+          // Dec 10 2026 (the owner: "why did bob answer if gemini errored?"): a chat head's own chat is that model's, so it
+          // never falls back to this computer's brain. It says what went wrong, and the next message goes to the head again.
+          if (job?.head) {
+            this.log('rent', `chat head ${rName} couldn't answer (${causeLine(e).slice(0, 200)}); not falling back to my own brain`);
+            if (rentShown) emit({ type: 'token-undo', chars: rentShown });
+            emit({ type: 'announce', text: `${rName} couldn't answer that one (${String(e.message || 'an error').slice(0, 200)}). I didn't answer for it. Send it again and ${rName} will take it.` });
+            return;
+          }
           // Item 205: it falls back once (rented stays off for the rest of this job), the half answer it gave is taken
           // back, and the job's record says the reply came from this computer.
           this.log('rent', `${rName} couldn't take it (${causeLine(e).slice(0, 200)}); thinking it here for the rest of this job`);
@@ -503,8 +520,21 @@ export const runOnParts = {
       }
       if (ctx.rentFellBack && reply && !reply.tool_calls?.length) reply.ranHere = true; // item 205: the record says it came from here
       msgs.push(reply);
+      // Dec 10 2026 (assume.js): a decision Bob made alone is kept for review, with the job and in decisions.jsonl;
+      // one rated under 7/10 is sent back to look things up first (twice at most in a turn).
+      if (typeof reply.content === 'string' && /decision|assum|confidence/i.test(reply.content)) {
+        const conf = confidenceIn(reply.content);
+        if (!reply.tool_calls?.length && conf !== null && conf < DECIDE_MIN && (ctx.lowConf || 0) < 2 && nudgeOk(ctx)) {
+          ctx.lowConf = (ctx.lowConf || 0) + 1;
+          this.log('decide', `confidence ${conf}/10, under ${DECIDE_MIN}: sent back to look it up first`);
+          msgs.push({ role: 'system', content: LOW_CONFIDENCE_NOTE(conf), hidden: true }); ctx.retrying = true;
+          nudged(); continue;
+        }
+        const got = decisionsIn(reply.content);
+        if (got.length) { if (job) (job.decided ||= []).push(...got.filter((d) => !job.decided.some((o) => o.pick === d.pick))); for (const d of got) this.log('decide', `${d.pick}${conf !== null ? ` (confidence ${conf}/10)` : ''}`); saveDecisions(this.cfg, got.map((d) => ({ at: new Date().toISOString(), chat: sessionId, job: job?.id || '', confidence: conf, ...d }))); }
+      }
       this.cutNote(reply, emit); // item 210
-      if (!lender) ctx.replyModel = model; // item 192: whose answer this is, for the honesty score
+      if (!lender) ctx.replyModel = rented ? (rented.model || rented.name) : model; // Dec 10 2026: a chat head's answer is named for the head (gemini-4-neon), not Bob's brain. item 192: whose answer this is, for the honesty score
       // Nov 11 (loop-help.js): what goes into each call is checked against the tool, and mended where that's sure.
       if (reply.tool_calls?.length) { giveIds(reply.tool_calls); this.mendCalls(reply.tool_calls, ctx); this.notOffered(reply.tool_calls, tools, ctx); }
       // Read what you were given: a question card before he has looked goes back once, with where to look.
@@ -695,7 +725,13 @@ export const runOnParts = {
       // #57 stopgap (two-Bob trial, Test B: about 650 repeat page reads in a minute): at most 6 tool calls run from one reply.
       // Reliability 158: the calls past that are named back to him in one line, so he doesn't think they ran.
       let dropped = [];
-      if (reply.tool_calls.length > MAX_CALLS_PER_REPLY) { this.log('tool', `one reply asked for ${reply.tool_calls.length} tool calls; ran the first ${MAX_CALLS_PER_REPLY}`); dropped = reply.tool_calls.slice(MAX_CALLS_PER_REPLY); reply.tool_calls = reply.tool_calls.slice(0, MAX_CALLS_PER_REPLY); }
+      // Dec 10 2026 (the owner: "if it is a repeating call then it will be filtered out, but if it is real work then we
+      // should let him work"): no count cap. Only exact copies of a call already in the same reply are dropped.
+      { const seen = new Set(), keep = [];
+        for (const c of reply.tool_calls) { const k = `${c?.function?.name}|${JSON.stringify(c?.function?.arguments ?? '')}`; if (seen.has(k)) dropped.push(c); else { seen.add(k); keep.push(c); }
+          // A call that changes something in between (an edit, a command) means the same look-up after it is new work.
+          if (!isReadOnly(c?.function?.name) && !isLook(c?.function?.name)) seen.clear(); }
+        if (dropped.length) { this.log('tool', `one reply asked for the same call more than once; ran each once (${dropped.length} copies skipped)`); reply.tool_calls = keep; } }
       stage(ctx, 'acting', step, log, `${reply.tool_calls.length} call${reply.tool_calls.length === 1 ? '' : 's'}`);
       const round = { ran: 0, fresh: 0, failed: 0 };
       // Reliability 157: calls past the turn's ceiling are marked first, so neither the shared card nor the side-by-side
@@ -764,7 +800,9 @@ export const runOnParts = {
           if (!this.helpOff('hint') && !res.hinted && /^Error:/.test(String(res.text))) res = { ...res, text: String(res.text) + errorHint(name, res.text) }; // Nov 11: one plain hint (item 198: not when the tool's own error already says what to try)
           if (name === 'fetch_page') (ctx.pagesRead ||= new Set()).add(key);
           // An action may change what a look-up finds (a file written, then read again), so after one, the count starts over.
-          if (doing || HAND_TOOLS.has(name)) seen.clear();
+          // Dec 10 2026 (the owner: the same tool doing different things must not stop the job): any tool that can change
+          // something, not just files and Hands (a sandbox run, a note, a helper's job), starts the count over.
+          if (doing || HAND_TOOLS.has(name) || !isReadOnly(name)) seen.clear();
           if (!isLook(name)) seen.set(key, { count: 1, text: res.text });
           if (doing) {
             const failed = typeof res.ok === 'boolean' ? !res.ok : /^Error:/.test(String(res.text)); // item 167

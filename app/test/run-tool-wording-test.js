@@ -41,7 +41,8 @@ check('every tool has a description', all.every((f) => f.description.trim().leng
 // until switched on, hidden while off, and in its own scan group) adds about 450; the cap moved to 56,000. Dec 8:
 // build_knowledge (Digest into knowledge from chat, off until ticked in the Lab, hidden while off, and in its own group)
 // adds about 330; the cap moved to 56,500.
-check('all tools together stay under 56,500 characters', size(all) < 56500, String(size(all)));
+// Dec 10 2026: walk_me_through (the Wizard card, on, in its own walk group so it isn't in every chat's start) adds about 520; the cap moved to 57,100.
+check('all tools together stay under 57,100 characters', size(all) < 57100, String(size(all)));
 const core = all.filter((f) => CORE.includes(f.name));
 // 1.5.207: reminders gained urgent (quiet hours) and offer_setup's list grew with the new opt-in switches; the
 // descriptions were trimmed to make room, and the cap moved from 8,000 to 8,100.

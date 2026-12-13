@@ -138,7 +138,8 @@ export const CAP_SKIP = `(Not run: this turn has used its ${CALLS_PER_TURN} tool
 // 158: calls past the most one reply may run are named back to the brain, so he doesn't think they ran.
 export function droppedNote(calls, max) {
   const names = [...new Set(calls.map((c) => String(c?.function?.name || 'a tool')))];
-  return `(Not run: ${calls.length} more call${calls.length === 1 ? '' : 's'} in that reply, past the ${max} one reply may run: ${names.join(', ')}. Call again any you still need.)`;
+  // Dec 10 2026: only exact repeats within one reply are skipped now (no count cap); max is kept for old callers.
+  return `(Not run: ${calls.length} exact cop${calls.length === 1 ? 'y' : 'ies'} of a call already in that reply: ${names.join(', ')}. Each call ran once.)`;
 }
 
 // ---------- 160: a real ending when the steps run out ----------

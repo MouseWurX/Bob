@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { FORMAT, RULES, parse, conflicts, promptFor, bodyFor, runJob, writePack, progressOf, readLines, validPackId, MAX_PER_PASSAGE, FAILS_IN_A_ROW, serverTries } from '../src/knowledge-worker.js';
-import { readPassages, packIdOf, defaultBrain, start, stop, resume, jobView, tick, setQueueDir, queueEntry, knowledgeTool, chatOn, setChat, knowledgeRoute, listPacks, check, knowledgeDir, jobsDir, ramFor } from '../src/knowledge-build.js';
+import { FORMAT, RULES, parse, onceEach, quoteCheck, standaloneCheck, conflicts, promptFor, bodyFor, runJob, writePack, progressOf, readLines, validPackId, makeTest, gradeAnswer, rewordOk, judgeYes, pageFact, lookupFacts, MAX_PER_PASSAGE, FAILS_IN_A_ROW, serverTries } from '../src/knowledge-worker.js';
+import { buildPackDb, lookupPackDb, _queryTokens } from '../src/pack-db.js';
+import { readPassages, markdownStructure, doclingPassages, isGarbledText, lookupActivePacks, packIdOf, defaultBrain, start, stop, resume, jobView, tick, setQueueDir, queueEntry, knowledgeTool, chatOn, setChat, knowledgeRoute, listPacks, check, knowledgeDir, jobsDir, ramFor } from '../src/knowledge-build.js';
 import { TOOLS } from '../public/lab-bench.js';
 import { createKnowledge } from '../public/lab-knowledge.js';
 
@@ -23,10 +24,59 @@ const es = parse(reply, 'papers', 'p-1', 'folder: papers: a.pdf');
 ok('a reply\'s JSON lines become facts; fences, chatter and empty fields are dropped', es.length === 2 && es[0].thing === 'Water at 25 C' && es[1].value === '1370', JSON.stringify(es));
 ok('each fact keeps its pack, passage and source', es[0].pack === 'papers' && es[0].piece === 'p-1' && es[0].source === 'folder: papers: a.pdf');
 ok('thinking in a reply is ignored', parse('<think>{"thing":"a","property":"b","value":"c"}</think>', 'p', 'x', '').length === 0);
-ok(`at most ${MAX_PER_PASSAGE} facts from one passage`, parse(Array.from({ length: 60 }, (_, i) => `{"thing":"t${i}","property":"p","value":"${i}"}`).join('\n'), 'p', 'x', '').length === MAX_PER_PASSAGE);
-const e = (thing, property, value, unit = '') => ({ thing, property, value, unit, pack: 'p', piece: 'x', source: '' });
-ok('9.81 and 9.810 agree; case is ignored', conflicts([e('g', 'accel', '9.81', 'm/s2'), e('G', 'Accel', '9.810', 'm/s2')]).length === 0);
-ok('different values are flagged together, never merged', conflicts([e('g', 'accel', '9.81'), e('g', 'accel', '9.8'), e('h', 'x', '1')]).map((g) => g.length).join() === '2');
+ok('no cap on facts from one passage (MAX_PER_PASSAGE is Infinity)', MAX_PER_PASSAGE === Infinity && parse(Array.from({ length: 60 }, (_, i) => `{"thing":"t${i}","property":"p","value":"${i}"}`).join('\n'), 'p', 'x', '').length === 60);
+const e = (thing, property, value, unit = '', piece = 'a-1') => ({ thing, property, value, unit, pack: 'p', piece, source: '' });
+ok('9.81 and 9.810 agree; case is ignored', conflicts([e('g', 'accel', '9.81', 'm/s2', 'a-1'), e('G', 'Accel', '9.810', 'm/s2', 'b-1')]).length === 0);
+ok('different values in the same file are a list, not a conflict', conflicts([e('g', 'accel', '9.81', '', 'a-1'), e('g', 'accel', '9.8', '', 'a-2')]).length === 0);
+ok('different values across two files are flagged together, never merged', conflicts([e('g', 'accel', '9.81', '', 'a-1'), e('g', 'accel', '9.8', '', 'b-1'), e('h', 'x', '1', '', 'a-1')]).map((g) => g.length).join() === '2');
+
+// ---- quote check (every number, year and name in a fact must appear in its passage) ----
+{
+  const pText = 'In 1948, Claude Shannon published A Mathematical Theory of Communication. Water at 25 °C has a density of 997 kg/m³ (0.997 g/cm³). The Cauchy–Schwarz inequality and Poincaré lemma are central.';
+  const pHead = 'Information Theory > Chapter 1: Entropy';
+  ok('quoteCheck keeps facts whose numbers, years and names appear in the passage',
+    quoteCheck({ thing: 'Water at 25 C', property: 'density', value: '997', unit: 'kg/m3' }, pText, pHead).ok &&
+    quoteCheck({ thing: 'A Mathematical Theory of Communication', property: 'publication year', value: '1948', unit: '' }, pText, pHead).ok &&
+    quoteCheck({ thing: "Shannon's paper", property: 'author', value: 'Claude Shannon', unit: '' }, pText, pHead).ok);
+  ok('quoteCheck matches equivalent number formats (0.997 vs .997, 997 vs 997.0)',
+    quoteCheck({ thing: 'Water at 25 C', property: 'density', value: '.997', unit: 'g/cm3' }, pText, pHead).ok &&
+    quoteCheck({ thing: 'Water at 25 C', property: 'density', value: '997.0', unit: 'kg/m3' }, pText, pHead).ok);
+  ok('quoteCheck matches hyphenated names, diacritics and header names',
+    quoteCheck({ thing: 'Cauchy-Schwarz inequality', property: 'topic', value: 'Entropy', unit: '' }, pText, pHead).ok &&
+    quoteCheck({ thing: 'Poincare lemma', property: 'topic', value: 'Information Theory', unit: '' }, pText, pHead).ok);
+  const badYear = quoteCheck({ thing: "Shannon's paper", property: 'year', value: '1937', unit: '' }, pText, pHead);
+  ok('quoteCheck drops a hallucinated year', !badYear.ok && badYear.missing.includes('1937'), JSON.stringify(badYear));
+  const badNum = quoteCheck({ thing: 'Water at 25 C', property: 'density', value: '998', unit: 'kg/m3' }, pText, pHead);
+  ok('quoteCheck drops a hallucinated number (and does not match partial digits)', !badNum.ok && badNum.missing.includes('998') && !quoteCheck({ thing: 'Water', property: 'n', value: '99', unit: '' }, pText, pHead).ok);
+  const badName = quoteCheck({ thing: 'Claude Shannon', property: 'affiliation', value: 'MIT', unit: '' }, pText, pHead);
+  ok('quoteCheck drops a hallucinated name or acronym', !badName.ok && badName.missing.includes('MIT'), JSON.stringify(badName));
+  const badPerson = quoteCheck({ thing: 'Euler theorem', property: 'author', value: 'Leonhard Euler', unit: '' }, pText, pHead);
+  ok('quoteCheck drops a hallucinated person name', !badPerson.ok && badPerson.missing.includes('Euler'), JSON.stringify(badPerson));
+}
+
+// ---- standalone facts, scope and list values (#4) ----
+{
+  ok('standaloneCheck rejects unresolved pronouns and bare exercise/theorem labels',
+    !standaloneCheck({ thing: 'it', property: 'density', value: '997' }) &&
+    !standaloneCheck({ thing: 'this book', property: 'author', value: 'Judson' }) &&
+    !standaloneCheck({ thing: 'Exercise 7.4.7(a)', property: 'answer', value: '42' }) &&
+    !standaloneCheck({ thing: 'Theorem 3.2', property: 'statement', value: 'x > 0' }) &&
+    !standaloneCheck({ thing: 'Section 2.5', property: 'topic', value: 'Subgroups' }) &&
+    !standaloneCheck({ thing: '2.5 Subgroups', property: 'definition', value: 'a subset closed under the operation' }) &&
+    !standaloneCheck({ thing: 'Chapter 3: Groups', property: 'topic', value: 'groups' }) &&
+    !standaloneCheck({ thing: 'Introduction', property: 'topic', value: 'algebra' }) &&
+    !standaloneCheck({ thing: 'Water', property: 'state', value: 'it' }) &&
+    standaloneCheck({ thing: 'Lagrange\'s theorem', property: 'statement', value: 'order of a subgroup divides order of the group', scope: 'finite groups' }) &&
+    standaloneCheck({ thing: 'Water', property: 'density', value: '997', scope: 'at 25 C' }));
+  const scoped = parse('{"thing":"Water","property":"density","value":"997","unit":"kg/m3","scope":"at 25 C"}\n{"thing":"Water","property":"density","value":"1000","unit":"kg/m3","scope":"at 4 C"}', 'p', 'a-1', 's');
+  ok('parse keeps scope and different scopes never trigger false conflicts',
+    scoped.length === 2 && scoped[0].scope === 'at 25 C' &&
+    conflicts([{ ...scoped[0], piece: 'a-1' }, { ...scoped[1], piece: 'b-1' }]).length === 0);
+  const listed = parse('{"thing":"NSF","property":"grants","value":["DMS-01","DMS-02"]}', 'p', 'a-1', 's');
+  ok('parse keeps list values and list-valued facts do not trigger false conflicts',
+    listed.length === 1 && listed[0].value === 'DMS-01, DMS-02' && Array.isArray(listed[0].values) && listed[0].values.length === 2 &&
+    conflicts([{ ...listed[0], piece: 'a-1' }, { thing: 'NSF', property: 'grants', value: 'DMS-03', unit: '', scope: '', piece: 'b-1' }]).length === 0);
+}
 const pr = promptFor('a.pdf', 'Some text.');
 ok('the prompt is Lightsmith\'s: format, rules, then the passage last', pr.startsWith(FORMAT) && pr.includes(RULES) && pr.endsWith('Passage:\na.pdf\nSome text.'));
 const body = bodyFor(pr);
@@ -41,7 +91,7 @@ const src = path.join(tmp, 'papers');
 fs.mkdirSync(path.join(src, 'moe'), { recursive: true });
 const para = (n, word) => Array.from({ length: n }, (_, i) => `${word} ${i} weighs ${i} kg.`).join(' ');
 fs.writeFileSync(path.join(src, 'notes.txt'), `${para(80, 'Box')}\n\n${para(80, 'Crate')}\n\n${para(80, 'Bin')}`);
-fs.writeFileSync(path.join(src, 'moe', 'cut.md'), `# Cut\n\n${para(60, 'Expert')}`);
+fs.writeFileSync(path.join(src, 'moe', 'cut.md'), `# Cut\n\nBox 1 weighs 2 kg. ${para(60, 'Expert')}`);
 fs.writeFileSync(path.join(src, 'page.html'), `<html><script>x()</script><p>${para(30, 'Page')}</p></html>`);
 fs.writeFileSync(path.join(src, 'empty.txt'), '');
 fs.writeFileSync(path.join(src, 'short.txt'), 'Iron melts at 1538 C.\nLead: 327 C');
@@ -54,6 +104,57 @@ ok('a short file is one passage, not called a scanned PDF', got.passages.some((p
 ok('a passage\'s title is its file under the picked folder, and its source names the folder', got.passages.some((p) => p.title === 'moe/cut.md' && p.source === 'folder: papers: moe/cut.md'));
 ok('web page scripts are left out', !got.passages.some((p) => p.text.includes('x()')));
 ok('passage ids are unique', new Set(got.passages.map((p) => p.id)).size === got.passages.length);
+
+// ---- Docling layout reader (tables, matrices, formulas, fallback) ----
+{
+  const sampleMd = [
+    '# Linear Algebra',
+    '## 2.1 Matrices',
+    'A 2x2 matrix is written as:',
+    '$$',
+    '\\overline{A} = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}',
+    '$$',
+    '| Property | Value |',
+    '| --- | --- |',
+    '| Determinant | -2 |',
+    '| Trace | 5 |',
+    'The determinant is -2.'
+  ].join('\n');
+  const st = markdownStructure(sampleMd);
+  ok('markdownStructure keeps headings, math blocks and tables whole',
+    st.items.some((x) => x.kind === 'h' && x.level === 1 && x.text === 'Linear Algebra') &&
+    st.items.some((x) => x.kind === 'h' && x.level === 2 && x.text === '2.1 Matrices') &&
+    st.items.some((x) => x.kind === 'p' && x.text.includes('\\overline{A}') && x.text.includes('\\begin{pmatrix}')) &&
+    st.items.some((x) => x.kind === 'p' && x.table && x.text.includes('| Determinant | -2 |') && x.text.includes('| Trace | 5 |')));
+  const dp = doclingPassages({ title: 'Linear Algebra Notes', markdown: sampleMd }, 'linalg.pdf');
+  ok('doclingPassages builds Book > Chapter > Section passages',
+    dp.book === 'Linear Algebra Notes' && dp.passages.length === 1 && dp.passages[0].title.includes('Linear Algebra Notes') && dp.passages[0].title.includes('2.1 Matrices'));
+  const pdfDir = path.join(tmp, 'pdfdoc');
+  fs.mkdirSync(pdfDir, { recursive: true });
+  const fakePdf = path.join(pdfDir, 'sample.pdf');
+  fs.writeFileSync(fakePdf, '%PDF-1.4\n');
+  const rDoc = await readPassages([pdfDir], {
+    docling: () => ({ title: 'Linear Algebra Notes', markdown: sampleMd, pageCount: 1 }),
+    layout: () => { throw new Error('should not fall back when docling succeeds'); }
+  });
+  ok('readPassages uses Docling for PDFs when available',
+    rDoc.files === 1 && rDoc.passages.length === 1 && rDoc.passages[0].text.includes('| Determinant | -2 |') && rDoc.passages[0].book === 'Linear Algebra Notes');
+  const rFallback = await readPassages([pdfDir], {
+    docling: () => null,
+    layout: () => ({ title: 'Fallback Book', pages: [[{ text: 'Fallback text.', size: 10, x: 72, y: 700 }]] })
+  });
+  ok('readPassages falls back to built-in pdfLayout when Docling is unavailable',
+    rFallback.files === 1 && rFallback.passages.length === 1 && rFallback.passages[0].text.includes('Fallback text.'));
+  ok('isGarbledText flags empty, replacement-char and non-readable text, and passes clean prose',
+    isGarbledText('') &&
+    isGarbledText('abc \ufffd\ufffd\ufffd\ufffd\ufffd def') &&
+    isGarbledText('!@#$%^&*()_+-=[]{}|;:,./<>?~`') &&
+    !isGarbledText('In 1948, Claude Shannon published A Mathematical Theory of Communication.'));
+  const figMd = '# Optics\n\n[Figure: Snell law refraction diagram (labels: n1, n2, theta1, theta2)]\n\nThe angle obeys Snell law.';
+  const figSt = markdownStructure(figMd);
+  ok('markdownStructure preserves [Figure: ...] descriptions in passages',
+    figSt.items.some((x) => x.kind === 'p' && x.text.includes('[Figure: Snell law refraction diagram')));
+}
 
 // ---- a fake engine ----
 // fetchFn answers /health and /v1/chat/completions: each passage's "X n weighs n kg" sentences become facts; the
@@ -68,7 +169,7 @@ function fakeEngine({ failIds = [], onAsk = () => {}, down = false } = {}) {
     await onAsk(text, asked.length);
     if (down || failIds.some((w) => text.includes(w))) return { ok: false, status: 500, text: async () => 'boom' };
     const facts = [...text.matchAll(/(\w+ \d+) weighs (\d+) kg/g)].slice(0, 5).map((m) => JSON.stringify({ thing: m[1], property: 'weight', value: m[2], unit: 'kg' }));
-    if (text.includes('Crate 5')) facts.push(JSON.stringify({ thing: 'Box 1', property: 'weight', value: '2', unit: 'kg' }));
+    if (text.includes('Crate 5')) facts.push(JSON.stringify({ thing: 'Hallucinated 999', property: 'year', value: '1937', unit: '' }));
     return { ok: true, json: async () => ({ choices: [{ message: { content: facts.join('\n') } }] }) };
   };
   const children = [];
@@ -96,10 +197,56 @@ ok('the passages pack: one Lightsmith fact line a passage (id, title, text)', pi
 const facts = readLines(path.join(kn, 'papers-facts', 'facts.jsonl'));
 ok('facts.jsonl holds thing, property, value, unit, pack, piece and source', facts.length > 10 && facts.every((x) => x.thing && x.property && x.value && x.pack === 'papers' && x.piece && x.source.startsWith('folder: papers: ')));
 const fp = readLines(path.join(kn, 'papers-facts', 'pieces.jsonl'));
-ok('the facts pack: one line a fact, "Thing: property = value unit"', fp.length === facts.length && fp.some((x) => x.text === 'Box 2: weight = 2 kg'));
-ok('a fact where sources disagree says so, and conflicts.jsonl keeps both', fp.some((x) => /^Box 1: weight = .* \(sources disagree on this; check the others\)$/.test(x.text)) && readLines(path.join(kn, 'papers-facts', 'conflicts.jsonl')).length === 1);
+ok('the facts pack: one line a fact, title = thing, text = "property = value unit"', fp.length === facts.length && fp.some((x) => x.title === 'Box 2' && x.text === 'weight = 2 kg'));
+ok('runJob drops hallucinated facts via quoteCheck', !facts.some((x) => x.thing === 'Hallucinated 999' || x.value === '1937'));
+ok('a fact where two files disagree says so, and conflicts.jsonl keeps both', fp.some((x) => x.title === 'Box 1' && /^weight = .* \(sources disagree on this; check the others\)$/.test(x.text)) && readLines(path.join(kn, 'papers-facts', 'conflicts.jsonl')).length === 1);
 const meta = JSON.parse(read(path.join(kn, 'papers-facts', 'pack.json')));
 ok('pack.json is Lightsmith\'s (id, name, kind, licence, source, facts, built)', meta.id === 'papers-facts' && meta.kind === 'yours' && meta.facts === facts.length && /^\d{4}-\d\d-\d\d$/.test(meta.built) && 'licence' in meta && meta.source);
+
+// ---- test generation: reworded & unanswerable questions (#5) ----
+{
+  const t = makeTest(kn, 'papers', { size: 10, seed: 42 });
+  const unans = t.questions.filter((q) => q.unanswerable);
+  ok('makeTest includes unanswerable questions alongside factual ones',
+    t.questions.some((q) => !q.unanswerable) && unans.length >= 1 && unans.every((q) => q.kind === 'unanswerable' && q.answer === 'Not in the pack'), JSON.stringify({ total: t.questions.length, unans: unans.length }));
+  ok('gradeAnswer grades unanswerable questions right on abstention and wrong on hallucination',
+    gradeAnswer('Not in the pack.', 'Not in the pack', '', true) === 'right' &&
+    gradeAnswer('The facts do not state this.', 'Not in the pack', '', true) === 'right' &&
+    gradeAnswer('42 kg', 'Not in the pack', '', true) === 'wrong');
+  ok('rewordOk keeps valid rewordings and rejects answer leaks or dropped numbers',
+    rewordOk({ question: 'What is the weight of Box 2?', answer: '15 kg', value: '15' }, 'How heavy is Box 2?') === 'How heavy is Box 2?' &&
+    rewordOk({ question: 'What is the weight of Box 2?', answer: '15 kg', value: '15' }, 'How heavy is Box?') === '' &&
+    rewordOk({ question: 'What is the weight of Box 2?', answer: '99 kg', value: '99' }, 'Why does Box 2 weigh 99 kg?') === '');
+}
+
+// ---- pack.db: read-only SQLite per pack, FTS5, thing-level embeddings, two-stage lookup (#6) ----
+{
+  const dbFile = path.join(kn, 'papers-facts', 'pack.db');
+  ok('writePack builds pack.db alongside facts.jsonl', fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0);
+  const hits = lookupPackDb(path.join(kn, 'papers-facts'), 'What is the weight of Box 2?', { limit: 3 });
+  ok('lookupPackDb does two-stage lookup (thing first, then facts) in read-only mode',
+    Array.isArray(hits) && hits.length > 0 && hits[0].thing === 'Box 2' && hits[0].text.includes('weight: 2 kg'), JSON.stringify(hits));
+  const viaLookup = lookupFacts(path.join(kn, 'papers-facts'), 'Box 2 weight', { limit: 2 });
+  ok('lookupFacts uses pack.db automatically when present', viaLookup.length > 0 && viaLookup[0].thing === 'Box 2');
+  // Verify embedFn is called once per unique thing, NOT per single fact
+  const embDir = path.join(tmp, 'emb-pack');
+  let embCalls = 0;
+  const fakeEmbed = (txt) => { embCalls++; return /water/i.test(txt) ? [1, 0, 0] : [0, 1, 0]; };
+  buildPackDb(embDir, {
+    id: 'emb-facts', name: 'Emb', built: '2026-12-10',
+    sources: [{ fileKey: 's1', title: 'Chem', licence: 'CC BY' }],
+    facts: [
+      { thing: 'Water', property: 'density', value: '997', unit: 'kg/m3', scope: 'at 25 C', piece: 's1-1' },
+      { thing: 'Water', property: 'boiling point', value: '100', unit: 'C', scope: 'at 1 atm', piece: 's1-1' },
+      { thing: 'Iron', property: 'melting point', value: '1538', unit: 'C', scope: '', piece: 's1-1' }
+    ],
+    embedFn: fakeEmbed
+  });
+  const embHits = lookupPackDb(embDir, 'H2O liquid', { limit: 1, embedFn: () => [1, 0, 0] });
+  ok('buildPackDb embeds things (2), not single facts (3), and lookupPackDb uses thing embeddings',
+    embCalls === 2 && embHits.length === 1 && embHits[0].thing === 'Water' && embHits[0].text.includes('density (at 25 C): 997 kg/m3') && embHits[0].text.includes('boiling point (at 1 atm): 100 C'),
+    JSON.stringify({ embCalls, embHits }));
+}
 
 // ---- Stop, then Resume ----
 const jobs2 = path.join(tmp, 'jobs2');
@@ -258,6 +405,58 @@ const h = page.html();
 ok('the page has files, pack, brain, where it runs, the chat tick box, Check and Start', ['data-knpick="folder"', 'data-kn="pack"', 'data-kn="brain"', 'data-kn="queue"', 'data-kn="chat"', 'data-kncheck', 'data-knstart'].every((x) => h.includes(x)));
 ok('the bar shows the job going, its progress and Stop', /Knowledge: Papers/.test(page.bar()) && /3 of 10/.test(page.bar()) && /data-knstop/.test(page.bar()));
 ok('the suggested brain is picked', /value="q4-iq4" selected/.test(h));
+
+// ---- Dec 10 2026: engines, best first, and moving on when one doesn't know the brain ----
+{
+  const { engineList, unknownBrainKind } = await import('../src/knowledge-worker.js');
+  const { knowledgeEngines, testStale } = await import('../src/knowledge-build.js');
+  const has = (p) => ['C:/set/llama-server.exe', 'C:/be/llama-server.exe'].includes(p);
+  ok('knowledge engines: the set one, then Brain Engine, then the Lab\'s', JSON.stringify(knowledgeEngines({ knowledgeEngine: 'C:/set/llama-server.exe' }, { brainEngine: 'C:/be/llama-server.exe', server: { found: true, path: 'C:/lab/llama-server.exe' } }, has)) === JSON.stringify(['C:/set/llama-server.exe', 'C:/be/llama-server.exe', 'C:/lab/llama-server.exe']));
+  ok('a set engine that isn\'t there is left out', JSON.stringify(knowledgeEngines({ knowledgeEngine: 'C:/gone.exe' }, { server: { found: true, path: 'C:/lab/x.exe' } }, has)) === JSON.stringify(['C:/lab/x.exe']));
+  ok('an older job with one engine still works', JSON.stringify(engineList({ exe: 'a.exe' })) === '["a.exe"]' && JSON.stringify(engineList({ exes: ['a', 'b'], exe: 'a' })) === '["a","b"]');
+  ok('"unknown pre-tokenizer" means the engine is too old for the brain', unknownBrainKind("error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'") && !unknownBrainKind('out of memory'));
+  const jd = path.join(tmp, 'jobs-eng', 'eng-1');
+  const fj = makeJob(jd, 'engpack', got.passages.slice(0, 2), { exes: ['old-engine', 'new-engine'], exe: 'old-engine' });
+  const e5 = fakeEngine();
+  const used = [];
+  const spawn5 = (exe, args) => {
+    const c = e5.spawnFn(exe, args); used.push(exe);
+    if (exe === 'old-engine') setTimeout(() => { c.stderr.emit('data', "llama_model_load: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'\n"); c.exitCode = 1; }, 0);
+    return c;
+  };
+  const fetch5 = async (url, o) => { if (url.endsWith('/health') && used.at(-1) === 'old-engine') throw new Error('refused'); return e5.fetchFn(url, o); };
+  const l5 = await runJob(fj, { spawnFn: spawn5, fetchFn: fetch5, log: quiet });
+  ok('an engine that doesn\'t know the brain hands over to the next one', l5.state === 'done' && used[0] === 'old-engine' && used.includes('new-engine') && used.filter((x) => x === 'old-engine').length === 1, JSON.stringify({ state: l5.state, used }));
+  const fd = path.join(tmp, 'stale-facts'); fs.mkdirSync(fd, { recursive: true }); fs.writeFileSync(path.join(fd, 'facts.jsonl'), '');
+  // Docling runs without blocking Bob, and says why when it gives nothing (the plain reader then reads, never quietly).
+  const { doclingRead } = await import('../src/knowledge-build.js');
+  const fakePy = (code, out, err) => () => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => {}; setTimeout(() => { if (out) c.stdout.emit('data', out); if (err) c.stderr.emit('data', err); c.emit('close', code); }, 5); return c; };
+  let why = '';
+  const dGood = await doclingRead(src, { python: 'py', spawnFn: fakePy(0, JSON.stringify({ title: 'T', markdown: '# A\n\ntext' })) });
+  const dBad = await doclingRead(src, { python: 'py', spawnFn: fakePy(1, '', 'ModuleNotFoundError: No module named \'triton\'\n'), why: (w) => { why = w; } });
+  ok('Docling\'s answer comes back without blocking', dGood?.markdown === '# A\n\ntext');
+  ok('a Docling failure says why', dBad === null && /triton/.test(why), why);
+  // Start answers at once and reads the files after (a textbook takes Docling minutes; Bob mustn't freeze that long).
+  const slowRead = async (roots, o) => { o.onFile?.('a.pdf', 0); await new Promise((r) => setTimeout(r, 40)); return { passages: [{ id: 'bg-0', title: 't', head: '', text: 'Box 1 weighs 2 kg.', source: 's', file: 'bg', stamp: 1, book: '' }], files: 1, unreadable: [], skipped: 0 }; };
+  const jb = await start(lab, { roots: [src], packName: 'Background' }, { read: slowRead, spawnFn: fakeSpawn, background: true, now: () => Date.UTC(2026, 11, 8, 21), unload: async () => {} });
+  ok('Start answers at once while the files are read', jb.state === 'opening' && jb.active, `${jb.state} ${jb.active}`);
+  await new Promise((r) => setTimeout(r, 150));
+  const jbDir = path.join(jobsDir(lab.cfg), jb.id);
+  ok('then the passages are written and the job goes on', fs.existsSync(path.join(jbDir, 'passages.jsonl')) && JSON.parse(fs.readFileSync(path.join(jbDir, 'live.json'), 'utf8')).state !== 'opening');
+  ok('an A/B test older than the facts is stale', testStale(fd, new Date(Date.now() - 60000).toISOString()) && !testStale(fd, new Date(Date.now() + 60000).toISOString()));
+}
+
+// Dec 10 2026: the textbook A/B's misgrades.
+ok('LaTeX and printed maths grade the same', gradeAnswer('It is (x₁, …, xₙ) + (y₁, …, yₙ) = (x₁ + y₁, …, xₙ + yₙ).', '( x _ { 1 } , \\dots , x _ { n } ) + ( y _ { 1 } , \\dots , y _ { n } ) = ( x _ { 1 } + y _ { 1 } , \\dots , x _ { n } + y _ { n } )') === 'right');
+ok('a count written as a word is right, a different one is not', gradeAnswer('Exactly one.', '1') === 'right' && gradeAnswer('Eight', '1') === 'wrong');
+ok('section numbers, bare relations and titles are not quizzed', pageFact({ thing: 'vector space', property: 'axioms', value: '1.20' }) && pageFact({ thing: 's', property: 'members', value: '∈ perm 5' }) && pageFact({ thing: 's', property: 'title', value: 'Null Space' }) && !pageFact({ thing: 'x · x', property: 'sign', value: '≥ 0' }));
+ok('a question wrapped instead of reworded is not used', rewordOk({ question: 'What is the sign of x · x?', answer: '≥ 0' }, 'How would you naturally ask: What is the sign of x · x?') === '');
+ok('the judge counts only a plain yes', judgeYes('Yes.') && judgeYes('<think>hm</think> yes') && !judgeYes('No') && !judgeYes('Not quite, yes partly'));
+ok('maths letters are looked up as printed and plain', JSON.stringify(_queryTokens('How does 𝐑 relate to 𝐂?')) === JSON.stringify(['r', '𝐑', 'relate', 'c', '𝐂']) && JSON.stringify(_queryTokens('what is a vector space')) === JSON.stringify(['vector', 'space']));
+
+{ const e = { thing: 'T', property: 'domain', value: 'F^4' };
+  const kept = onceEach([e, { ...e }, { ...e }, { ...e, value: 'F^3' }, { ...e, scope: 'in 3.2' }]);
+  ok('Dec 10: a fact the brain wrote over and over (Dory, 139 copies) is kept once; different values or scopes stay', kept.length === 3); }
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

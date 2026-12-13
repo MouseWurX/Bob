@@ -26,7 +26,7 @@ check('an odd size is never used', pickedCtx(cfg, 'gemma4:26b') === null);
 check('a pick past the brain\'s own limit is never used', pickedCtx(cfg, 'qwen3.6-35b-a3b', 65536) === null);
 check('settings keep only known sizes (and null to clear)', JSON.stringify(cleanBrainCtx({ a: 32768, b: 12345, c: null, d: '65536' })) === JSON.stringify({ a: 32768, c: null }));
 check('settings refuse junk', JSON.stringify(cleanBrainCtx([1, 2])) === '{}' && JSON.stringify(cleanBrainCtx('x')) === '{}' && Object.keys(cleanBrainCtx({ ['x'.repeat(300)]: 32768 })).length === 0);
-check('Bob\'s pick: Qwen3.6 256K, others the 32K chat size', bobsPick('qwen3.6-35b-a3b') === 262144 && bobsPick('gemma4:26b') === 32768);
+check('Bob\'s pick: Qwen3.6 256K, others the Normal 64K', bobsPick('qwen3.6-35b-a3b') === 262144 && bobsPick('gemma4:26b') === 65536);
 check('the guideline says the limit and Bob\'s pick (settings text: Bob in the third person)', /Made for up to 256K\. Bob uses 256K/.test(ctxGuide(262144, 262144)) && /menu only goes up to 32K/.test(ctxGuide(null, 32768)) && !/\bI\b/.test(ctxGuide(262144, 262144)));
 check('the Gaming brain\'s guideline explains the 32K default and says Bob still uses system RAM', /Gaming session.*defaults to 32K/.test(ctxGuide(262144, 32768, { gaming: true })) && /still uses system RAM/.test(ctxGuide(262144, 32768, { gaming: true })));
 
@@ -57,12 +57,14 @@ check('...to 4x at most (about 1M)', stretchMax(q36) === 1048576 && stretchMax({
 check('the stretch is the size over what it was made for (512K: 2, 1M: 4)', JSON.stringify(yarnArgs(524288, 262144)) === JSON.stringify(['--rope-scaling', 'yarn', '--rope-scale', '2', '--yarn-orig-ctx', '262144']) && yarnArgs(1048576, 262144)[3] === '4');
 check('no stretch at or below what it was made for', yarnArgs(262144, 262144).length === 0 && yarnArgs(32768, 262144).length === 0 && yarnArgs(524288, null).length === 0);
 check('the menu adds 512K and 1M only with a stretch', JSON.stringify(choicesFor(262144, { stretch: 1048576 }).slice(-3)) === JSON.stringify([262144, 524288, 1048576]) && !choicesFor(262144).includes(524288));
-check('1M reads as 1M', ctxLabel(1048576) === '1M' && ctxLabel(524288) === '512K');
+check('1M reads as 1M, 2M as 2M, 4M as 4M', ctxLabel(1048576) === '1M' && ctxLabel(524288) === '512K' && ctxLabel(2097152) === '2M' && ctxLabel(4194304) === '4M');
 const scfg = { brainCtxOn: true, brainCtxStretch: true, brainCtx: { q: 524288, g: 1048576 } };
 check('a stretched pick counts with long memory on and a brain that can take it', pickedCtx(scfg, 'q', 262144, { stretch: 1048576 }) === 524288);
 check('...not with long memory off', pickedCtx({ ...scfg, brainCtxStretch: false }, 'q', 262144, { stretch: 1048576 }) === null);
 check('...not on a brain that can\'t stretch', pickedCtx(scfg, 'g', 262144, { stretch: null }) === null);
-check('settings keep the stretched sizes', JSON.stringify(cleanBrainCtx({ a: 524288, b: 1048576, c: 2097152 })) === JSON.stringify({ a: 524288, b: 1048576 }));
+check('settings keep the stretched sizes (512K to 4M), and drop anything beyond', JSON.stringify(cleanBrainCtx({ a: 524288, b: 1048576, c: 2097152, d: 4194304, e: 8388608 })) === JSON.stringify({ a: 524288, b: 1048576, c: 2097152, d: 4194304 }));
+check('a 1M Qwen4 brain is offered up to 1M, and with Long memory 2M and 4M too', choicesFor(1048576).at(-1) === 1048576 && !choicesFor(1048576).includes(2097152) && JSON.stringify(choicesFor(1048576, { stretch: 4194304 }).slice(-2)) === JSON.stringify([2097152, 4194304]));
+check('a stretched 4M pick counts for Qwen4 with Long memory on, never with it off', pickedCtx({ brainCtxOn: true, brainCtxStretch: true, brainCtx: { q4: 4194304 } }, 'q4', 1048576, { stretch: 4194304 }) === 4194304 && pickedCtx({ brainCtxOn: true, brainCtx: { q4: 4194304 } }, 'q4', 1048576, { stretch: 4194304 }) === null);
 
 // The chat memory's cost, from the brain's shape. Qwen3.6 35B-A3B: 40 layers, every 4th keeps a memory, 2 heads of 256.
 const shape = { layers: 40, memLayers: 10, perToken: 10 * 2 * (256 + 256) };

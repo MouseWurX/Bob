@@ -13,6 +13,7 @@ import { noteWait } from './loop-guard.js';
 import { saveSettings } from './config.js';
 import { pickedCtx, GAMING_CTX } from './model-ctx.js';
 import { gaming, brainDefaults, BIGGEST_STEPS } from './sessions.js';
+import { cleanWalk, walkResult, WALK_TIMEOUT_MS } from './walk.js'; // Dec 10 2026 Wizard card
 import { MORE_SECONDS, thinkStream, fitContext, TOO_LONG, APPROVAL_TIMEOUT_MS, UNCAUGHT_QUIET_MS } from './brain-words.js';
 import { apuRoom, APU_MIN_CTX, memGrowCtx } from './brain-lanes.js';
 
@@ -292,7 +293,35 @@ export const askingParts = {
     ctx.emit({ type: 'approval-result', id, allowed: Boolean(said) });
     this.setState(prev.state === 'waiting' ? 'thinking' : prev.state, '', prev.model);
     this.log('approval', `asked a question with ${list.length} choices: ${said ? 'answered' : 'no answer'}`); // item 248: the question and answer stay in the chat
-    return said ? `${who} picked: ${said}` : `${who} didn't answer. Carry on with your best guess and say which you picked.`;
+    return said ? `${who} picked: ${said}` : `${who} didn't answer in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes. Decide yourself: look up what you can with read-only tools, write "Confidence: N/10" (under 7, look up more first), then pick the safest choice that can be undone and write one line: Decision: <your pick> | Others: <the other choices worth taking> | Why: <why this one> | To change: <easy, medium or hard, and how>. Carry on.`;
+  },
+  // Dec 10 2026 Wizard card (walk.js): steps only the person can do, one at a time on one card. Keys pasted on it go
+  // straight to the locked store (server.js /api/walk-key); the brain only hears which steps were done.
+  async walkMeThrough(args, ctx) {
+    const who = this.cfg.userName || 'the user';
+    const walk = cleanWalk(args);
+    if (ctx?.job?.guest) return `Not for this job: list the steps for ${ctx.job.guest.from} in your reply instead.`;
+    const id = crypto.randomUUID();
+    const prev = this.state;
+    (this.walks ||= new Map()).set(id, { ...walk, saved: new Set(), runs: {} });
+    this.setState('waiting', walk.title);
+    ctx.emit({ type: 'approval', id, text: walk.title, walk, sessionId: ctx.sessionId });
+    const waitFrom = Date.now();
+    const note = await new Promise((resolve) => {
+      const timer = awakeTimeout(() => done(false), WALK_TIMEOUT_MS, { bag: timersFor(ctx.signal) });
+      const done = (v, rows, items, n) => { timer.clear(); this.approvals.delete(id); resolve(typeof n === 'string' ? n : ''); };
+      this.approvals.set(id, done);
+      ctx.signal?.addEventListener('abort', () => done(false), { once: true });
+    });
+    noteWait(ctx.signal, Date.now() - waitFrom);
+    const saved = [...(this.walks.get(id)?.saved || [])], runs = this.walks.get(id)?.runs || {};
+    this.walks.delete(id);
+    let a = null; try { a = JSON.parse(note); } catch {}
+    const result = walkResult(walk, a ? JSON.stringify({ ...a, saved, runs }) : '', who);
+    ctx.emit({ type: 'approval-result', id, allowed: Boolean(a) });
+    this.setState(prev.state === 'waiting' ? 'thinking' : prev.state, '', prev.model);
+    this.log('approval', `walked ${who} through ${walk.steps.length} steps: ${a ? `${Number(a.done) || 0} done${saved.length ? `, saved ${saved.join(', ')}` : ''}` : 'no answer'}`);
+    return result;
   },
   // rows: for a card with a plan, the ids of the rows the user ticked.
   // items: for a card with every OK on it (together.js), the steps the person ticked: [{ n, rows? }].

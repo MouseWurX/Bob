@@ -32,7 +32,7 @@ export function engineOf(cfg, exe) {
 // "Brain Engine 5b12282" / "version 3" / "built on llama.cpp b12282" / a plain tag, for the words Bob says.
 export function buildWords(v) {
   const s = String(v || '');
-  if (/^brain-engine-\d+b\d+$/.test(s)) return brainEngineName(s); // from build 5: "Brain Engine 5b12282"
+  if (/^(?:brain-engine|lamplight)-\d+b\d+$/.test(s)) return brainEngineName(s); // from build 5: "Brain Engine 5b12282"
   let m = /^brain-engine-v(\d+)$/.exec(s); if (m) return `version ${m[1]}`;
   m = /^brain-engine-(b\d+)$/.exec(s); if (m) return `the one built on llama.cpp ${m[1]}`;
   return s || 'the one before';
