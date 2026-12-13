@@ -42,6 +42,7 @@ import { codeMap, linesAround } from './code-map.js';
 import { backoffMs, engineFailKind, pause } from './retry.js'; // item 194
 import { withSaveTo, SAVE_TO_HELP } from './save-to.js';
 import { saveAs } from './save-as.js';
+import { askHead } from './head-talk.js';
 
 const MAX_READ = 20000;
 // Runnable file types Bob won't write outside a project, on every platform (Windows, Mac and Linux kinds together).
@@ -1077,6 +1078,16 @@ export function buildTools(cfg) {
       return `On the shelf as "${name}" (${kind}).`;
     },
     summary: ({ name }) => `shelf: ${name}`
+  };
+
+  // Dec 13 2026 (head-talk.js): chat heads talk to each other. Bob or a head asks another head and gets its answer back.
+  t.ask_head = {
+    schema: fn('ask_head', "Ask another AI chat head for its answer (a second opinion, a hard bug). Costs a little on its key.", {
+      who: str('Claude, OpenAI, Carbon, Neon or Hydrogen.'),
+      question: str('The whole question; it hasn\'t seen this chat.')
+    }),
+    async run(a, ctx) { return askHead(ctx.brain, a, ctx); },
+    summary: ({ who }) => `asked ${who}`
   };
 
   t.ask_specialist = {
