@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { FORMAT, RULES, parse, onceEach, quoteCheck, standaloneCheck, conflicts, promptFor, bodyFor, runJob, writePack, progressOf, readLines, validPackId, makeTest, gradeAnswer, rewordOk, judgeYes, pageFact, lookupFacts, MAX_PER_PASSAGE, FAILS_IN_A_ROW, serverTries } from '../src/knowledge-worker.js';
 import { buildPackDb, lookupPackDb, _queryTokens } from '../src/pack-db.js';
@@ -203,6 +204,47 @@ ok('a fact where two files disagree says so, and conflicts.jsonl keeps both', fp
 const meta = JSON.parse(read(path.join(kn, 'papers-facts', 'pack.json')));
 ok('pack.json is Lightsmith\'s (id, name, kind, licence, source, facts, built)', meta.id === 'papers-facts' && meta.kind === 'yours' && meta.facts === facts.length && /^\d{4}-\d\d-\d\d$/.test(meta.built) && 'licence' in meta && meta.source);
 
+// ---- handoffs #47 (Dec 13 2026): damage checks, passage quality, rules v2, rejects kept with a reason ----
+{
+  const W = await import('../src/knowledge-worker.js');
+  const talk = 'The formula for the area is given by the equation below, where r is the radius. Then the result follows, since the circle is round, and hence the area grows with r. Thus we see it holds. '.repeat(2);
+  ok('a passage that talks about a formula with none in it is "stripped maths"; one with the formula is not', W.strippedMath(talk) && !W.strippedMath(talk + ' A = πr^2.') && !W.strippedMath('Short.'));
+  ok('runs of superscripts are damage, a power of ten is not', W.superscriptSoup('x²³ + y') && !W.superscriptSoup('10⁻¹² m') && !W.superscriptSoup('x² + y²'));
+  ok('a line cut off right before a heading is an orphan fragment', W.orphanFragment('A full line.\nand then the sentence stops\n## Next section\nMore.') && !W.orphanFragment('A full line.\nIt ends here.\n## Next\nMore.'));
+  ok('passage quality: 1 when clean, lower for each kind of damage, and OCR\'d text loses less', W.passageQuality('Water boils at 100 C at sea level.') === 1 && W.passageQuality(talk) === 0.5 && W.passageQuality(talk, true) === 0.7 && W.passageQuality('') === 0.2);
+  ok('rules v2: logical preconditions go in scope, and damaged formulas are skipped, never guessed', /logical/.test(RULES) && /precondition/.test(RULES) && /damaged, incomplete or mangled/.test(RULES) && /poison/.test(RULES) && FORMAT.includes('"scope"'));
+  const cf = W.checkFact({ thing: 'Shannon paper', property: 'year', value: '1937' }, 'Shannon published it in 1948.');
+  ok('a fact left out says why (a number not in the passage)', !cf.ok && /not in the passage: 1937/.test(cf.reason));
+  ok('so does a fact that doesn\'t stand alone', /stand alone/.test(W.checkFact({ thing: 'Exercise 7.4.7(a)', property: 'answer', value: '2791' }, '2791').reason));
+  const rj = readLines(path.join(kn, 'papers-facts', 'rejects.jsonl'));
+  ok('writePack keeps the left-out facts in rejects.jsonl, each with its passage and reason', rj.length > 0 && rj.every((r) => r.piece && r.fact && r.reason) && rj.some((r) => /1937|999/.test(r.reason)), JSON.stringify(rj.slice(0, 2)));
+  ok('the job folder keeps its own rejects too', readLines(path.join(jobs1, 'papers-1', 'rejects.jsonl')).length > 0);
+  ok('every fact carries its passage\'s quality', facts.every((x) => typeof x.quality === 'number' && x.quality >= 0 && x.quality <= 1));
+  // A pack with one damaged passage: its facts say "low confidence" in pieces.jsonl, pack.db and lookup.
+  const lowDir = path.join(tmp, 'lowq'), lj = path.join(lowDir, 'jobs', 'lq-1'), lk = path.join(lowDir, 'kn');
+  const bad = { id: 'aa-0', title: 'Book > Ch 1', head: 'Book > Ch 1', text: `${talk} Brass melts at 900 C.`, source: 'folder: b: a.pdf', file: 'aa', quality: 0.5 };
+  const good = { id: 'aa-1', title: 'Book > Ch 2', head: 'Book > Ch 2', text: 'Copper melts at 1085 C.', source: 'folder: b: a.pdf', file: 'aa', quality: 1 };
+  fs.mkdirSync(lj, { recursive: true });
+  fs.writeFileSync(path.join(lj, 'passages.jsonl'), [bad, good].map((x) => JSON.stringify(x) + '\n').join(''));
+  fs.writeFileSync(path.join(lj, 'job.json'), JSON.stringify({ id: 'lq-1', pack: 'lq', packName: 'LQ', roots: [path.join(tmp, 'b')], createdAt: 1 }));
+  fs.writeFileSync(path.join(lj, 'progress.jsonl'), [{ id: 'aa-0', entries: [{ thing: 'Brass', property: 'melting point', value: '900', unit: 'C' }] }, { id: 'aa-1', entries: [{ thing: 'Copper', property: 'melting point', value: '1085', unit: 'C' }] }].map((x) => JSON.stringify(x) + '\n').join(''));
+  writePack(lk, path.join(lowDir, 'jobs'), 'lq');
+  const lp = readLines(path.join(lk, 'lq-facts', 'pieces.jsonl'));
+  ok('a fact from a damaged passage says "low confidence"; one from a clean passage doesn\'t', lp.some((x) => x.title === 'Brass' && /low confidence/.test(x.text)) && lp.some((x) => x.title === 'Copper' && !/low confidence/.test(x.text)));
+  const dbh = lookupPackDb(path.join(lk, 'lq-facts'), 'brass melting point', { limit: 1 });
+  ok('pack.db keeps the quality and its lookup shows it to the brain', dbh[0]?.thing === 'Brass' && /low confidence/.test(dbh[0].text), JSON.stringify(dbh));
+  // Golden set: a sample to check by hand against the pages; a book passes at 90% true.
+  const gs = W.goldenSample(lk, path.join(lowDir, 'jobs'), 'lq', { seed: 7 });
+  const gr = readLines(path.join(lk, 'lq-facts', 'golden.jsonl'));
+  ok('the golden sample takes the damaged passage too, with the PDF\'s path, the passage and the fact', gs.rows === 2 && gr.some((r) => r.piece === 'aa-0' && r.quality === 0.5 && r.damage.includes('stripped maths')) && gr.every((r) => r.pdf === path.join(tmp, 'b', 'a.pdf') && r.passage && r.fact.thing && r.fidelity === null));
+  ok('not checked yet: no fidelity, not passed', W.goldenScore(gr)[0].fidelity === null && !W.goldenPassed(gr));
+  const marked = gr.map((r, i) => ({ ...r, fidelity: i === 0 }));
+  ok('one true and one false is 50%: below the 90% gate', W.goldenScore(marked)[0].fidelity === 0.5 && !W.goldenPassed(marked) && W.goldenScore(marked)[0].lostMaths === 1);
+  ok('all true passes; "can\'t tell" counts as checked but not as true or false', W.goldenPassed(gr.map((r, i) => ({ ...r, fidelity: i ? 'unverifiable' : true }))) === false && W.goldenPassed(gr.map((r) => ({ ...r, fidelity: true }))));
+  const bigRows = Array.from({ length: 40 }, (_, i) => ({ file: 'z', book: 'Z', piece: `z-${i}`, fidelity: i < 37 }));
+  ok('a book of 40 checked facts with 37 true (92.5%) passes', W.goldenPassed(bigRows) && W.goldenScore(bigRows)[0].fidelity === 0.925);
+}
+
 // ---- test generation: reworded & unanswerable questions (#5) ----
 {
   const t = makeTest(kn, 'papers', { size: 10, seed: 42 });
@@ -300,6 +342,10 @@ const j1 = await start(lab, { roots: [src], packName: 'My papers' }, { spawnFn: 
 const jd1 = path.join(jobsDir(cfg), j1.id);
 ok('with no queue, Start runs it here: Bob\'s brain off the card first, then the reader', unloads === 1 && spawned.length === 1 && spawned[0].args.includes('--job') && j1.state === 'loading', JSON.stringify(j1.state));
 ok('the job folder has the reader, the passages and the job, with the owner\'s go', fs.existsSync(path.join(jd1, 'knowledge-worker.mjs')) && readLines(path.join(jd1, 'passages.jsonl')).length === got.passages.length && j1.job.go.by === 'owner' && j1.job.brain.id === 'q4-iq4');
+{ // Dec 13 2026: the copied reader must load on its own in the job folder (its pack-db import was missing there)
+  const m = await import(pathToFileURL(path.join(jd1, 'knowledge-worker.mjs')).href);
+  ok('the reader in the job folder loads with its pack-db beside it', typeof m.runJob === 'function' && fs.existsSync(path.join(jd1, 'pack-db.mjs')) && read(path.join(jd1, 'knowledge-worker.mjs')).includes("'./pack-db.mjs'"));
+}
 let threw = ''; try { await start(lab, { roots: [src], pack: 'my-papers' }, { spawnFn: fakeSpawn }); } catch (x) { threw = x.message; }
 ok('one job at a time per pack', /already reading into/.test(threw), threw);
 ok('one job at a time per pack (the running one)', jobView(lab, j1.id).active);
@@ -395,6 +441,31 @@ const things = gf().map((x) => x.thing).join(' ');
 ok('the pack keeps the old file\'s facts and adds the new one\'s', /Anvil/.test(things) && /Cask/.test(things) && gp().length === 3, `${gp().length}`);
 ok('a changed file\'s old facts are replaced, not doubled', /Bucket/.test(things) && !/Barrel/.test(things));
 ok('each passage once across both jobs', new Set(gp().map((x) => x.id)).size === gp().length);
+
+{ // Dec 13 2026 (handoffs #47): Check facts against the pages, and Use in Bob only once every book passed it.
+  const KB = await import('../src/knowledge-build.js');
+  const gfd = path.join(knowledgeDir(gcfg), 'grow-facts');
+  fs.writeFileSync(path.join(gfd, 'test-results.json'), JSON.stringify({ n: 10, a: 2, b: 9, bWrong: 0, ready: true, at: new Date(Date.now() + 5000).toISOString() }));
+  let thrown = ''; try { KB.useInBob(glab, 'grow'); } catch (e) { thrown = e.message; }
+  ok('a pack that passed its A/B test still isn\'t used in Bob before its facts are checked against the pages', /Check its facts against the printed pages first/.test(thrown), thrown);
+  let sent = null;
+  const fakePages = async (rows) => { sent = rows; for (const r of rows) fs.writeFileSync(r.png, 'png'); return { pages: rows.map((r) => ({ n: r.n, page: 3 })), why: '' }; };
+  const mg = await KB.makeGolden(glab, 'grow', { pages: fakePages });
+  ok('Check facts against the pages picks facts and a picture of each one\'s page', mg.rows > 0 && mg.pictures === mg.rows && sent.every((r) => r.png.endsWith('.png') && r.passage), JSON.stringify(mg));
+  let v = KB.goldenView(glab, 'grow');
+  ok('it shows one fact at a time with its page', v.row && v.row.page === 3 && v.row.img.startsWith('data:image/png;base64,') && v.left === mg.rows);
+  for (let i = 0; i < mg.rows; i++) v = KB.goldenMark(glab, 'grow', v.row.n, i === 0 ? false : true);
+  const pk = listPacks(gcfg).find((x) => x.id === 'grow');
+  const fids = pk.golden.books.map((b) => b.fidelity).sort();
+  ok('marking every fact gives each book its share true (one false fact in one book)', v.left === 0 && pk.golden.left === 0 && fids.filter((x) => x < 1).length === 1 && fids.filter((x) => x === 1).length === pk.golden.books.length - 1, JSON.stringify(pk.golden));
+  ok('below 90% the pack still can\'t be used in Bob', !pk.golden.passed && (() => { try { KB.useInBob(glab, 'grow'); return false; } catch (e) { return /90%/.test(e.message); } })());
+  v = KB.goldenMark(glab, 'grow', 1, true);
+  const pk2 = listPacks(gcfg).find((x) => x.id === 'grow');
+  ok('all true: passed, and Use in Bob works', pk2.golden.passed && KB.useInBob(glab, 'grow').inBob === true);
+  const r = { code: 0, out: null };
+  await knowledgeRoute({ req: { method: 'POST' }, res: r, p: '/api/lab/knowledge/goldenview', isLocal: true, lab: glab, body: async () => ({ pack: 'grow' }), send: (_x, c, o) => { r.code = c; r.out = o; } });
+  ok('the check has its own routes', r.code === 200 && r.out.rows === mg.rows && r.out.passed === true);
+}
 
 // ---- the page ----
 ok('the Workbench lists Digest into knowledge', TOOLS.some((t) => t.id === 'knowledge' && t.label === 'Digest into knowledge'));

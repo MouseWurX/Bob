@@ -16,6 +16,11 @@ Anyone can do this in Bob's window. You don't need any commands. The same steps 
    it pulled 1,582 facts out of 200 passages in 14 minutes; a 4B brain alone wasn't good enough. Get it in
    **Get models** if you don't have it. Any brain on this computer works, slower or faster.
 4. **The Lab's engine.** If Check says "The Lab's engine (llama-server) isn't here", get it in **Settings, Engines**.
+5. **For PDFs with maths and tables (optional, recommended):** Python 3.13 and the PDF reader Bob uses for them. In a
+   command window, in Bob's `src` folder (in an installed Bob, `resources\app.asar.unpacked\src`):
+   `python -m pip install -r docling-requirements.txt`. Those are the
+   versions Bob was tested with. Without it, Bob reads PDFs himself and says that tables and formulas may be garbled.
+   Windows, Mac and Linux; not on Android.
 
 ## Read your files
 
@@ -90,10 +95,32 @@ where sources disagree, and its folder. Each pack is two folders in the `knowled
 | Folder | What's in it |
 |---|---|
 | `<pack>` | `pack.json` and `pieces.jsonl`: the passages that were read |
-| `<pack>-facts` | `pack.json`; `facts.jsonl` (one fact a line: thing, property, value, unit, and where it came from); `conflicts.jsonl` (each group of facts that disagree); `pieces.jsonl` (one line a fact, for lookup) |
+| `<pack>-facts` | `pack.json`; `facts.jsonl` (one fact a line: thing, property, value, unit, scope, where it came from, and the `quality` of the text it was read from, 1 = clean); `conflicts.jsonl` (each group of facts that disagree); `pieces.jsonl` (one line a fact, for lookup); `pack.db` (the same facts, ready for fast lookup); `rejects.jsonl` (facts left out, each with why); `golden.jsonl` (the facts you checked against the pages) |
+
+A fact read from text that looks damaged (a formula the sentence talks about that isn't there, superscripts run
+together, a sentence cut off) is marked **low confidence** wherever Bob reads it, so he can say he isn't sure.
 
 These are the same files Lightsmith uses, so packs carry over. Copy both folders into Lightsmith's own `knowledge`
 folder; Lightsmith builds its search index for a pack when it imports that pack's `pieces.jsonl`.
+
+## Before Bob uses a pack
+
+A pack is only used in Bob's chat after two checks. You do both yourself, in the **Packs** list.
+
+**1. Check facts against the pages.** This proves the facts say what the books print.
+
+1. Press **Check facts against the pages** on the pack. Bob picks about 30 passages from each book (passages whose
+   text looks damaged on purpose) and up to 3 facts from each, and makes a picture of each one's printed page.
+   No brain is needed.
+2. For each fact, look at the page and press **True**, **False**, or **Can't tell**. **Go on checking** picks up
+   where you left off.
+3. Each book needs **90%** of its checked facts true. A book under that should be read again (after a reader fix) or
+   left out of the pack. The list also says how many of each book's passages lost their maths in reading.
+
+**2. The A/B test.** This proves the pack helps. Press **Make a test from this pack**, then **Run the A/B test**:
+the brain answers each question alone (A), then with the pack (B).
+
+When both have passed, **Use in Bob** shows. A pack read again later (files added or changed) needs both checks again.
 
 ## Ask Bob in chat
 

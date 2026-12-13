@@ -7,7 +7,7 @@ export const KNOWLEDGE_TOOL = { id: 'knowledge', icon: '📚', label: 'Digest in
 const STATE_WORDS = { opening: 'reading the files', new: 'getting ready', queued: 'waiting in the job queue', loading: 'loading the brain', reading: 'reading', building: 'writing the pack', done: 'done', stopped: 'stopped', failed: 'failed' };
 
 export function createKnowledge({ api }) {
-  let kv = null, kcheck = null, msg = '', note = '', busy = false, timer = 0, typed = '', queueTyped = null, engineTyped = null;
+  let kv = null, kcheck = null, msg = '', note = '', busy = false, gold = null, goldPack = '', timer = 0, typed = '', queueTyped = null, engineTyped = null;
   const f = { roots: [], pack: '', packName: '', brain: '', brainFile: '', answer: '', answerFile: '', slots: 0, from: {} };
   const active = () => (kv?.jobs || []).find((j) => j.active);
   async function load() { try { kv = await api('/api/lab/knowledge'); if (!f.brain) f.brain = kv.defaultBrain || ''; if (!f.answer) f.answer = kv.defaultBrain || ''; if (!f.slots) f.slots = kv.slots || 4; } catch (e) { kv = null; msg = e.message; } }
@@ -32,10 +32,12 @@ export function createKnowledge({ api }) {
   function testLine(p) {
     const r = p.results;
     const res = r ? `<br><strong>A/B test:</strong> A (brain alone) ${r.a}/${r.n}, B (with this pack) ${r.b}/${r.n}, B wrong ${r.bWrong}${r.aClose || r.bClose ? ` <span class="muted">(close, to check by hand: A ${r.aClose}, B ${r.bClose}; see test-results.md)</span>` : ''} ${r.ready ? '<strong>Ready for Bob</strong>' : '<span class="muted">Not ready for Bob</span>'}` : '';
-    const use = p.inBob ? ' <strong>Used in Bob</strong> <button type="button" class="link" data-knusebob="' + esc(p.id) + '" data-on="0">Stop using</button>' : r?.ready ? ' <button type="button" data-knusebob="' + esc(p.id) + '" data-on="1">Use in Bob</button>' : '';
+    const use = p.inBob ? ' <strong>Used in Bob</strong> <button type="button" class="link" data-knusebob="' + esc(p.id) + '" data-on="0">Stop using</button>' : r?.ready && p.golden?.passed ? ' <button type="button" data-knusebob="' + esc(p.id) + '" data-on="1">Use in Bob</button>' : '';
     const others = (kv?.packs || []).filter((o) => o.id !== p.id && o.test);
     const copy = others.length ? ` <label class="kn-from">or the questions of <select data-knfrom="${esc(p.id)}"><option value="">(pick a pack)</option>${others.map((o) => `<option value="${esc(o.id)}" ${f.from[p.id] === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label> <button type="button" class="link" data-kncopytest="${esc(p.id)}">Use them</button>` : '';
-    return `${p.readBy ? `<br><span class="muted">Read by ${esc(p.readBy)}</span>` : ''}<br><button type="button" data-knmaketest="${esc(p.id)}">Make a test from this pack</button>${copy}${p.test ? ` <button type="button" data-knabtest="${esc(p.id)}">Run the A/B test</button> <span class="muted">${p.test.questions} questions, made ${esc(p.test.made)}</span>` : ''}${res}${use}`;
+    // Dec 13 2026 (handoffs #47): the facts checked by a person against the printed pages, book by book.
+    const g = p.golden, gl = `<br><button type="button" data-kngolden="${esc(p.id)}">Check facts against the pages</button>${g ? ` <button type="button" class="link" data-kngoldview="${esc(p.id)}">${g.left ? `Go on checking (${g.left} of ${g.rows} left)` : 'See the check'}</button><br><strong>Checked against the pages:</strong> ${g.books.map((b) => `${esc(b.book)} ${b.fidelity === null ? 'not checked yet' : `${Math.round(b.fidelity * 100)}% true of ${b.checked}`}${b.pass ? ' ✓' : ''}${b.lostMaths ? ` <span class="muted">(${b.lostMaths} of ${b.passages} passages lost their maths in reading)</span>` : ''}`).join('; ')}${g.stale ? ' <span class="muted">Read again since: check again.</span>' : g.passed ? ' <strong>Passed</strong>' : ` <span class="muted">Each book needs 90% true.</span>`}` : ''}`;
+    return `${p.readBy ? `<br><span class="muted">Read by ${esc(p.readBy)}</span>` : ''}${gl}<br><button type="button" data-knmaketest="${esc(p.id)}">Make a test from this pack</button>${copy}${p.test ? ` <button type="button" data-knabtest="${esc(p.id)}">Run the A/B test</button> <span class="muted">${p.test.questions} questions, made ${esc(p.test.made)}</span>` : ''}${res}${use}`;
   }
   function html() {
     const k = kv || {}, packs = k.packs || [];
@@ -70,7 +72,21 @@ export function createKnowledge({ api }) {
       <div class="row"><button type="button" class="get" data-knstart ${c?.ok && !busy ? '' : 'disabled'}>${busy ? 'Starting…' : 'Start'}</button></div>
       ${(k.jobs || []).length ? `<h4>Jobs</h4><ul class="kn-jobs">${k.jobs.map(jobLine).join('')}</ul>` : ''}
       ${packs.length ? `<h4>Packs</h4><ul class="kn-packs">${packs.map((p) => `<li><strong>${esc(p.name)}</strong>: ${p.facts} facts from ${p.passages} passages${p.conflicts ? `, ${p.conflicts} where sources disagree` : ''}${p.folder ? `<br><span class="muted">Saved in:</span> <code class="bench-path">${esc(p.folder)}</code> <span class="muted">(facts.jsonl is the facts, one a line)</span> <button type="button" class="link" data-knopen="${esc(p.id)}">Open folder</button>` : ''}${testLine(p)}</li>`).join('')}</ul>` : ''}
+      ${goldPanel()}
       ${msg ? `<p class="error" role="alert">${esc(msg)}</p>` : ''}${note ? `<p class="muted">${esc(note)}</p>` : ''}`;
+  }
+  // One fact at a time: the printed page, the passage as read, the fact. True, false, or can't tell from the page.
+  function goldPanel() {
+    if (!gold || !goldPack) return '';
+    const r = gold.row;
+    if (!r) return `<div class="kn-gold"><h4>Check against the pages</h4><p>Every fact is marked. ${gold.passed ? '<strong>Every book passed.</strong>' : 'Not every book reached 90% true.'}</p><button type="button" class="link" data-kngoldclose>Close</button></div>`;
+    const fct = r.fact || {}, val = `${fct.value}${fct.unit ? ` ${fct.unit}` : ''}`;
+    return `<div class="kn-gold"><h4>Check against the pages <span class="muted">(${gold.left} of ${gold.rows} left)</span></h4>
+      <p class="muted">${esc(r.book)}${r.where ? ` · ${esc(r.where)}` : ''}${r.page ? ` · page ${r.page}` : ''}${r.damage?.length ? ` · the text looks damaged here (${esc(r.damage.join(', '))})` : ''}</p>
+      <p><strong>Fact:</strong> ${esc(fct.thing)}: ${esc(fct.property)}${fct.scope ? ` (${esc(fct.scope)})` : ''} = ${esc(val)}</p>
+      <p><strong>Is this what the page says?</strong> <button type="button" data-kngoldmark="true" data-n="${r.n}">True</button> <button type="button" data-kngoldmark="false" data-n="${r.n}">False</button> <button type="button" class="link" data-kngoldmark="unverifiable" data-n="${r.n}">Can't tell</button> <button type="button" class="link" data-kngoldclose>Close</button></p>
+      ${r.img ? `<img class="kn-gold-page" src="${esc(r.img)}" alt="The printed page" style="max-width:100%;border:1px solid #888">` : '<p class="muted">No picture of this page: open the PDF to check.</p>'}
+      <details><summary>The passage as Bob read it</summary><pre class="kn-gold-text" style="white-space:pre-wrap">${esc(r.passage)}</pre></details></div>`;
   }
   // The bottom bar's part: the job going now.
   function bar() {
@@ -107,7 +123,7 @@ export function createKnowledge({ api }) {
   async function click(b, draw) {
     const d = b.dataset;
     const has = (k) => k in d;
-    if (!['knpick', 'knaddtyped', 'kndel', 'knqueue', 'knengine', 'kncheck', 'knstart', 'knstop', 'knresume', 'knclear', 'knopen', 'knmaketest', 'kncopytest', 'knabtest', 'knusebob'].some(has)) return false;
+    if (!['knpick', 'knaddtyped', 'kndel', 'knqueue', 'knengine', 'kncheck', 'knstart', 'knstop', 'knresume', 'knclear', 'knopen', 'knmaketest', 'kncopytest', 'knabtest', 'knusebob', 'kngolden', 'kngoldview', 'kngoldmark', 'kngoldclose'].some(has)) return false;
     msg = ''; note = '';
     try {
       if (d.knpick) add(await pickPath(d.knpick));
@@ -127,6 +143,10 @@ export function createKnowledge({ api }) {
       if (d.knmaketest) { const r = await api('/api/lab/knowledge/maketest', { pack: d.knmaketest }); note = `${r.note} For example: ${r.sample.slice(0, 2).map((q) => `${q.question} (${q.answer})`).join('; ')}`; await load(); }
       if (d.kncopytest) { if (!f.from[d.kncopytest]) throw new Error('Pick the pack whose questions to use.'); const r = await api('/api/lab/knowledge/maketest', { pack: d.kncopytest, from: f.from[d.kncopytest] }); note = r.note; await load(); }
       if (d.knabtest) { const r = await api('/api/lab/knowledge/abtest', { pack: d.knabtest, answerBrain: f.answer, answerFile: f.answerFile.trim() }); note = `A/B test started with ${r.job.brain}. ${r.job.state === 'queued' ? 'It waits its turn in the job queue.' : 'It runs here now.'} Each question is asked twice: the brain alone, then with this pack's facts.`; await load(); watch(draw); }
+      if (d.kngolden) { busy = true; draw(); try { const r = await api('/api/lab/knowledge/golden', { pack: d.kngolden }); note = r.note; goldPack = d.kngolden; gold = await api('/api/lab/knowledge/goldenview', { pack: goldPack }); } finally { busy = false; } await load(); }
+      if (d.kngoldview) { goldPack = d.kngoldview; gold = await api('/api/lab/knowledge/goldenview', { pack: goldPack }); }
+      if (d.kngoldmark) { const v = d.kngoldmark === 'true' ? true : d.kngoldmark === 'false' ? false : 'unverifiable'; gold = await api('/api/lab/knowledge/goldenmark', { pack: goldPack, n: Number(d.n), fidelity: v }); if (!gold.left) await load(); }
+      if (has('kngoldclose')) { gold = null; goldPack = ''; await load(); }
       if (d.knusebob) { const r = await api('/api/lab/knowledge/usebob', { pack: d.knusebob, on: d.on !== '0' }); note = r.note; await load(); }
       if (d.knresume) { await api('/api/lab/knowledge/resume', { id: d.knresume, slots: Number(f.slots) || 0 }); note = 'Picking up where it stopped.'; await load(); watch(draw); }
     } catch (e) { msg = e.message; }

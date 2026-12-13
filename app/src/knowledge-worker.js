@@ -28,7 +28,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildPackDb, lookupPackDb } from './pack-db.js';
+import { buildPackDb, lookupPackDb, LOW_QUALITY } from './pack-db.js';
 
 // The fixed part of every passage's prompt: the reply's format, which parse depends on.
 export const FORMAT = 'You extract facts from reference text for a lookup table. Read the passage and write one JSON object per line, nothing else:\n{"thing": "...", "property": "...", "value": "...", "unit": "...", "scope": "..."}\nRules:\n';
@@ -39,12 +39,16 @@ export const RULES = [
   '- property: a short noun phrase ("density", "boiling point", "discovered by", "SI unit").',
   '- value: as the passage gives it, numbers without their unit; unit: the unit, or "" when there is none.',
   '- One fact per line. A table row with three numbers is three facts.',
-  '- scope: any condition or context ("at 20 C", "after 28 days", "for finite groups"), or "" when unconditional, so facts under different conditions never look like they disagree.',
+  // Dec 13 2026 (rules v2, handoffs #47): logical preconditions belong in scope as much as measured conditions.
+  '- scope: every condition, assumption, restriction or precondition the fact depends on, physical ("at 20 C", "after 28 days") or logical ("for finite groups", "if the characteristic is 0", "when n > 2"), or "" when unconditional. Put all of them here, so facts under different conditions never look like they disagree.',
   '- Skip opinions, examples, exercises, history told as a story, and anything vague ("very large", "about the same").',
   // Dec 9 2026 (the owner's review of the first test pack): the brain filled in years, values and authors from memory
   // (Shannon's paper "1937", ∫ sinc = "√π", an author's affiliation from the wrong footnote mark) and wrote facts about
   // "Exercise 7.4.7(a)" that mean nothing alone.
   '- Copy every number, symbol, formula, date and name exactly as the passage prints it, character for character. Never fill one in or correct one from memory. If the passage does not state it, do not write it.',
+  // Dec 13 2026 (rules v2): "copy exactly" also copied formulas the PDF reader had damaged. A wrong fact stored with full
+  // authority is worse than a missing one.
+  '- But if a number, formula or symbol looks damaged, incomplete or mangled in the passage (half an equation, a formula the sentence talks about that isn\'t there, a symbol that is clearly a reading error, a number fused with letters, a run of stray superscripts), skip that fact entirely. Never guess what the text meant: a missing fact is harmless, a corrupted one is poison.',
   '- A thing must be the canonical concept, object, theorem, or entity name so it makes sense outside this book. Never use a document/section label ("Chapter 3", "Section 2.5", "2.5 Subgroups", "Introduction", "Summary", "Exercise 7.4.7(a)", "Example 5.5.6", "Theorem 3.2", "the theorem above", "this book").',
   '- Good: {"thing": "Lagrange\'s theorem", "property": "statement", "value": "order of a subgroup divides the order of the group", "unit": "", "scope": "finite groups"} | Bad: {"thing": "Section 6.2", "property": "theorem", "value": "order divides group order", "unit": "", "scope": ""}',
   '- Skip tables of contents, indexes, reference lists, licences and copyright notices, and exercises with their hints and answers.',
@@ -219,8 +223,69 @@ export function quoteCheck(entry, text, head = '') {
       if (!hayWords.has(base)) missing.push(word);
     }
   }
-  return { ok: missing.length === 0, missing };
+  return { ok: missing.length === 0, missing, reason: missing.length ? `not in the passage: ${[...new Set(missing)].slice(0, 6).join(', ')}` : '' };
 }
+// Dec 13 2026 (handoffs #47): why a fact was left out, kept with it in rejects.jsonl instead of dropped silently, so the
+// rule that loses good facts can be told from the one that catches made-up ones. Returns { ok, reason }.
+export function checkFact(e, text, head = '') {
+  if (!standaloneCheck(e)) return { ok: false, reason: String(e?.thing || '').trim() && String(e?.value || '').trim() ? 'does not stand alone (a pronoun, or a chapter, section or exercise label as its thing)' : 'empty thing or value' };
+  const q = quoteCheck(e, text, head);
+  return q.ok ? { ok: true, reason: '' } : { ok: false, reason: q.reason };
+}
+export function quoteCheckLogged(fact, text, head, piece, rejects) {
+  const r = checkFact(fact, text, head);
+  if (!r.ok && Array.isArray(rejects)) rejects.push({ piece, fact, reason: r.reason });
+  return r;
+}
+
+// ---- passage damage (Dec 13 2026, handoffs #47) ----
+// The reader's garble check only catches unreadable text. The damage found on Dec 11 reads cleanly but is wrong: a
+// formula the sentence talks about that isn't there, superscripts run together, a sentence cut off by a heading. These
+// mirror docling-read.py's detectors (which send such pages to OCR); here they give each passage a quality score that
+// goes with its facts into the pack, so the brain is told when a fact comes from damaged text.
+const MATH_HINT_RE = /\b(?:formula|equation|theorem|lemma|where|then|hence|thus|given by|shown|follows|since|so that)\b/gi;
+// Maths as Bob's readers write it: LaTeX from Docling, Unicode symbols from the built-in reader, ^ and _ for raised and
+// lowered parts.
+const MATH_MARK_RE = /\$\$|\\\[|<math|\\(?:frac|sum|sqrt|int|prod|lim|cdot|leq?|geq?|in|mathbb|mathrm|alpha|beta|pi)\b|[=∫∑∏√≤≥≠≈≡∈∉⊂⊆⊃∪∩→↦∀∃∞±×÷∂∇^_]|\b[a-zA-Z]\s?\(\s?[a-z]\s?\)\s?=/;
+export function strippedMath(text) {
+  const s = String(text || '').trim();
+  if (s.length < 200 || MATH_MARK_RE.test(s)) return false;
+  return (s.match(MATH_HINT_RE) || []).length >= 3;
+}
+export function orphanFragment(text) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 3) return false;
+  for (let i = 0; i < lines.length - 1; i++) if (!/[.;:?!)\]|]$/.test(lines[i]) && !lines[i].startsWith('#') && lines[i + 1].startsWith('#')) return true;
+  return false;
+}
+// Two or more superscript digits in a row is transposition damage, except a power of ten written out (10⁻¹², 10²³).
+const SUP_ARTEFACT = /(?<!10)(?<!10⁻)[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]{2,}/u;
+export const superscriptSoup = (text) => SUP_ARTEFACT.test(String(text || ''));
+export function garbledText(text) {
+  const nonWs = String(text || '').replace(/\s+/g, '');
+  if (!nonWs) return true;
+  const bad = (nonWs.match(/[\ufffd\ue000-\uf8ff\x00-\x08\x0b\x0c\x0e-\x1f]/g) || []).length;
+  if (bad >= 3 && bad / nonWs.length > 0.05) return true;
+  const readable = (nonWs.match(/[A-Za-z0-9]/g) || []).length;
+  return nonWs.length >= 20 && readable / nonWs.length < 0.25;
+}
+export const needsOcr = (text) => garbledText(text) || strippedMath(text) || orphanFragment(text) || superscriptSoup(text);
+export function passageDamage(text) {
+  return ['garbled', 'stripped maths', 'orphan fragment', 'superscript soup'].filter((_, i) => [garbledText, strippedMath, orphanFragment, superscriptSoup][i](text));
+}
+// 1.0 = clean. ocr: the passage came from a page read again by OCR (a page that still looks damaged after OCR keeps
+// its own marks, but loses nothing for having been sent).
+export function passageQuality(text, ocr = false) {
+  let q = 1;
+  if (garbledText(text)) q -= 0.6;
+  if (strippedMath(text)) q -= 0.3;
+  if (orphanFragment(text)) q -= 0.3;
+  if (superscriptSoup(text)) q -= 0.2;
+  if (!ocr && needsOcr(text)) q -= 0.2;
+  return Math.max(0, Math.round(q * 100) / 100);
+}
+export { LOW_QUALITY }; // facts from a passage under this (pack-db.js) are shown to the brain as low confidence
+export const qualityOf = (p) => (Number.isFinite(p?.quality) ? p.quality : passageQuality(p?.text, /\(OCR\)/.test(String(p?.title || ''))));
 // Dec 9 2026 (the owner's review): a unit the value already carries isn't added again ("65% to 100%", not "65% to 100%
 // %"), and a date or year needs none ("1986", not "1986 year"; "over a century", not "over a century years").
 export function unitOf(e) {
@@ -242,6 +307,8 @@ export function standaloneCheck(e) {
   return true;
 }
 
+// Dec 13 2026 (handoffs #47): a fact from a passage whose text looks damaged says so wherever the brain reads it.
+export const lowNote = (e) => (Number.isFinite(e?.quality) && e.quality < LOW_QUALITY ? ' (low confidence: read from text that may be damaged)' : '');
 export const valueOf = (e) => { const u = unitOf(e); return u ? `${e.value} ${u}` : e.value; };
 export const propOf = (e) => (e?.scope ? `${e.property} (${e.scope})` : String(e?.property || ''));
 export const lineOf = (e) => `${e.thing}: ${propOf(e)} = ${valueOf(e)}`;
@@ -356,11 +423,15 @@ export function writePack(knowledgeDir, jobsDir, pack, { today = new Date().toIS
   const placeOf = new Map(passages.map(({ p, info }) => [p.id, { title: p.title || info?.title || '', licence: info?.licence || '' }]));
   const skipped = new Set(passages.filter(({ p }) => skipKind(p)).map(({ p }) => p.id));
   let dropped = 0;
-  const all = passages.filter(({ p }) => !skipped.has(p.id)).flatMap(({ p, got }) => onceEach(got.get(p.id) || []).filter((e) => {
-    const ok = standaloneCheck(e) && quoteCheck(e, p.text, headOf(p)).ok;
+  const rejects = [];
+  const all = passages.filter(({ p }) => !skipped.has(p.id)).flatMap(({ p, got }) => { const quality = qualityOf(p); return onceEach(got.get(p.id) || []).filter((e) => {
+    const ok = quoteCheckLogged(e, p.text, headOf(p), p.id, rejects).ok;
     if (!ok) dropped++;
     return ok;
-  }).map((e) => ({ thing: e.thing, property: e.property, value: e.value, unit: unitOf(e), ...(e.scope ? { scope: e.scope } : {}), ...(Array.isArray(e.values) && e.values.length ? { values: e.values } : {}), pack, piece: p.id, source: e.source || p.source || '' })));
+  }).map((e) => ({ thing: e.thing, property: e.property, value: e.value, unit: unitOf(e), ...(e.scope ? { scope: e.scope } : {}), ...(Array.isArray(e.values) && e.values.length ? { values: e.values } : {}), pack, piece: p.id, source: e.source || p.source || '', quality })); });
+  // The reader's own rejects (left out as it read) join the ones left out here, for the passages the pack holds now.
+  { const ids = new Set(passages.map(({ p }) => p.id)), seen = new Set(rejects.map((r) => JSON.stringify(r)));
+    for (const { d } of jobs) for (const r of readLines(path.join(d, 'rejects.jsonl'))) { const k = JSON.stringify(r); if (ids.has(r?.piece) && !seen.has(k)) { seen.add(k); rejects.push(r); } } }
   const bad = conflicts(all), disputed = new Set(bad.map((g) => keyOf(g[0])));
   const writeLines = (file, rows) => { const fd = fs.openSync(file, 'w'); try { for (const r of rows) fs.writeSync(fd, JSON.stringify(r) + '\n'); } finally { fs.closeSync(fd); } };
   const put = (id, meta, pieces, count, extra = {}) => {
@@ -372,8 +443,8 @@ export function writePack(knowledgeDir, jobsDir, pack, { today = new Date().toIS
   };
   put(pack, { name, kind: 'yours', licence, source, sources: Object.fromEntries([...fileInfo].map(([k, x]) => [k, x.title])) }, (function* () { for (const { p, info } of passages) yield { id: p.id, topic: info?.title || name, title: p.title, text: p.text, patch: '', source: p.source, licence: info?.licence || '' }; })(), passages.length);
   put(`${pack}-facts`, { name: `${name}: facts`, kind: 'yours', licence, source: `Facts read from ${source} by a brain` },
-    all.map((e, n) => { const pl = placeOf.get(e.piece) || {}; return { id: `f${n}`, topic: pl.title || name, title: e.thing, text: `${propOf(e)} = ${valueOf(e)}${disputed.has(keyOf(e)) ? ' (sources disagree on this; check the others)' : ''}`, patch: '', source: `${e.source} (${e.pack}, ${e.piece})`, licence: pl.licence || '' }; }), all.length,
-    { 'facts.jsonl': all, 'conflicts.jsonl': bad });
+    all.map((e, n) => { const pl = placeOf.get(e.piece) || {}; return { id: `f${n}`, topic: pl.title || name, title: e.thing, text: `${propOf(e)} = ${valueOf(e)}${disputed.has(keyOf(e)) ? ' (sources disagree on this; check the others)' : ''}${lowNote(e)}`, patch: '', source: `${e.source} (${e.pack}, ${e.piece})`, licence: pl.licence || '' }; }), all.length,
+    { 'facts.jsonl': all, 'conflicts.jsonl': bad, 'rejects.jsonl': rejects });
   // Dec 10 2026 (To-Do #6): build read-only SQLite pack.db (sources, things, facts, FTS5) alongside facts.jsonl.
   try {
     buildPackDb(path.join(knowledgeDir, `${pack}-facts`), {
@@ -669,7 +740,7 @@ export function lookupFacts(packDir, query, { limit = 3, embedFn = null } = {}) 
   });
   return [...cards.values()].filter((c) => c.best > 0).map((c) => ({ ...c, score: c.best + 0.1 * c.facts.reduce((a, x) => a + x.s, 0) / c.facts.length }))
     .sort((a, b) => b.score - a.score).slice(0, limit)
-    .map((c) => ({ thing: c.thing, score: Math.round(c.score * 100) / 100, text: `${c.thing}\n` + c.facts.sort((a, b) => b.s - a.s).map(({ f }) => `- ${f.property}: ${valueOf(f)}`).join('\n') }));
+    .map((c) => ({ thing: c.thing, score: Math.round(c.score * 100) / 100, text: `${c.thing}\n` + c.facts.sort((a, b) => b.s - a.s).map(({ f }) => `- ${propOf(f)}: ${valueOf(f)}${f.disputed ? ' (sources disagree)' : ''}${lowNote(f)}`).join('\n') }));
 }
 // right: the printed answer is in the reply (spaces and symbols evened out); close: most of its words are (a person
 // checks); wrong: neither. For unanswerable questions: right only if the reply clearly abstains.
@@ -882,7 +953,9 @@ export async function runJob(file, { spawnFn = spawn, fetchFn = fetch, env = pro
           const j = await r.json();
           const parsed = parse(j.choices?.[0]?.message?.content || '', job.pack, p.id, p.source).map(({ pack, piece, ...e }) => e);
           const text = passageText(p), head = headOf(p);
-          const checked = parsed.filter((e) => standaloneCheck(e) && quoteCheck(e, text, head).ok);
+          const rejects = [];
+          const checked = parsed.filter((e) => quoteCheckLogged(e, text, head, p.id, rejects).ok);
+          if (rejects.length) fs.appendFileSync(path.join(dir, 'rejects.jsonl'), rejects.map((r) => JSON.stringify(r) + '\n').join(''));
           const entries = onceEach(checked);
           const droppedN = parsed.length - checked.length, repeats = checked.length - entries.length;
           if (droppedN) log(`quote check dropped ${droppedN} of ${parsed.length} facts in passage ${p.id}`);
@@ -928,4 +1001,70 @@ if (process.argv[1] && path.resolve(process.argv[1]) === self) {
   const stop = () => { try { fs.writeFileSync(path.join(path.dirname(path.resolve(file)), 'stop'), ''); } catch {} };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
   runJob(file).then((l) => { console.log(`${l.state}: ${l.facts || 0} facts, ${l.done || 0} of ${l.of || 0} passages${l.error ? `. ${l.error}` : ''}`); process.exit(l.state === 'failed' ? 1 : 0); }, (e) => { console.error(e.message); process.exit(1); });
+}
+
+// ---- golden-set fidelity check (Dec 13 2026, handoffs #47) ----
+// The A/B test proves lookup serves the extracted facts; nothing proved the facts are true to the PDF. A person checks
+// a sample against the printed page: about 30 passages a book, low-quality ones included on purpose, up to 3 facts each.
+// A book passes at 90% or more of its checked facts true, with at least GOLDEN_MIN checked. No brain needed.
+export const GOLDEN_PER_BOOK = 30, GOLDEN_FACTS_PER_PASSAGE = 3, GOLDEN_GATE = 0.9, GOLDEN_MIN = 30;
+// Where a passage's file is: its job's picked folder (or file) plus its place under it ("folder: <base>: <rel>").
+export function sourcePath(job, p) {
+  const m = String(p?.source || '').match(/^folder: (.*?): (.*)$/);
+  if (!m) return '';
+  const [, base, rel] = m;
+  for (const r of job?.roots || []) {
+    const root = String(r).replace(/[\\/]+$/, ''), b = path.basename(root);
+    if (b === base) return rel === b ? root : path.join(root, ...rel.split('/'));
+  }
+  return '';
+}
+export function goldenSample(knowledgeDir, jobsDir, pack, { perBook = GOLDEN_PER_BOOK, perPassage = GOLDEN_FACTS_PER_PASSAGE, seed = Math.floor(Math.random() * 2 ** 31) } = {}) {
+  const fdir = path.join(knowledgeDir, `${pack}-facts`);
+  const facts = readLines(path.join(fdir, 'facts.jsonl'));
+  if (!facts.length) throw new Error('This pack has no facts to check yet.');
+  const byPiece = new Map();
+  for (const f of facts) { if (!byPiece.has(f.piece)) byPiece.set(f.piece, []); byPiece.get(f.piece).push(f); }
+  const files = packFiles(jobsDir, pack), titles = sourceTitles(knowledgeDir, pack, [...files.values()].flatMap((f) => f.passages), jobsDir);
+  const rnd = seeded(seed), shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const rows = [], made = new Date().toISOString();
+  for (const [k, f] of files) {
+    const withFacts = f.passages.filter((p) => byPiece.has(p.id));
+    if (!withFacts.length) continue;
+    // Strata by quality: damaged passages are taken first (up to a third each for low and middling), the rest clean.
+    const q = (p) => qualityOf(p), low = shuffle(withFacts.filter((p) => q(p) < LOW_QUALITY)), mid = shuffle(withFacts.filter((p) => q(p) >= LOW_QUALITY && q(p) < 1)), clean = shuffle(withFacts.filter((p) => q(p) >= 1));
+    const third = Math.ceil(perBook / 3), pick = [...low.slice(0, third), ...mid.slice(0, third)];
+    for (const p of [...clean, ...low.slice(third), ...mid.slice(third)]) { if (pick.length >= perBook) break; pick.push(p); }
+    const book = titles.get(k) || f.passages.find((p) => p.book)?.book || k;
+    for (const p of pick.slice(0, perBook)) {
+      for (const e of shuffle([...byPiece.get(p.id)]).slice(0, perPassage)) {
+        rows.push({ n: rows.length + 1, made, book, file: k, piece: p.id, pdf: sourcePath(f.job, p), where: headOf(p), quality: qualityOf(p), damage: passageDamage(p.text), passage: p.text, fact: { thing: e.thing, property: e.property, value: e.value, unit: e.unit || '', ...(e.scope ? { scope: e.scope } : {}) }, page: null, png: '', fidelity: null });
+      }
+    }
+  }
+  writeLinesSafe(path.join(fdir, 'golden.jsonl'), rows);
+  return { rows: rows.length, books: new Set(rows.map((r) => r.file)).size, seed };
+}
+// Per book: facts checked, how many true, false or can't-tell, fidelity = true / (true + false), and whether it passes.
+// The automatic pre-check rides along: how many sampled passages hold maths talk with no maths (the formulas were lost
+// in reading), so a book whose maths never survived shows up from 30 passages, not from the whole library.
+export function goldenScore(rows) {
+  const books = new Map();
+  for (const r of rows || []) {
+    if (!books.has(r.file)) books.set(r.file, { book: r.book, facts: 0, checked: 0, true: 0, false: 0, unverifiable: 0, passages: new Set(), lostMaths: new Set() });
+    const b = books.get(r.file);
+    b.facts++; b.passages.add(r.piece);
+    if ((r.damage || []).includes('stripped maths')) b.lostMaths.add(r.piece);
+    if (r.fidelity === true) { b.true++; b.checked++; } else if (r.fidelity === false) { b.false++; b.checked++; } else if (r.fidelity === 'unverifiable') { b.unverifiable++; b.checked++; }
+  }
+  return [...books.entries()].map(([file, b]) => {
+    const judged = b.true + b.false, fidelity = judged ? Math.round((b.true / judged) * 1000) / 1000 : null;
+    return { file, book: b.book, facts: b.facts, checked: b.checked, true: b.true, false: b.false, unverifiable: b.unverifiable, fidelity, enough: judged >= Math.min(GOLDEN_MIN, b.facts), pass: judged >= Math.min(GOLDEN_MIN, b.facts) && fidelity !== null && fidelity >= GOLDEN_GATE, passages: b.passages.size, lostMaths: b.lostMaths.size };
+  });
+}
+export const goldenPassed = (rows) => { const s = goldenScore(rows); return s.length > 0 && s.every((b) => b.pass); };
+export function writeLinesSafe(file, rows) {
+  const tmp = `${file}.${process.pid}.tmp`, fd = fs.openSync(tmp, 'w');
+  try { for (const r of rows) fs.writeSync(fd, JSON.stringify(r) + '\n'); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, file);
 }

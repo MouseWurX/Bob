@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+// Dec 13 2026: facts from a passage whose quality is under this are shown as low confidence (knowledge-worker.js too).
+export const LOW_QUALITY = 0.7;
 const STOP = new Set('a an the of in on at to for and or is are was were be by with what which who whom whose how when where why does do did define from as that this it its'.split(' '));
 const normThing = (s) => String(s || '').toLowerCase().replace(/^the\s+/, '').replace(/\s+/g, ' ').trim();
 // Dec 10 2026 (textbook A/B: "How does 𝐑 relate to 𝐂?" found nothing): a one-letter word is kept when it is a capital or a
@@ -69,7 +71,8 @@ export function buildPackDb(packDir, { id = '', name = '', built = '', sources =
         values_json TEXT DEFAULT '',
         piece TEXT DEFAULT '',
         source TEXT DEFAULT '',
-        disputed INTEGER DEFAULT 0
+        disputed INTEGER DEFAULT 0,
+        quality REAL DEFAULT 1.0
       );
       CREATE INDEX idx_facts_thing ON facts(thing_id);
       CREATE VIRTUAL TABLE things_fts USING fts5(name, summary, content='things', content_rowid='id');
@@ -80,7 +83,7 @@ export function buildPackDb(packDir, { id = '', name = '', built = '', sources =
     insMeta.run('id', String(id));
     insMeta.run('name', String(name));
     insMeta.run('built', String(built));
-    insMeta.run('schema', '1');
+    insMeta.run('schema', '2'); // 2 (Dec 13 2026): facts.quality, from the passage each fact was read from
 
     const insSource = db.prepare('INSERT OR IGNORE INTO sources (file_key, title, licence) VALUES (?, ?, ?)');
     const sourceIds = new Map();
@@ -103,7 +106,7 @@ export function buildPackDb(packDir, { id = '', name = '', built = '', sources =
     }
 
     const insThing = db.prepare('INSERT INTO things (name, norm_name, summary, embedding) VALUES (?, ?, ?, ?)');
-    const insFact = db.prepare('INSERT INTO facts (thing_id, source_id, property, value, unit, scope, values_json, piece, source, disputed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const insFact = db.prepare('INSERT INTO facts (thing_id, source_id, property, value, unit, scope, values_json, piece, source, disputed, quality) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
 
     db.exec('BEGIN');
     for (const [nn, g] of byThing) {
@@ -127,7 +130,8 @@ export function buildPackDb(packDir, { id = '', name = '', built = '', sources =
           Array.isArray(f.values) && f.values.length ? JSON.stringify(f.values) : '',
           String(f.piece || ''),
           String(f.source || ''),
-          f.disputed ? 1 : 0
+          f.disputed ? 1 : 0,
+          Number.isFinite(f.quality) ? f.quality : 1
         );
       }
     }
@@ -220,13 +224,14 @@ export function lookupPackDb(packDir, query, { limit = 3, embedFn = null } = {})
     if (!top.length) return [];
 
     // Stage 2: Fetch all facts for the winning things
-    const getFacts = db.prepare('SELECT property, value, unit, scope, disputed FROM facts WHERE thing_id = ?');
+    const getFacts = db.prepare('SELECT * FROM facts WHERE thing_id = ?'); // * : a schema-1 pack.db has no quality
     return top.map((t) => {
       const rows = getFacts.all(t.id);
       const lines = rows.map((f) => {
         const prop = f.scope ? `${f.property} (${f.scope})` : f.property;
         const val = f.unit ? `${f.value} ${f.unit}` : f.value;
-        return `- ${prop}: ${val}${f.disputed ? ' (sources disagree)' : ''}`;
+        const low = Number.isFinite(f.quality) && f.quality < LOW_QUALITY ? ' (low confidence: read from text that may be damaged)' : '';
+        return `- ${prop}: ${val}${f.disputed ? ' (sources disagree)' : ''}${low}`;
       });
       return { thing: t.name, score: Math.round(t.score * 100) / 100, text: `${t.name}\n${lines.join('\n')}` };
     });

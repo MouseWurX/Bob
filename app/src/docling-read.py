@@ -47,6 +47,92 @@ def is_garbled(text: str) -> bool:
     return False
 
 
+# Dec 13 2026 (handoffs #47): is_garbled() only catches unreadable pages. The damage found on Dec 11 reads cleanly but
+# is wrong: a formula the sentence talks about that isn't there, superscripts run together, a sentence cut off by a
+# heading. A page that shows any of these is read again by OCR. knowledge-worker.js has the same checks (passageQuality).
+MATH_HINT = re.compile(
+    r"\b(formula|equation|theorem|lemma|where|then|hence|thus|given by|shown|follows|since|so that)\b", re.I)
+MATH_MARK = re.compile(
+    r"\$\$|\\\[|<math|\\(?:frac|sum|sqrt|int|prod|lim|cdot|leq?|geq?|in|mathbb|mathrm|alpha|beta|pi)\b"
+    r"|[=∫∑∏√≤≥≠≈≡∈∉⊂⊆⊃∪∩→↦∀∃∞±×÷∂∇^_]")
+
+
+def stripped_math(text: str) -> bool:
+    """Prose that talks about maths but holds none: the formula was likely dropped by extraction."""
+    s = (text or "").strip()
+    if len(s) < 200 or MATH_MARK.search(s):
+        return False
+    return len(MATH_HINT.findall(s)) >= 3
+
+
+def orphan_fragment(text: str) -> bool:
+    """A line that stops mid-sentence right before a heading: a fragment moved away from its place."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    if len(lines) < 3:
+        return False
+    for i, l in enumerate(lines[:-1]):
+        if l[-1] not in ".;:?!)]|" and not l.startswith("#") and lines[i + 1].startswith("#"):
+            return True
+    return False
+
+
+# Two or more superscript digits in a row is transposition damage, except a power of ten written out (10⁻¹², 10²³).
+SUP_ARTEFACT = re.compile(r"(?<!10)(?<!10⁻)[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]{2,}")
+
+
+def superscript_soup(text: str) -> bool:
+    return bool(SUP_ARTEFACT.search(text or ""))
+
+
+def needs_ocr(text: str) -> bool:
+    return is_garbled(text) or stripped_math(text) or orphan_fragment(text) or superscript_soup(text)
+
+
+def passage_quality(text: str, ocr_applied: bool) -> float:
+    score = 1.0
+    if is_garbled(text):
+        score -= 0.6
+    if stripped_math(text):
+        score -= 0.3
+    if orphan_fragment(text):
+        score -= 0.3
+    if superscript_soup(text):
+        score -= 0.2
+    if not ocr_applied and needs_ocr(text):
+        score -= 0.2  # left as read on a page that looks damaged
+    return max(0.0, round(score, 2))
+
+
+# Dec 13 2026 (handoffs #47): Docling's maths and table output changes between releases, so the reader is pinned
+# (docling-requirements.txt beside this file). A different version still reads, and says so.
+def _versions() -> dict:
+    out = {}
+    try:
+        from importlib.metadata import version
+    except Exception:
+        return out
+    for name in ("docling", "pypdfium2", "rapidocr"):
+        try:
+            out[name] = version(name)
+        except Exception:
+            out[name] = ""
+    return out
+
+
+def _pinned() -> dict:
+    pins = {}
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "docling-requirements.txt"), encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"\s*([A-Za-z0-9_.-]+)\s*==\s*([^\s#]+)", line)
+                if m:
+                    pins[m.group(1).lower()] = m.group(2)
+    except Exception:
+        pass
+    return pins
+
+
 def _get_ocr():
     try:
         from rapidocr import RapidOCR
@@ -125,6 +211,11 @@ def main() -> int:
     ap.add_argument("--vision-url", default="", help="Optional local 127.0.0.1 vision server URL for figure descriptions")
     args = ap.parse_args()
 
+    versions, pins = _versions(), _pinned()
+    unpinned = sorted(f"{k} {versions.get(k) or 'missing'} (tested: {v})" for k, v in pins.items() if versions.get(k) != v)
+    if unpinned:
+        print("Not the tested versions: " + ", ".join(unpinned), file=sys.stderr)
+
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
@@ -192,7 +283,7 @@ def main() -> int:
             return d
         markdown = re.sub(r"<!--\s*image\s*-->", _repl, markdown)
 
-    # 2. Targeted page OCR: only pages whose extracted text is empty or fails is_garbled().
+    # 2. Targeted page OCR: only pages whose text is empty, garbled, or damaged (needs_ocr, Dec 13 2026).
     page_texts = {p: [] for p in range(1, page_count + 1)}
     for item in getattr(doc, "texts", None) or []:
         t = str(getattr(item, "text", "") or "").strip()
@@ -204,9 +295,11 @@ def main() -> int:
                 page_texts[pno].append(t)
 
     extra_ocr = []
+    page_quality = {}
     for pno in range(1, page_count + 1):
-        joined = " ".join(page_texts[pno])
-        if is_garbled(joined):
+        joined = "\n".join(page_texts[pno])
+        sent = False
+        if needs_ocr(joined):
             img = _render_page(args.pdf_path, pno)
             if img is not None:
                 if ocr is None:
@@ -214,7 +307,11 @@ def main() -> int:
                 ocr_txt = _ocr_image(ocr, img).strip()
                 if ocr_txt:
                     ocr_pages.append(pno)
+                    sent = True
                     extra_ocr.append(f"\n\n## Page {pno} (OCR)\n\n{ocr_txt}")
+        q = passage_quality(joined, sent)
+        if q < 1.0:
+            page_quality[pno] = q
 
     if extra_ocr:
         markdown = markdown.rstrip() + "".join(extra_ocr)
@@ -226,6 +323,9 @@ def main() -> int:
         "pageCount": page_count,
         "ocrPages": ocr_pages,
         "figures": figures_described,
+        "pageQuality": page_quality,
+        "versions": versions,
+        "unpinned": unpinned,
     }, ensure_ascii=False))
     return 0
 

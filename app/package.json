@@ -524,6 +524,9 @@
       "artifactName": "Bob-Setup-${version}.exe"
     },
     "asarUnpack": [
+      "src/docling-read.py",
+      "src/golden-pages.py",
+      "src/docling-requirements.txt",
       "audio/**",
       "model3d/**",
       "engines/**",

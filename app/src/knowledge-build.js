@@ -23,9 +23,9 @@ import { listFiles, chunk, stripHtml, stripMarkdown } from './lab-build-read.js'
 import { docText, isDoc, pdfLayout, MAX_DOC_BYTES, fixQuotes } from './doc-text.js';
 import { nodeCmd } from './selftools.js';
 import { alive } from './lab-forge.js';
-import { validPackId, writePack, progressOf, readLines, packFiles, makeTest, lookupFacts, FINAL, SLOTS, MAX_SLOTS } from './knowledge-worker.js';
+import { validPackId, writePack, progressOf, readLines, packFiles, makeTest, lookupFacts, passageQuality, passageDamage, goldenSample, goldenScore, goldenPassed, writeLinesSafe, GOLDEN_GATE, FINAL, SLOTS, MAX_SLOTS } from './knowledge-worker.js';
 
-export const ROUTES = ['/api/lab/knowledge', '/api/lab/knowledge/engine', '/api/lab/knowledge/check', '/api/lab/knowledge/start', '/api/lab/knowledge/stop', '/api/lab/knowledge/resume', '/api/lab/knowledge/queue', '/api/lab/knowledge/chat', '/api/lab/knowledge/clear', '/api/lab/knowledge/open', '/api/lab/knowledge/maketest', '/api/lab/knowledge/abtest', '/api/lab/knowledge/usebob'];
+export const ROUTES = ['/api/lab/knowledge', '/api/lab/knowledge/golden', '/api/lab/knowledge/goldenview', '/api/lab/knowledge/goldenmark', '/api/lab/knowledge/engine', '/api/lab/knowledge/check', '/api/lab/knowledge/start', '/api/lab/knowledge/stop', '/api/lab/knowledge/resume', '/api/lab/knowledge/queue', '/api/lab/knowledge/chat', '/api/lab/knowledge/clear', '/api/lab/knowledge/open', '/api/lab/knowledge/maketest', '/api/lab/knowledge/abtest', '/api/lab/knowledge/usebob'];
 export const SECONDS_PER_PASSAGE = 4.2; // the npc trial: 200 passages in 14 minutes with Qwen 4 35B (Lightsmith, Dec 8)
 export const MAX_ROOTS = 50;
 const JOB_RE = /^[a-z0-9-]{1,90}$/;
@@ -34,6 +34,13 @@ export const knowledgeDir = (cfg) => path.join(cfg.agentDir, 'knowledge');
 export const jobsDir = (cfg) => path.join(labDir(cfg), 'knowledge-jobs');
 const stateFile = (cfg) => path.join(labDir(cfg), 'knowledge.json');
 export const workerFile = () => path.join(path.dirname(fileURLToPath(import.meta.url)), 'knowledge-worker.js');
+// Dec 13 2026: the reader runs from the job's own folder, and since Dec 10 it imports pack-db.js, which was never copied
+// there, so a job could not start. Both go in as .mjs (a .js file there would load as CommonJS), the import pointed at it.
+export function copyWorker(dir) {
+  const src = path.dirname(workerFile());
+  fs.writeFileSync(path.join(dir, 'knowledge-worker.mjs'), fs.readFileSync(workerFile(), 'utf8').replace(/from '\.\/pack-db\.js'/g, "from './pack-db.mjs'"));
+  fs.copyFileSync(path.join(src, 'pack-db.js'), path.join(dir, 'pack-db.mjs'));
+}
 export const packIdOf = (name) => String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 58).replace(/-+$/, '');
 
 // The job queue folder the Lab sends jobs to ('' = run here). Kept in the Lab's own file, not Settings.
@@ -81,6 +88,13 @@ function readByOf(cfg, pack) {
   try { for (const d of fs.readdirSync(jobsDir(cfg))) { const j = readJson(path.join(jobsDir(cfg), d, 'job.json'), null); if (j?.pack === pack && j.kind !== 'abtest' && (!best || (j.createdAt || 0) > (best.createdAt || 0))) best = j; } } catch {}
   return best?.brain?.name || '';
 }
+function goldenSummary(file) {
+  const rows = readLines(file);
+  if (!rows.length) return null;
+  // Read again since (files added or changed): the check is out of date, like an A/B test.
+  const stale = testStale(path.dirname(file), rows[0].made);
+  return { rows: rows.length, left: rows.filter((r) => r.fidelity === null).length, passed: goldenPassed(rows) && !stale, stale, books: goldenScore(rows).map((b) => ({ book: b.book, checked: b.checked, facts: b.facts, fidelity: b.fidelity, pass: b.pass, lostMaths: b.lostMaths, passages: b.passages })) };
+}
 export function listPacks(cfg) {
   const dir = knowledgeDir(cfg); let names = [];
   try { names = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && validPackId(d.name) && !d.name.endsWith('-facts')).map((d) => d.name); } catch {}
@@ -92,7 +106,7 @@ export function listPacks(cfg) {
       test: test ? { questions: test.questions?.length || 0, made: test.made || '' } : null,
       // Dec 10 2026: a pack read again after its A/B test (more files added) needs a new test before it counts as ready.
       results: res ? { n: res.n, a: res.a, b: res.b, aClose: res.aClose, bClose: res.bClose, bWrong: res.bWrong, ready: !!res.ready && !testStale(fd, res.at), stale: testStale(fd, res.at), at: res.at, brain: res.brain } : null,
-      inBob: !!use?.on, readBy: readByOf(cfg, id) };
+      inBob: !!use?.on, readBy: readByOf(cfg, id), golden: goldenSummary(path.join(fd, 'golden.jsonl')) };
   }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -492,6 +506,8 @@ const pdfLayoutOf = (file) => { const size = fs.statSync(file).size; if (size > 
 
 // Dec 10 2026 (To-Do #2): Docling layout reader for PDFs (tables, matrices, overlines, big bars, formulas).
 // Runs locally via Python + src/docling-read.py; falls back to Bob's built-in pdfLayout when unavailable.
+// Dec 13 2026: Python can't read a script inside Bob.exe's app.asar; the build keeps these unpacked beside it.
+export const pyScript = (name) => path.join(path.dirname(fileURLToPath(import.meta.url)), name).replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
 let cachedPython;
 export function findPython({ spawnSyncFn = spawnSync } = {}) {
   if (cachedPython !== undefined) return cachedPython;
@@ -533,7 +549,7 @@ export function isGarbledText(text) {
 // why(text): says why Docling gave nothing, so a fallback is never silent.
 export function doclingRead(file, { python = findPython(), visionUrl = '', timeout = 3 * 3600e3, spawnFn = spawn, why = () => {} } = {}) {
   if (!python) { why('Python isn\'t on this computer'); return Promise.resolve(null); }
-  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'docling-read.py');
+  const script = pyScript('docling-read.py');
   if (!fs.existsSync(script)) return Promise.resolve(null);
   const args = [script, file, ...(visionUrl ? ['--vision-url', visionUrl] : [])];
   return new Promise((resolve) => {
@@ -677,7 +693,9 @@ export async function readPassages(roots, { list = listFiles, text = fileText, l
       files++;
       // `title` (where the passage sits, for Lightsmith) may fall back on the file's name; `head`, what the brain reads the
       // passage under, never does: a PDF's "Book > Chapter > Section", else nothing (Dec 9 2026).
-      parts.forEach((p, i) => passages.push({ id: `${key}-${i}`, title: p.title || rel, head: p.title || '', text: p.text, source: `folder: ${base}: ${rel}`, file: key, stamp, book }));
+      // Dec 13 2026 (handoffs #47): each passage's quality (1 = clean; lower = a formula the text talks about is missing,
+      // superscripts run together, a sentence cut off) goes with its facts into the pack.
+      parts.forEach((p, i) => { const ocr = /\(OCR\)/.test(String(p.title || '')), damage = passageDamage(p.text); passages.push({ id: `${key}-${i}`, title: p.title || rel, head: p.title || '', text: p.text, source: `folder: ${base}: ${rel}`, file: key, stamp, book, quality: passageQuality(p.text, ocr), ...(damage.length ? { damage } : {}), ...(ocr ? { ocr } : {}) }); });
       await new Promise((r) => setImmediate(r)); // let Bob answer other things between files
     }
   }
@@ -783,7 +801,7 @@ export function queueState(qdir, qid) {
 
 function launch(lab, id, { spawnFn = spawn, now = Date.now() } = {}) {
   const dir = path.join(jobsDir(lab.cfg), id), file = path.join(dir, 'job.json'), job = readJson(file, null);
-  fs.copyFileSync(workerFile(), path.join(dir, 'knowledge-worker.mjs'));
+  copyWorker(dir);
   for (const f of ['stop', 'card-free']) fs.rmSync(path.join(dir, f), { force: true });
   const { got } = progressOf(dir), todo = readLines(path.join(dir, 'passages.jsonl')).filter((p) => !got.has(p.id)).length;
   const q = queueDir(lab.cfg);
@@ -921,16 +939,70 @@ export async function startAbTest(lab, b, { spawnFn = spawn, now = Date.now, unl
   launch(lab, id, { spawnFn, now: t });
   return jobView(lab, id);
 }
+// ---- golden-set fidelity check (Dec 13 2026, handoffs #47) ----
+// "Check facts against the pages" picks about 30 passages a book (damaged ones on purpose), up to 3 facts each, and
+// pictures of their printed pages (Python with pypdfium2). The owner marks each fact true, false or can't tell; a book
+// passes at 90%, and a pack is only used in Bob once every book passed.
+const goldenFile = (cfg, pack) => path.join(knowledgeDir(cfg), `${pack}-facts`, 'golden.jsonl');
+export function goldenPages(rows, { python = findPython(), spawnFn = spawn, timeout = 3600e3 } = {}) {
+  if (!python) return Promise.resolve({ pages: null, why: 'Python isn\'t on this computer, so there are no page pictures: check each fact against the PDF itself.' });
+  const script = pyScript('golden-pages.py');
+  return new Promise((resolve) => {
+    let out = '', err = '', done = false, c;
+    const end = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
+    try { c = spawnFn(python, [script], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { end({ pages: null, why: e.message }); return; }
+    const timer = setTimeout(() => { try { c.kill(); } catch {} end({ pages: null, why: 'Making the page pictures took too long.' }); }, timeout);
+    c.stdout?.on('data', (d) => { out += d; });
+    c.stderr?.on('data', (d) => { err = (err + d).slice(-2000); });
+    c.on('error', (e) => end({ pages: null, why: e.message }));
+    c.on('close', (code) => { try { end({ pages: JSON.parse(out.trim()), why: code ? err.split('\n').filter(Boolean).slice(-1)[0] || '' : '' }); } catch { end({ pages: null, why: `No page pictures (${err.split('\n').filter(Boolean).slice(-1)[0] || `Python stopped, code ${code}`}). Is pypdfium2 installed?`.slice(0, 240) }); } });
+    try { c.stdin?.end(JSON.stringify({ rows: rows.filter((r) => r.pdf && /\.pdf$/i.test(r.pdf)).map((r) => ({ n: r.n, pdf: r.pdf, passage: r.passage, png: r.png })) })); } catch {}
+  });
+}
+export async function makeGolden(lab, pack, { pages = goldenPages } = {}) {
+  const pk = listPacks(lab.cfg).find((x) => x.id === pack);
+  if (!pk) throw new Error('No pack by that name.');
+  if (jobsView(lab).some((j) => j.active && j.pack === pack)) throw new Error(`A job is already going on ${pk.name}. Wait for it, or stop it.`);
+  const g = goldenSample(knowledgeDir(lab.cfg), jobsDir(lab.cfg), pack);
+  const file = goldenFile(lab.cfg, pack), dir = path.join(path.dirname(file), 'golden');
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  fs.mkdirSync(dir, { recursive: true });
+  const rows = readLines(file).map((r) => ({ ...r, png: path.join(dir, `${String(r.n).padStart(4, '0')}.png`) }));
+  const got = await pages(rows);
+  const at = new Map((got.pages || []).map((x) => [x.n, x.page]));
+  for (const r of rows) { r.page = at.get(r.n) ?? null; if (!r.page || !fs.existsSync(r.png)) r.png = ''; }
+  writeLinesSafe(file, rows);
+  const pics = rows.filter((r) => r.png).length;
+  return { ok: true, rows: rows.length, books: g.books, pictures: pics, note: `Picked ${rows.length} facts from ${g.books} book${g.books === 1 ? '' : 's'} to check against the printed pages${pics ? ` (${pics} with a picture of the page)` : ''}.${got.why ? ` ${got.why}` : ''}` };
+}
+// One fact to check (the first not yet marked, or number n), with its page picture, and the scores so far.
+export function goldenView(lab, pack, n = 0) {
+  const rows = readLines(goldenFile(lab.cfg, pack));
+  if (!rows.length) return { rows: 0, score: [], row: null };
+  const r = (n && rows.find((x) => x.n === Number(n))) || rows.find((x) => x.fidelity === null) || null;
+  let img = '';
+  if (r?.png) try { img = `data:image/png;base64,${fs.readFileSync(r.png).toString('base64')}`; } catch {}
+  return { rows: rows.length, left: rows.filter((x) => x.fidelity === null).length, score: goldenScore(rows), passed: goldenPassed(rows), row: r ? { n: r.n, book: r.book, where: r.where, page: r.page, quality: r.quality, damage: r.damage || [], passage: r.passage, fact: r.fact, fidelity: r.fidelity, img } : null };
+}
+export function goldenMark(lab, pack, n, fidelity) {
+  const v = fidelity === true || fidelity === 'true' ? true : fidelity === false || fidelity === 'false' ? false : fidelity === 'unverifiable' ? 'unverifiable' : null;
+  const file = goldenFile(lab.cfg, pack), rows = readLines(file), r = rows.find((x) => x.n === Number(n));
+  if (!r) throw new Error('No such fact in this check.');
+  r.fidelity = v;
+  writeLinesSafe(file, rows);
+  return goldenView(lab, pack);
+}
 export function useInBob(lab, pack, on = true) {
   const pk = listPacks(lab.cfg).find((x) => x.id === pack);
   if (!pk) throw new Error('No pack by that name.');
   if (on && !pk.results?.ready) throw new Error('Only a pack that passed its A/B test can be used in Bob.');
+  if (on && !pk.golden?.passed) throw new Error(pk.golden ? `Every book must pass the check against the printed pages first (${Math.round(GOLDEN_GATE * 100)}% of its checked facts true).` : 'Check its facts against the printed pages first (Check facts against the pages).');
   writeJson(path.join(knowledgeDir(lab.cfg), `${pack}-facts`, 'use-in-bob.json'), { on: !!on, at: localIso(Date.now()), results: pk.results });
   return { ok: true, inBob: !!on, note: on ? `${pk.name} is now active in Bob (two-stage pack.db lookup enabled).` : `${pk.name} is no longer active in Bob.` };
 }
 // Dec 10 2026 (To-Do #6): two-stage read-only pack.db lookup across all packs marked "Use in Bob".
 export function lookupActivePacks(cfg, query, { limit = 3, embedFn = null } = {}) {
-  const active = listPacks(cfg).filter((p) => p.inBob && p.results?.ready); // Dec 10 2026: read again since its A/B test: out until tested again
+  const active = listPacks(cfg).filter((p) => p.inBob && p.results?.ready && p.golden?.passed); // Dec 13 2026: and its facts checked against the pages // Dec 10 2026: read again since its A/B test: out until tested again
   const hits = [];
   for (const pk of active) {
     for (const c of lookupFacts(pk.folder, query, { limit, embedFn })) hits.push({ ...c, pack: pk.id, packName: pk.name });
@@ -1014,6 +1086,9 @@ export async function knowledgeRoute({ req, res, p, isLocal, lab, body, send, re
     if (p === '/api/lab/knowledge/open') { send(res, 200, openPack(lab, String(b.pack || ''))); return true; }
     if (p === '/api/lab/knowledge/maketest') { send(res, 200, packTest(lab, String(b.pack || ''), String(b.from || ''))); return true; }
     if (p === '/api/lab/knowledge/abtest') { send(res, 200, { job: await startAbTest(lab, b, { ...(spawnFn ? { spawnFn } : {}), ...(unload ? { unload } : {}) }) }); return true; }
+    if (p === '/api/lab/knowledge/golden') { send(res, 200, await makeGolden(lab, String(b.pack || ''))); return true; }
+    if (p === '/api/lab/knowledge/goldenview') { send(res, 200, goldenView(lab, String(b.pack || ''), Number(b.n) || 0)); return true; }
+    if (p === '/api/lab/knowledge/goldenmark') { send(res, 200, goldenMark(lab, String(b.pack || ''), Number(b.n), b.fidelity)); return true; }
     if (p === '/api/lab/knowledge/usebob') { send(res, 200, useInBob(lab, String(b.pack || ''), b.on !== false)); return true; }
     if (p === '/api/lab/knowledge/chat') { send(res, 200, { chat: setChat(lab.cfg, b.on) }); return true; }
     if (p === '/api/lab/knowledge/engine') { send(res, 200, { engine: setEngine(lab.cfg, b.engine) }); return true; }

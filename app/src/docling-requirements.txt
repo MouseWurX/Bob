@@ -1,0 +1,9 @@
+# Dec 13 2026 (handoffs #47): the PDF reader for "Digest into knowledge" (src/docling-read.py, src/golden-pages.py),
+# pinned to the versions tested on Python 3.13. Docling's maths and table output changes between releases, so a
+# different version still reads but says so in the job's log. Install: python -m pip install -r docling-requirements.txt
+docling==2.157.0
+docling-core==2.110.0
+docling-ibm-models==4.0.5
+docling-parse==7.29.0
+pypdfium2==5.15.2
+rapidocr==3.10.1
