@@ -217,7 +217,19 @@ export function quickHandBack(cfg, ctx, reply) {
   if (p.total > 1) return p.kind === 'video' ? 'Here are the clips. Tell me what to change, or ask for more.' : 'Here are the pictures. Tell me what to change, or ask for more.';
   return p.kind === 'video' ? "Here's the clip. Tell me what to change, or ask for another." : "Here's the picture. Tell me what to change, or ask for another.";
 }
-export const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(a ?? {})}`; };
+// Milestone 8: the repeat guard keys on tool name + normalized full args (not a command prefix), so 3 distinct
+// node/python script calls are 3 distinct keys and never false-trigger the stall guard, while 3 genuinely
+// identical calls (same args, any key order or spacing) still hash to one key and halt on the third.
+export const normArgs = (a) => {
+  if (Array.isArray(a)) return a.map(normArgs);
+  if (a && typeof a === 'object') {
+    const out = {};
+    for (const k of Object.keys(a).sort()) out[k] = normArgs(a[k]);
+    return out;
+  }
+  return typeof a === 'string' ? a.trim().replace(/\s+/g, ' ') : a;
+};
+export const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(normArgs(a ?? {}))}`; };
 export const LINK_NUDGE = 'Web search is on, and the page from the link is just above (the fetch_page result). Answer from it now; never say you have no web access.';
 export const CANT_NUDGE = 'You now have every tool you can use on this PC. If one of them does what was asked, call it now, then give your whole answer again: it replaces your last one. If none does, say so in one line.';
 export const EMPTY_NUDGE = 'Your last reply was empty. You now have every tool you can use on this PC. Do what was asked: call the right tool now (for a picture, make_image), or answer in words.';

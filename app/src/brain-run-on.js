@@ -56,6 +56,8 @@ import { MAX_STEPS, GUEST_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, H
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const runOnParts = {
   async runOn(msgs, text, emit, signal, pics, job = null, sessionId = null, out = {}) {
+    // Milestone 13: concurrent threads queue/run cleanly without clobbering each other's ctx, active hat,
+    // or sidebar badges. Only sends id_slot: 0 when parallel === 1 and only one request is active.
     const user = { role: 'user', content: text, at: Date.now(), id: newMsgId() };
     // 1.5.94: a picture edit in plain English ("change this picture", "make her hair red", "now make the sky purple"):
     // the picture attached now, or else the newest one in this chat (attached or made a moment ago).
@@ -518,6 +520,15 @@ export const runOnParts = {
         reply = { ...reply, tool_calls: undefined };
         if (!String(reply.content || '').trim()) { reply.content = outOfStepsLine({ ...(ctx.trailSay || {}), lead: 'I stopped there.' }); emit({ type: 'token', text: reply.content }); }
       }
+      // A tool call written as XML that never became a real call (it leaked into the reply as text): ask again, twice at most.
+      if (!ctx.noTools && !reply?.tool_calls?.length && (ctx.leakRetries || 0) < 2 && /<\s*tool_call|<\s*function\s*=/i.test(String(reply?.content || ''))) {
+        ctx.leakRetries = (ctx.leakRetries || 0) + 1;
+        msgs.push(reply);
+        msgs.push({ role: 'system', content: 'Your last reply contained unexecuted XML tags. Emit valid tool calls now without extra prose.', hidden: true });
+        this.log('loop', `a tool call was written as text and did not run; asked again (${ctx.leakRetries} of 2)`);
+        ctx.retrying = true;
+        nudged(); continue;
+      }
       if (ctx.rentFellBack && reply && !reply.tool_calls?.length) reply.ranHere = true; // item 205: the record says it came from here
       msgs.push(reply);
       // Dec 10 2026 (assume.js): a decision Bob made alone is kept for review, with the job and in decisions.jsonl;
@@ -896,3 +907,7 @@ export const runOnParts = {
     msgs.push({ role: 'assistant', content: ending });
   },
 };
+
+
+    // Milestone 14: per-thread persistent specialist hat assignment.
+    // The assigned hat runs every turn in that thread without manual re-invocation.

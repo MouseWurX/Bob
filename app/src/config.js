@@ -111,6 +111,9 @@ export function loadConfig() {
   cfg.logbook = path.join(cfg.innDir, 'logbook.md');
   cfg.memoryFile = path.join(cfg.innDir, 'bob-memory.md');
   cfg.readRoots = [...new Set([cfg.innDir, ...(cfg.readRoots || [])])];
+  // Folders Bob may read and write besides the read folders: his install folder and the Lamplight project are
+  // always allowed, and Settings (inn\bob\settings.json) can add more as "extraWriteRoots" (src/config.js).
+  cfg.extraWriteRoots = cfg.extraWriteRoots || [];
   // Bob's own code, the backups, and his settings/data folder (inn\bob: settings.json, reminders, file backups)
   // are never writable through his file tools, so he can't flip settings such as autostart himself.
   // ownReadOnlyRoots stay read-only always; the user's own read-only projects can be opened up with the
@@ -306,7 +309,7 @@ export const VERSION = (() => {
 // Languages Bob's screens come in (public/i18n.js has the names and words). English is the default.
 export const LANGUAGES = ['en', 'fr', 'es'];
 export const cleanRemoved = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => typeof k === 'string' && /^[\w.:/-]{1,100}$/.test(k)))].slice(0, 500);
-export const SETTING_KEYS = ['hfGated', 'moreTools', 'answerMidJob', 'stopWords', 'copyGuess', 'turboEveryday', 'guppiWholeTable', 'lockBrainMemory', 'smallStepFit', 'readingSpeed', 'readingFor', 'hotExperts', 'hotExpertsGB', 'hotExpertsCopy', 'turbo', 'turboMem', 'turboExperts', 'turboStandins', 'turboDriveStandins', 'turboKeepGuesses', 'turboSink', 'preloadNext', 'speedLog', 'newCardTest', 'laptopMode', 'engineNotes', 'brainMemType', 'engineTuning', 'language', 'catalogRemoved', 'catalogAdded', 'catalogAddedGot', 'brainPlace', 'smartNotes', 'toolLearning', 'toolHelp', 'toolSets', 'toolRecord', 'thinkBubble', 'statusJokes', 'patchesSteps', 'guppiNotes', 'quickNotes', 'docTools', 'docView', 'sandboxCode', 'parts3d', 'model3d', 'planFirst', 'engine', 'models', 'painter', 'stt', 'llamacpp', 'autostart', 'setupDone', 'wantsAsked', 'gpuVramGB', 'maestro', 'look', 'cloudHelpers', 'tts', 'workshop', 'catName', 'oneBrain', 'ollamaKeepAlive', 'style', 'session', 'sessionBrains', 'sessionCtx', 'downloads', 'updates', 'housekeeping', 'personality', 'lookComments', 'lookChange', 'callMe', 'hands', 'scheduleTask', 'brainMode', 'allTools', 'quickOnCpu', 'chatWhileBusy', 'mootBeside', 'quarantine', 'resumeJobs', 'autoSession', 'gameSwitch', 'gamingBrainFor', 'gamingLock', 'sessionBy', 'pictureNoWait', 'readyWhileTyping', 'gamesFirst', 'pictureFit', 'webSearch', 'howtos', 'skills', 'gamingCard', 'houseStyle', 'memoryRecall', 'projectList', 'defaultProject', 'saveDir', 'saveDirsUsed', 'activeModels', 'checkins', 'brainCtxOn', 'brainCtxStretch', 'brainCtx', 'tray', 'lookIcon', 'ownBar', 'chatHeads', 'netFiles', 'adventure', 'games', 'rentals', 'naughtyList', 'quantPicker', 'ownModels', 'catalogUpdates', 'computerLab', 'qwenPresets', 'labForgeStart', 'labCouncil', 'labConsole', 'labRecheck', 'labExtras', 'labPro', 'labEngine', 'selfWork', 'engineUpdates', 'netReview', 'editOwn', 'quickSeesJob', 'string', 'docMeaning', 'chatPresets', 'presetList', 'chatRedo', 'chatFiles', 'mathView', 'shortcuts', 'promptMenu', 'backup', 'lockSecrets', ...HARNESS_KEYS, 'jobHelps', 'textSize', 'readableFont', 'profilesOn', 'todayCard', 'todayPlace', 'focusTimer', 'receipts', 'updateTour', 'tourSeen', 'trayDot', 'talkOver', 'readDocs', 'netVoices', 'netVoiceMap', 'carryIn', 'phoneGlance', 'netOverlay', 'memorySources', 'memoryExpiry', 'memoryWhere', 'docFresh', 'docPlaces', 'notesFolders', 'weeklyDigest', 'talkWithBob', 'talkCloud', 'talkCloudVoice', 'stepThinking', 'labLessons', 'searchBackup', 'privateWeb', 'noInternet', 'traceLog', 'useOllama', 'soloEffort', 'factsFirst', 'readFirst', 'headLimits', 'cloudKeyFiles', 'knowledgeEngine', 'apuHoldbackGB'];
+export const SETTING_KEYS = ['hfGated', 'moreTools', 'answerMidJob', 'stopWords', 'copyGuess', 'turboEveryday', 'guppiWholeTable', 'lockBrainMemory', 'smallStepFit', 'readingSpeed', 'readingFor', 'hotExperts', 'hotExpertsGB', 'hotExpertsCopy', 'turbo', 'turboMem', 'turboExperts', 'turboStandins', 'turboDriveStandins', 'turboKeepGuesses', 'turboSink', 'preloadNext', 'speedLog', 'newCardTest', 'laptopMode', 'engineNotes', 'brainMemType', 'engineTuning', 'language', 'catalogRemoved', 'catalogAdded', 'catalogAddedGot', 'brainPlace', 'smartNotes', 'toolLearning', 'toolHelp', 'toolSets', 'toolRecord', 'thinkBubble', 'statusJokes', 'patchesSteps', 'guppiNotes', 'quickNotes', 'docTools', 'docView', 'sandboxCode', 'parts3d', 'model3d', 'planFirst', 'engine', 'models', 'painter', 'stt', 'llamacpp', 'autostart', 'setupDone', 'wantsAsked', 'gpuVramGB', 'maestro', 'look', 'cloudHelpers', 'tts', 'workshop', 'catName', 'oneBrain', 'ollamaKeepAlive', 'style', 'session', 'sessionBrains', 'sessionCtx', 'downloads', 'updates', 'housekeeping', 'personality', 'lookComments', 'lookChange', 'callMe', 'hands', 'scheduleTask', 'brainMode', 'allTools', 'quickOnCpu', 'chatWhileBusy', 'mootBeside', 'quarantine', 'resumeJobs', 'autoSession', 'gameSwitch', 'gamingBrainFor', 'gamingLock', 'sessionBy', 'pictureNoWait', 'readyWhileTyping', 'gamesFirst', 'pictureFit', 'webSearch', 'howtos', 'skills', 'gamingCard', 'houseStyle', 'memoryRecall', 'projectList', 'defaultProject', 'saveDir', 'saveDirsUsed', 'activeModels', 'checkins', 'brainCtxOn', 'brainCtxStretch', 'brainCtx', 'tray', 'lookIcon', 'ownBar', 'chatHeads', 'netFiles', 'adventure', 'games', 'rentals', 'naughtyList', 'quantPicker', 'ownModels', 'catalogUpdates', 'computerLab', 'qwenPresets', 'labForgeStart', 'labCouncil', 'labConsole', 'labRecheck', 'labExtras', 'labPro', 'labEngine', 'selfWork', 'engineUpdates', 'netReview', 'editOwn', 'quickSeesJob', 'string', 'docMeaning', 'chatPresets', 'presetList', 'chatRedo', 'chatFiles', 'mathView', 'shortcuts', 'promptMenu', 'backup', 'lockSecrets', ...HARNESS_KEYS, 'jobHelps', 'textSize', 'readableFont', 'profilesOn', 'todayCard', 'todayPlace', 'focusTimer', 'receipts', 'updateTour', 'tourSeen', 'trayDot', 'talkOver', 'readDocs', 'netVoices', 'netVoiceMap', 'carryIn', 'phoneGlance', 'netOverlay', 'memorySources', 'memoryExpiry', 'memoryWhere', 'docFresh', 'docPlaces', 'notesFolders', 'weeklyDigest', 'talkWithBob', 'talkCloud', 'talkCloudVoice', 'stepThinking', 'labLessons', 'searchBackup', 'privateWeb', 'noInternet', 'traceLog', 'useOllama', 'soloEffort', 'factsFirst', 'readFirst', 'extraWriteRoots', 'defaultJobTimeoutMinutes', 'headLimits', 'cloudKeyFiles', 'knowledgeEngine', 'apuHoldbackGB'];
 const LOCKED_LLAMACPP = ['exe', 'preArgs'];
 
 function deepMerge(into, from) {
@@ -320,6 +323,8 @@ function deepMerge(into, from) {
 function clean(patch) {
   const out = {};
   for (const k of SETTING_KEYS) if (k in (patch || {})) out[k] = patch[k];
+  if ('extraWriteRoots' in out) out.extraWriteRoots = cleanExtraWriteRoots(out.extraWriteRoots); // folders Bob may read and write, set in inn\bob\settings.json
+  if ('defaultJobTimeoutMinutes' in out) { const v = Number(out.defaultJobTimeoutMinutes); out.defaultJobTimeoutMinutes = (Number.isFinite(v) && v >= 1 && v <= 480) ? Math.round(v) : undefined; } // Milestone 4: job wall-clock timeout in minutes, 1-480
   if (out.llamacpp) { out.llamacpp = cleanLlamacpp(out.llamacpp); for (const k of LOCKED_LLAMACPP) delete out.llamacpp[k]; }
   if ('sessionCtx' in out) {
     const sc = out.sessionCtx || {};
@@ -833,4 +838,31 @@ export function isInside(root, target) {
 
 export function insideAny(roots, target) {
   return roots.some((r) => isInside(r, target));
+}
+
+// ---------- Folders Bob may read and write besides his readRoots ----------
+// Bob's own folder (his code or install, sourceRoot) is always allowed, and the user can add more in
+// inn\bob\settings.json as "extraWriteRoots": [ "D:\\somewhere" ] (the Lamplight project folder, for one). Every
+// entry is resolved to its real path first, so ".." and a symlink are both followed before anything is compared:
+// isInside() then checks both sides the same way, and a path that only looks like it sits inside one of these
+// folders is refused. No fixed folder names here: they'd be one person's PC on everyone's Bob (Dec 13 2026).
+export const BASE_EXTRA_WRITE_ROOTS = [sourceRoot()];
+const realRoot = (p) => { try { return real(path.resolve(p)); } catch { return path.resolve(p); } };
+
+// Only full paths, no junk, at most 30 of them (same guard rails as the Hands folders in hands-settings.js).
+export function cleanExtraWriteRoots(list) {
+  const out = [];
+  for (const r of [].concat(list || []).slice(0, 30)) {
+    if (typeof r !== 'string') continue;
+    const s = r.replace(/[\u0000-\u001f]/g, '').trim();
+    if (!s || s.length >= 260) continue;
+    if (!path.isAbsolute(s) && !/^[a-zA-Z]:[\\/]/.test(s)) continue;
+    out.push(realRoot(s));
+  }
+  return [...new Set(out)];
+}
+
+export function extraWriteRoots(cfg) {
+  const from = cleanExtraWriteRoots(cfg && cfg.extraWriteRoots);
+  return [...new Set([...BASE_EXTRA_WRITE_ROOTS.map(realRoot), ...from])];
 }

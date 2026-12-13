@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { insideAny, isInside, appDir } from './config.js';
+import { insideAny, isInside, appDir, sourceRoot, extraWriteRoots } from './config.js';
 import { isSensitive } from './tools.js';
 import { recycle, forgetTrashInfo } from './recycle.js';
 import { collect, writeZip, unzip, readZipList } from './zip.js';
@@ -37,8 +37,10 @@ const kindOf = (file) => Object.entries(KINDS).find(([, exts]) => exts.includes(
 const PARTIAL = /\.(crdownload|part|partial|download|tmp|opdownload)$/i;
 
 // The folders the Files Hand may work in: the ones the user ticked, minus anything read-only or Bob's own.
+// Bob's own code folder (the repository when running from source, his app folder otherwise) is read-only too,
+// so the extraWriteRoots folders can be added below without opening his own code to be moved or recycled.
 export function handsRoots(cfg) {
-  const ro = [...readOnlyRoots(cfg), appDir, cfg.dataDir].filter(Boolean);
+  const ro = [...readOnlyRoots(cfg), appDir, sourceRoot(), cfg.dataDir].filter(Boolean);
   return handsSettings(cfg).folders.filter((f) => !insideAny(ro, f));
 }
 
@@ -63,14 +65,17 @@ export function guardPath(cfg, p, { mustExist = true, what = 'that' } = {}) {
   const full = path.resolve(p);
   if (isSensitive(cfg, full)) throw new Error('That holds keys or passwords, so it stays off-limits to me.');
   if (cfg.settingsFile && path.resolve(cfg.settingsFile) === full) throw new Error("That's my own settings file, which I can't change.");
-  if (insideAny([...readOnlyRoots(cfg), appDir, cfg.dataDir].filter(Boolean), full)) throw new Error(`${full} is read-only for me.`);
+  if (insideAny([...readOnlyRoots(cfg), appDir, sourceRoot(), cfg.dataDir].filter(Boolean), full)) throw new Error(`${full} is read-only for me.`);
   // Nov 16 (800-job read, an outlier): with no make-folder action he moved his own working folder (the inn) to fake one,
   // and the undo failed. Bob's own working folder, and any folder holding it, is never moved, renamed or recycled.
   const own = [cfg.agentDir, cfg.dataDir].filter(Boolean).map((d) => path.resolve(d));
   if (own.some((d) => d.toLowerCase() === full.toLowerCase() || d.toLowerCase().startsWith(full.toLowerCase().replace(/[\\/]+$/, '') + path.sep))) throw new Error(`${full} is my own working folder (or holds it), so I don't move, rename or recycle it. To make a new folder, give its full path as the "to" of a move or copy.`);
   const roots = handsRoots(cfg);
-  // Dec 6: under 🔓 Autonomy, outside the ticked folders too; the job's journal (Undo) keeps it, and the job is marked
-  if (!insideAny(roots, full) && !freeOn(cfg)) throw new Error(roots.length ? `I can only work with files in: ${roots.join('; ')}. You can tick more folders in Settings, Hands.` : 'No folders are ticked for the Files Hand yet. Tick some in Settings, Hands.');
+  // The extraWriteRoots folders work with the Files Hand too, on top of the ticked ones. Everything above
+  // (secrets, Bob's own settings, read-only folders, his working folder) still refuses first, and the path
+  // has already been resolved to its real one, so ".." and a symlink can't walk out of a folder.
+  // Dec 6: under Autonomy, outside the ticked folders too; the job's journal (Undo) keeps it, and the job is marked
+  if (!insideAny(roots, full) && !insideAny(extraWriteRoots(cfg), full) && !freeOn(cfg)) throw new Error(roots.length ? `I can only work with files in: ${roots.join('; ')}. You can tick more folders in Settings, Hands.` : 'No folders are ticked for the Files Hand yet. Tick some in Settings, Hands.');
   if (mustExist && !fs.existsSync(full)) throw new Error(`${what === 'that' ? full : what} doesn't exist.`);
   return full;
 }

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { keyEnv } from './cloud.js';
-import { LlamaCpp, cleanHarmony, textCalls, TEXT_CALL_START, MAX_REPLY_TOKENS } from './llamacpp.js';
+import { LlamaCpp, cleanHarmony, textCalls, looksLikeTextCall, MAX_REPLY_TOKENS } from './llamacpp.js';
 import { tidySchema } from './toolbox.js';
 import { familyOf, thinkKwargs } from './model-family.js';
 import { parseJson } from './util.js';
@@ -264,7 +264,7 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
       if (d.content) {
         content += d.content;
         if (!tools?.length) onToken && onToken(d.content);
-        else if (held === null) { if (content.trim()) { if (TEXT_CALL_START.test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
+        else if (held === null) { if (content.trim()) { if (looksLikeTextCall(content)) held = content; else { held = false; onToken && onToken(content); } } }
         else if (held === false) onToken && onToken(d.content);
         else held += d.content;
       }

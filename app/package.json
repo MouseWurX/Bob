@@ -174,6 +174,8 @@
     "test/run-save-to-test.js",
     "test/run-voice-phone-test.js",
     "test/run-textcalls-test.js",
+    "test/run-extra-roots-test.js",
+    "test/run-job-timeout-test.js",
     "test/run-songs-test.js",
     "test/run-auto-session-test.js",
     "test/run-bar-colours-test.js",
@@ -381,7 +383,16 @@
     "test/run-quick-check-test.js",
     "test/run-lesson-scorer-test.js",
     "test/run-kit-common-watchdog-test.js",
-    "test/run-model-list-test.js"
+    "test/run-model-list-test.js",
+    "test/run-prefix-stability-test.js",
+    "test/run-output-cap-test.js",
+    "test/run-loop-key-test.js",
+    "test/run-vs-paths-test.js",
+    "test/run-autonomy-test.js",
+    "test/run-read-dedup-test.js",
+    "test/run-hat-tools-test.js",
+    "test/run-thread-parallel-test.js",
+    "test/run-per-thread-hat-test.js"
   ],
   "bob": {
     "release": "1.5",
