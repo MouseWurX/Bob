@@ -302,6 +302,7 @@
     "test/run-doc-meaning-test.js",
     "test/run-apps-door-test.js",
     "test/run-presets-test.js",
+    "test/run-chat-hats-test.js",
     "test/run-redo-test.js",
     "test/run-msg-menu-test.js",
     "test/run-chat-files-test.js",
