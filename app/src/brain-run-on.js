@@ -57,8 +57,6 @@ import { MAX_STEPS, GUEST_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, H
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const runOnParts = {
   async runOn(msgs, text, emit, signal, pics, job = null, sessionId = null, out = {}) {
-    // Milestone 13: concurrent threads queue/run cleanly without clobbering each other's ctx, active hat,
-    // or sidebar badges. Only sends id_slot: 0 when parallel === 1 and only one request is active.
     const user = { role: 'user', content: text, at: Date.now(), id: newMsgId() };
     // 1.5.94: a picture edit in plain English ("change this picture", "make her hair red", "now make the sky purple"):
     // the picture attached now, or else the newest one in this chat (attached or made a moment ago).

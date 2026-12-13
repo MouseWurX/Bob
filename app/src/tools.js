@@ -646,15 +646,13 @@ export function buildTools(cfg) {
       const stat = fs.statSync(file);
       const mtimeMs = stat.mtimeMs;
 
-      // Compute the slice key: (resolvedPath, startLine, endLine). For now we only cache whole-file reads (no line arg).
-      const sliceKey = `${file}|${Number(line) || 0}`;
+      // The slice is the file plus everything that picks the piece: the line, the part and the words looked for. Dec 13
+      // 2026: the key had only the line, so part 2 (or a find) after part 1 came back "already read" and was never read.
+      const sliceKey = JSON.stringify([file, Number(line) || 0, Number(part) || 1, String(find || '').trim().toLowerCase()]);
       const seen = turnCache.get(sliceKey);
-
-      // If this exact slice was read this turn and the file hasn't changed, return a short note.
       if (seen && seen.mtimeMs === mtimeMs) {
-        const startLine = Math.max(1, Number(line) - 30);
-        const endLine = Math.min(stat.size, Number(line) + 30);
-        return `Already read above (lines ${startLine}\u2013${endLine}); file unchanged since last read.`;
+        const which = Number(line) > 0 ? `the lines around ${Number(line)}` : find ? `the part with "${String(find).trim()}"` : `part ${Number(part) || 1}`;
+        return `Already read above this turn (${which} of ${file}); the file hasn't changed since.`;
       }
 
       // Otherwise, proceed with the read and cache it.

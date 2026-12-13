@@ -101,8 +101,6 @@ export const queueParts = {
     return true;
   },
   enqueue(sessionId, text, attach = [], effort = 'low', extra = {}) {
-    // Milestone 13: each thread has isolated message history, ctx turn state, and active-job status.
-    // The sessionId parameter ensures concurrent threads don't clobber each other's ctx or hat.
     this.lastActivity = Date.now();
     // Nov 13 (the owner): Stop and wait words. "stop", "no no", "hold on", "wait 10 minutes", "go on"... as a whole short
     // message, while a job of yours runs, waits or is paused: the app acts at once (stop-words.js). Nothing for the brain.

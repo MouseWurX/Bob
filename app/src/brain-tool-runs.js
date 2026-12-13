@@ -185,7 +185,7 @@ export const toolRunParts = {
           if (!answer && out.timedOut) {
             // Milestone 11: a silent card is not a "no". With autonomy on, the step goes ahead anyway. With it off, the
             // step is left for the OK (Dec 10: never asked twice in one job) and the job carries on.
-            if (freeOn(this.cfg)) { this.log('approval', 'no answer, but autonomy is on: acting without the OK'); ctx.emit({ type: 'auto-approved', text: 'auto-approved on timeout (autonomy is on)' }); }
+            if (freeOn(this.cfg) && !tool.alwaysAsk && !ctx.alwaysAsk && !afterOutside) { this.log('approval', 'no answer, but autonomy is on: acting without the OK'); ctx.emit({ type: 'auto-approved', text: typeof need === 'string' ? need : need?.text || name, command: need?.command || '' }); } // Dec 13 2026: never a card that always asks (another app's call, after reading outside text)
             else { ctx.ledger?.action(name, args, true, 'no answer'); if (ctx.job) { ctx.job.waitingOk = true; (ctx.job.leftKeys ||= new Set()).add(leftKey); (ctx.job.leftForOk ||= []).push(String(typeof need === 'string' ? need : need?.text || name).replace(/\s+/g, ' ').slice(0, 200)); } this.log('approval', `no answer in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes; left for the OK, the job carries on`); return { text: NO_ANSWER_NOTE(this.cfg.userName || 'the user'), hinted: true, declined: true }; }
           }
           if (!answer && !out.timedOut) { ctx.ledger?.action(name, args, true, 'declined'); return { text: NO_THIS_TIME }; }
