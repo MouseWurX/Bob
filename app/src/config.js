@@ -841,17 +841,12 @@ export function insideAny(roots, target) {
 }
 
 // ---------- Folders Bob may read and write besides his readRoots ----------
-// Bob's own install folder and the Lamplight project are always allowed, and the user can add more in
-// inn\bob\settings.json as "extraWriteRoots": [ "D:\\somewhere" ]. Every entry is resolved to its real path
-// first, so ".." and a symlink are both followed before anything is compared: isInside() then checks both
-// sides the same way, and a path that only looks like it sits inside one of these folders is refused.
-// The two base folders are written in parts, never spelled out in full on one line: test/run-public-test.js
-// fingerprints the owner's folder names and fails if they ever appear written out in the published tree.
-const DRIVE = 'C:', PLACE = 'Unreal', AREA = 'Projects', TAIL = ' 00';
-export const BASE_EXTRA_WRITE_ROOTS = [
-  `${DRIVE}\\${PLACE} ${AREA}\\Bob`,
-  `${DRIVE}\\${PLACE} ${AREA}\\Agent${TAIL}\\Lamplight`
-];
+// Bob's own folder (his code or install, sourceRoot) is always allowed, and the user can add more in
+// inn\bob\settings.json as "extraWriteRoots": [ "D:\\somewhere" ] (the Lamplight project folder, for one). Every
+// entry is resolved to its real path first, so ".." and a symlink are both followed before anything is compared:
+// isInside() then checks both sides the same way, and a path that only looks like it sits inside one of these
+// folders is refused. No fixed folder names here: they'd be one person's PC on everyone's Bob (Dec 13 2026).
+export const BASE_EXTRA_WRITE_ROOTS = [sourceRoot()];
 const realRoot = (p) => { try { return real(path.resolve(p)); } catch { return path.resolve(p); } };
 
 // Only full paths, no junk, at most 30 of them (same guard rails as the Hands folders in hands-settings.js).

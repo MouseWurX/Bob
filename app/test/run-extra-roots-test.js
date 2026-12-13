@@ -75,8 +75,7 @@ const t = buildTools(cfg);
 {
   const base1 = tries(() => t.write_file.check({ path: path.join(BASE_EXTRA_WRITE_ROOTS[0], 'bob-extra-roots-test.txt'), content: 'x' }));
   check('write_file allows Bob\'s own install folder', base1.ok, base1.err || '');
-  const base2 = tries(() => t.write_file.check({ path: path.join(BASE_EXTRA_WRITE_ROOTS[1], 'bob-extra-roots-test.txt'), content: 'x' }));
-  check('write_file allows the Lamplight project folder', base2.ok, base2.err || '');
+  check('no fixed folder names: the only base folder is Bob\'s own', BASE_EXTRA_WRITE_ROOTS.length === 1);
   const inExtra = tries(() => t.write_file.check({ path: path.join(extra, 'new-note.txt'), content: 'x' }));
   check('write_file allows an extraWriteRoots folder', inExtra.ok, inExtra.err || '');
   const inInn = tries(() => t.write_file.check({ path: path.join(inn, 'new-note.txt'), content: 'x' }));

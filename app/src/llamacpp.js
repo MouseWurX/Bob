@@ -313,7 +313,7 @@ export function sameExceptCtx(a, b) {
 
 export class LlamaCpp {
   // Read fresh each time, so speed settings changed in the app apply to the next brain load.
-  get lc() { return this.cfg.llamacpp || {}; }
+  get lc() { return this.cfg?.llamacpp || {}; }
 
   constructor(cfg, { role = 'main' } = {}) {
     this.perToken = {}; // Nov 11 (item 3): characters per token, per brain, learned from the engine's own counts
