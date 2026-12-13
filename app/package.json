@@ -302,6 +302,8 @@
     "test/run-doc-meaning-test.js",
     "test/run-apps-door-test.js",
     "test/run-presets-test.js",
+    "test/run-chat-hats-test.js",
+    "test/run-head-talk-test.js",
     "test/run-redo-test.js",
     "test/run-msg-menu-test.js",
     "test/run-chat-files-test.js",
@@ -390,9 +392,7 @@
     "test/run-vs-paths-test.js",
     "test/run-autonomy-test.js",
     "test/run-read-dedup-test.js",
-    "test/run-hat-tools-test.js",
-    "test/run-thread-parallel-test.js",
-    "test/run-per-thread-hat-test.js"
+    "test/run-hat-tools-test.js"
   ],
   "bob": {
     "release": "1.5",

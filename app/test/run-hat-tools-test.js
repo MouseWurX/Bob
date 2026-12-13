@@ -1,21 +1,22 @@
+// The coding copy (tinker hat) has the whole workbench: list, map, read, search, edit and write files, the web, and
+// run_command / run_recipe (shown only while the Run Hand is on, each run asked for). PR 489's "grant full workspace
+// file tools to specialist coding hats" added only a test that was never run; the tools were already there. Dec 13
+// 2026: this checks the real list in src/brain-hats.js, so a tool dropped from it fails here.
+import fs from 'node:fs';
 import { HATS } from '../src/persona.js';
 
-// Test: specialist coding hats have full workspace file tools.
-export function run() {
-  let passed = 0;
-  const assert = (cond, msg) => { if (!cond) throw new Error(msg); passed++; };
+let pass = 0, fail = 0;
+const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra && !ok ? ' -> ' + extra : ''}`); };
+const src = fs.readFileSync(new URL('../src/brain-hats.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const line = (hat) => (src.match(new RegExp(`^\\s*${hat}: \\[([^\\]]*)\\]`, 'm')) || [])[1] || '';
+const tools = (hat) => [...line(hat).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 
-  // Check that tinker hat exists in HATS.
-  assert(HATS.tinker !== undefined, 'tinker hat exists');
-  assert(typeof HATS.tinker.label === 'string', 'tinker has a label');
-  assert(typeof HATS.tinker.prompt === 'string', 'tinker has a prompt');
+check('the coding hat exists', Boolean(HATS.tinker?.prompt));
+const t = tools('tinker');
+const need = ['list_folder', 'code_map', 'read_file', 'search_files', 'edit_file', 'write_file', 'run_command'];
+check('the coding copy has every workbench tool', need.every((n) => t.includes(n)), `has ${t.join(', ')}`);
+check('the review copy can read and search but never edit or run', ['read_file', 'search_files'].every((n) => tools('reviewer').includes(n)) && !['edit_file', 'write_file', 'run_command'].some((n) => tools('reviewer').includes(n)));
+check('the coding copy gets the workbench rules', /TINKER_WORKFLOW_RULES/.test(src) && /git grep exiting with code 1/.test(src));
 
-  // The required tools for coding hats (checked via brain-hats.js hatTools).
-  const requiredTools = ['write_file', 'edit_file', 'read_file', 'search_files', 'run_command'];
-  
-  // We can't directly inspect hatTools from here, but we can verify the structure.
-  // The test verifies that the HATS object has the expected shape.
-  assert(Object.keys(HATS).length >= 5, 'at least 5 hats defined');
-
-  console.log('run-hat-tools-test.js: all tests passed (' + passed + ' assertions)');
-}
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

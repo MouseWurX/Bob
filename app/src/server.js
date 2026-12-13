@@ -26,6 +26,8 @@ import crypto from 'node:crypto';
 import { cleanPresets, qwenPreset, QWEN_PRESETS } from './model-family.js';
 import { loadConfig, appDir, saveSettings, saveRemote, replaceSettings, cleanProjects, VERSION, findOutput, saveDirProblem, applySaveDir, isInside, cleanRemoved, LANGUAGES } from './config.js';
 import { presetsView, presetsOn, pickPreset } from './presets.js';
+import { hatsView, setHat, hatLabel } from './chat-hats.js';
+import { chatHeads } from './chat-heads.js';
 import { Brain, apuHoldbackGB } from './brain.js';
 import { redo, redoOn } from './redo.js';
 import { msgMenu } from './msg-menu.js';
@@ -723,6 +725,13 @@ const server = http.createServer(async (req, res) => {
     // Assistant presets (presets.js): the list and this chat's pick. Picking works from the phone too; making and
     // changing presets, and the switch, only on this replicant matrix.
     if (req.method === 'GET' && p === '/api/presets') return send(res, 200, presetsView(cfg, String(url.searchParams.get('session') || '')));
+    // Who answers in this chat (chat-hats.js): Bob, or one of his hats for every message. Works from the phone too.
+    if (req.method === 'GET' && p === '/api/chat-hat') return send(res, 200, hatsView(cfg, String(url.searchParams.get('session') || '')));
+    if (req.method === 'POST' && p === '/api/chat-hat') {
+      const b = await body(req).catch(() => ({}));
+      try { const hat = setHat(cfg, String(b.sessionId || ''), String(b.hat || '')); brain.log('settings', `chat ${String(b.sessionId || '').slice(0, 40)}: ${hat ? `${hat} hat answers` : 'Bob answers'}`); return send(res, 200, { hat, label: hatLabel(hat) }); }
+      catch (e) { return send(res, 400, { error: e.message }); }
+    }
     if (req.method === 'POST' && p === '/api/presets/pick') {
       const b = await body(req).catch(() => ({}));
       if (!presetsOn(cfg)) return send(res, 409, { error: 'Assistant presets are off. Switch them on in Settings, Bob himself.' });
@@ -1100,9 +1109,13 @@ const server = http.createServer(async (req, res) => {
       const rooms = [];
       if (brain.discord?.settings?.().enabled) rooms.push({ id: 'discord', name: 'Discord', waiting: brain.discord.gate?.waiting?.().length || 0 });
       if (brain.telegram?.settings?.().enabled) rooms.push({ id: 'telegram', name: 'Telegram', chat: 'telegram' });
-      return send(res, 200, await overlayView(cfg, { env: rentKeyEnv(), bobs, seen: (b) => brain.lenders.state.get(b.address), mood: (b) => readCube(brain.lenders, b), agents, rooms,
+      const view = await overlayView(cfg, { env: rentKeyEnv(), bobs, seen: (b) => brain.lenders.state.get(b.address), mood: (b) => readCube(brain.lenders, b), agents, rooms,
         lentToMe: (b) => (brain.engine?.spread?.using || []).some((u) => u?.bob?.address === b.address),
-        busyHere: ['thinking', 'busy'].includes(brain.state?.state) }));
+        busyHere: ['thinking', 'busy'].includes(brain.state?.state) });
+      // Dec 13 2026 (chat-heads.js): your newest chats with Bob get heads too, glowing while he works in one.
+      let mine = [];
+      try { mine = chatHeads(cfg, { now: String(url.searchParams.get('session') || ''), busy: (id) => (brain.queue || []).some((j) => j.sessionId === id && (j.state === 'working' || j.state === 'waiting')) }); } catch {}
+      return send(res, 200, { ...view, mine });
     }
     // Nov 14 (the owner): in a chat to another Bob, "He answers" off sends a message for him to keep, with no answer
     // (copy and paste between your machines). Remembered while this Bob runs; the page says it again when it opens.

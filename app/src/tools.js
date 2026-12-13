@@ -42,6 +42,7 @@ import { codeMap, linesAround } from './code-map.js';
 import { backoffMs, engineFailKind, pause } from './retry.js'; // item 194
 import { withSaveTo, SAVE_TO_HELP } from './save-to.js';
 import { saveAs } from './save-as.js';
+import { askHead } from './head-talk.js';
 
 const MAX_READ = 20000;
 // Runnable file types Bob won't write outside a project, on every platform (Windows, Mac and Linux kinds together).
@@ -646,15 +647,13 @@ export function buildTools(cfg) {
       const stat = fs.statSync(file);
       const mtimeMs = stat.mtimeMs;
 
-      // Compute the slice key: (resolvedPath, startLine, endLine). For now we only cache whole-file reads (no line arg).
-      const sliceKey = `${file}|${Number(line) || 0}`;
+      // The slice is the file plus everything that picks the piece: the line, the part and the words looked for. Dec 13
+      // 2026: the key had only the line, so part 2 (or a find) after part 1 came back "already read" and was never read.
+      const sliceKey = JSON.stringify([file, Number(line) || 0, Number(part) || 1, String(find || '').trim().toLowerCase()]);
       const seen = turnCache.get(sliceKey);
-
-      // If this exact slice was read this turn and the file hasn't changed, return a short note.
       if (seen && seen.mtimeMs === mtimeMs) {
-        const startLine = Math.max(1, Number(line) - 30);
-        const endLine = Math.min(stat.size, Number(line) + 30);
-        return `Already read above (lines ${startLine}\u2013${endLine}); file unchanged since last read.`;
+        const which = Number(line) > 0 ? `the lines around ${Number(line)}` : find ? `the part with "${String(find).trim()}"` : `part ${Number(part) || 1}`;
+        return `Already read above this turn (${which} of ${file}); the file hasn't changed since.`;
       }
 
       // Otherwise, proceed with the read and cache it.
@@ -1079,6 +1078,16 @@ export function buildTools(cfg) {
       return `On the shelf as "${name}" (${kind}).`;
     },
     summary: ({ name }) => `shelf: ${name}`
+  };
+
+  // Dec 13 2026 (head-talk.js): chat heads talk to each other. Bob or a head asks another head and gets its answer back.
+  t.ask_head = {
+    schema: fn('ask_head', "Ask another AI chat head for its answer (a second opinion, a hard bug). Costs a little on its key.", {
+      who: str('Claude, OpenAI, Carbon, Neon or Hydrogen.'),
+      question: str('The whole question; it hasn\'t seen this chat.')
+    }),
+    async run(a, ctx) { return askHead(ctx.brain, a, ctx); },
+    summary: ({ who }) => `asked ${who}`
   };
 
   t.ask_specialist = {

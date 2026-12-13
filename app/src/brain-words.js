@@ -227,7 +227,8 @@ export const normArgs = (a) => {
     for (const k of Object.keys(a).sort()) out[k] = normArgs(a[k]);
     return out;
   }
-  return typeof a === 'string' ? a.trim().replace(/\s+/g, ' ') : a;
+  return a; // Dec 13 2026: strings stay as written. Collapsing spaces made two edits that differ only in indentation
+  // (Python, YAML) one call, so the second was skipped as a repeat. JSON spacing and key order are still ignored.
 };
 export const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(normArgs(a ?? {}))}`; };
 export const LINK_NUDGE = 'Web search is on, and the page from the link is just above (the fetch_page result). Answer from it now; never say you have no web access.';

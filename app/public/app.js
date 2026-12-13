@@ -51,6 +51,7 @@ import { quarantineCard, quarantineResult, createQuarantineBanner } from './quar
 import { createLendPowersBadge } from './lend-powers.js'; // Nov 13: what a brain this card helps run has on
 import { createEffort } from './effort.js';
 import { createPresetPicker } from './presets.js'; // Assistant presets
+import { createHatPicker } from './chat-hat.js';
 import { createCatAntics } from './cat-antics.js';
 import { createBubbles } from './say-bubbles.js';
 import { createBobLife } from './bob-life.js';
@@ -166,6 +167,7 @@ const store = {
 };
 let sessionId = store.get('bob-session', 'main');
 const presetPicker = createPresetPicker({ note: (t, k) => note(t, k), effort, session: () => sessionId });
+const hatPicker = createHatPicker({ note: (t, k) => note(t, k), session: () => sessionId }); // Dec 13 2026: who answers in this chat
 let speakOn = store.get('bob-speak', '0') === '1';
 let busy = false;
 const replies = new Map(); // turnId -> { el, text } of the reply being streamed (two can run at once in an Art session)
@@ -628,6 +630,7 @@ async function openChat(id, msgId) {
   log.innerHTML = ''; stick = true;
   drawFill(null); // item 13: the meter is for the chat it was measured in
   presetPicker.load();
+  hatPicker.load();
   await loadHistory(40);
   const el = msgId && log.querySelector(`[data-mid="${CSS.escape(msgId)}"]`);
   if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2500); }
@@ -702,6 +705,7 @@ $('newchat').onclick = () => {
   fadeChat?.moved();
   log.innerHTML = ''; stick = true;
   presetPicker.load({ apply: false });
+  hatPicker.load();
   fadeChat?.drawn();
   note('New conversation. Bob still remembers what\'s in his memory file and on your to-do list.');
 };
@@ -710,7 +714,7 @@ $('newchat').onclick = () => {
 const harnessChat = createHarnessChat({
   log, input, add, note, session: () => sessionId, open: (id) => openChat(id),
   openSettings: (jump) => cellar.open('settings', null, jump ? { jump } : {}),
-  start: (id, line) => { if (busy) return false; if ($('cellar').open) $('cellar').close(); sessionId = id; store.set('bob-session', sessionId); harnessChat.moved(sessionId); log.innerHTML = ''; stick = true; presetPicker.load({ apply: false }); note(line); input.focus(); return true; }
+  start: (id, line) => { if (busy) return false; if ($('cellar').open) $('cellar').close(); sessionId = id; store.set('bob-session', sessionId); harnessChat.moved(sessionId); log.innerHTML = ''; stick = true; presetPicker.load({ apply: false }); hatPicker.load(); note(line); input.focus(); return true; }
 });
 // Nov 13 Bob-Net icons (public/net-overlay.js), off unless turned on: other Bobs and coding agents on Bob-Net.
 // var, not const: openChat and onEvent may run before this line does.
