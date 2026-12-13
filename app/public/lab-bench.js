@@ -340,7 +340,7 @@ export function createBench({ api, view, reload, openPage, streamFn }) {
     return r ? 'draw' : false;
   }
   async function change(el, draw) {
-    if (el.dataset.kn) return kn.change(el);
+    if (el.dataset.kn || el.dataset.knfrom) return kn.change(el); // Dec 10: knfrom, a pack's "questions of" picker
     if (el.dataset.mf) return mf.change(el);
     const k = el.dataset.bench;
     if (el.dataset.rp) return pickEvent(el);

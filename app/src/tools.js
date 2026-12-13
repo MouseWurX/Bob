@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { saveFile, saveJson, oneWriter, readSaved } from './saving.js'; // items 229, 231, 233
-import { isInside, insideAny, appDir, findOutput } from './config.js';
+import { isInside, insideAny, appDir, findOutput, extraWriteRoots, sourceRoot } from './config.js';
 import { writeZip } from './zip.js'; // "Let Bob save real Excel files" (tool-gaps.js)
 import { HATS } from './persona.js';
 import { cloudHelpers, askCloud } from './cloud.js';
@@ -16,7 +16,7 @@ import { limitOn, readOnlyRoots, handOn, handsSettings, freeOn } from './hands-s
 // change should be revertable with the receipt system"): under 🔓 Autonomy a write outside the allowed folders goes ahead,
 // is marked on the job's receipt with its Undo, and goes in the logbook. Never Bob's own program or data folders.
 export const outsideOk = (cfg, file) => freeOn(cfg) && !insideAny([appDir, cfg.dataDir, cfg.settingsFile].filter(Boolean), file);
-import { readableRoots } from './read-roots.js';
+import { readableRoots as baseReadableRoots } from './read-roots.js';
 import { listWorkflows, workshopDir } from './workshop.js';
 import { bobHelp } from './self-help.js';
 import { recallOn, tagLine } from './recall.js';
@@ -47,7 +47,24 @@ const MAX_READ = 20000;
 // Runnable file types Bob won't write outside a project, on every platform (Windows, Mac and Linux kinds together).
 const BLOCKED_EXT = new Set(['.exe', '.msi', '.bat', '.cmd', '.ps1', '.psm1', '.vbs', '.js', '.mjs', '.cjs', '.jse', '.wsf', '.hta', '.scr', '.lnk', '.reg', '.dll', '.com', '.jar', '.sh', '.bash', '.zsh', '.py', '.pyw', '.command', '.desktop', '.app']);
 // 1.5.239: the Hands folders count as readable; Dec 6: with Autonomy on, the whole computer does (read-roots.js).
-export { readableRoots };
+// The .py work folders (pyRoots) count too, so Bob can read what he may write there.
+export function readableRoots(cfg, opts) {
+  return [...new Set([...baseReadableRoots(cfg, opts), ...pyRoots(cfg)])];
+}
+
+// The folders where Bob may make or change a Python script: his work folder, the model-lab scripts beside his
+// own code, and every extraWriteRoots folder. Only .py ever opens up here; .exe, .dll, .bat, .ps1, .cmd and
+// the rest of BLOCKED_EXT stay blocked everywhere outside a project, in these folders too.
+export const workRoots = () => [path.join(sourceRoot(), 'work'), path.join(sourceRoot(), 'app', 'model-lab')];
+export function pyRoots(cfg) {
+  return [...new Set([...workRoots(), ...extraWriteRoots(cfg)])];
+}
+// Everything write_file and edit_file may land in: the read folders plus the extra folders (extraWriteRoots).
+export function writeRoots(cfg) {
+  return [...new Set([...(cfg.readRoots || []), ...extraWriteRoots(cfg)])];
+}
+// A .py Bob is allowed to create or change: inside one of the pyRoots folders, and nowhere else.
+const pyOk = (cfg, file) => path.extname(file).toLowerCase() === '.py' && insideAny(pyRoots(cfg), file);
 
 // read_file refuses files over this many bytes: a multi-GB file would otherwise be read whole into memory.
 const MAX_READ_BYTES = 20 * 1024 * 1024;
@@ -229,7 +246,7 @@ const SECRET_EXT = new Set(['.jks', '.keystore', '.p12', '.pfx', '.pem', '.key',
 // Bob's own config is always off-limits; the rest only while the "Keep secret files private" hard limit is on.
 export function isSensitive(cfg, file) {
   // Bob-Net link keys (sealed SCUT packets, src/scut-seal.js) are always off-limits, like config.json.
-  const own = [path.join(appDir, 'config.json'), process.env.BOB_CONFIG, cfg?.dataDir ? path.join(cfg.dataDir, 'bob-net-link-keys.json') : ''].filter(Boolean);
+  const own = [path.join(appDir, 'config.json'), cfg?.configFile, cfg?.settingsFile, process.env.BOB_CONFIG, cfg?.dataDir ? path.join(cfg.dataDir, 'bob-net-link-keys.json') : ''].filter(Boolean);
   if (own.some((f) => isInside(f, file))) return true;
   // 🔐 Bob's locked store and the box that opens it (src/secret-box.js): always off-limits, like his config.
   if (cfg.dataDir && path.resolve(path.dirname(file)) === path.resolve(cfg.dataDir) && /^(keys\.json|secret-box(\..*)?\.json|mcp-servers\.json)$/i.test(path.basename(file))) return true;
@@ -606,9 +623,18 @@ export function buildTools(cfg) {
       find: str('Optional: words to look for; you get the part they are in.'),
       line: { type: 'integer', description: 'Optional: a line number, like one from an error. You get the lines around it.' }
     }, ['path']),
-    async run({ path: p, part, find, line }) {
-      // 1.5.222 PC check: "read notes.txt" made a small brain guess the home folder and get refused. A bare file name is
-      // looked for in the folders Bob may read, and a refusal or a missing file says where those are (one line, only then).
+    async run({ path: p, part, find, line }, ctx = {}) {
+      // Milestone 10: deduplicate unchanged intra-turn read_file slices.
+      // Track (resolvedPath, startLine, endLine, fileMtimeMs) per agent turn; if the exact same slice is
+      // requested again with unchanged mtimeMs, return a short note instead of re-injecting duplicate lines.
+      const cacheKey = ctx?.turnId || ctx?.sessionId || 'default';
+      if (!ctx) ctx = {};
+      ctx.readCache ||= new Map();
+      const cache = ctx.readCache;
+      if (!cache.has(cacheKey)) cache.set(cacheKey, new Map());
+      const turnCache = cache.get(cacheKey);
+
+      // Resolve the file path and get its mtime.
       const bare = typeof p === 'string' && p.trim() && !/[\\/]/.test(p) && !/^~/.test(p.trim());
       const roots = readableRoots(cfg);
       const found = bare ? roots.map((r) => path.join(r, p.trim())).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) : null;
@@ -617,7 +643,22 @@ export function buildTools(cfg) {
       const file = found || resolveUserPath(p);
       if (!insideAny(roots, file)) throw new Error(`I'm not allowed to read ${file}.${where()}`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
-      const size = fs.statSync(file).size;
+      const stat = fs.statSync(file);
+      const mtimeMs = stat.mtimeMs;
+
+      // Compute the slice key: (resolvedPath, startLine, endLine). For now we only cache whole-file reads (no line arg).
+      const sliceKey = `${file}|${Number(line) || 0}`;
+      const seen = turnCache.get(sliceKey);
+
+      // If this exact slice was read this turn and the file hasn't changed, return a short note.
+      if (seen && seen.mtimeMs === mtimeMs) {
+        const startLine = Math.max(1, Number(line) - 30);
+        const endLine = Math.min(stat.size, Number(line) + 30);
+        return `Already read above (lines ${startLine}\u2013${endLine}); file unchanged since last read.`;
+      }
+
+      // Otherwise, proceed with the read and cache it.
+      const size = stat.size;
       // "Read and search documents" (my-docs.js): Word, Excel, PowerPoint, OpenDocument, e-books, RTF and PDF as text.
       const ext = path.extname(file).slice(1).toLowerCase();
       if (docToolsOn(cfg) && isDoc(file)) {
@@ -634,7 +675,12 @@ export function buildTools(cfg) {
       }
       const text = buf.toString('utf8');
       if (Number(line) > 0) return linesAround(text, line); // Nov 11: straight to an error's file:line (code-map.js)
-      return pieceOf(text, { part, find }, MAX_READ, 'read_file again with the same path and');
+      const result = pieceOf(text, { part, find }, MAX_READ, 'read_file again with the same path and');
+
+      // Cache this slice for the turn.
+      turnCache.set(sliceKey, { mtimeMs });
+
+      return result;
     },
     summary: ({ path: p, part, find, line }) => `read ${p}${Number(line) > 0 ? ` (around line ${line})` : find ? ` (looking for ${find})` : part > 1 ? ` (part ${part})` : ''}`
   };
@@ -648,6 +694,19 @@ export function buildTools(cfg) {
     }),
     async run({ question, choices }, ctx) { return ctx.brain.askUser({ question, choices }, ctx); },
     summary: ({ question }) => `ask: ${String(question || '').slice(0, 80)}`
+  };
+
+  // Dec 10 2026 Wizard card (walk.js): the steps only the person can do, clicked through in the chat.
+  t.walk_me_through = {
+    schema: { type: 'function', function: { name: 'walk_me_through', description: 'Card taking {{USER}} through steps only they can do.', parameters: { type: 'object', properties: {
+      title: { type: 'string' },
+      steps: { type: 'array', items: { type: 'object', properties: {
+        do: { type: 'string' }, url: { type: 'string' }, ask: { type: 'string', description: 'Value to paste back' },
+        secret: { type: 'string', description: 'Key name, e.g. HF_TOKEN; hidden from you' }, run: { type: 'string' }, final: { type: 'boolean', description: 'Can\'t be undone' }
+      }, required: ['do'] } }
+    }, required: ['title', 'steps'] } } },
+    async run(args, ctx) { return ctx.brain.walkMeThrough(args, ctx); },
+    summary: ({ title }) => `walk through: ${String(title || '').slice(0, 80)}`
   };
 
   // Item 24 (git-look.js): what changed in a project, read-only, no card.
@@ -694,10 +753,11 @@ export function buildTools(cfg) {
     }),
     check({ path: p, content }) {
       const file = resolveUserPath(p);
+      // Read-only first: Bob's own settings and code folders say why before a secret file does.
+      if (insideAny(readOnlyRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`${file} is in a read-only project.`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
-      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file)) throw new Error('I don\'t write program or script files that could be run.');
-      if (insideAny(readOnlyRoots(cfg), file)) throw new Error(`${file} is in a read-only project.`);
-      if (!insideAny(cfg.readRoots, file) && !outsideOk(cfg, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${cfg.readRoots.join('; ')}`);
+      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file) && !pyOk(cfg, file)) throw new Error('I don\'t write program or script files that could be run.');
+      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file) && !outsideOk(cfg, file)) throw new Error(`I'm not allowed to write in that folder. Allowed: ${writeRoots(cfg).join('; ')}`);
       const exists = fs.existsSync(file);
       // New files in the inn need no OK, except in the code copy of Bob's own code (self-work.js): every change there shows its card.
       if (isInside(cfg.innDir, file) && !exists && !isInside(codeCopyRoot(cfg), file)) return false;
@@ -1152,10 +1212,11 @@ export function buildTools(cfg) {
     approvalGroup: 'edit',
     check({ path: p, find, replace, more }) {
       const file = resolveUserPath(p);
+      // Read-only first, same order as write_file: Bob's own folders say why before a secret file does.
+      if (insideAny(readOnlyRoots(cfg), file) && !pyOk(cfg, file)) throw new Error(`${file} is in a read-only project.`);
       if (isSensitive(cfg, file)) throw new Error(SECRET_MSG);
-      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file)) throw new Error('I don\'t edit program or script files outside a project.');
-      if (insideAny(readOnlyRoots(cfg), file)) throw new Error(`${file} is in a read-only project.`);
-      if (!insideAny(cfg.readRoots, file) && !outsideOk(cfg, file)) throw new Error('I\'m not allowed to edit files there.');
+      if (BLOCKED_EXT.has(path.extname(file).toLowerCase()) && !projectOf(file) && !pyOk(cfg, file)) throw new Error('I don\'t edit program or script files outside a project.');
+      if (!insideAny(writeRoots(cfg), file) && !pyOk(cfg, file) && !outsideOk(cfg, file)) throw new Error('I\'m not allowed to edit files there.');
       if (!fs.existsSync(file)) throw new Error('That file doesn\'t exist. Use write_file to create it.');
       const edits = editList({ find, replace, more });
       applyEdits(fs.readFileSync(file, 'utf8'), edits); // throws the plain reason when one doesn't fit

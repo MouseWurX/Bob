@@ -141,7 +141,11 @@ check('make_folder is there by default', fileActions({}).includes('make_folder')
   check('edit_file: a miss says where the first line is', /line 2/.test(msg));
   let twice = ''; try { applyEdits('x\r\ny\r\nx\r\ny\r\n', [{ find: 'x\ny', replace: 'z' }]); } catch (e) { twice = e.message; }
   check('edit_file: a loose match in two places still refuses', /2 times/.test(twice));
-  check('skills: one for each kind of job the graded runs show failing, none for mail (96%)', SKILL_LIST.map((x) => x.id).join() === 'code,web,office,blender,godot');
+  check('skills: one for each kind of job the graded runs show failing, none for mail (96%), plus the two asked-for workflows', SKILL_LIST.map((x) => x.id).join() === 'code,web,office,blender,godot,grill,unslop,wizard,wait-what,grill-docs,workspace,pages');
+  // Dec 10 2026 (the owner): grilling and plain writing, only when asked in words; no build-and-test line for them.
+  check('skills: "grill me" and "what am I missing" bring grilling', skillsFor('grill me on this save system plan')[0]?.id === 'grill' && skillsFor('what am I missing in this design?')[0]?.id === 'grill');
+  check('skills: rewriting an email brings plain writing, writing code does not', skillsFor('rewrite this email so it doesnt sound like AI')[0]?.id === 'unslop' && !skillsFor('write a function to sort a list').some((x) => x.id === 'unslop'));
+  check('skills: talk-only skills get no run_command line', !/run_command|build and test/.test(skillsPrompt(skillsFor('grill me'))) && /run_command/.test(skillsPrompt(skillsFor('rewrite this and fix the bug in a.js'))));
   check('skills: each request gets only its own sheets', skillsFor('make a platformer in Godot 4').map((x) => x.id).join() === 'godot' && skillsFor('add a slide to my powerpoint').map((x) => x.id).join() === 'office' && skillsFor('sort my inbox').length === 0 && skillsFor('hi there').length === 0);
   check('skills: the code sheet says run the check before saying done', /Never say it's fixed or done until you have run it/.test(skillsPrompt(skillsFor('fix the bug in my repo'))));
   check('skills: the Blender sheet says Blender works in metres', /metres: 45 cm is 0.45/.test(skillsPrompt(skillsFor('make a chair in blender'))));

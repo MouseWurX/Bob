@@ -19,7 +19,10 @@ export const CALLS_PER_TURN = Infinity; // 157: was 40 tool calls per turn; Nov 
 // Nov 23 (the owner's rule: no step, time, thinking or reply caps): the always-on ceiling is off. The job time limit
 // (Settings, Jobs) still ends a job on time when that switch is on, with its card asking for more first.
 export const ALWAYS_ON_CEILING = false;
-export const ceilingMins = (cfg) => cleanJobHelps(cfg?.jobHelps).minutes;
+export const ceilingMins = (cfg) => {
+  const override = Number(cfg?.defaultJobTimeoutMinutes);
+  return (Number.isFinite(override) && override >= 1 && override <= 480) ? Math.round(override) : cleanJobHelps(cfg?.jobHelps).minutes;
+};
 export const ceilingMs = (cfg) => ceilingMins(cfg) * 60000;
 export const STALE_ROUNDS = 5;          // 154: rounds in a row that find nothing new
 // 159: rounds in a row where every call failed. Six: one tool is set aside after five fails in a row (item 200,
@@ -138,7 +141,8 @@ export const CAP_SKIP = `(Not run: this turn has used its ${CALLS_PER_TURN} tool
 // 158: calls past the most one reply may run are named back to the brain, so he doesn't think they ran.
 export function droppedNote(calls, max) {
   const names = [...new Set(calls.map((c) => String(c?.function?.name || 'a tool')))];
-  return `(Not run: ${calls.length} more call${calls.length === 1 ? '' : 's'} in that reply, past the ${max} one reply may run: ${names.join(', ')}. Call again any you still need.)`;
+  // Dec 10 2026: only exact repeats within one reply are skipped now (no count cap); max is kept for old callers.
+  return `(Not run: ${calls.length} exact cop${calls.length === 1 ? 'y' : 'ies'} of a call already in that reply: ${names.join(', ')}. Each call ran once.)`;
 }
 
 // ---------- 160: a real ending when the steps run out ----------

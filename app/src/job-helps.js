@@ -81,7 +81,11 @@ export function stepsRan(msgs, from = 0) {
 export const SOFT_STOP_LINE = '⏸ Stopping after this step, as asked. Wrapping up with what I have.';
 
 // ---------------- 53 A time limit per job ----------------
-export const timeLimitMs = (cfg) => (cleanJobHelps(cfg?.jobHelps).minutes) * 60000;
+export const timeLimitMs = (cfg) => {
+  const override = Number(cfg?.defaultJobTimeoutMinutes);
+  const mins = (Number.isFinite(override) && override >= 1 && override <= 480) ? Math.round(override) : cleanJobHelps(cfg?.jobHelps).minutes;
+  return mins * 60000;
+};
 export const TIME_ASK = (mins) => `keep going for ${mins} more minutes. This job has used the ${mins} minutes it was given. (Deny and I wrap up now with what I have.)`;
 export const TIME_UP_NOTE = (who, mins) => `This job has used its time limit (${mins} minutes), and ${who} didn't give more. No more tool calls: say plainly what you did and found, what is left, and how to carry on.`;
 export const TIME_ASK_WAIT_MS = 120000; // no answer in 2 minutes: he wraps up
@@ -257,7 +261,7 @@ export function keepDenyNote(brain, note) {
 }
 export const NO_NOTE = (who, what, why) => `${who} said no to: ${what}${why ? ` (their reason: "${why}")` : ''}. Remember this for the rest of this chat: don't offer or try the same thing again, in other words or by another tool, unless ${who} asks for it. Ask what they'd like instead.`;
 export function noteNo(brain, ctx, name, args, text) {
-  if (!jobHelp(brain.cfg, 'rememberNo') || !ownJob(ctx.job) || !/said no/.test(String(text || ''))) return;
+  if (!jobHelp(brain.cfg, 'rememberNo') || !ownJob(ctx.job) || !/^The user said no\b/.test(String(text || ''))) return;
   let what = name; try { what = brain.tools?.[name]?.summary ? brain.tools[name].summary(args || {}) : name; } catch {}
   const why = brain.denyNote && Date.now() - brain.denyNote.at < 60000 ? brain.denyNote.text : '';
   brain.denyNote = null;

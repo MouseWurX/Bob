@@ -217,7 +217,19 @@ export function quickHandBack(cfg, ctx, reply) {
   if (p.total > 1) return p.kind === 'video' ? 'Here are the clips. Tell me what to change, or ask for more.' : 'Here are the pictures. Tell me what to change, or ask for more.';
   return p.kind === 'video' ? "Here's the clip. Tell me what to change, or ask for another." : "Here's the picture. Tell me what to change, or ask for another.";
 }
-export const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(a ?? {})}`; };
+// Milestone 8: the repeat guard keys on tool name + normalized full args (not a command prefix), so 3 distinct
+// node/python script calls are 3 distinct keys and never false-trigger the stall guard, while 3 genuinely
+// identical calls (same args, any key order or spacing) still hash to one key and halt on the third.
+export const normArgs = (a) => {
+  if (Array.isArray(a)) return a.map(normArgs);
+  if (a && typeof a === 'object') {
+    const out = {};
+    for (const k of Object.keys(a).sort()) out[k] = normArgs(a[k]);
+    return out;
+  }
+  return typeof a === 'string' ? a.trim().replace(/\s+/g, ' ') : a;
+};
+export const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(normArgs(a ?? {}))}`; };
 export const LINK_NUDGE = 'Web search is on, and the page from the link is just above (the fetch_page result). Answer from it now; never say you have no web access.';
 export const CANT_NUDGE = 'You now have every tool you can use on this PC. If one of them does what was asked, call it now, then give your whole answer again: it replaces your last one. If none does, say so in one line.';
 export const EMPTY_NUDGE = 'Your last reply was empty. You now have every tool you can use on this PC. Do what was asked: call the right tool now (for a picture, make_image), or answer in words.';
@@ -230,9 +242,12 @@ export const COMPACT_KEEP = 6; // item 13: messages kept word for word after "Su
 export const HISTORY_PER = 800, HISTORY_MAX = 240;
 export const historyKeep = (ctx) => Math.min(HISTORY_MAX, Math.max(MAX_HISTORY, Math.floor((Number(ctx) || 0) / HISTORY_PER)));
 export const MORE_SECONDS = 10; // how long "Make another picture?" waits
-export const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
+// Dec 10 2026 (the owner: cards "should time out after a few minutes"): 3 minutes, then Bob decides (NO_ANSWER_NOTE).
+export const APPROVAL_TIMEOUT_MS = 3 * 60 * 1000;
 // Item 196: what Bob reads when nobody answered a card in time. One line, only then.
-export const NO_ANSWER_NOTE = (who) => `Not done: nobody answered the card in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes (it timed out; ${who} didn't say no). The job waits in Tasks for the OK. Say so in one line and stop.`;
+// Dec 10 2026 (the owner: Bob should "continue working through a job", not stop when nobody answers): the step stays
+// undone and is asked again at the end (Carry on); everything else in the job goes on.
+export const NO_ANSWER_NOTE = (who) => `Not done: nobody answered the card in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes (it timed out; ${who} didn't say no). This step is left for ${who}'s OK and asked again when the job ends; don't retry it. Decide the rest yourself: 1. Look up what you need with read-only tools (read, search, list, look at). 2. Write "Confidence: N/10". Under 7, look up more first. 3. At 7 or more, take the safest way forward that can be undone (a new file instead of overwriting, a draft instead of sending, the Recycle Bin instead of deleting) and write one line: Decision: <what you did> | Others: <other good ways> | Why: <why this one> | To change: <easy, medium or hard, and how>. Then carry on with the job.`;
 export const UNCAUGHT_QUIET_MS = 10 * 60 * 1000; // item 203
 export const NO_ANSWER_PARKED = 'Waiting for your OK: the card timed out with no answer. Press Carry on to be asked again.';
 
@@ -280,7 +295,7 @@ export function loadLine({ mode, who, model, from, copy, secs, label, single = f
 // 1.5.53: thinking goes to the "Bob's thinking" window in small batches (about 8 a second), not token by token.
 export function thinkStream(emit, who, model, every = 120) {
   // The window's box for this brain call starts with the first thought, so a reply with no thinking leaves no empty box.
-  let buf = '', timer = null, started = false;
+  let buf = '', timer = null, started = false, all = ''; // Dec 10 2026: all = the whole thought, kept with the reply so it shows again after a redraw
   const flush = () => { clearTimeout(timer); timer = null; if (buf) { emit({ type: 'think', who, model, text: buf }); buf = ''; } };
-  return { push: (t) => { if (!started) { started = true; emit({ type: 'think-start', who, model }); } buf += t; if (!timer) timer = setTimeout(flush, every); }, flush };
+  return { push: (t) => { if (!started) { started = true; emit({ type: 'think-start', who, model }); } buf += t; all += t; if (!timer) timer = setTimeout(flush, every); }, flush, text: () => all };
 }

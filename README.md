@@ -322,6 +322,7 @@ Most AI apps are for talking to a model or for building one. Bob does both. **ðŸ
 | **Forge** | Every way to make a brain, side by side: smaller, cut, mixed, stacked, or taught back on a rented card. |
 | **My Lab** | Everything the Lab has made and measured: brains, scores, size ladders, lesson sets, recipes and recent jobs. |
 
+- **Digest into knowledge** (Workbench) has a brain read your files and write down the facts in them, for Bob to look up. [Step by step](app/docs/KNOWLEDGE-BUILD.md).
 - **Keep it simple or Professional.** Simple fills in Bob's defaults. Professional shows every control and its proper name. **Show the recipe** prints every command the Lab runs.
 - **[Lamplight](https://github.com/MouseWurX/Lamplight)** is Bob's own engine. It switches a brain's experts on and off while it's loaded, so the Lab can try a cut before writing a file.
 - **fNRI** (functional Neural Response Imager) shows a brain as a 3D block: one floor per layer, every expert coloured by the skill that used it most. Its **weight map** colours the block by the brain's own weights instead: how strong each expert is, or how much it differs from another brain.

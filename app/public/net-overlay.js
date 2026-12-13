@@ -28,8 +28,8 @@ export function hslHex(h, s, l) {
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const isNetChat = (id) => /^guest-net-[0-9a-f]{12}$/.test(String(id || ''));
-export const isHeadChat = (id) => /^head-(claude|openai|gemini)$/.test(String(id || '')); // Dec 6 2026 (src/head-chat.js)
-const HEAD_NAMES = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini' };
+export const isHeadChat = (id) => /^head-(claude|openai|gemini|carbon|neon|hydrogen)(?:-chat-\d+)?$/.test(String(id || '')); // Dec 10: and its Try-from-here copies // Dec 6 2026 (src/head-chat.js); Dec 10 Gemini's Carbon, Neon, Hydrogen
+const HEAD_NAMES = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', carbon: 'Carbon', neon: 'Neon', hydrogen: 'Hydrogen' };
 export const BUBBLE_HINT = { mouse: 'Click to open · right-click to dismiss', touch: 'Tap to open · swipe away to dismiss' };
 export const roomWords = (r) => (r.chat ? `${r.name}: your chat` : `${r.name} group chat${r.waiting ? `: ${r.waiting} waiting for your OK` : ''}`);
 export const MOOD_WORDS = { none: 'No brain loaded', loading: 'Loading a brain', thinking: 'Thinking', replying: 'Writing back', ready: 'Ready', lending: 'Lending his graphics card', helping: 'His card is helping write back' };
@@ -293,7 +293,7 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   function guestBar() {
     const id = session();
     // Dec 6 2026: a chat head's own chat (Claude, OpenAI, Gemini on your key) says who answers, with a way back.
-    const co = isHeadChat(id) ? (view.companies || []).find((c) => c.chat === id) || { name: HEAD_NAMES[id.slice(5)] || 'Chat head' } : null;
+    const co = isHeadChat(id) ? (view.companies || []).find((c) => c.chat === id) || { name: HEAD_NAMES[id.slice(5).replace(/-chat-\d+$/, '')] || 'Chat head' } : null;
     if (co) {
       document.body.classList.remove('net-guest');
       bar.hidden = false;

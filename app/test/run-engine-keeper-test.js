@@ -173,7 +173,7 @@ if (beOk) {
 // 1.5.196 (the owner: Brain Engine updates with Bob, not on its own). The engine's own marker against the build this Bob names.
 {
   const { brainEnginePin, brainEngineStale, BRAIN_ENGINE_PIN } = await import('../src/engines.js');
-  check(BRAIN_ENGINE_PIN?.tag?.startsWith('brain-engine-') && /^sha256:[0-9a-f]{64}$/.test(BRAIN_ENGINE_PIN['win-x64']) && /^sha256:[0-9a-f]{64}$/.test(BRAIN_ENGINE_PIN['linux-x64']), 'this Bob names his Brain Engine build: the release and each file\'s checksum');
+  check(/^(?:brain-engine|lamplight)-/.test(BRAIN_ENGINE_PIN?.tag || '') && /^sha256:[0-9a-f]{64}$/.test(BRAIN_ENGINE_PIN['win-x64']) && /^sha256:[0-9a-f]{64}$/.test(BRAIN_ENGINE_PIN['linux-x64']), 'this Bob names his Brain Engine build: the release and each file\'s checksum');
   const pins = { tag: 'brain-engine-b200', 'win-x64': 'sha256:w', 'linux-x64': 'sha256:l' };
   check(brainEnginePin(pins, 'win32', 'x64').print === 'sha256:w' && brainEnginePin(pins, 'linux', 'x64').print === 'sha256:l' && brainEnginePin(pins, 'darwin', 'arm64') === null && brainEnginePin(pins, 'linux', 'arm64') === null, 'the pin for this replicant matrix; none on a Mac or an ARM board');
   const pin = { tag: 'brain-engine-b200', print: 'sha256:w' };

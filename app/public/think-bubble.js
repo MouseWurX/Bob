@@ -66,7 +66,7 @@ export function createThinkBubbles({ add, esc, answer, scroll = () => {}, on = (
   let tick = null;
 
   function make(el, startedAt) {
-    el.innerHTML = `<button type="button" class="think-head" aria-expanded="false"><span class="think-spark" aria-hidden="true"></span><span class="think-line"></span><span class="think-time"></span><span class="think-dots" aria-hidden="true"></span><span class="think-caret" aria-hidden="true">▸</span></button><div class="think-body" hidden><ol class="think-steps"></ol><p class="think-empty muted">No steps yet.</p><div class="think-foot"><button type="button" class="link mini" data-copy-steps hidden>Copy the steps</button>${openMind ? '<button type="button" class="link mini" data-mind>Open Bob\'s thinking</button>' : ''}</div></div><span class="sr-only" aria-live="polite"></span>`;
+    el.innerHTML = `<button type="button" class="think-head" aria-expanded="false"><span class="think-spark" aria-hidden="true"></span><span class="think-line"></span><span class="think-time"></span><span class="think-dots" aria-hidden="true"></span><span class="think-caret" aria-hidden="true">▸</span></button><div class="think-body" hidden><ol class="think-steps"></ol><p class="think-empty muted">No steps yet.</p><div class="think-foot"><button type="button" class="link mini" data-copy-steps hidden>Copy the steps</button></div></div><span class="sr-only" aria-live="polite"></span>`;
     const b = { el, head: el.querySelector('.think-head'), line: el.querySelector('.think-line'), time: el.querySelector('.think-time'), dots: el.querySelector('.think-dots'), body: el.querySelector('.think-body'), list: el.querySelector('.think-steps'), empty: el.querySelector('.think-empty'), say: el.querySelector('[aria-live]'), startedAt, rows: [], draft: null, all: '', final: false, needs: 0, needed: false, pun: Math.floor(Math.random() * 3) };
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.classList.contains('open')) { b.head.click(); b.head.focus(); } }); // Dec 6: the opened bubble covers the window; Esc closes it
     b.head.onclick = () => { const open = b.body.hidden; b.body.hidden = !open; b.head.setAttribute('aria-expanded', String(open)); el.classList.toggle('open', open); if (open) b.list.lastElementChild?.scrollIntoView?.({ block: 'nearest' }); };
@@ -107,15 +107,16 @@ export function createThinkBubbles({ add, esc, answer, scroll = () => {}, on = (
   function thoughtText(b, t) {
     if (!b.thought) {
       if (!String(t).trim()) return;
-      const li = document.createElement('li');
-      li.className = 'think-row thought';
-      li.innerHTML = `<i class="think-dot d-${DOT.note}" aria-hidden="true"></i><span><span class="muted">Thinking:</span> <span class="think-thought"></span></span>`;
-      b.list.append(li);
+      // Dec 10 2026 (the owner: "why is the thinking in a separate space from the actions it is tied to?"): each thought
+      // goes in the chat itself, at the point it happens, just above the action it leads to (the "Did without asking"
+      // and Running cards are in the chat too). It grows with the thought; nothing scrolls inside it.
+      const li = add('think-inline', `<span class="muted think-inline-head">Thinking</span><div class="think-thought"></div>`);
       b.thought = { el: li, box: li.querySelector('.think-thought'), text: '' };
-      b.empty.hidden = true;
     }
     b.thought.text = (b.thought.text + t).slice(-20000); // the newest part, so a long think stays light
-    b.thought.box.textContent = b.thought.text.replace(/^\s+/, '');
+    // Dec 10 2026 (the owner: "it should have shown the thinking line, then had the actual thoughts"): Gemini's thought
+    // summary marks each line of thought **like this**; it shows as a bold heading over its thoughts, not as asterisks.
+    b.thought.box.innerHTML = esc(b.thought.text.replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n')).replace(/\n*\*\*([^*\n]+)\*\*\n*/g, '<strong class="think-title">$1</strong>');
     if (!b.done && !b.needs) b.line.textContent = 'Thinking…';
     if (!b.body.hidden) b.thought.el.scrollIntoView?.({ block: 'nearest' });
   }

@@ -6,7 +6,8 @@ const check = (name, ok, extra = '') => { if (ok) { pass++; console.log('PASS', 
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const layout = read('public/layout.js'), panels = read('public/panels.js'), css = read('public/style.css'), html = read('public/index.html'), help = read('public/help-content.js'), app = read('public/app.js'), bubble = read('public/think-bubble.js');
 
-check('the bubble\'s Open Bob\'s thinking goes through the 💭 button to showMind', /data-mind>Open Bob\\'s thinking/.test(bubble) && /openMind: \(\) => \$\('mindBtn'\)\?\.click\(\)/.test(app) && /if \(layout\.mindDocked\(\)\) return layout\.showMind\(\);/.test(app));
+// Dec 10 2026 (the owner): thinking lives inline in the chat bubble, so the bubble no longer has an "Open Bob's thinking" link.
+check('the bubble has no Open Bob\'s thinking link; the 💭 button still goes to showMind', !/data-mind>Open Bob/.test(bubble) && /openMind: \(\) => \$\('mindBtn'\)\?\.click\(\)/.test(app) && /if \(layout\.mindDocked\(\)\) return layout\.showMind\(\);/.test(app));
 check('showMind opens Now running with only the thinking (and doesn\'t remember it as open)', /showMind\(\) \{[\s\S]{0,400}setRight\(false, false\); setMindOnly\(true\);/.test(layout));
 check('a thinking module in a panel shows there instead (a collapsed panel opens)', /panels\.open\?\.\('mind'\)/.test(layout) && /if \(!panels\?\.visible\('mind'\)\)/.test(layout) && /function open\(id\)[\s\S]{0,300}'collapsed'\) save\(setState\(p, side, 'expanded'\)/.test(panels));
 // Dec 6 2026: the right pane is gone, so nothing opens Now running at all

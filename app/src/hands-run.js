@@ -150,12 +150,13 @@ export function checkCommand(cfg, { cmd, args = [], cwd } = {}) {
   const why = textProblem([cmd, ...args].join(' '), cfg);
   if (why) return no(`That command is refused: it ${why}.`);
 
-  // Paths in the command: no secrets, and nothing of Bob's own settings (so he can't switch his own Hands on).
+  // Paths in the command: nothing of Bob's own settings (so he can't switch his own Hands on), then no secrets.
+  // Own settings first: they are named in isSensitive too, but "own settings" is the clearer reason to say.
   const own = [cfg.dataDir, cfg.settingsFile].filter(Boolean);
   for (const a of [cmd, ...args]) {
     for (const piece of pathsIn(a, cwd)) {
-      if (isSensitive(cfg, piece)) return no('That command touches a file with keys or passwords, which stays off-limits to Bob.');
       if (own.some((d) => isInside(d, piece))) return no("That command touches Bob's own settings folder, which he can't change himself.");
+      if (isSensitive(cfg, piece)) return no('That command touches a file with keys or passwords, which stays off-limits to Bob.');
     }
   }
 
@@ -195,12 +196,38 @@ export function quoteForShow(a) {
   return s === '' ? '""' : /[\s"'&|<>^%!;]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
 }
 
+// Milestone 9: on Windows, the standard Visual Studio 2022 CMake\bin and MSBuild\Current\Bin (Community,
+// Professional, Enterprise and BuildTools) go onto PATH when they exist on disk, so cmake and msbuild
+// are found without the user setting anything. Only existing directories, only what is missing, no duplicates.
+const VS_EDITIONS = ['Community', 'Professional', 'Enterprise', 'BuildTools'];
+export function vsPaths(env = process.env) {
+  if (process.platform !== 'win32') return [];
+  const base = env.ProgramFiles || 'C:\\Program Files';
+  const out = [];
+  for (const ed of VS_EDITIONS) {
+    const root = path.join(base, 'Microsoft Visual Studio', '2022', ed);
+    for (const sub of [path.join('CMake', 'bin'), path.join('MSBuild', 'Current', 'Bin')]) {
+      const dir = path.join(root, sub);
+      try { if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) out.push(dir); } catch {}
+    }
+  }
+  return out;
+}
+export function withVsPaths(env = process.env) {
+  const add = vsPaths(env);
+  if (!add.length) return env;
+  const e = { ...env };
+  const have = String(e.PATH || '').split(';').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const missing = add.filter((d) => !have.includes(d.toLowerCase()));
+  if (missing.length) e.PATH = [...missing, String(e.PATH || '')].filter(Boolean).join(';');
+  return e;
+}
 // The environment for a run: the user's, minus anything that looks like a key, token or password.
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD_|CREDENTIAL|AUTH)/i;
 export function safeEnv(env = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(env)) if (!SECRET_ENV.test(k) || /^(PATH|PATHEXT|PWD|OLDPWD)$/i.test(k)) out[k] = v;
-  return out;
+  return withVsPaths(out); // Milestone 9
 }
 
 // How to start it without a shell. .ps1 goes through PowerShell -File, .py through Python, and .bat/.cmd
