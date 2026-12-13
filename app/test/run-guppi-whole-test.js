@@ -109,7 +109,11 @@ check('the log doesn\'t say: null', placedWhole('') === null && placedWhole('som
 // ---------- GUPPI calibrates this PC: the pair ----------
 const dense = path.join(tmp, 'Dense-27B-Q3_K_M.gguf');
 { const buf = Buffer.alloc(4096); await writeGgufFrom(dense, { kvs: [{ key: 'general.architecture', type: 8, value: 'qwen35' }, { key: 'qwen35.block_count', type: 4, value: 4 }, { key: 'qwen35.attention.key_length', type: 4, value: 128 }, { key: 'qwen35.attention.head_count_kv', type: 4, value: 4 }], tensors: [{ name: 'blk.0.ffn_up.weight', dims: [32, 16, 2], type: 0, bytes: buf.length, data: async () => buf }] }); }
-fs.truncateSync(dense, 13.5 * GB); // the size of the 27B Q3_K_M (a sparse file: nothing is written)
+// Dec 13: the size of the 27B Q3_K_M is faked, never made. truncateSync to 13.5 GB is not sparse on Windows (NTFS
+// sets the whole 13.5 GB aside), and the old test never removed it, so every npm test filled npc's drive by 13.5 GB.
+const realStat = fs.statSync, denseBytes = Math.round(13.5 * GB);
+fs.statSync = function (p, ...rest) { const st = realStat.call(fs, p, ...rest); if (st && path.resolve(String(p)) === path.resolve(dense)) { const o = Object.create(Object.getPrototypeOf(st)); Object.assign(o, st, { size: denseBytes }); return o; } return st; };
+check('the fake 27B file takes almost no disk, and Bob still sees 13.5 GB', realStat(dense).size < 1e6 && fs.statSync(dense).size === denseBytes);
 const mkLab = ({ fitWhole = false, wholeFree = 1200, wholeFast = true } = {}) => {
   let cur = null;
   const served = [];
@@ -226,5 +230,7 @@ const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new
   check('Help: the setting, an FAQ and a glossary entry, with where it doesn\'t run', /set\('Whole on the card from GUPPI\\'s table'/.test(help) && /id: 'faq-guppi-whole'/.test(help) && /<dt>Every layer on the card \(whole\)<\/dt>/.test(help) && /AMD and Intel through Vulkan/.test(help.slice(help.indexOf('faq-guppi-whole'))) && !/NVIDIA for now|NVIDIA cards for now/.test(help));
 }
 
+fs.statSync = realStat;
+try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} // every run cleans up its own folder
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
