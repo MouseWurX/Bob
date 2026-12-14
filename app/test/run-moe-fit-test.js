@@ -12,10 +12,10 @@ import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { dequant, bytesFor, KINDS } from '../src/moe-dequant.js';
 import { writeGgufFrom, encodeFloats, GGUF_TYPES as T, readGguf } from '../src/lab-gguf.js';
-import { parsePairs, healPlan, runHeal, writeAdapter, loadPart, lowRank, ridgeSolve } from '../src/moe-heal.js';
+import { parsePairs, healPlan, runHeal, writeAdapter, loadPart, lowRank, ridgeSolve, healLayer, openBrain, hidden, openCapture } from '../src/moe-heal.js';
 import { fitPlan, GiB, sameWords, looping, engineTotals, armSummary, passes, FIT_PROMPTS, brainParts, adapterArgs, setAdapter, adaptersDir, adaptersFor, adapterName, streamOn, setStream, streamEnv, rerouteEnv } from '../src/moe-fit.js';
-import { runJob, armArgs, armEnv, report, reportMd, ask } from '../src/moe-fit-worker.js';
-import { check, start, stop, resume, jobView, jobsDir, queueEntry, moefitRoute, brainSize, FILES, tick } from '../src/moe-fit-build.js';
+import { runJob, armArgs, armEnv, report, reportMd, ask, captureArgs, promptLine } from '../src/moe-fit-worker.js';
+import { check, start, stop, resume, jobView, jobsDir, queueEntry, moefitRoute, brainSize, FILES, tick, actDumpBeside } from '../src/moe-fit-build.js';
 import { setQueueDir } from '../src/knowledge-build.js';
 import { createMoefit } from '../public/lab-moefit.js';
 import { healHtml } from '../public/brains.js';
@@ -95,6 +95,35 @@ threw = ''; try { await writeAdapter({ files: [brainFile], partsDir: path.join(t
 ok('no expert helped: no adapter, and it says so', /No expert was helped/.test(threw) && !fs.existsSync(path.join(tmp, 'none.gguf')));
 const hw = await runHeal({ files: [brainFile], pairs: tinyPairs, partsDir: path.join(tmp, 'p-threads'), threads: 2, minGain: 0.2 });
 ok('layers run on worker threads the same way', loadPart(path.join(tmp, 'p-threads'), 0)?.experts.find((x) => x.s === 0)?.keep === true && hw.done === 1);
+
+// ---- the heal from real inputs (a capture from Lamplight's llama-act-dump, 0327) ----
+// Made like act-dump writes them: rows under expert 2 where expert 0 stood in (its own activation), rows under 2 where
+// expert 1 did, rows under 0 that are 0's own. The inputs come from a shifted spread the made-up samples never draw.
+{
+  const capDir = path.join(tmp, 'capture'), L0 = path.join(capDir, 'experts', 'layer-0');
+  fs.mkdirSync(L0, { recursive: true });
+  const W = (e) => ({ G: G.subarray(e * E * F, (e + 1) * E * F), U: U.subarray(e * E * F, (e + 1) * E * F) });
+  const shift = rand(E, 2);
+  const draw = (n) => { const x = new Float32Array(n * E); for (let i = 0; i < x.length; i++) x[i] = shift[i % E] + r(); return x; };
+  const put = (e, rows) => { // rows: [{x, actOf}]
+    const X = new Float32Array(rows.length * E), A = new Float32Array(rows.length * F);
+    rows.forEach((w, i) => { X.set(w.x, i * E); A.set(hidden(W(w.actOf).G, W(w.actOf).U, w.x, 1, E, F), i * F); });
+    fs.writeFileSync(path.join(L0, `expert-${e}.in.f16`), encodeFloats(X, 1)); fs.writeFileSync(path.join(L0, `expert-${e}.act.f16`), encodeFloats(A, 1));
+  };
+  const xs = (n) => { const X = draw(n); return Array.from({ length: n }, (_, i) => X.subarray(i * E, (i + 1) * E)); };
+  put(2, [...xs(60).map((x) => ({ x, actOf: 0 })), ...xs(25).map((x) => ({ x, actOf: 1 }))]); // 1 stood in for 2 on these (2's gate and up are 0's in this tiny brain)
+  put(0, xs(80).map((x) => ({ x, actOf: 0 })));
+  fs.writeFileSync(path.join(capDir, 'experts', 'info.json'), JSON.stringify({ n_embd: E, n_ff: F, n_expert_seen: X, kinds: ['in', 'act'], rows: 165, dtype: 'f16', step: 1 }));
+  const brain = openBrain([brainFile]), item = { layer: 0, standins: [{ s: 0, covers: [{ c: 2, n: 10 }] }] };
+  const withCap = healLayer(brain, item, { capture: capDir, minGain: 0.2 }).experts[0];
+  ok('a capture is read (act-dump\'s info.json and f16 rows)', openCapture(capDir)?.n_ff === F && !openCapture(path.join(tmp, 'nope')));
+  ok('with a capture the heal learns from real inputs: only the rows where this stand-in really stood in (60, not the 25 where another did)', withCap.inputs === 'real' && withCap.rows === 60, JSON.stringify({ i: withCap.inputs, r: withCap.rows }));
+  ok('...and heals the fixable stand-in on them', withCap.keep && withCap.after < withCap.before * 0.8, JSON.stringify({ b: withCap.before, a: withCap.after, own: withCap.own }));
+  put(2, xs(10).map((x) => ({ x, actOf: 0 })));
+  const few = healLayer(brain, item, { capture: capDir, minGain: 0.2 }).experts[0];
+  ok('too few real rows: made-up samples, and it says which', few.inputs === 'made-up' && few.rows === 0);
+  ok('no capture: made-up samples, as before', healLayer(brain, item, { minGain: 0.2 }).experts[0].inputs === 'made-up');
+}
 
 // ---- the plan ----
 const card = 16 * GiB, ram = 32 * GiB;
@@ -188,6 +217,37 @@ ok('no cap on answer length in any request (the owner\'s rule)', true); // ask()
 {
   let sent = null; await ask('http://x', FIT_PROMPTS[0], { fetchFn: async (u, o) => { sent = JSON.parse(o.body); return { ok: true, body: (async function* () {})() }; } });
   ok('...the request has no max_tokens or n_predict, temperature 0, thinking off', sent && !('max_tokens' in sent) && !('n_predict' in sent) && sent.temperature === 0 && sent.chat_template_kwargs.enable_thinking === false);
+}
+
+// the capture step: with llama-act-dump beside the engine, the asks and B's answers are read again a word at a time
+{
+  const jd = path.join(tmp, 'job-cap'); fs.mkdirSync(jd);
+  const actDump = path.join(tmp, 'llama-act-dump');
+  fs.writeFileSync(path.join(jd, 'job.json'), JSON.stringify({ ...job, id: 'job-cap', actDump, adapterFile: path.join(tmp, 'jobcap.heal.gguf') }));
+  const e = fakeEngine(); let capRun = null, healGot = null;
+  const spawnFn = (exe, args, o) => {
+    if (exe !== actDump) return e.spawnFn(exe, args, o);
+    const c = new EventEmitter(); c.exitCode = null; c.stderr = new EventEmitter(); c.kill = () => { c.exitCode = 1; };
+    capRun = { args, env: o.env, prompts: read(args[args.indexOf('--act-prompts') + 1]) };
+    const out = args[args.indexOf('--act-out') + 1];
+    setTimeout(() => { fs.mkdirSync(path.join(out, 'experts'), { recursive: true }); fs.writeFileSync(path.join(out, 'experts', 'info.json'), JSON.stringify({ n_embd: 8, n_ff: 4, dtype: 'f16', rows: 99 })); c.exitCode = 0; }, 50);
+    return c;
+  };
+  const healSpy = async (o) => { healGot = o; return e.heal(o); };
+  const lc = await runJob(path.join(jd, 'job.json'), { spawnFn, fetchFn: e.fetchFn, heal: healSpy, saveAdapter: e.saveAdapter, log: quiet });
+  const stc = JSON.parse(read(path.join(jd, 'state.json'))), rc = JSON.parse(read(path.join(jd, 'report.json')));
+  ok('the capture runs after the count: a word at a time, expert inputs and activations, the counted layers, rerouting on', lc.state === 'done' && capRun && ['--act-step', '1'].every((x) => capRun.args.includes(x)) && capRun.args[capRun.args.indexOf('--act-tensors') + 1] === 'in,act' && capRun.args[capRun.args.indexOf('--act-layers') + 1] === '0' && capRun.env.LLAMA_MOE_STANDIN === 'rank' && capRun.args.includes('--moe-cache-cpu-share'), JSON.stringify(capRun?.args));
+  ok('...over each ask with reroute on\'s answer, one a line, new lines written \\n', capRun.prompts.split('\n').filter(Boolean).length === 8 && capRun.prompts.includes('\\n```js') && promptLine('a\\b\nc') === 'a\\\\b\\nc');
+  ok('the heal gets the capture, and the report says it learned from real inputs', healGot?.capture === path.join(jd, 'capture') && stc.capture.rows === 99 && rc.heal.inputs === 'real' && /what the experts really read/.test(read(path.join(jd, 'report.md'))));
+  const jd2 = path.join(tmp, 'job-cap2'); fs.mkdirSync(jd2);
+  fs.writeFileSync(path.join(jd2, 'job.json'), JSON.stringify({ ...job, id: 'job-cap2', actDump, adapterFile: path.join(tmp, 'jobcap2.heal.gguf') }));
+  const e2c = fakeEngine(); let heal2 = null;
+  const failing = (exe, args, o) => { if (exe !== actDump) return e2c.spawnFn(exe, args, o); const c = new EventEmitter(); c.exitCode = null; c.stderr = new EventEmitter(); c.kill = () => {}; setTimeout(() => { c.stderr.emit('data', 'act-dump: --act-tensors: "in" is not stream\n'); c.exitCode = 1; }, 20); return c; };
+  const lc2 = await runJob(path.join(jd2, 'job.json'), { spawnFn: failing, fetchFn: e2c.fetchFn, heal: async (o) => { heal2 = o; return e2c.heal(o); }, saveAdapter: e2c.saveAdapter, log: quiet });
+  const rc2 = JSON.parse(read(path.join(jd2, 'report.json')));
+  ok('an older act-dump that can\'t read experts: the job goes on, the heal uses made-up inputs, the report says why', lc2.state === 'done' && heal2?.capture === '' && /didn't finish \(act-dump: --act-tensors/.test(rc2.capture.error) && rc2.heal.inputs === 'made-up', JSON.stringify(rc2.capture));
+  ok('act-dump is looked for beside the engine, with the engine\'s own ending', actDumpBeside('C:/x/llama-server.exe'.replace(/\//g, path.sep), { exists: (f) => f.endsWith('llama-act-dump.exe') }).endsWith('llama-act-dump.exe') && actDumpBeside('/x/llama-server', { exists: () => false }) === '');
+  ok('act-dump gets the tests\' placement', captureArgs(job, { prompts: 'p', out: 'o', layers: [3, 7] }).join(' ').includes('--act-layers 3,7') && captureArgs(job, { prompts: 'p', out: 'o', layers: [1] }).includes('8000'));
 }
 
 // Stop and Resume: stopped while healing, then resumed: only the steps left run.
