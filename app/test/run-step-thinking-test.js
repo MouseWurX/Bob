@@ -23,7 +23,7 @@ check('a tool ran this turn is read from the turn\'s start only', toolRanThisTur
 // ---- how to ask each family ----
 check('GPT-OSS is told by name', familyOf('gpt-oss-120b-MXFP4') === 'gpt-oss');
 check('GPT-OSS off = Reasoning: low (it ignores enable_thinking)', thinkKwargs('gpt-oss', false).chat_template_kwargs?.reasoning_effort === 'low' && !('enable_thinking' in thinkKwargs('gpt-oss', false).chat_template_kwargs));
-check('GPT-OSS high = high, otherwise its own medium', thinkKwargs('gpt-oss', 'high').chat_template_kwargs?.reasoning_effort === 'high' && Object.keys(thinkKwargs('gpt-oss', undefined)).length === 0 && Object.keys(thinkKwargs('gpt-oss', true)).length === 0);
+check('GPT-OSS is never raised (Dec 14): high is its own medium too', Object.keys(thinkKwargs('gpt-oss', 'high')).length === 0 && Object.keys(thinkKwargs('gpt-oss', undefined)).length === 0 && Object.keys(thinkKwargs('gpt-oss', true)).length === 0);
 check('Qwen and the rest: off = enable_thinking false, else nothing sent', thinkKwargs('qwen3.5', false).chat_template_kwargs?.enable_thinking === false && Object.keys(thinkKwargs('qwen3.5', 'high')).length === 0 && thinkKwargs(null, false).chat_template_kwargs?.enable_thinking === false);
 check('Bob\'s GPT-OSS template reads reasoning_effort (medium when nothing is sent)', /reasoning_effort = "medium"/.test(read('src/templates/gpt-oss.jinja')));
 
@@ -35,6 +35,13 @@ check('the setting is saved, shown and explained', /'stepThinking'/.test(read('s
 const faq = HELP.find((e) => e.id === 'faq-step-thinking'), gl = HELP.find((e) => e.id === 'glossary');
 check('an FAQ in Bob\'s voice says why, what GPT-OSS gets, the devices and the switch', faq && /I think when I plan/.test(faq.html) && /Reasoning: low/.test(faq.html) && /Windows, Mac, Linux and a phone/.test(faq.html) && /Think to plan and review, not on each step/.test(faq.html));
 check('the glossary explains it', /<dt>Thinking per step<\/dt>/.test(gl.html) && /thinking per step/.test(gl.words));
+
+// Dec 14 2026 (the owner: "when he hands the job off that changes"): a helper keeps the chat's Effort and the step rules.
+{
+  const hats = (await import('node:fs')).readFileSync(new URL('../src/brain-hats.js', import.meta.url), 'utf8');
+  check('a helper at Minimus thinks off, whatever its brain does by default', /cleanEffort\(ctx\.job\?\.effort\) === 'low'\) think = false/.test(hats));
+  check('a helper\'s steps follow step thinking (its review keeps thinking)', /think: hat === 'reviewer' \? think : stepThink\(this\.cfg, \{ think, doing:/.test(hats));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -18,6 +18,7 @@ import { compactMessages, charsFor } from './self-work-plan.js';
 import { sidePick, mootBesideOk, ggufGB } from './brain-lanes.js';
 import { PLAIN_HATS, CODING_HATS } from './brain-words.js';
 import { MAX_STEPS } from './brain.js';
+import { stepThink } from './step-thinking.js'; // Dec 14: a helper's steps follow the same thinking rules as the main chat
 
 // Milestone 5: the four workflow rules every workbench (tinker) copy gets, appended to its system message
 // in wearHat. One string so the hat prompt and the appended note can never drift apart.
@@ -99,6 +100,9 @@ export const hatParts = {
     // A moot (High/Extreme effort) passes force: the reviewer always runs on the Review slot brain.
     let { model, cpu, think, ctx: wantCtx, beside } = ctx.job?.side ? (ctx.job.sidePick || await sidePick(this, ctx.job)) : force || (bigThinker(ctx.job) && hat !== 'reviewer' && hatBrain(this.cfg, hat, ctx.job.effort)) || modelFor(this.cfg, hat);
     { const d = brainDefaults(model, hat, cleanEffort(ctx.job?.effort)); if (!force?.longRun && d.ctx && (wantCtx == null || (currentSession(this.cfg).id === 'normal' && !CTX_CHOICES.includes(this.cfg.sessionCtx?.normal)))) wantCtx = d.ctx; if (think === undefined && 'think' in d) think = d.think; }
+    // Dec 14 2026 (the owner: "when he hands the job off that changes"): a helper keeps the chat's Effort. Minimus is
+    // thinking off for the helper too (its brain's own default used to turn it back on).
+    if (!ctx.job?.side && cleanEffort(ctx.job?.effort) === 'low') think = false;
     const brainCtx = await this.fitCtx(model, wantCtx, { longRun: force?.longRun === true });
     // 1.5.51 (opt-in): the reviewer sits beside the main brain on the processor instead of swapping it out.
     // #30: a quick second look at Low or Medium effort comes with its Bob already picked (runMoot), and never runs here.
@@ -235,7 +239,7 @@ export const hatParts = {
         }
       }
       reply ||= await this.chatSafe({
-        model, messages: hatView(step), tools: stepTools, signal: ctx.signal, cpu, think, ctx: brainCtx, ...(beside ? { beside: true } : {}),
+        model, messages: hatView(step), tools: stepTools, signal: ctx.signal, cpu, think: hat === 'reviewer' ? think : stepThink(this.cfg, { think, doing: messages.some((m) => m?.role === 'tool'), lastRound: step === maxSteps - 1, job: ctx.job }), ctx: brainCtx, ...(beside ? { beside: true } : {}),
         ...(CODING_HATS.has(hat) ? { task: 'coding' } : {}), // 1.5.148: Qwen's coding preset for code work
         onToken: (t) => ctx.emit({ type: 'token', text: t })
       }, { emit: ctx.emit, who: hat });
