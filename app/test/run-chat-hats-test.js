@@ -99,12 +99,12 @@ fs.mkdirSync(dataDir, { recursive: true });
   check('the chat you\'re in always has a head', withMain.some((h) => h.id === 'main') && withMain.length === CHAT_HEADS);
   check('a colour of its own, the same every time', chatHue('chat-1') === chatHue('chat-1') && chatHue('chat-1') !== chatHue('chat-2') && chatHue('x') >= 0 && chatHue('x') < 360);
   // Dec 14: old test chats, empty chats and cleared chats take no head; the chat you're in always keeps its own.
-  ['test-1', 'lab-run', 'guppi-test', 'smoke3'].forEach((id, i) => { chat(id, `test ${id}`, 2000 + i); ats[id] = 2000 + i; });
+  ['test-1', 'lab-run', 'guppi-test', 'trial-D5b-050629'].forEach((id, i) => { chat(id, `test ${id}`, 2000 + i); ats[id] = 2000 + i; });
   fs.writeFileSync(chatFile(cfg, 'chat-5'), '[]'); ats['chat-5'] = 3000;
   chat('chat-6', 'old talk', 1); ats['chat-6'] = 3001; markCleared(cfg, 'chat-6', 3001);
   const clean = chatHeads(cfg, { stat });
   check('test chats are passed over', !clean.some((h) => testChat(h.id)) && clean.map((h) => h.id).join() === 'chat-4,chat-3,chat-2,chat-1', clean.map((h) => h.id).join());
-  check('a test chat is known by its id, a real one isn\'t mistaken for it', ['test', 'test-1', 'lab-run', 'guppi-test', 'smoke3', 'bench-x', 'e2e'].every(testChat) && !['main', 'chat-1', 'latest-news', 'testing-ideas', 'contest', 'label'].some(testChat));
+  check('a test chat is known by its id, a real one isn\'t mistaken for it', ['test', 'test2', 'test-1', 'lab-run', 'guppi-test', 'trial-D5b-050629', 'retest-3', 'bench-x'].every(testChat) && !['main', 'chat-1', 'latest', 'latest-news', 'testing-ideas', 'contest', 'label', 'labrador'].some(testChat));
   check('empty and cleared chats are passed over', !clean.some((h) => h.id === 'chat-5' || h.id === 'chat-6'));
   chat('chat-7', 'new after clear', 4000); ats['chat-7'] = 4000; markCleared(cfg, 'chat-7', 10);
   check('a chat talked in after Clear chat comes back', chatHeads(cfg, { stat })[0]?.id === 'chat-7');

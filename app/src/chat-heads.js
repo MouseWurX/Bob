@@ -16,16 +16,16 @@ export function chatHue(id) {
   return h % 360;
 }
 
-// Dec 14 2026 (the owner): old test chats (left by Lab and test runs against a live Bob) took the heads. A test chat has
-// a word like test, lab, smoke, probe, bench or e2e in its id (test-1, lab-run, guppi-test, smoke3).
-export const testChat = (id) => /(^|-)(tests?|lab|smoke|probe|bench|e2e|selftest)(\d*)(-|$)/i.test(String(id || ''));
+// Dec 14 2026 (the owner): old test chats (left by Lab and test runs against a live Bob, like trial-D5b-050629) took
+// the heads. A test chat's id starts with trial-, retest-, bench-, lab- or test-, or ends in -test (or is test, test2).
+// Anchored, so contest or latest-news are never caught.
+export const testChat = (id) => /^(trial|retest|bench|lab)-|(^|-)test\d*$|^test-/i.test(String(id || ''));
 
-// Nothing to show: no message of yours in it, or Clear chat emptied it (nothing newer than the clear).
+// Nothing to show: the chat file has no messages, or Clear chat emptied it (cleared at or after its newest message).
 function blank(cfg, id, msgs) {
-  const said = msgs.filter((m) => m && (m.role === 'user' || m.role === 'assistant'));
-  if (!said.some((m) => m.role === 'user') && !msgs.some((m) => m && m.chatTitle)) return true;
+  if (!msgs.length) return true;
   const cleared = clearedAt(cfg, id);
-  return cleared > 0 && !said.some((m) => (Number(m.at) || 0) > cleared);
+  return cleared > 0 && cleared >= Math.max(0, ...msgs.map((m) => Number(m?.at) || 0));
 }
 
 // busy(id): Bob is working on (or has queued) a message in that chat. now: the chat open in the window, always shown.
