@@ -3054,3 +3054,12 @@ body.still .phone-menu { animation: none; }
 .walk-card .row { flex-wrap: wrap; }
 .walk-card .walk-run pre { max-height: 220px; overflow: auto; margin: 0 0 6px; padding: 6px 8px; border-radius: 6px; background: var(--code-bg, rgba(0,0,0,.25)); }
 .walk-card .walk-run code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Dec 13 🔓 Answer without refusing (refusal-card.js) */
+.bob-menu-item .st { float: right; font-size: 12px; color: var(--muted); }
+.bob-menu-item[aria-checked="true"] .st { color: var(--accent); }
+.refusal-card .rf-body { padding: 0 16px 16px; max-width: 760px; }
+.refusal-card .rf-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.refusal-card .rf-pair p { white-space: pre-wrap; font-size: 13px; max-height: 260px; overflow: auto; }
+.refusal-card .rf-sample { margin: 8px 0; }
+.rf-note { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: var(--r); padding: 8px 14px; font-size: 13px; z-index: 50; }
+@media (max-width: 600px) { .refusal-card .rf-pair { grid-template-columns: 1fr; } }

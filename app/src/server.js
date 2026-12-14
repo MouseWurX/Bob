@@ -56,6 +56,7 @@ import { keyValue as keyValueOf, saveKey as saveKeyIn } from './secret-box.js';
 import { rentRoute } from './rental-routes.js'; // 1.5.127 rented brains
 import { Lab, labRoute, labOn, labRoom } from './lab.js'; // 1.5.141 Computer Science Lab
 import { startCalibrate, useCalibrated, calResult, calibrated } from './brain-calibrate.js'; // 1.5.205
+import { refusalView, refusalLock, setRefusal, startRefusalCalibrate } from './refusal-switch.js'; // Dec 13 Answer without refusing (the cube's menu)
 import { startGuppiCalibrate, guppiCalView, forgetProfile as forgetGuppiProfile, pcNow as guppiPcNow } from './guppi-calibrate.js'; // Nov 26 GUPPI calibrates this PC
 import { splitRemoved } from './catalog-removed.js'; // 1.5.205
 import { KOKORO_VOICES, DEFAULT_KOKORO_VOICE, stopVoices } from './tts.js';
@@ -875,6 +876,24 @@ const server = http.createServer(async (req, res) => {
         if (p === '/api/brain-place/use') return send(res, 200, useCalibrated(lab, String(b.model || '')));
         if (p === '/api/brain-place/stop') return send(res, 200, lab.job?.run?.kind === 'calibrate' ? lab.stop() : { stopped: false });
       } catch (e) { return send(res, 400, { error: e.message }); }
+      return send(res, 404, { error: 'no' });
+    }
+    // Dec 13 Answer without refusing (the cube's menu, refusal-switch.js): GET the main brain's state, POST switch / set up
+    // / stop. Switching and setting up only on this computer itself.
+    if (p === '/api/refusal' || p.startsWith('/api/refusal/')) {
+      const model = String(url.searchParams.get('model') || cfg.models?.bob || '').slice(0, 300);
+      const label = (() => { try { return brain.engine?.label?.(model) || model; } catch { return model; } })();
+      let gguf = ''; try { gguf = brain.engine?.resolve?.(model)?.gguf || ''; } catch {}
+      const view = () => refusalView(cfg, { model, gguf, label: label.replace(/ brain$/, ''), why: refusalLock({ cfg, eng: brain.engine, model, osKey: OS }), job: lab.job?.run || null });
+      if (req.method === 'GET' && p === '/api/refusal') return send(res, 200, view());
+      if (req.method !== 'POST') return send(res, 404, { error: 'no' });
+      if (!isLocal) return send(res, 403, { error: 'This switch works on the computer Bob runs on.' });
+      const b = (await body(req)) || {};
+      try {
+        if (p === '/api/refusal/switch') { const lock = refusalLock({ cfg, eng: brain.engine, model, osKey: OS }); if (lock) throw new Error(lock); const r = await setRefusal(cfg, brain.engine, model, b.on === true, { keep: b.keep === true }); return send(res, 200, { ...r, view: view() }); }
+        if (p === '/api/refusal/setup') return send(res, 200, { ...(await startRefusalCalibrate(lab, { model, label, unload: b.unload === true, osKey: OS })), view: view() });
+        if (p === '/api/refusal/stop') return send(res, 200, lab.job?.run?.kind === 'refusal-calibrate' ? lab.stop() : { stopped: false });
+      } catch (e) { return send(res, 400, { error: e.message, view: view() }); }
       return send(res, 404, { error: 'no' });
     }
     // Nov 26, GUPPI calibrates this PC (Settings, Engine tuning): GET what it found, POST start / stop / forget. Local only.

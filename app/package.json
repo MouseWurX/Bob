@@ -343,6 +343,7 @@
     "test/run-guppi-whole-test.js",
     "test/run-measured-db-test.js",
     "test/run-live-dials-test.js",
+    "test/run-refusal-switch-test.js",
     "test/run-kv-sink-test.js",
     "test/run-standins-test.js",
     "test/run-keep-guesses-test.js",

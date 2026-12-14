@@ -196,6 +196,7 @@ A **session** says what the graphics card is kept for. Effort says how hard Bob 
 - **Edit his own messages** (off): he corrects an earlier message instead of sending a new one, marked **edited**.
 - **💬 Chat extras** (off): **Try from here**, 📌 pins, and 👤 guest chats that are never saved.
 - **Saved prompts with /** (off): save things you ask often, then type `/` in the message box to pick one. Blanks like `{file}` are filled in by you; `{date}` fills itself.
+- **🔓 Answer without refusing** (click Bob's cube, its own row): holds the chat brain's refusals back while it runs, with no new brain file. The first time for a brain Bob asks, then sets it up once (about 10 to 20 minutes, the brain off the card meanwhile): he finds the refusal direction, tries a few strengths shaped strongest in the middle layers, keeps the lowest that stops the refusals while staying closest to the plain brain, and shows before and after with Keep, Redo or Leave it off. After that it's an on/off switch per brain. A brain that already answers (abliterated) is left as it is. Today switching loads the brain again before the next message; once Lamplight has the live refusal dial it switches live, only on the words where the refusal shows up. Windows, Mac and Linux; not the Android app, rented or other companies' brains.
 
 ---
 

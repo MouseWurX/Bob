@@ -35,6 +35,7 @@ import { buildMatches, brainEngineName, brainEngineBuild } from '../public/engin
 import { hotArgs, RANKING_ENV, parseCacheLog } from './hot-experts.js'; // Nov 16: hot experts on the card (opt-in)
 import { Embedder } from './embedder.js';
 import { ggufInfo } from './gguf.js';
+import { refusalArgsFor } from './refusal-switch.js'; // Dec 13 Answer without refusing
 import { placeArgs } from './brain-place.js';
 import { selfWorkOn } from './self-work.js';
 import { stretchOn, stretchMax as stretchMost, stretchPlan, yarnArgs, needBytes, roomBytes, kvBytes } from './model-ctx.js';
@@ -807,6 +808,9 @@ export class LlamaCpp {
       // 1.5.24 "Warm up while typing": on the processor, his reading of the instructions is kept on disk.
       ...(cpu && tuning(this.cfg).readyWhileTyping ? ['--slot-save-path', startDir(this.cfg)] : chatPlacesOn(this.cfg) && this.role !== BESIDE ? ['--slot-save-path', placesDir(this.cfg)] : []), // or each chat's place (chat-places.js)
       ...(modelArgs || lc.modelArgs?.[model] || []),
+      // Dec 13 Answer without refusing (the cube's menu, refusal-switch.js): this brain's shaped refusal direction held
+      // back, when it's on for this brain. A control vector set by hand wins.
+      ...(this.role === BESIDE || handFlags.some((a) => /^--control-vector/.test(a)) ? [] : refusalArgsFor(this.cfg, model, gguf)),
       ...tune.args,
       // Mixture-of-experts models: keep this many layers' experts in system RAM so the rest fits the card.
       ...(Number.isInteger(lc.nCpuMoe?.[model]) ? ['--n-cpu-moe', String(lc.nCpuMoe[model])]

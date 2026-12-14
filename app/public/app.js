@@ -63,6 +63,7 @@ import { songListHtml, wireSongs } from './song-player.js';
 import { moreBar } from './more-bar.js';
 import { createPromptMenu } from './prompts.js'; // saved prompts: the / menu in the message box
 import { createBobMenu } from './bob-menu.js'; // 1.5.207 the small menu on Bob's picture
+import { createRefusalCard } from './refusal-card.js'; // Dec 13 🔓 Answer without refusing, a row in the cube's menu
 import { createFind } from './find.js'; // 1.5.210 Lamplight: Find anything (Ctrl+K)
 import { CARDS } from './settings-map.js';
 import { HELP } from './help-content.js';
@@ -579,6 +580,7 @@ bobCanvas.setAttribute('aria-label', 'Bob. Open my menu');
 const lamp = () => document.body.classList.contains('look-lamplight');
 const LAMP_TOOLS = [['settingsBtn', '⚙', 'Settings'], ['dlBtn', '⬇', 'Downloads'], ['tidyBtn', '🧹', 'Tidy up'], ['shelfBtn', '🖼', 'References'], ['helpBtn', '❔', 'Help'], ['ear', '🎙', 'Listen for "Hey Bob"'], ['speak', '🔊', 'Read aloud'], ['notify', '🔔', 'Alerts'], ['mindCubeLive', '🧊', 'Real experts']]; // Nov 23: Real experts (the live map in the porthole) is a row here too
 const lampTools = () => (lamp() ? LAMP_TOOLS.filter(([id]) => $(id) && !$(id).hidden).map(([id, icon, label]) => ({ id, icon, label, st: $(id).querySelector('.st')?.textContent || '' })) : []);
+const refusalCard = createRefusalCard();
 const bobMenu = createBobMenu({
   anchor: bobCanvas,
   getTools: lampTools,
@@ -586,9 +588,10 @@ const bobMenu = createBobMenu({
   getSession: () => (lamp() && sessionSel.options.length ? { value: sessionSel.value, options: [...sessionSel.options].map((o) => ({ value: o.value, label: o.textContent })) } : null),
   pickSession: (v) => { sessionSel.value = v; sessionSel.dispatchEvent(new Event('change', { bubbles: true })); },
   getUsers: () => usersSwitch.state(), // 👥 Users: Switch user, under Get models
+  getRefusal: async () => (await fetch('/api/refusal')).json(), // 🔓 Answer without refusing: its own row, for the brain Bob chats with
   // 🔁 Routines (Nov 23): a row when the Routines Hand is on, on the PC itself (the editor only works there)
   getRoutines: async () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) && (await (await fetch('/api/routines?brief=1')).json()).on === true,
-  doors: { brains: () => cellar.open('settings', null, { jump: 'adv-brains' }), style: () => cellar.open('shop', 'style'), models: () => cellar.open('shop', 'catalogue'), users: () => usersSwitch.open(), signout: () => usersSwitch.signOut(), routines: () => { const w = window.open('/routines.html', 'bob-routines'); try { w?.focus(); } catch {} } },
+  doors: { brains: () => cellar.open('settings', null, { jump: 'adv-brains' }), style: () => cellar.open('shop', 'style'), models: () => cellar.open('shop', 'catalogue'), users: () => usersSwitch.open(), signout: () => usersSwitch.signOut(), refusal: () => refusalCard.pick(), routines: () => { const w = window.open('/routines.html', 'bob-routines'); try { w?.focus(); } catch {} } },
   getStatus: async () => (await fetch('/api/status')).json(),
   getNames: async () => Object.fromEntries((((await (await fetch('/api/roles')).json()).options || {}).llm || []).map((o) => [o.value, o.label])),
   saidNow: () => statusEl.title || statusEl.textContent
