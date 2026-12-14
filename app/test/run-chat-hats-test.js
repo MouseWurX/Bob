@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Brain } from '../src/brain.js';
 import { hatFor, setHat, hatsView, ownChat, isHat, hatLabel, hatChoices, hatsFile } from '../src/chat-hats.js';
-import { chatHeads, chatHue, CHAT_HEADS } from '../src/chat-heads.js';
+import { chatHeads, chatHue, CHAT_HEADS, testChat } from '../src/chat-heads.js';
+import { markCleared } from '../src/fade-chat.js';
 import { chatFile } from '../src/chats.js';
 import { HATS } from '../src/persona.js';
 import { HELP } from '../public/help-content.js';
@@ -97,6 +98,20 @@ fs.mkdirSync(dataDir, { recursive: true });
   const withMain = chatHeads(cfg, { stat, now: 'main' });
   check('the chat you\'re in always has a head', withMain.some((h) => h.id === 'main') && withMain.length === CHAT_HEADS);
   check('a colour of its own, the same every time', chatHue('chat-1') === chatHue('chat-1') && chatHue('chat-1') !== chatHue('chat-2') && chatHue('x') >= 0 && chatHue('x') < 360);
+  // Dec 14: old test chats, empty chats and cleared chats take no head; the chat you're in always keeps its own.
+  ['test-1', 'lab-run', 'guppi-test', 'smoke3'].forEach((id, i) => { chat(id, `test ${id}`, 2000 + i); ats[id] = 2000 + i; });
+  fs.writeFileSync(chatFile(cfg, 'chat-5'), '[]'); ats['chat-5'] = 3000;
+  chat('chat-6', 'old talk', 1); ats['chat-6'] = 3001; markCleared(cfg, 'chat-6', 3001);
+  const clean = chatHeads(cfg, { stat });
+  check('test chats are passed over', !clean.some((h) => testChat(h.id)) && clean.map((h) => h.id).join() === 'chat-4,chat-3,chat-2,chat-1', clean.map((h) => h.id).join());
+  check('a test chat is known by its id, a real one isn\'t mistaken for it', ['test', 'test-1', 'lab-run', 'guppi-test', 'smoke3', 'bench-x', 'e2e'].every(testChat) && !['main', 'chat-1', 'latest-news', 'testing-ideas', 'contest', 'label'].some(testChat));
+  check('empty and cleared chats are passed over', !clean.some((h) => h.id === 'chat-5' || h.id === 'chat-6'));
+  chat('chat-7', 'new after clear', 4000); ats['chat-7'] = 4000; markCleared(cfg, 'chat-7', 10);
+  check('a chat talked in after Clear chat comes back', chatHeads(cfg, { stat })[0]?.id === 'chat-7');
+  for (const open of ['test-1', 'chat-5', 'chat-6']) {
+    const h = chatHeads(cfg, { stat, now: open });
+    check(`the chat you're in keeps its head even when it's ${open === 'test-1' ? 'a test chat' : open === 'chat-5' ? 'empty' : 'cleared'}`, h.some((x) => x.id === open) && h.length === CHAT_HEADS, h.map((x) => x.id).join());
+  }
   check('the tip says who answers and whether he\'s working', mineSub({ busy: true, hat: 'tinker', hatLabel: 'Coding' }) === 'Bob is working here · Coding answers here' && mineWords({ title: 'Tea', busy: false }) === 'Tea: Your chat with Bob');
 }
 
@@ -117,7 +132,7 @@ fs.mkdirSync(dataDir, { recursive: true });
   check('the FAQ has it', HELP.some((e) => e.id === 'faq-chat-hat' && e.group === 'FAQ'));
   const glossary = HELP.map((e) => e.html).join('\n');
   check('the glossary has Hat, and Chat head names your chats', /<dt>Hat<\/dt>/.test(glossary) && /<dt>Chat head<\/dt><dd>[^<]*your newest chats with me/.test(glossary));
-  check('the chat heads Help names your own chats', /Your chats with me/.test(HELP.find((e) => e.id === 'net-overlay').html));
+  check('the chat heads Help names your own chats, and which don\'t get a head', /Your chats with me/.test(HELP.find((e) => e.id === 'net-overlay').html) && /old test chats don't get one/.test(HELP.find((e) => e.id === 'net-overlay').html));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
