@@ -260,7 +260,7 @@ export function editPrompt(prompt) {
   return `${p}${/[.!?]$/.test(p) ? '' : '.'} Keep everything else exactly as it is: faces and who people are, expressions, pose, lighting, background and framing.`;
 }
 
-export const PLAIN_HATS = { tinker: 'Coding', ledger: 'Spreadsheets', scout: 'Research', painter: 'Images & video', reviewer: 'Review' };
+export { PLAIN_HATS } from './persona.js'; // Dec 13 2026: moved there so team.js can read it without importing brain.js
 // 1.5.148: copies whose work is code get Qwen's "thinking through code" preset (model-family.js).
 export const CODING_HATS = new Set(['tinker']);
 export const BRAIN_NAMES = { bob: 'main', tinker: 'workbench', ledger: 'ledger', scout: 'scouting', painter: "painter's", reviewer: 'second-look', eyes: 'eyes' };

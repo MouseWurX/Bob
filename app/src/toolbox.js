@@ -57,6 +57,11 @@ const WORK_GROUPS = {
     tools: ['spending_sheet'],
     words: /\b(receipts?|spending|spent|expenses?|bills? (?:from|at)|how much (?:did )?i (?:spend|spent)|budget)\b/i
   },
+  team: { // Dec 13 2026 (team.js): the board Bob shares with his helpers; added by itself when their notes or answers come in
+    what: 'the team board you share with your helpers (their notes, your answers)',
+    tools: ['team_board'],
+    words: /\b(team board|helpers?'? notes?|tell (?:the|my|your) helpers?|ask (?:the|my|your) helpers?)\b/i
+  },
   memory: { // Nov 13: tool_record (tool-record.js), the saved record of tool calls, for "why did you..." and misses
     what: 'forget a topic you keep notes on; tool_record = why you did something',
     tools: ['forget_topic', 'tool_record'],

@@ -18,6 +18,7 @@ import { compactMessages, charsFor } from './self-work-plan.js';
 import { sidePick, mootBesideOk, ggufGB } from './brain-lanes.js';
 import { PLAIN_HATS, CODING_HATS } from './brain-words.js';
 import { MAX_STEPS } from './brain.js';
+import { teamOn, teamNotes } from './team.js';
 
 // Milestone 5: the four workflow rules every workbench (tinker) copy gets, appended to its system message
 // in wearHat. One string so the hat prompt and the appended note can never drift apart.
@@ -97,7 +98,7 @@ export const hatParts = {
     // "One brain" mode: every hat runs on the main model, so there's no brain swap (about 20 s each) mid-chat.
     // Normal session: the hat's own brain (or the main one with "One brain"). Other sessions: the session's brain.
     // A moot (High/Extreme effort) passes force: the reviewer always runs on the Review slot brain.
-    let { model, cpu, think, ctx: wantCtx, beside } = ctx.job?.side ? (ctx.job.sidePick || await sidePick(this, ctx.job)) : force || (bigThinker(ctx.job) && hat !== 'reviewer' && hatBrain(this.cfg, hat, ctx.job.effort)) || modelFor(this.cfg, hat);
+    let { model, cpu, think, ctx: wantCtx, beside } = ctx.job?.side ? (ctx.job.sidePick || await sidePick(this, ctx.job)) : force || (bigThinker(ctx.job) && hat !== 'reviewer' && hatBrain(this.cfg, hat, ctx.job.effort)) || modelFor(ctx.job?.helper ? { ...this.cfg, oneBrain: true } : this.cfg, hat); // team.js: a helper is a new chat on the same brain, never a swap
     { const d = brainDefaults(model, hat, cleanEffort(ctx.job?.effort)); if (!force?.longRun && d.ctx && (wantCtx == null || (currentSession(this.cfg).id === 'normal' && !CTX_CHOICES.includes(this.cfg.sessionCtx?.normal)))) wantCtx = d.ctx; if (think === undefined && 'think' in d) think = d.think; }
     const brainCtx = await this.fitCtx(model, wantCtx, { longRun: force?.longRun === true });
     // 1.5.51 (opt-in): the reviewer sits beside the main brain on the processor instead of swapping it out.
@@ -184,6 +185,7 @@ export const hatParts = {
       // Effort on one brain (solo-effort.js): his own review can also check facts on the web, when web search is on.
       reviewer: ['list_folder', 'read_file', 'search_files', ...(web ? ['web_search', 'fetch_page'] : [])]
     }[hat] || [];
+    if (ctx.job?.helper && teamOn(this.cfg)) hatTools.push('team_board'); // team.js: a helper talks to Bob and the others
     const maxSteps = Number(steps) > 0 ? Math.min(Number(steps), 100) : MAX_STEPS; // Nov 23: no cap by hat either (was tinker 30, reviewer 15)
     const packet = this.handoff(ctx, via?.check?.ctx ? Math.min(brainCtx || via.check.ctx, via.check.ctx) : brainCtx); // sized for his room when he checks
     const userMsg = { role: 'user', content: `${packet}## The job\n${task}${ctx.picNote ? `\n\n${ctx.picNote}` : ''}` };
@@ -212,6 +214,7 @@ export const hatParts = {
       const last = (step === maxSteps - 1 && step > 0 && !this.helpOff('last')) || late;
       const stepTools = last || noTools ? [] : this.toolSchemas(hatTools); // noTools: Max's plan check (solo-effort.js)
       if (!ctx.job?.side) this.readNotes(ctx, messages); // notes passed along by the Quick brain (meanwhile.js)
+      if (ctx.job?.helper) { const n = teamNotes(this.cfg, ctx); if (n) { messages.push({ role: 'system', content: n, hidden: true }); ctx.emit({ type: 'announce', text: '📌 New note on the team board.' }); } } // team.js
       if (via) reply = await this.lenders.chat(via, { messages: hatView(step), tools: stepTools, signal: ctx.signal, from: this.cfg.windowsName || 'Bob', kind: 'check', onToken: (t) => ctx.emit({ type: 'token', text: t }) });
       else if (lender) {
         // Tools still run here (and ask here); only the thinking happens on the other Bob.
@@ -236,6 +239,7 @@ export const hatParts = {
       }
       reply ||= await this.chatSafe({
         model, messages: hatView(step), tools: stepTools, signal: ctx.signal, cpu, think, ctx: brainCtx, ...(beside ? { beside: true } : {}),
+        ...(ctx.job?.slot && !beside ? { slot: ctx.job.slot } : {}), // team.js: a helper writes in its own slot, side by side
         ...(CODING_HATS.has(hat) ? { task: 'coding' } : {}), // 1.5.148: Qwen's coding preset for code work
         onToken: (t) => ctx.emit({ type: 'token', text: t })
       }, { emit: ctx.emit, who: hat });

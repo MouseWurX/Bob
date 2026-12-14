@@ -54,6 +54,7 @@ export function settingsNow(cfg) {
     `Edit his own messages: ${onOff(cfg.editOwn === true)}`,
     `Try again, Edit and Delete: ${onOff(cfg.chatRedo !== false)}`,
     `Reply between steps: ${onOff(cfg.answerMidJob !== false)}`,
+    `Helpers in their own chats: ${onOff(cfg.helperChats !== false)}`,
     `Stop and wait words: ${onOff(cfg.stopWords !== false)}`,
     `Thinking bubble: ${onOff(cfg.thinkBubble !== false)}`,
     `Funny status line: ${onOff(cfg.statusJokes !== false)}`,

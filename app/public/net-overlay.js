@@ -32,7 +32,11 @@ export const isHeadChat = (id) => /^head-(claude|openai|gemini|carbon|neon|hydro
 const HEAD_NAMES = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', carbon: 'Carbon', neon: 'Neon', hydrogen: 'Hydrogen' };
 export const BUBBLE_HINT = { mouse: 'Click to open · right-click to dismiss', touch: 'Tap to open · swipe away to dismiss' };
 // Dec 13 2026 (src/chat-heads.js): one of your own chats with Bob.
-export const mineSub = (c) => [c.busy ? 'Bob is working here' : 'Your chat with Bob', c.hat ? `${c.hatLabel} answers here` : ''].filter(Boolean).join(' · ');
+// Dec 14 2026: a helper's chat (team.js) says so, and whether it's working, waiting its turn or done.
+export function mineSub(c) {
+  if (c.helper) return [`${c.hatLabel || 'A'} helper`, c.state === 'waiting' ? 'Waiting its turn' : c.busy ? 'Working' : c.helper.done ? 'Done' : 'Ready'].join(' · ');
+  return [c.state === 'waiting' ? 'Waiting its turn' : c.busy ? 'Bob is working here' : 'Your chat with Bob', c.hat ? `${c.hatLabel} answers here` : ''].filter(Boolean).join(' · ');
+}
 export const mineWords = (c) => `${c.title || 'Chat'}: ${mineSub(c)}`;
 export const roomWords = (r) => (r.chat ? `${r.name}: your chat` : `${r.name} group chat${r.waiting ? `: ${r.waiting} waiting for your OK` : ''}`);
 export const MOOD_WORDS = { none: 'No brain loaded', loading: 'Loading a brain', thinking: 'Thinking', replying: 'Writing back', ready: 'Ready', lending: 'Lending his graphics card', helping: 'His card is helping write back' };

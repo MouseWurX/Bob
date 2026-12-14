@@ -43,6 +43,7 @@ import { backoffMs, engineFailKind, pause } from './retry.js'; // item 194
 import { withSaveTo, SAVE_TO_HELP } from './save-to.js';
 import { saveAs } from './save-as.js';
 import { askHead } from './head-talk.js';
+import { helperFits, sendToHelperWithCopy, teamBoard } from './team.js';
 
 const MAX_READ = 20000;
 // Runnable file types Bob won't write outside a project, on every platform (Windows, Mac and Linux kinds together).
@@ -1095,9 +1096,21 @@ export function buildTools(cfg) {
       hat: str('tinker = code and bugs; ledger = data, spreadsheets; scout = web research with sources; painter = picture/video prompts; reviewer = a careful second look', { enum: Object.keys(HATS) }),
       task: str('The whole job as given, with any details or pasted text. The workbench finds files itself; don\'t ask for paths first.')
     }),
-    async run({ hat, task }, ctx) { return ctx.brain.runHat(hat, task, ctx); },
+    // Dec 13 2026 (team.js): with "Helpers in their own chats" on, the part goes to that hat's helper chat as a job of its
+    // own and Bob carries on (more parts to other helpers, a line to the user); the answers come back to this chat.
+    async run({ hat, task }, ctx) { return helperFits(cfg, ctx) ? sendToHelperWithCopy(ctx.brain, { hat, task }, ctx) : ctx.brain.runHat(hat, task, ctx); },
     summary: ({ hat }) => `hat: ${hat}`,
-    endsTurn: true
+    endsTurn: (a, ctx) => !ctx?.sentToHelper
+  };
+
+  // Dec 13 2026 (team.js): Bob and his helpers' shared board, to ask each other things and split the work.
+  t.team_board = {
+    schema: fn('team_board', "Read the board you share with your helpers, or leave a note.", {
+      say: str('Note (empty: just read).'),
+      to: str('Bob, a helper (Coding...) or all.')
+    }, []),
+    async run(a, ctx) { return teamBoard(ctx.brain, a, ctx); },
+    summary: ({ say }) => (say ? 'team note' : 'read team board')
   };
 
   // "Let Bob work on his own app" (self-work.js, off by default): the coding hat on the code copy (a separate copy of Bob's code),

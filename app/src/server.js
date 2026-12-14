@@ -28,6 +28,7 @@ import { loadConfig, appDir, saveSettings, saveRemote, replaceSettings, cleanPro
 import { presetsView, presetsOn, pickPreset } from './presets.js';
 import { hatsView, setHat, hatLabel } from './chat-hats.js';
 import { chatHeads } from './chat-heads.js';
+import { readTeams, helperState } from './team.js'; // Dec 14 2026: helper heads say working, waiting or done
 import { Brain, apuHoldbackGB } from './brain.js';
 import { redo, redoOn } from './redo.js';
 import { msgMenu } from './msg-menu.js';
@@ -1114,7 +1115,11 @@ const server = http.createServer(async (req, res) => {
         busyHere: ['thinking', 'busy'].includes(brain.state?.state) });
       // Dec 13 2026 (chat-heads.js): your newest chats with Bob get heads too, glowing while he works in one.
       let mine = [];
-      try { mine = chatHeads(cfg, { now: String(url.searchParams.get('session') || ''), busy: (id) => (brain.queue || []).some((j) => j.sessionId === id && (j.state === 'working' || j.state === 'waiting')) }); } catch {}
+      try {
+        const q = brain.queue || [], teams = readTeams(cfg);
+        const state = (id) => (q.some((j) => j.sessionId === id && j.state === 'working') ? 'working' : q.some((j) => j.sessionId === id && j.state === 'waiting') ? 'waiting' : '');
+        mine = chatHeads(cfg, { now: String(url.searchParams.get('session') || ''), state, helper: (id) => helperState(cfg, id, teams) });
+      } catch {}
       return send(res, 200, { ...view, mine });
     }
     // Nov 14 (the owner): in a chat to another Bob, "He answers" off sends a message for him to keep, with no answer

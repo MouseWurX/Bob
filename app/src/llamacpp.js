@@ -51,6 +51,9 @@ import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWI
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
 import { tuningArgs, doorbellEnv, registerRamEnv } from './engine-tuning.js';
 import { adapterArgs, streamOn, STREAM_ENV } from './moe-fit.js'; // Dec 8 Fit a big brain: the adapter slot and SSD streaming
+// Dec 13 2026: helpers side by side in slots of their own. Same rule as team.js helperSlots, kept here so this file
+// doesn't import team.js (that import loops back through share-brains.js).
+const helperSlots = (cfg) => (cfg?.helperChats !== false && cfg?.engine === 'llamacpp' ? 3 : 0);
 import { turboStandins, STANDIN_ENV, turboDriveStandins, DRIVE_STANDIN_ENV, keepGuessesArgs, keepGuessesEnv, helpHasSink, sinkEnv } from './engine-extras.js'; // Turbo: stand-ins (0043), keep more guesses (0120), sharp start (0122); off unless switched on
 import { helpHasQ3, helpHasQ2, helpHasTiers, tiersEnv, q3CardOk, vulkanFeatures, vulkanCaps, turboExperts, turboPerWord, memArgs, copyGuessArgs, draftNumArgs, laptopThreads, readingArgs, readingChoice, dropReading, everydayTurboArgs, tableGuesses, specGateEnv, mtpArgs, lockMemoryArgs, lockRoom, containerThreads } from './engine-extras.js'; // list items 94-103
 import { firstWordMs, learnReadSpeed, replyEnd, EARLY_END, loadDeadline } from './hang-guard.js'; // timeouts and hangs, items 208-217
@@ -723,6 +726,8 @@ export class LlamaCpp {
   // Dec 6 (the speed thread, npc): Progressive Memory's sharper copies never reach Qwen 4's sparse-attention layers (an engine
   // gap), so a Progressive pick there is plain 3-bit and writes slower than 4-bit for nothing. For such a brain the tiers
   // count as missing and a Progressive pick falls back to Smaller (4-bit), as on an engine without them.
+  // team.js: helper slots in the running engine (beyond Bob's own slot 0), once the brain is loaded; 0 otherwise.
+  helperSlotsLoaded() { return this.loadedOk && this.current && this.child && this.child.exitCode === null ? Number(this.runSlots) || 0 : 0; }
   memCaps(model) { const c = this.kvCaps(); return { q3: c.has, q2: c.q2, tiers: c.tiers && !(model && this.noTiers(model)), sink: c.sink === true }; }
   noTiers(model) { try { return NO_TIERS_ARCH.test(String(ggufInfo(this.resolve(model)?.gguf)?.arch || '')); } catch { return false; } }
   // The steps the room counter adds, and that a resize in place must keep: Progressive's rings, then the sharp start.
@@ -958,7 +963,15 @@ export class LlamaCpp {
     // so they can be read from the drive as needed (b12032 and newer know --no-repack).
     else if (!cpu && this.buildNo() >= 12032 && !args.some((a) => ['-nr', '--no-repack', '--repack'].includes(a)) && args.some((a) => ['--fit', '--n-cpu-moe', '-ncmoe', '--cpu-moe', '-ot', '--override-tensor'].includes(a)) && this.biggerThanMemory(gguf)) args.push('--no-repack');
     // 1.5.19: one conversation at a time, so it gets the whole context (more slots split it into small pieces).
-    if (!args.some((a) => ['-np', '--parallel'].includes(a))) args.push('-np', '1');
+    // Dec 13 2026 (team.js): with helpers on, 1 + 3 slots on one shared memory pool (-kvu), so helpers write side by
+    // side with Bob on this brain; each slot can still use the whole chat memory. Set by hand, -np wins.
+    if (!args.some((a) => ['-np', '--parallel'].includes(a))) {
+      // Progressive tiers and Turbo's sharp start work on one slot only: a brain using them keeps one, and helpers take turns.
+      const oneOnly = (() => { try { const c = ctx || this.lc.ctx || DEFAULT_CTX, caps = this.memCaps(model); return Boolean(tiersEnv(this.cfg, model, c, caps).LLAMA_KV_TIERS || sinkEnv(this.cfg, model, c, caps).LLAMA_KV_SINK); } catch { return false; } })();
+      const hs = this.role !== BESIDE && !cpu && !oneOnly ? helperSlots(this.cfg) : 0;
+      if (hs) { args.push('-np', String(1 + hs)); if (!args.some((a) => ['-kvu', '--kv-unified'].includes(a))) args.push('-kvu'); }
+      else args.push('-np', '1');
+    }
     // Nov 11 (item 2): when an old tool result in the middle of a chat gets shortened, the engine moves the rest of what it
     // already read into place instead of reading it all again (llama.cpp's KV shifting; b4500 and newer). Brains that
     // can't (some memory layouts, picture readers) are switched back by the engine itself, with a line in its log.
@@ -1074,6 +1087,13 @@ export class LlamaCpp {
   }
 
   // ---------- Warm up while typing (1.5.24) ----------
+  // team.js: a helper's job ended, so its slot is emptied and its room goes back to the shared pool (-kvu) for Bob and
+  // the other helpers. Its chat is saved as words; going back to it reads it again.
+  async freeSlot(k) {
+    if (!(Number(k) > 0) || !this.helperSlotsLoaded()) return false;
+    const res = await fetch(`${this.url}/slots/${Number(k)}?action=erase`, { method: 'POST', signal: AbortSignal.timeout(15000) });
+    return res.ok;
+  }
   async slotAction(action, filename) {
     const res = await fetch(`${this.url}/slots/0?action=${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filename }), signal: AbortSignal.timeout(60000) });
     if (!res.ok) throw new Error(`slot ${action}: ${res.status}`);
@@ -1184,7 +1204,7 @@ export class LlamaCpp {
       await this.sendPerWord(model); // before the reading, which a change of experts per word would throw away
       const res = await fetch(this.url + '/v1/chat/completions', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages: [...LlamaCpp.toOpenAI(messages), { role: 'user', content: '.' }], tools: tools?.length ? tools : undefined, max_tokens: 1, stream: false, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
+        body: JSON.stringify({ model, messages: [...LlamaCpp.toOpenAI(messages), { role: 'user', content: '.' }], tools: tools?.length ? tools : undefined, max_tokens: 1, stream: false, cache_prompt: true, id_slot: 0, chat_template_kwargs: { enable_thinking: false } }),
         signal: AbortSignal.timeout(600000)
       });
       if (!res.ok) throw new Error(`llama-server returned ${res.status}`);
@@ -1777,6 +1797,7 @@ export class LlamaCpp {
     let full = ''; // 1.5.133: the whole output (up to 256 KB) goes to a file when a load fails; the message keeps the end
     if (args.includes('--slot-save-path')) { try { fs.mkdirSync(args[args.indexOf('--slot-save-path') + 1] || startDir(this.cfg), { recursive: true }); } catch {} }
     this.slotDir = args.includes('--slot-save-path') ? args[args.indexOf('--slot-save-path') + 1] : ''; // where this engine run saves readings
+    { const i = args.findIndex((a) => a === '-np' || a === '--parallel'); this.runSlots = this.role !== BESIDE && i >= 0 ? Math.max(0, (parseInt(args[i + 1], 10) || 1) - 1) : 0; } // team.js: helper slots in this run
     this.placeChat = null; // a fresh engine holds no chat's reading yet
     this.condStep = this.condLoad || this.condChat || 0; this.condOff = ''; this.condHeld = 0; this.condGrown = 0; this.condFree = null; this.condFreeAsked = false; this.condWin = this.condWinFull || 0; this.condWinExtra = 0; this.liveReaderIn = true; this.liveCard = []; this.liveStopped = ''; this.liveInRam = null; this.liveAsked = false; // live dials (live-dials.js): a fresh run has its reader in and no layers moved // the Conductor starts each engine run at the chat step, with the whole window
     let env = card === 'none' ? { ...process.env, CUDA_VISIBLE_DEVICES: '-1' } : process.env; // 'none': llama.cpp can't see the card at all
@@ -2001,11 +2022,12 @@ export class LlamaCpp {
     }
     clearTimeout(this.placeTimer);
     let placed = 'none';
-    if (opts?.chatId && chatPlacesOn(this.cfg)) placed = await this.switchPlace(opts.chatId, opts.model).catch((e) => { try { this.log?.('engine', `couldn't swap chat places (${e.message})`); } catch {} return 'none'; });
+    const helperSlot = Number(opts?.slot) > 0; // team.js: a helper in its own slot leaves slot 0 (Bob's chat place) alone
+    if (opts?.chatId && chatPlacesOn(this.cfg) && !helperSlot) placed = await this.switchPlace(opts.chatId, opts.model).catch((e) => { try { this.log?.('engine', `couldn't swap chat places (${e.message})`); } catch {} return 'none'; });
     // Nov 24: anything else in the engine's one slot (a title, a summary, a reply while another chat's is running) means
     // it no longer holds the chat's reading, so that is never saved under the chat's name.
     const mineChat = placed !== 'none' && placed !== 'busy' && opts?.chatId === this.placeChat;
-    if (!mineChat && this.role !== BESIDE) this.placeOther = true;
+    if (!mineChat && this.role !== BESIDE && !helperSlot) this.placeOther = true;
     this.active++;
     this.lastUse = this.now();
     const mine = { signal: opts?.signal }; // item 213: a reply still here after its job was stopped is stuck
@@ -2089,7 +2111,7 @@ export class LlamaCpp {
     }
   }
 
-  async chatStream({ model, messages, tools, signal, onToken, onThink, think, budget, onOver, task, temperature }) {
+  async chatStream({ model, messages, tools, signal, onToken, onThink, think, budget, onOver, task, temperature, slot = 0 }) {
     // 1.5.52: a brain whose template refused a mid-chat system note gets them folded in from then on (foldSystem).
     this.noMidSystem ||= new Set();
     // 1.5.60: ask the loaded brain's chat template up front, so a template that refuses mid-chat system notes is
@@ -2124,7 +2146,7 @@ export class LlamaCpp {
     const arm = () => { clearTimeout(timer); waited = 'stall'; timer = setTimeout(() => watch.abort(), stallMs); timer.unref?.(); };
     if (firstMs) { timer = setTimeout(() => watch.abort(), firstMs); timer.unref?.(); }
     try {
-      const res = await this.post(model, messages, tools, both, think, task, temperature);
+      const res = await this.post(model, messages, tools, both, think, task, temperature, undefined, slot);
       return await this.readReply(res, { model, messages, tools, signal, onToken, onThink, think, budget, onOver, task, temperature, onChunk: arm });
     } catch (e) {
       if (watch.signal.aborted && !signal?.aborted) {
@@ -2459,11 +2481,11 @@ export class LlamaCpp {
   }
 
   // `temperature`: an assistant preset's own (presets.js); otherwise the brain's usual word settings decide.
-  post(model, messages, tools, signal, think, task, temperature, over) {
+  post(model, messages, tools, signal, think, task, temperature, over, slot = 0) {
     return fetch(this.url + '/v1/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? frozenTools(tools) : undefined, stream: true, cache_prompt: true, ...(Number(this.lc?.parallel ?? 1) === 1 ? { id_slot: 0 } : {}), max_tokens: this.current === model && this.currentCtx > 0 ? this.currentCtx : undefined, // Nov 24: no reply cap, only the memory (a repeating reply is stopped below). 1.5.148 had half the memory. 1.5.26: no empty enums (llama.cpp rejects them)
+      body: JSON.stringify({ model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? frozenTools(tools) : undefined, stream: true, cache_prompt: true, ...(Number(slot) > 0 ? { id_slot: Number(slot) } : Number(this.lc?.parallel ?? 1) === 1 ? { id_slot: 0 } : {}), max_tokens: this.current === model && this.currentCtx > 0 ? this.currentCtx : undefined, // Nov 24: no reply cap, only the memory (a repeating reply is stopped below). 1.5.148 had half the memory. 1.5.26: no empty enums (llama.cpp rejects them)
         ...this.sampling(model, { tools: !!tools?.length, think, task }),
         ...(Number.isFinite(temperature) ? { temperature } : {}),
         // Nov 24 (the Legion Go check couldn't tell drift from chance): llamacpp.testSeed in the config file, for test
