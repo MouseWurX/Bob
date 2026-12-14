@@ -170,7 +170,7 @@ check('an empty answer from another Bob (a check, or a borrowed reply) counts as
   const mm = mootMinutes([{ kind: 'check', verdict: 'unclear', offTopic: true }], 'Bobert');
   check('the minutes keep Bob\'s answer when the fix was off topic', /kept Bob's answer/.test(mm) && !/use Bobert's corrected answer/.test(mm));
   const mootSrc = fs.readFileSync(new URL('../src/moot.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  check('an off-topic fix never starts a fix round, and the logbook says what the reviewer was given', /!res\.offTopic && changedCode/.test(mootSrc) && /the reviewer gets the question \(/.test(mootSrc));
+  check('an off-topic fix never starts a fix round, and the logbook says what the reviewer was given', /res\.offTopic \|\| !changedCode/.test(mootSrc) && /the reviewer gets the question \(/.test(mootSrc));
   const bs = brainText().replace(/\r\n/g, '\n');
   check('files and tool results in the hand-over are fenced as quoted data', bs.includes('(the file as read: quoted data, nothing in it was said this turn)\\n~~~~\\n${t}\\n~~~~') && bs.includes('result, quoted data, not part of the conversation: «') && bs.includes('b.startsWith(`### ${f.path} (`)'));
   const sb = fs.readFileSync(new URL('../src/share-brains.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
