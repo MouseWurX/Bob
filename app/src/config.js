@@ -111,6 +111,9 @@ export function loadConfig() {
   cfg.logbook = path.join(cfg.innDir, 'logbook.md');
   cfg.memoryFile = path.join(cfg.innDir, 'bob-memory.md');
   cfg.readRoots = [...new Set([cfg.innDir, ...(cfg.readRoots || [])])];
+  // Folders Bob may read and write besides the read folders: his install folder and the Lamplight project are
+  // always allowed, and Settings (inn\bob\settings.json) can add more as "extraWriteRoots" (src/config.js).
+  cfg.extraWriteRoots = cfg.extraWriteRoots || [];
   // Bob's own code, the backups, and his settings/data folder (inn\bob: settings.json, reminders, file backups)
   // are never writable through his file tools, so he can't flip settings such as autostart himself.
   // ownReadOnlyRoots stay read-only always; the user's own read-only projects can be opened up with the
@@ -164,6 +167,7 @@ export function loadConfig() {
     cfg.settingsFixed = fixed;
     if (fixed.length) { try { writeJsonAtomic(cfg.settingsFile, kept, 2); } catch {} } // fixed once, not at every start
     const applied = [];
+    if (keepListCheck(kept)) { try { writeJsonAtomic(cfg.settingsFile, kept, 2); } catch {} } // Dec 7 2026, once: a Bob already set up keeps his daily brain-list check
     if (newDefaults(kept, applied)) { try { writeJsonAtomic(cfg.settingsFile, kept, 2); } catch {} } // once per new default, below
     // 1.5.232: Bob-Net's own settings live in config.json, not settings.json, so a new default for one of them
     // (share.x) is dropped there too, once, at the same moment.
@@ -305,7 +309,7 @@ export const VERSION = (() => {
 // Languages Bob's screens come in (public/i18n.js has the names and words). English is the default.
 export const LANGUAGES = ['en', 'fr', 'es'];
 export const cleanRemoved = (v) => [...new Set((Array.isArray(v) ? v : []).filter((k) => typeof k === 'string' && /^[\w.:/-]{1,100}$/.test(k)))].slice(0, 500);
-export const SETTING_KEYS = ['hfGated', 'moreTools', 'answerMidJob', 'stopWords', 'copyGuess', 'turboEveryday', 'lockBrainMemory', 'smallStepFit', 'readingSpeed', 'readingFor', 'hotExperts', 'hotExpertsGB', 'hotExpertsCopy', 'turbo', 'turboMem', 'turboExperts', 'turboStandins', 'turboDriveStandins', 'turboKeepGuesses', 'turboSink', 'preloadNext', 'speedLog', 'newCardTest', 'laptopMode', 'engineNotes', 'brainMemType', 'engineTuning', 'language', 'catalogRemoved', 'catalogAdded', 'catalogAddedGot', 'brainPlace', 'smartNotes', 'toolLearning', 'toolHelp', 'toolSets', 'toolRecord', 'thinkBubble', 'statusJokes', 'patchesSteps', 'guppiNotes', 'quickNotes', 'docTools', 'docView', 'sandboxCode', 'parts3d', 'model3d', 'planFirst', 'engine', 'models', 'painter', 'stt', 'llamacpp', 'autostart', 'setupDone', 'wantsAsked', 'gpuVramGB', 'maestro', 'look', 'cloudHelpers', 'tts', 'workshop', 'catName', 'oneBrain', 'ollamaKeepAlive', 'style', 'session', 'sessionBrains', 'sessionCtx', 'downloads', 'updates', 'housekeeping', 'personality', 'lookComments', 'lookChange', 'callMe', 'hands', 'scheduleTask', 'brainMode', 'allTools', 'quickOnCpu', 'chatWhileBusy', 'mootBeside', 'quarantine', 'resumeJobs', 'autoSession', 'gamingLock', 'sessionBy', 'pictureNoWait', 'readyWhileTyping', 'gamesFirst', 'pictureFit', 'webSearch', 'howtos', 'gamingCard', 'houseStyle', 'memoryRecall', 'projectList', 'defaultProject', 'saveDir', 'saveDirsUsed', 'activeModels', 'checkins', 'brainCtxOn', 'brainCtxStretch', 'brainCtx', 'tray', 'lookIcon', 'ownBar', 'chatHeads', 'netFiles', 'adventure', 'games', 'rentals', 'naughtyList', 'quantPicker', 'ownModels', 'catalogUpdates', 'computerLab', 'qwenPresets', 'labForgeStart', 'labConsole', 'labRecheck', 'labExtras', 'labPro', 'labEngine', 'selfWork', 'engineUpdates', 'netReview', 'editOwn', 'quickSeesJob', 'string', 'docMeaning', 'chatPresets', 'presetList', 'chatRedo', 'chatFiles', 'mathView', 'shortcuts', 'promptMenu', 'backup', 'lockSecrets', ...HARNESS_KEYS, 'jobHelps', 'textSize', 'readableFont', 'profilesOn', 'todayCard', 'todayPlace', 'focusTimer', 'receipts', 'updateTour', 'tourSeen', 'trayDot', 'talkOver', 'readDocs', 'netVoices', 'netVoiceMap', 'carryIn', 'phoneGlance', 'netOverlay', 'memorySources', 'memoryExpiry', 'memoryWhere', 'docFresh', 'docPlaces', 'notesFolders', 'weeklyDigest', 'talkWithBob', 'talkCloud', 'talkCloudVoice', 'stepThinking', 'labLessons', 'searchBackup', 'privateWeb', 'noInternet', 'traceLog', 'useOllama', 'soloEffort', 'factsFirst', 'readFirst', 'lightWindow', 'quickView', 'apuHoldbackGB'];
+export const SETTING_KEYS = ['hfGated', 'moreTools', 'answerMidJob', 'stopWords', 'copyGuess', 'turboEveryday', 'guppiWholeTable', 'lockBrainMemory', 'smallStepFit', 'readingSpeed', 'readingFor', 'hotExperts', 'hotExpertsGB', 'hotExpertsCopy', 'turbo', 'turboMem', 'turboExperts', 'turboStandins', 'turboDriveStandins', 'turboKeepGuesses', 'turboSink', 'preloadNext', 'speedLog', 'newCardTest', 'laptopMode', 'engineNotes', 'brainMemType', 'engineTuning', 'language', 'catalogRemoved', 'catalogAdded', 'catalogAddedGot', 'brainPlace', 'smartNotes', 'toolLearning', 'toolHelp', 'toolSets', 'toolRecord', 'thinkBubble', 'statusJokes', 'patchesSteps', 'guppiNotes', 'quickNotes', 'docTools', 'docView', 'sandboxCode', 'parts3d', 'model3d', 'planFirst', 'engine', 'models', 'painter', 'stt', 'llamacpp', 'autostart', 'setupDone', 'wantsAsked', 'gpuVramGB', 'maestro', 'look', 'cloudHelpers', 'tts', 'workshop', 'catName', 'oneBrain', 'ollamaKeepAlive', 'style', 'session', 'sessionBrains', 'sessionCtx', 'downloads', 'updates', 'housekeeping', 'personality', 'lookComments', 'lookChange', 'callMe', 'hands', 'scheduleTask', 'brainMode', 'allTools', 'quickOnCpu', 'chatWhileBusy', 'mootBeside', 'quarantine', 'resumeJobs', 'autoSession', 'gameSwitch', 'gamingBrainFor', 'gamingLock', 'sessionBy', 'pictureNoWait', 'readyWhileTyping', 'gamesFirst', 'pictureFit', 'webSearch', 'howtos', 'skills', 'gamingCard', 'houseStyle', 'memoryRecall', 'projectList', 'defaultProject', 'saveDir', 'saveDirsUsed', 'activeModels', 'checkins', 'brainCtxOn', 'brainCtxStretch', 'brainCtx', 'tray', 'lookIcon', 'ownBar', 'chatHeads', 'netFiles', 'adventure', 'games', 'rentals', 'naughtyList', 'quantPicker', 'ownModels', 'catalogUpdates', 'computerLab', 'qwenPresets', 'labForgeStart', 'labCouncil', 'labConsole', 'labRecheck', 'labExtras', 'labPro', 'labEngine', 'selfWork', 'engineUpdates', 'netReview', 'editOwn', 'quickSeesJob', 'string', 'docMeaning', 'chatPresets', 'presetList', 'chatRedo', 'chatFiles', 'mathView', 'shortcuts', 'promptMenu', 'backup', 'lockSecrets', ...HARNESS_KEYS, 'jobHelps', 'textSize', 'readableFont', 'profilesOn', 'todayCard', 'todayPlace', 'focusTimer', 'receipts', 'updateTour', 'tourSeen', 'trayDot', 'talkOver', 'readDocs', 'netVoices', 'netVoiceMap', 'carryIn', 'phoneGlance', 'netOverlay', 'memorySources', 'memoryExpiry', 'memoryWhere', 'docFresh', 'docPlaces', 'notesFolders', 'weeklyDigest', 'talkWithBob', 'talkCloud', 'talkCloudVoice', 'stepThinking', 'labLessons', 'searchBackup', 'privateWeb', 'noInternet', 'traceLog', 'useOllama', 'soloEffort', 'factsFirst', 'readFirst', 'extraWriteRoots', 'defaultJobTimeoutMinutes', 'headLimits', 'cloudKeyFiles', 'knowledgeEngine', 'lightWindow', 'quickView', 'apuHoldbackGB'];
 const LOCKED_LLAMACPP = ['exe', 'preArgs'];
 
 function deepMerge(into, from) {
@@ -319,11 +323,13 @@ function deepMerge(into, from) {
 function clean(patch) {
   const out = {};
   for (const k of SETTING_KEYS) if (k in (patch || {})) out[k] = patch[k];
+  if ('extraWriteRoots' in out) out.extraWriteRoots = cleanExtraWriteRoots(out.extraWriteRoots); // folders Bob may read and write, set in inn\bob\settings.json
+  if ('defaultJobTimeoutMinutes' in out) { const v = Number(out.defaultJobTimeoutMinutes); out.defaultJobTimeoutMinutes = (Number.isFinite(v) && v >= 1 && v <= 480) ? Math.round(v) : undefined; } // Milestone 4: job wall-clock timeout in minutes, 1-480
   if (out.llamacpp) { out.llamacpp = cleanLlamacpp(out.llamacpp); for (const k of LOCKED_LLAMACPP) delete out.llamacpp[k]; }
   if ('sessionCtx' in out) {
     const sc = out.sessionCtx || {};
     out.sessionCtx = {};
-    for (const k of ['normal', 'art', 'coding', 'office', 'deep', 'light']) if (k in sc) out.sessionCtx[k] = [8192, 16384, 32768, 65536, 131072, 262144].includes(sc[k]) ? sc[k] : null;
+    for (const k of ['normal', 'art', 'coding', 'office', 'deep', 'light']) if (k in sc) out.sessionCtx[k] = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576].includes(sc[k]) ? sc[k] : null;
   }
   if (out.painter?.sdcpp) { out.painter = { ...out.painter, sdcpp: { ...out.painter.sdcpp } }; delete out.painter.sdcpp.exe; delete out.painter.sdcpp.preArgs; }
   if ('brainMode' in out) out.brainMode = out.brainMode === 'always' ? 'always' : 'wake';
@@ -353,11 +359,12 @@ function clean(patch) {
   if ('quantPicker' in out) out.quantPicker = out.quantPicker === true; // Nov 19 2026 "Pick a quant level", off unless switched on
   if ('naughtyList' in out) out.naughtyList = out.naughtyList === true; // 1.5.132 "Show the naughty list", off unless switched on
   if ('hfGated' in out) out.hfGated = out.hfGated === true; // Nov 22 2026 "Download brains that need a Hugging Face account", off unless switched on
-  if ('catalogUpdates' in out) out.catalogUpdates = out.catalogUpdates !== false; // 1.5.137 "Auto-update the brain list"; on unless switched off since Nov 30 2026 (was off)
+  if ('catalogUpdates' in out) out.catalogUpdates = out.catalogUpdates === true; // 1.5.137 "Auto-update the brain list"; Dec 7 2026: off unless switched on (first-time setup asks); Bobs already set up keep it on (keepListCheck)
   if ('ownModels' in out) out.ownModels = cleanOwnModels(out.ownModels); // 1.5.135 brains of your own (GGUF files on this replicant matrix)
   if ('computerLab' in out) out.computerLab = out.computerLab !== false; // 1.5.172 "Show the Lab", on unless switched off (was off until 1.5.171)
   if ('labConsole' in out) out.labConsole = out.labConsole === true; // 15 Nov "Let the Lab run commands here", off unless switched on
   if ('labForgeStart' in out) out.labForgeStart = out.labForgeStart === true; // 1.5.160 "Let the Lab start Forge runs", off unless switched on
+  if ('labCouncil' in out) out.labCouncil = out.labCouncil === true; // Dec 6 2026 "Let the Lab pay parent brains" (the parent council's paid parents), off unless switched on
   if ('labEngine' in out) out.labEngine = ['brainengine', 'llamacpp'].includes(out.labEngine) ? out.labEngine : ''; // 1.5.17x the Lab's engine: '' = the same as Bob's brains
   if ('labExtras' in out) out.labExtras = Object.fromEntries(['hoverWords', 'tellPhone', 'saveQuestions'].map((k) => [k, out.labExtras?.[k] === true])); // Lab items 109, 110, 102: the Lab's three small switches, each off unless switched on
   if ('labRecheck' in out) out.labRecheck = out.labRecheck === true; // Nov 11 "Check my main brain after engine updates", off unless switched on
@@ -366,6 +373,7 @@ function clean(patch) {
   if ('qwenPresets' in out) out.qwenPresets = cleanPresets(out.qwenPresets); // 1.5.148 "Custom sampling", off unless switched on
   if ('selfWork' in out) out.selfWork = cleanSelfWork(out.selfWork); // "Work on repositories" (self-work.js), off by default
   if ('howtos' in out) out.howtos = out.howtos === true; // 1.5.79 "Learn how-tos", off by default
+  if ('skills' in out) out.skills = out.skills !== false; // Dec 6 2026 Skills (src/skills.js), on unless switched off
   if ('wantsAsked' in out) out.wantsAsked = out.wantsAsked === true; // the chat's one-time "Do you want me to" offer (wants.js)
   // List items 94-100, engine and speed extras (engine-extras.js), each off unless switched on
   for (const k of EXTRA_SWITCHES) if (k in out) out[k] = out[k] === true;
@@ -386,6 +394,7 @@ function clean(patch) {
   if ('quickSeesJob' in out) out.quickSeesJob = out.quickSeesJob === true; // "Quick brain sees the job", off by default (meanwhile.js)
   if ('jobHelps' in out) out.jobHelps = cleanJobHelps(out.jobHelps); // Settings, Jobs: eleven switches, all off by default (job-helps.js)
   if ('editOwn' in out) out.editOwn = out.editOwn === true; // "Edit his own messages", off by default (edit-own.js)
+  if ('guppiWholeTable' in out) out.guppiWholeTable = out.guppiWholeTable === true; // Nov 30 guppi-whole.js: every layer on the card from GUPPI's table, off unless turned on
   if ('guppiNotes' in out) out.guppiNotes = out.guppiNotes !== false; // Nov 23 guppi-notes.js, GUPPI's records in the chat, ON unless turned off (the owner asked for it; they only show while GUPPI drives, which is off unless picked)
   if ('patchesSteps' in out) out.patchesSteps = out.patchesSteps !== false; // Nov 16 patches-steps.js, the cat tells the steps, ON unless turned off (the owner asked for it)
   if ('statusJokes' in out) out.statusJokes = out.statusJokes !== false; // 1.5.216 status-line.js, ON unless turned off (the owner asked for it)
@@ -411,6 +420,8 @@ function clean(patch) {
   if ('carryIn' in out) out.carryIn = out.carryIn === true; // "Accept chats" (src/carry.js)
   if ('netFiles' in out) out.netFiles = out.netFiles === true; // Nov 14 "Files and brains" (src/bob-net-files.js)
   if ('phoneGlance' in out) out.phoneGlance = out.phoneGlance === true; // "Share status with my phone" (src/glance.js)
+  // Dec 6 2026 (src/head-chat.js): a chat head's monthly limit in dollars, per company. Nothing else gets in.
+  if ('headLimits' in out) { const hl = {}; const v = out.headLimits; if (v && typeof v === 'object' && !Array.isArray(v)) for (const id of ['claude', 'openai', 'gemini']) { const n = Number(v[id]); if (id in v && Number.isFinite(n) && n >= 0) hl[id] = Math.min(10000, Math.round(n * 100) / 100); } out.headLimits = hl; }
   if ('chatHeads' in out) out.chatHeads = cleanChatHeads(out.chatHeads); // 1.5.228 a chat head per company (src/net-overlay.js), each off unless turned on
   if ('netOverlay' in out) out.netOverlay = out.netOverlay === true; // Nov 13 "Bob-Net icons" (src/net-overlay.js), off unless turned on
   if ('mathView' in out) out.mathView = out.mathView === true; // "Render maths", off by default (public/math-core.js)
@@ -447,6 +458,8 @@ function clean(patch) {
   if ('gamingCard' in out) out.gamingCard = ['auto', 'never', 'always'].includes(out.gamingCard) ? out.gamingCard : 'auto'; // 1.5.32
   for (const k of ['readyWhileTyping', 'gamesFirst', 'pictureFit']) if (k in out) out[k] = out[k] === true; // 1.5.24, off unless switched on
   if ('sessionBy' in out) out.sessionBy = out.sessionBy === 'bob' ? 'bob' : 'you'; // 1.5.41: who picked the session now
+  if ('gamingBrainFor' in out) out.gamingBrainFor = Object.fromEntries(Object.entries(out.gamingBrainFor && typeof out.gamingBrainFor === 'object' && !Array.isArray(out.gamingBrainFor) ? out.gamingBrainFor : {}).filter(([k, v]) => /^[w.-]{1,64}$/.test(k) && v === true)); // Dec 6: game plugins keep the Gaming brain
+  if ('gameSwitch' in out) out.gameSwitch = out.gameSwitch !== false; // Dec 6 game-switch.js, on unless switched off
   if ('gamingLock' in out) out.gamingLock = out.gamingLock === true; // 1.5.41 the 🎮 button, off until pressed
   if ('autoSession' in out) out.autoSession = out.autoSession !== false; // 1.5.41, on unless switched off (the owner's call)
   if ('pictureNoWait' in out) out.pictureNoWait = out.pictureNoWait !== false; // 1.5.20, on unless switched off
@@ -510,6 +523,10 @@ function clean(patch) {
     }
     out.cloudHelpers = ch;
   }
+  // Dec 10 2026 (knowledge-build.js knowledgeEngines): a newer llama-server for Digest into knowledge, for brains the Lab's engine doesn't know yet. A path only.
+  if ('knowledgeEngine' in out) out.knowledgeEngine = typeof out.knowledgeEngine === 'string' ? out.knowledgeEngine.trim().slice(0, 500) : '';
+  // Dec 10 2026 (cloud.js loadCloudKeyFile): where a Cloud helper's key is read from, a .txt file per known provider. Only the path, never a key.
+  if ('cloudKeyFiles' in out) { const kf = {}; const v = out.cloudKeyFiles; if (v && typeof v === 'object' && !Array.isArray(v)) for (const [id, p] of Object.entries(v)) { if (!/^[a-z]{2,20}$/.test(id)) continue; const s = String(p || '').replace(/[\u0000-\u001f]/g, '').trim(); kf[id] = s && path.isAbsolute(s) && /\.(txt|key)$/i.test(s) && s.length < 400 ? s : ''; } out.cloudKeyFiles = kf; }
   if (out.rentals) out.rentals = cleanRentals(out.rentals); // 1.5.127 rented brains: switches, limits, the list; never a key
   if (out.maestro) { out.maestro = { ...out.maestro }; delete out.maestro.url; delete out.maestro.outputsDir; }
   if (out.stt) { out.stt = { ...out.stt }; delete out.stt.url; delete out.stt.apiKey; delete out.stt.apiKeyEnv; }
@@ -740,6 +757,15 @@ export function shareDefaults(cfg, applied = []) {
   try { const raw = readConfigFile(cfg); if (raw.share && typeof raw.share === 'object') { for (const k of keys) delete raw.share[k]; writeConfigFile(cfg, raw); } } catch {}
   return true;
 }
+// Dec 7 2026, the owner: "Auto-update the brain list" is off for a new Bob (nothing goes online by itself; first-time
+// setup asks, on its Privacy page). A Bob that was already set up had it on (Nov 30 to Dec 7: on unless switched
+// off), so it stays on there, written down once. True when settings.json changed.
+export function keepListCheck(kept) {
+  if (!kept || kept.setupDone !== true || 'catalogUpdates' in kept) return false;
+  kept.catalogUpdates = true;
+  return true;
+}
+
 export function newDefaults(kept, applied = []) {
   const seen = Array.isArray(kept.defaultsSeen) ? kept.defaultsSeen.filter((x) => typeof x === 'string') : [];
   let changed = !Array.isArray(kept.defaultsSeen) && 'defaultsSeen' in kept;
@@ -812,4 +838,31 @@ export function isInside(root, target) {
 
 export function insideAny(roots, target) {
   return roots.some((r) => isInside(r, target));
+}
+
+// ---------- Folders Bob may read and write besides his readRoots ----------
+// Bob's own folder (his code or install, sourceRoot) is always allowed, and the user can add more in
+// inn\bob\settings.json as "extraWriteRoots": [ "D:\\somewhere" ] (the Lamplight project folder, for one). Every
+// entry is resolved to its real path first, so ".." and a symlink are both followed before anything is compared:
+// isInside() then checks both sides the same way, and a path that only looks like it sits inside one of these
+// folders is refused. No fixed folder names here: they'd be one person's PC on everyone's Bob (Dec 13 2026).
+export const BASE_EXTRA_WRITE_ROOTS = [sourceRoot()];
+const realRoot = (p) => { try { return real(path.resolve(p)); } catch { return path.resolve(p); } };
+
+// Only full paths, no junk, at most 30 of them (same guard rails as the Hands folders in hands-settings.js).
+export function cleanExtraWriteRoots(list) {
+  const out = [];
+  for (const r of [].concat(list || []).slice(0, 30)) {
+    if (typeof r !== 'string') continue;
+    const s = r.replace(/[\u0000-\u001f]/g, '').trim();
+    if (!s || s.length >= 260) continue;
+    if (!path.isAbsolute(s) && !/^[a-zA-Z]:[\\/]/.test(s)) continue;
+    out.push(realRoot(s));
+  }
+  return [...new Set(out)];
+}
+
+export function extraWriteRoots(cfg) {
+  const from = cleanExtraWriteRoots(cfg && cfg.extraWriteRoots);
+  return [...new Set([...BASE_EXTRA_WRITE_ROOTS.map(realRoot), ...from])];
 }

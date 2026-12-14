@@ -144,5 +144,29 @@ check('llama.cpp: freeing one model', (await lc.unload('other')).length === 0 &&
 check('the chat page label only counts Bob\'s brains', isBobs(cfg, 'coder:30b') && !isBobs(cfg, 'someone-elses:7b'));
 clearInterval(lc.idleTimer);
 
+// Dec 6 (the owner: the label said all of Qwen 4 was on the card while its experts sat in RAM): with no per-program
+// figure, the card's change over the load is what's on the card; the rest of the file is in RAM; the cache is named.
+{
+  const lc2 = new LlamaCpp({ agentDir: tmp, dataDir: cfg.dataDir, ollamaKeepAlive: '5m', llamacpp: { exe: process.execPath, preArgs: [path.join(here, 'mock-llama-server.js')], ollamaModelsDir: models, port: 18095, args: ['--moe-cache-mib', '8000'] } });
+  const reads = [1000, 1006]; // bytes: 1000 before, 1006 after, so 6 of the 9-byte file went on the card
+  lc2.cardUsed = async () => reads.shift() ?? null;
+  lc2.vramOf = async () => 0;
+  await lc2.preload('small:4b');
+  const m = (await lc2.loaded())[0] || {};
+  check('measured split: the card\'s change is on the card, the rest in RAM', m.vram === 6 && m.split === true && m.measuredCard === true && m.size - m.vram === 3, JSON.stringify(m));
+  check('the expert copy cache size goes with the brain', m.cacheMiB === 8000, JSON.stringify(m));
+  await lc2.unload('small:4b'); clearInterval(lc2.idleTimer);
+  const lc3 = new LlamaCpp({ agentDir: tmp, dataDir: cfg.dataDir, ollamaKeepAlive: '5m', llamacpp: { exe: process.execPath, preArgs: [path.join(here, 'mock-llama-server.js')], ollamaModelsDir: models, port: 18096, args: [] } });
+  lc3.vramOf = async () => 0;
+  await lc3.preload('small:4b');
+  const n = (await lc3.loaded())[0] || {};
+  check('in a test the real card is never read: no measured split, no cache', !n.measuredCard && !('cacheMiB' in n), JSON.stringify(n));
+  await lc3.unload('small:4b'); clearInterval(lc3.idleTimer);
+}
+const barSrc = fs.readFileSync(path.join(here, '..', 'public', 'brain-bar.js'), 'utf8');
+check('the brain label names the expert copy cache and says how the split was found', barSrc.includes('expert copy cache on the card') && barSrc.includes('measured from how much the card filled'));
+const brainsSrc = fs.readFileSync(path.join(here, '..', 'public', 'brains.js'), 'utf8');
+check('Brains page: the biggest-brain bars no longer say a brain is loaded when none is', !brainsSrc.includes('loaded, my biggest brain in use') && brainsSrc.includes('This is a plan, not what is loaded now'));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -19,8 +19,8 @@ check('it is a Q3 file pinned to an exact Hugging Face commit with a checksum', 
 check('same commit as the full version, sharing its picture file', gguf.url.split('/resolve/')[1].slice(0, 40) === full.files[0].url.split('/resolve/')[1].slice(0, 40) && q3.files.find((f) => f.role === 'mmproj')?.saveAs === full.files.find((f) => f.role === 'mmproj')?.saveAs);
 check('it is smaller than the full version', q3.sizeGB < full.sizeGB && q3.vramGB < full.vramGB);
 // 1.5.169: the owner's rule bends for Bob's own brains: a Q3 of one ships when it was benchmarked against its Q4 (Riker's Q3).
-check('every other brain stays at Q4 or better (1.5.169: or is Bob\'s own, benchmarked)', models.filter((m) => m.jobs && m.files && m.id !== q3.id && !(m.madeByBob && (m.bench || (m.squeezedOf && m.maxCardGB <= 8)))).every((m) => m.files.filter((f) => f.role === 'gguf').every((f) => !/[-_]Q[1-3]_/i.test(f.url))));
-check('every squeezed file is only for small cards (1.5.169: except Bob\'s own, benchmarked against its Q4)', models.filter((m) => !(m.madeByBob && m.bench) && m.files?.some((f) => f.role === 'gguf' && /[-_]Q[1-3]_/i.test(f.url))).every((m) => m.maxCardGB && m.maxCardGB <= 8 && m.squeezedOf));
+check('every other brain stays at Q4 or better (1.5.169: or is Bob\'s own, benchmarked; Dec 3 2026: Our Models list every quant we made, the owner\'s ask)', models.filter((m) => m.jobs && m.files && m.id !== q3.id && !m.ours && !(m.madeByBob && (m.bench || (m.squeezedOf && m.maxCardGB <= 8)))).every((m) => m.files.filter((f) => f.role === 'gguf').every((f) => !/[-_]Q[1-3]_/i.test(f.url))));
+check('every squeezed file is only for small cards (1.5.169: except Bob\'s own, benchmarked against its Q4; Dec 3 2026: and Our Models)', models.filter((m) => !(m.madeByBob && m.bench) && !m.ours && m.files?.some((f) => f.role === 'gguf' && /[-_]Q[1-3]_/i.test(f.url))).every((m) => m.maxCardGB && m.maxCardGB <= 8 && m.squeezedOf));
 
 const s16 = suit(q3, pc(16));
 check('16 GB card: the squeezed one is not for you, with a plain reason', s16.level === 'no' && /full version/.test(s16.why), JSON.stringify(s16));

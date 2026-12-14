@@ -122,7 +122,7 @@ export function createViewer({ post, note }) {
   let active = 'made', madeKind = '', madeQ = '', madeTimer = null;
 
   const w = Number(store.get('bob-viewer-w', '480'));
-  if (w >= 280 && w <= 1400) body.style.setProperty('--viewer-w', `${w}px`);
+  if (w >= 280 && w <= 1400) body.style.setProperty('--viewer-w', `${Math.min(w, Math.round(window.innerWidth * 0.7))}px`); // Dec 10 2026: a width saved in a bigger window fits this one
 
   function show(open) {
     el.hidden = !open;
@@ -140,7 +140,8 @@ export function createViewer({ post, note }) {
   }
 
   // ---- Made by Bob ----
-  const FILTERS = [['', 'All'], ['image', 'Pictures'], ['video', 'Clips'], ['audio', 'Sounds'], ['document', 'Documents'], ['model', '3D models'], ['file', 'Other files']];
+  // Smooth blend and Mesh: the 3D models Bob built in Blender each way (Settings, Hands, Connected apps).
+  const FILTERS = [['', 'All'], ['image', 'Pictures'], ['video', 'Clips'], ['audio', 'Sounds'], ['document', 'Documents'], ['model', '3D models'], ['blend', 'Smooth blend'], ['mesh', 'Mesh'], ['file', 'Other files']];
   async function drawMade() {
     if (active !== 'made') return;
     if (!main.querySelector('.made')) {
@@ -160,7 +161,7 @@ export function createViewer({ post, note }) {
       const kind = kindOf(x);
       const data = `data-view data-view-url="${esc(x.url)}" data-view-kind="${esc(kind)}" data-view-name="${esc(x.name)}" data-view-path="${esc(x.path || pathFromUrl(x.url))}" data-view-bytes="${esc(x.bytes ?? '')}"`;
       const pic = kind === 'image' || kind === 'video' ? thumbImg(x, kind) : `<span class="made-ico" aria-hidden="true">${kindIcon(kind, x.name)}</span>`;
-      return `<button type="button" class="made-item" ${data} title="${esc(x.name)}">${pic}<span class="made-name">${esc(x.name)}</span><span class="muted made-when">${esc(kindWord(kind, x.name))} · ${esc(when(x.at))}</span></button>`;
+      return `<button type="button" class="made-item" ${data} title="${esc(x.name)}">${pic}<span class="made-name">${esc(x.name)}</span><span class="muted made-when">${esc(x.way === 'blend' ? 'Smooth blend 3D model' : x.way === 'mesh' ? 'Mesh 3D model' : kindWord(kind, x.name))} · ${esc(when(x.at))}</span></button>`;
     }).join('');
   }
 
@@ -194,8 +195,13 @@ export function createViewer({ post, note }) {
       if (!j) { stage.innerHTML = '<p class="muted">Bob couldn\'t read that file. It may have moved.</p>'; return; }
       const cut = j.cut ? `<p class="muted">Showing the first ${esc(friendlySize(j.text.length))}. Open it in its app to see it all.</p>` : '';
       if (/\.(html?|svg)$/i.test(j.ext)) {
-        stage.innerHTML = `<div class="vswitch" role="group" aria-label="Show as"><button type="button" class="mini" data-as="page" aria-pressed="true">Page</button><button type="button" class="mini" data-as="code" aria-pressed="false">Code</button><span class="muted">Scripts stay off in the preview.</span></div><iframe class="vpage" sandbox="" referrerpolicy="no-referrer" title="${esc(t.name)}"></iframe><pre class="vcode" hidden><code>${esc(j.text)}</code></pre>${cut}`;
-        stage.querySelector('iframe').srcdoc = j.text;
+        // Dec 10 2026 (the owner: Bob makes artifact-style pages in HTML): Live runs the page's own scripts, in a sandbox
+        // with no address of its own (it can't reach Bob or his files) and no internet (the page's rules allow only what's
+        // inside it). Page shows it with scripts off; Code shows the text. Live is first, as the owner wants things on.
+        const live = /\.html?$/i.test(j.ext);
+        stage.innerHTML = `<div class="vswitch" role="group" aria-label="Show as">${live ? '<button type="button" class="mini" data-as="live" aria-pressed="true">Live</button>' : ''}<button type="button" class="mini" data-as="page" aria-pressed="${live ? 'false' : 'true'}">Page</button><button type="button" class="mini" data-as="code" aria-pressed="false">Code</button><span class="muted">${live ? 'Live runs its scripts, sealed off: no internet, no reach into Bob or your files.' : 'Scripts stay off in the preview.'}</span></div>${live ? `<iframe class="vpage vlive" sandbox="allow-scripts allow-modals allow-downloads" referrerpolicy="no-referrer" title="${esc(t.name)}"></iframe>` : ''}<iframe class="vpage vstill" sandbox="" referrerpolicy="no-referrer" title="${esc(t.name)}"${live ? ' hidden' : ''}></iframe><pre class="vcode" hidden><code>${esc(j.text)}</code></pre>${cut}`;
+        if (live) stage.querySelector('.vlive').srcdoc = sealedPage(j.text);
+        stage.querySelector('.vstill').srcdoc = j.text;
         return;
       }
       if (t.at?.kind === 'line' && t.at.n > 0) { // "Cite page and line": the text with that line marked, scrolled to it
@@ -261,7 +267,8 @@ export function createViewer({ post, note }) {
     if (as) {
       const stage = as.closest('.vtext');
       for (const b of stage.querySelectorAll('[data-as]')) b.setAttribute('aria-pressed', String(b === as));
-      stage.querySelector('.vpage').hidden = as.dataset.as !== 'page';
+      stage.querySelector('.vlive')?.toggleAttribute('hidden', as.dataset.as !== 'live');
+      stage.querySelector('.vstill').hidden = as.dataset.as !== 'page';
       stage.querySelector('.vcode').hidden = as.dataset.as !== 'code';
       return;
     }
@@ -353,4 +360,13 @@ function tableHtml(text, sep) {
   if (!rows.length) return '<p class="muted">Empty.</p>';
   const [headRow, ...rest] = rows;
   return `<div class="vtable"><table><thead><tr>${headRow.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rest.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+// Dec 10 2026: a page Bob made, run live but sealed: a rule at the top lets in only what is inside the page itself
+// (its own styles, scripts, and data: pictures), so it can't load or send anything over the internet.
+export const SEAL = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:\">";
+export function sealedPage(html) {
+  const s = String(html ?? '');
+  const m = s.match(/<head[^>]*>/i);
+  return m ? s.replace(m[0], m[0] + SEAL) : SEAL + s;
 }

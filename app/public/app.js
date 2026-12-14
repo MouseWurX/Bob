@@ -33,8 +33,9 @@ import { createAdventure } from './adventure.js';
 import { openJourney } from './journey.js'; // 1.5.215: Journey's own tab
 import { createGames } from './games.js';
 import { createHelp } from './help.js';
-import { handsApproval, togetherApproval, onHandsEvent } from './hands.js';
+import { handsApproval, togetherApproval, onHandsEvent, endRuns } from './hands.js';
 import { planApproval } from './plan-card.js';
+import { walkApproval } from './walk-card.js'; // Dec 10 2026 Wizard card
 import { sortApproval } from './email-sort-card.js';
 import { createBrainBar } from './brain-bar.js';
 import { createStatusChip, PHONE_MAX } from './status-chip.js';
@@ -50,6 +51,7 @@ import { quarantineCard, quarantineResult, createQuarantineBanner } from './quar
 import { createLendPowersBadge } from './lend-powers.js'; // Nov 13: what a brain this card helps run has on
 import { createEffort } from './effort.js';
 import { createPresetPicker } from './presets.js'; // Assistant presets
+import { createHatPicker } from './chat-hat.js';
 import { createCatAntics } from './cat-antics.js';
 import { createBubbles } from './say-bubbles.js';
 import { createBobLife } from './bob-life.js';
@@ -165,6 +167,7 @@ const store = {
 };
 let sessionId = store.get('bob-session', 'main');
 const presetPicker = createPresetPicker({ note: (t, k) => note(t, k), effort, session: () => sessionId });
+const hatPicker = createHatPicker({ note: (t, k) => note(t, k), session: () => sessionId }); // Dec 13 2026: who answers in this chat
 let speakOn = store.get('bob-speak', '0') === '1';
 let busy = false;
 const replies = new Map(); // turnId -> { el, text } of the reply being streamed (two can run at once in an Art session)
@@ -627,6 +630,7 @@ async function openChat(id, msgId) {
   log.innerHTML = ''; stick = true;
   drawFill(null); // item 13: the meter is for the chat it was measured in
   presetPicker.load();
+  hatPicker.load();
   await loadHistory(40);
   const el = msgId && log.querySelector(`[data-mid="${CSS.escape(msgId)}"]`);
   if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2500); }
@@ -636,6 +640,11 @@ async function openChat(id, msgId) {
 const turnUndo = new Set();
 async function loadTurnUndo() {
   try { const r = await (await fetch('/api/turn-changes?session=' + encodeURIComponent(sessionId))).json(); turnUndo.clear(); for (const id of r.asks || []) turnUndo.add(id); } catch {}
+}
+// Dec 10 2026: a chat head's saved thinking, drawn like the live one (think-bubble.js): a Thinking label, Gemini's **title** lines as headings.
+function thoughtBlock(t) {
+  const el = add('think-inline', '<span class="muted think-inline-head">Thinking</span><div class="think-thought"></div>');
+  el.querySelector('.think-thought').innerHTML = esc(String(t).replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n')).replace(/\n*\*\*([^*\n]+)\*\*\n*/g, '<strong class="think-title">$1</strong>');
 }
 async function loadHistory(n = 20) {
   loadTurnUndo();
@@ -649,6 +658,7 @@ async function loadHistory(n = 20) {
     drawFill([...h].reverse().find((m) => m.role === 'assistant' && m.fill)?.fill || null); // Nov 15: the meter is back after a reload
     for (const m of h.slice(-n)) {
       if (m.role === 'user') { flush(); askedAt = m.at || 0; endAt = 0; shown.push(m); continue; }
+      if (m.thought && thinkOn) { shown.push({ role: 'thought', thought: m.thought }); } // Dec 10 2026: a chat head's thinking, where it happened
       endAt = Math.max(endAt, m.at || 0);
       if (m.step && thinkOn) { held.push(m); continue; }
       shown.push(m);
@@ -666,6 +676,7 @@ async function loadHistory(n = 20) {
         let ans = null; for (let j = k + 1; j < shown.length && shown[j].role !== 'user'; j++) if (shown[j].steps?.length) { ans = shown[j]; break; }
         thinkBubbles.saved(m.bubble, m.ms, ans?.steps); if (ans) ans.stepsShown = true; continue;
       }
+      if (m.role === 'thought') { thoughtBlock(m.thought); continue; }
       if (m.forgotten) { if (m.role === 'user') note(m.content); continue; }
       // A reply with no words and nothing made shows only its note, never an empty bubble.
       if (m.role !== 'user' && !String(m.content || '').trim() && !m.media?.length) { if (m.correction) note(m.correction, 'error'); continue; }
@@ -694,6 +705,7 @@ $('newchat').onclick = () => {
   fadeChat?.moved();
   log.innerHTML = ''; stick = true;
   presetPicker.load({ apply: false });
+  hatPicker.load();
   fadeChat?.drawn();
   note('New conversation. Bob still remembers what\'s in his memory file and on your to-do list.');
 };
@@ -702,7 +714,7 @@ $('newchat').onclick = () => {
 const harnessChat = createHarnessChat({
   log, input, add, note, session: () => sessionId, open: (id) => openChat(id),
   openSettings: (jump) => cellar.open('settings', null, jump ? { jump } : {}),
-  start: (id, line) => { if (busy) return false; if ($('cellar').open) $('cellar').close(); sessionId = id; store.set('bob-session', sessionId); harnessChat.moved(sessionId); log.innerHTML = ''; stick = true; presetPicker.load({ apply: false }); note(line); input.focus(); return true; }
+  start: (id, line) => { if (busy) return false; if ($('cellar').open) $('cellar').close(); sessionId = id; store.set('bob-session', sessionId); harnessChat.moved(sessionId); log.innerHTML = ''; stick = true; presetPicker.load({ apply: false }); hatPicker.load(); note(line); input.focus(); return true; }
 });
 // Nov 13 Bob-Net icons (public/net-overlay.js), off unless turned on: other Bobs and coding agents on Bob-Net.
 // var, not const: openChat and onEvent may run before this line does.
@@ -869,6 +881,7 @@ function onEvent(ev) {
     case 'pair-done': window.dispatchEvent(new CustomEvent('bob-pair-done')); note(ev.by ? `${esc(ev.by)} introduced ${esc(ev.name)}: paired${ev.both ? ', both ways' : ', one way for now'}. ${esc(ev.name)} is under My other Bobs.` : ev.both ? `Paired with ${ev.name}. You're on each other's list under My other Bobs.` : ev.asker ? `Paired with ${ev.name}, one way: this Bob can use ${ev.name}, but not the other way round yet. Turn on "Bob-Net access" here, then pair again.` : `Paired with ${ev.name}, one way: ${ev.name} can use this Bob, but not the other way round yet. Turn on "Bob-Net access" on ${ev.name}, then pair again.`); return;
     case 'offer-setup': { // 1.5.91: something a job needs isn't set up (or is switched off). Nothing changes until a button is pressed.
       const el = add('setup-offer', setupOfferHtml(ev));
+      if (ev.kind === 'folder' || ev.kind === 'switch') { el.dataset.closesWith = ev.turnId || '-'; } // Dec 6: closed when its job ends
       const [yes, no] = el.querySelectorAll('button');
       const answer = async (ok) => {
         yes.disabled = no.disabled = true;
@@ -1042,6 +1055,8 @@ function onEvent(ev) {
         const from = add('note', `🔔 A job in another chat needs your OK. You can answer it here. <button type="button" class="link">Open that chat</button>`);
         from.querySelector('button').onclick = () => openChat(ev.sessionId);
       } else endReply(ev);
+      // Dec 10 2026 Wizard card (walk_me_through): steps only you can do, one at a time.
+      if (walkApproval(ev, { add, post, answer: (note) => post('/api/approve', { id: ev.id, allow: true, note }) })) { ping('Bob needs you for a few steps', ev.walk.title); layout.needsYou(); break; }
       // Item 25: a question with choices (ask_user). The pick goes back as the card's note.
       if (ev.ask) {
         const card = add('approval ask-card', `<p><strong>Bob asks:</strong> ${esc(ev.ask.question)}</p><div class="row">${ev.ask.choices.map((c, i) => `<button type="button" class="big" data-pick="${i}">${esc(c)}</button>`).join('')}</div><form class="row ask-other"><label class="sr-only" for="ask-${esc(ev.id)}">Something else</label><input id="ask-${esc(ev.id)}" type="text" maxlength="500" placeholder="Something else…"><button type="submit">Send</button></form>`);
@@ -1168,6 +1183,9 @@ function onEvent(ev) {
       break;
     }
     case 'done': {
+      endRuns(); // Dec 6: no Stop button outlives the job that ran it
+      // Dec 6 (the real-app check): a folder or switch card the job asked twice for stayed live after the job was done
+      for (const c of document.querySelectorAll(`.setup-offer[data-closes-with="${CSS.escape(ev.turnId || '-')}"]`)) { c.querySelectorAll('button').forEach((x) => { x.disabled = true; }); c.classList.add('ended'); c.insertAdjacentHTML('beforeend', '<span class="muted">This job is over, so this card is closed. Ask again if you still need it.</span>'); }
       correctedBubbles.delete(ev.turnId || '-'); // item 190: a correction with no second try stays as it is
       const rep = replies.get(ev.turnId || '-');
       const finished = rep?.text;
@@ -1313,6 +1331,13 @@ let redoOnNow = false, redoing = false, redoneId = '';
 // the same message on High effort, so the big brain drafts it and the reviewer checks it.
 let stuckNow = false;
 const lastYou = () => [...log.querySelectorAll(':scope > .msg.you')].pop() || null;
+// Dec 6: Chat memory size, the one plain setting, right next to the meter it changes (and in Settings, Brains).
+{ const sel = $('chatMemSize');
+  if (sel) {
+    api('/api/settings').then((st) => { const v = st.sessionCtx?.normal; sel.value = [32768, 65536, 131072, 262144, 524288, 1048576].includes(v) ? String(v) : ''; }).catch(() => {});
+    sel.addEventListener('change', async () => { const r = await post('/api/settings', { chatMemory: sel.value ? Number(sel.value) : null }); note(r.ok ? `Chat memory size: ${sel.value ? (Number(sel.value) >= 1048576 ? '1M' : `${Number(sel.value) / 1024}K`) : 'the biggest that fits'}. It applies when the brain next loads.` : r.data?.error || 'Couldn\'t change it here. It can only be changed on this replicant matrix itself.', r.ok ? '' : 'error'); });
+  }
+}
 $('chatFillSum')?.addEventListener('click', async () => {
   const fillSum = $('chatFillSum');
   fillSum.disabled = true;
@@ -1483,7 +1508,8 @@ log.addEventListener('click', async (e) => {
   const msg = b.closest('.msg');
   if ('msgMore' in b.dataset) return msgMenu.toggle(msg, b);
   if (b.closest('.msg-menu')) return msgMenu.pick(msg, b);
-  if ('saveTest' in b.dataset) { const mid = b.closest('.msg')?.dataset.mid; if (!mid) return; const r = await post('/api/chat/save-test', { sessionId, id: mid }).catch(() => ({ ok: false, data: {} })); note(r.ok ? `Saved as a test (${r.data.count} so far). The Lab's loop test runs it with the others.` : r.data?.error || 'Couldn\'t save that one.', r.ok ? '' : 'error'); if (r.ok) b.remove(); return; }
+  if ('saveLesson' in b.dataset) { const mid = (b.closest('.msg')?.dataset.mid || '').trim().split(/\s+/).pop(); if (!mid) { note('Bob is still saving that answer. Try again in a moment.'); return; } const r = await post('/api/chat/save-lesson', { sessionId, id: mid }).catch(() => ({ ok: false, data: {} })); note(r.ok ? `Saved as a lesson (${r.data.count} in ${r.data.set}). It's in the Lab, Lessons, ready to teach.` : r.data?.error || 'Couldn\'t save that one.', r.ok ? '' : 'error'); if (r.ok) b.closest('.msg-tools')?.querySelectorAll('[data-save-lesson], [data-save-test]').forEach((x) => x.remove()); return; }
+  if ('saveTest' in b.dataset) { const mid = (b.closest('.msg')?.dataset.mid || '').trim().split(/\s+/).pop(); if (!mid) { note('Bob is still saving that answer. Try again in a moment.'); return; } const r = await post('/api/chat/save-test', { sessionId, id: mid }).catch(() => ({ ok: false, data: {} })); note(r.ok ? `Saved as a test, not a lesson (${r.data.count} tests so far). The Lab's loop test checks brains with it; it is never used to teach.` : r.data?.error || 'Couldn\'t save that one.', r.ok ? '' : 'error'); if (r.ok) b.closest('.msg-tools')?.querySelectorAll('[data-save-lesson], [data-save-test]').forEach((x) => x.remove()); return; }
   if (b.dataset.carried) return openChat(b.dataset.carried); // a chat another of your Bobs handed over
   if ('redo' in b.dataset) return redoSend(null, null, 'hard' in b.dataset ? 'high' : effort.get());
   if ('editMsg' in b.dataset) return editInPlace(msg);
@@ -1553,7 +1579,7 @@ $('composer').onsubmit = async (e) => {
   if (lastJobs.some((j) => j.id === r.data.jobId && j.state !== 'waiting')) drawQueue(lastJobs); // it may already have run
 };
 // Keep Bob light: typing wakes the small brain (Wake when I type), so it's ready by the time you press Send.
-input.addEventListener('input', () => { if (input.value.trim()) brainBar.typing(); });
+input.addEventListener('input', () => { if (input.value.trim() && !/^head-/.test(sessionId)) brainBar.typing(); }); // Dec 10 2026: in a chat head's own chat the head answers, so Bob's brain isn't woken
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit(); }
 });

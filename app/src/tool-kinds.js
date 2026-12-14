@@ -22,7 +22,7 @@ export const TOOL_KINDS = {
   osint_lookup: { risk: 'look' }, check_exposure: { risk: 'look' }, security_tips: { risk: 'look' }, show_made: { risk: 'look' },
   app_look: { risk: 'look', volatile: true, own: true, half: true }, list_schedules: { risk: 'look', volatile: true },
   browser_read: { risk: 'look', own: true }, look_at_job: { risk: 'look' },
-  ask_user: { risk: 'look', waits: true },
+  ask_user: { risk: 'look', waits: true }, walk_me_through: { risk: 'look', waits: true },
   // Changes that are safe to run again (a new file each time, or the same content written again)
   write_file: { risk: 'change', again: true }, save_spreadsheet: { risk: 'change', again: true },
   save_reference: { risk: 'change', again: true }, save_as: { risk: 'change', again: true, min: 30 },
@@ -55,7 +55,7 @@ export const TOOL_KINDS = {
   // Waits on a person, or runs a whole job of its own
   show_plan: { risk: 'look', waits: true }, ask_together: { risk: 'look', waits: true }, offer_setup: { risk: 'look', waits: true },
   ask_specialist: { risk: 'change', waits: true }, work_on_repo: { risk: 'change', waits: true },
-  hire_brain: { risk: 'send', waits: true }, ask_cloud: { risk: 'send', waits: true }, pack_job: { risk: 'change', waits: true }
+  hire_brain: { risk: 'send', waits: true }, build_knowledge: { risk: 'change' }, ask_cloud: { risk: 'send', waits: true }, ask_head: { risk: 'send', waits: true }, pack_job: { risk: 'change', waits: true }
 };
 
 // A tool nobody has put in the table is treated as a change that isn't safe to repeat: the careful default.

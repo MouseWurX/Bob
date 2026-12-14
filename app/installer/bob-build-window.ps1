@@ -34,7 +34,8 @@ param(
   [int] $Port = 0,
   [string] $AppDir = '',      # where Bob.exe goes (default: "<home>\Bob app", or %LOCALAPPDATA%\Programs\Bob)
   [switch] $NoShortcut,        # don't add or change the Start menu shortcut (for trying the installer in a sandbox)
-  [switch] $Prebuilt           # -Mode update with a release downloaded from GitHub (no Node.js, no tests)
+  [switch] $Prebuilt,          # -Mode update with a release downloaded from GitHub (no Node.js, no tests)
+  [switch] $FullTests          # run every test suite (npm test) instead of the quick check that Bob starts
 )
 
 $ErrorActionPreference = 'Stop'
@@ -147,7 +148,7 @@ $ElectronCache = Join-Path $LogDir 'electron'
 $Steps = @(
   @{ id = 'verify';  label = 'Checking Node.js and the new version'; hint = 'Bob''s checks run with Node.js. This makes sure it is installed and that the source folder is complete.' },
   @{ id = 'runtime'; label = "Getting Electron $ElectronVersion"; hint = 'Electron''s official program, unchanged (so Windows trusts it). Downloaded once, about 110 MB, and checked.' },
-  @{ id = 'tests';   label = 'Testing Bob'; hint = 'Runs Bob''s own checks. If one fails, nothing is changed and you keep the Bob you have.' },
+  @{ id = 'tests';   label = 'Checking Bob starts'; hint = 'Starts this Bob in a test folder to make sure he works (GitHub runs all of his checks before each release). If he doesn''t start, nothing is changed and you keep the Bob you have.' },
   @{ id = 'app';     label = $(if ($Mode -eq 'install') { 'Putting Bob in place' } else { 'Getting the new Bob ready' }); hint = $(if ($Mode -eq 'install') { 'Copies Bob''s files next to Bob.exe and adds Bob to the Start menu.' } else { 'Puts the new Bob next to the old one. He takes over when Bob restarts.' }) },
   @{ id = 'done';    label = 'Ready'; hint = '' }
 )
@@ -407,7 +408,9 @@ function Run-Quick($id) {
   return 'ok'
 }
 
-$Commands = @{ tests = 'npm test' }
+# Dec 14 2026: a quick check that Bob starts (installer\quick-check.js). The full suites (npm test) run on GitHub before
+# every release; one that read a file outside the app folder stopped a fresh install. -FullTests runs them here too.
+$Commands = @{ tests = $(if ($FullTests) { 'npm test' } else { 'node installer/quick-check.js' }) }
 
 function Next-Step {
   Mark $script:i 'done'
@@ -511,7 +514,7 @@ $timer.Add_Tick({
     if (Test-Path -LiteralPath $script:partLog) { Get-Content -LiteralPath $script:partLog | Add-Content -LiteralPath $LogFile -Encoding UTF8 }
     if ($code -ne 0) {
       if ($step.id -eq 'runtime') { Fail "Couldn't get Electron: $((Tail-Line) -replace '^ERROR: ', '') Check the internet connection, then press Try again."; return }
-      elseif ($step.id -eq 'tests') { Fail 'One of Bob''s checks failed, so nothing was changed. "Show the full log" says which.'; return }
+      elseif ($step.id -eq 'tests') { Fail 'This Bob didn''t pass his start-up check, so nothing was changed. "Show the full log" says why.'; return }
       else { Fail 'That step failed. "Show the full log" has the details.'; return }
     }
     Next-Step; Write-Status $Steps[$script:i].label; return

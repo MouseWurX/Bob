@@ -1,0 +1,2 @@
+blend: size 60.00 x 40.00 x 50.00 (want 60 x 40 x 50) | holes 6.00, 6.00 (want 6) | slot 20.00 x 6.00 (want 20 x 6) | wall 4.00, base 4.00 (want 4) | closed solid True
+mesh: size 60.00 x 40.00 x 50.00 (want 60 x 40 x 50) | holes 6.00, 6.00 (want 6) | slot 20.00 x 6.00 (want 20 x 6) | wall 4.00, base 4.00 (want 4) | closed solid True

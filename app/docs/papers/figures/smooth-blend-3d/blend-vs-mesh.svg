@@ -1,0 +1,86 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='420' viewBox='0 0 760 420' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='Smooth blending needs shorter scripts, and pays in faces and memory'>
+<rect width='760' height='420' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>Smooth blending needs shorter scripts, and pays in faces and</text>
+<text x='24.0' y='58.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>memory</text>
+<text x='24.0' y='82.0' font-size='14' fill='#52514e' text-anchor='start'>The same four objects written as a smooth-blend list and as plain mesh code, built in</text>
+<text x='24.0' y='101.0' font-size='14' fill='#52514e' text-anchor='start'>Blender. Shorter bars are cheaper.</text>
+<rect x='24.0' y='116.0' width='12.0' height='12.0' rx='2' fill='#257de0'/>
+<text x='42.0' y='126.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Smooth blend</text>
+<rect x='155.4' y='116.0' width='12.0' height='12.0' rx='2' fill='#f47230'/>
+<text x='173.4' y='126.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Mesh code</text>
+<text x='94.0' y='158.0' font-size='13' fill='#0b0b0b' text-anchor='start' font-weight='600'>Script lines</text>
+<line x1='94.0' y1='168.0' x2='94.0' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='94.0' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='175.7' y1='168.0' x2='175.7' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='175.7' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>25</text>
+<line x1='257.3' y1='168.0' x2='257.3' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='257.3' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>50</text>
+<text x='82.0' y='198.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Bracket</text>
+<rect x='94.0' y='179.0' width='39.2' height='13.0' rx='3' fill='#257de0'/>
+<text x='139.2' y='188.0' font-size='12' fill='#52514e' text-anchor='start'>12</text>
+<rect x='94.0' y='194.0' width='81.7' height='13.0' rx='3' fill='#f47230'/>
+<text x='181.7' y='203.0' font-size='12' fill='#52514e' text-anchor='start'>25</text>
+<text x='82.0' y='240.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Tree</text>
+<rect x='94.0' y='221.0' width='65.3' height='13.0' rx='3' fill='#257de0'/>
+<text x='165.3' y='230.0' font-size='12' fill='#52514e' text-anchor='start'>20</text>
+<rect x='94.0' y='236.0' width='78.4' height='13.0' rx='3' fill='#f47230'/>
+<text x='178.4' y='245.0' font-size='12' fill='#52514e' text-anchor='start'>24</text>
+<text x='82.0' y='282.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Dog</text>
+<rect x='94.0' y='263.0' width='75.1' height='13.0' rx='3' fill='#257de0'/>
+<text x='175.1' y='272.0' font-size='12' fill='#52514e' text-anchor='start'>23</text>
+<rect x='94.0' y='278.0' width='124.1' height='13.0' rx='3' fill='#f47230'/>
+<text x='224.1' y='287.0' font-size='12' fill='#52514e' text-anchor='start'>38</text>
+<text x='82.0' y='324.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Head</text>
+<rect x='94.0' y='305.0' width='91.5' height='13.0' rx='3' fill='#257de0'/>
+<text x='191.5' y='314.0' font-size='12' fill='#52514e' text-anchor='start'>28</text>
+<rect x='94.0' y='320.0' width='153.5' height='13.0' rx='3' fill='#f47230'/>
+<text x='253.5' y='329.0' font-size='12' fill='#52514e' text-anchor='start'>47</text>
+<text x='319.3' y='158.0' font-size='13' fill='#0b0b0b' text-anchor='start' font-weight='600'>Faces (log scale)</text>
+<line x1='319.3' y1='168.0' x2='319.3' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='319.3' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>1K</text>
+<line x1='370.6' y1='168.0' x2='370.6' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='370.6' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>10K</text>
+<line x1='421.8' y1='168.0' x2='421.8' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='421.8' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>100K</text>
+<rect x='319.3' y='179.0' width='131.5' height='13.0' rx='3' fill='#257de0'/>
+<text x='456.8' y='188.0' font-size='12' fill='#52514e' text-anchor='start'>368K</text>
+<rect x='319.3' y='194.0' width='9.4' height='13.0' rx='3' fill='#f47230'/>
+<text x='334.8' y='203.0' font-size='12' fill='#52514e' text-anchor='start'>1.5K</text>
+<rect x='319.3' y='221.0' width='101.8' height='13.0' rx='3' fill='#257de0'/>
+<text x='427.1' y='230.0' font-size='12' fill='#52514e' text-anchor='start'>97K</text>
+<rect x='319.3' y='236.0' width='20.2' height='13.0' rx='3' fill='#f47230'/>
+<text x='345.5' y='245.0' font-size='12' fill='#52514e' text-anchor='start'>2.5K</text>
+<rect x='319.3' y='263.0' width='92.2' height='13.0' rx='3' fill='#257de0'/>
+<text x='417.6' y='272.0' font-size='12' fill='#52514e' text-anchor='start'>63K</text>
+<rect x='319.3' y='278.0' width='91.3' height='13.0' rx='3' fill='#f47230'/>
+<text x='416.6' y='287.0' font-size='12' fill='#52514e' text-anchor='start'>60K</text>
+<rect x='319.3' y='305.0' width='94.7' height='13.0' rx='3' fill='#257de0'/>
+<text x='420.0' y='314.0' font-size='12' fill='#52514e' text-anchor='start'>71K</text>
+<rect x='319.3' y='320.0' width='94.3' height='13.0' rx='3' fill='#f47230'/>
+<text x='419.6' y='329.0' font-size='12' fill='#52514e' text-anchor='start'>69K</text>
+<text x='544.7' y='158.0' font-size='13' fill='#0b0b0b' text-anchor='start' font-weight='600'>Added memory (MB)</text>
+<line x1='544.7' y1='168.0' x2='544.7' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='544.7' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='618.3' y1='168.0' x2='618.3' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='618.3' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>1,000</text>
+<line x1='692.0' y1='168.0' x2='692.0' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='692.0' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>2,000</text>
+<rect x='544.7' y='179.0' width='149.0' height='13.0' rx='3' fill='#257de0'/>
+<text x='699.6' y='188.0' font-size='12' fill='#52514e' text-anchor='start'>2,022</text>
+<rect x='544.7' y='194.0' width='2.0' height='13.0' rx='3' fill='#f47230'/>
+<text x='552.7' y='203.0' font-size='12' fill='#52514e' text-anchor='start'>15</text>
+<rect x='544.7' y='221.0' width='104.5' height='13.0' rx='3' fill='#257de0'/>
+<text x='655.2' y='230.0' font-size='12' fill='#52514e' text-anchor='start'>1,419</text>
+<rect x='544.7' y='236.0' width='2.0' height='13.0' rx='3' fill='#f47230'/>
+<text x='552.7' y='245.0' font-size='12' fill='#52514e' text-anchor='start'>0</text>
+<rect x='544.7' y='263.0' width='30.4' height='13.0' rx='3' fill='#257de0'/>
+<text x='581.1' y='272.0' font-size='12' fill='#52514e' text-anchor='start'>413</text>
+<rect x='544.7' y='278.0' width='3.1' height='13.0' rx='3' fill='#f47230'/>
+<text x='553.8' y='287.0' font-size='12' fill='#52514e' text-anchor='start'>42</text>
+<rect x='544.7' y='305.0' width='24.2' height='13.0' rx='3' fill='#257de0'/>
+<text x='574.8' y='314.0' font-size='12' fill='#52514e' text-anchor='start'>328</text>
+<rect x='544.7' y='320.0' width='3.4' height='13.0' rx='3' fill='#f47230'/>
+<text x='554.1' y='329.0' font-size='12' fill='#52514e' text-anchor='start'>46</text>
+<text x='24.0' y='378.0' font-size='12' fill='#52514e' text-anchor='start'>Faces fall to about 3,000 to 5,000 per object after Blender&#39;s Decimate, within 0.3% of size</text>
+<text x='24.0' y='395.0' font-size='12' fill='#52514e' text-anchor='start'>(results/decimate.txt). Data: results/&lt;object&gt;_&lt;method&gt;.txt and results/memory.txt.</text>
+</svg>

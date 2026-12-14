@@ -3,7 +3,6 @@
 import { esc } from './rich.js';
 import { cleanPath, looksLikePath } from './clean-path.js'; // Nov 18: pasted paths with quotes or invisible marks
 import { tip } from './tips.js';
-import { bannerHidden, setBannerHidden } from './hands-switch.js'; // the banner's Hide, undone here
 
 const OPS = { move: 'Move', copy: 'Copy', zip: 'Zip', unzip: 'Unzip', recycle: 'Recycle Bin', delete: 'Delete for good', convert: 'Convert', create: 'Make', edit: 'Change', clean: 'Make a clean copy' };
 const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -219,6 +218,12 @@ function mcpHtml(m, on) {
   return `<div class="hands-mcp${on ? '' : ' dim'}"><strong>Connected apps</strong>
     <p class="muted">Apps with an MCP add-on can offer Bob their tools. Each app here starts switched off. Bob only starts or reaches one when a job needs it, and lets it go after ${m.idleMin} minutes unused.${on ? '' : ' Turn on the Connected apps (MCP) Hand above to use these.'}</p>
     ${m.servers.length ? `<ul>${rows}</ul>` : '<p class="muted">None yet.</p>'}
+    <div class="mcp-3d" role="radiogroup" aria-label="3D in Blender"><strong>3D in Blender</strong>
+      <label><input type="radio" name="h3d" data-h3d="blend" ${m.way3d !== 'mesh' ? 'checked' : ''}> Smooth blend</label>
+      <label><input type="radio" name="h3d" data-h3d="mesh" ${m.way3d === 'mesh' ? 'checked' : ''}> Mesh</label>
+      <button type="button" data-hblenderlink>Put Bob's add-on in Blender</button>
+      <p class="muted">Bob's own Blender add-on: it only talks to this computer, and nothing goes online. Press it once, then open Blender.</p>
+      <p class="muted">Smooth blend: Bob builds from simple shapes that melt together. Best for animals, faces and anything rounded. Mesh: he places every point himself. Lighter files and crisp edges. Made by Bob keeps each kind under its own button.</p></div>
     ${on ? `<details class="more"><summary>More</summary>    <details class="mcp-add"><summary>Add a connected app</summary>
       <div class="row"><button type="button" data-hmcppreset="blender">Fill in for Blender</button><button type="button" data-hmcppreset="unreal">Fill in for Unreal Engine</button></div>
       <p class="muted mcp-presetnote"></p>${m.uv ? '' : '<p class="muted mcp-uv" hidden>uv isn\'t on this replicant matrix yet. <button type="button" data-hgetengine="uv">Get uv for me</button></p>'}
@@ -304,6 +309,11 @@ export function togetherApproval(ev, { add, answer }) {
 
 // ---- Live output, Stop, files done ----
 const runs = new Map(); // runId -> card
+// Dec 6 (the owner: "the chat is full of red stop buttons"): when the job ends, any run whose end never came is
+// shown as ended, grey, with no Stop button left on it.
+export function endRuns() {
+  for (const [id, card] of runs) { card.querySelector('.stop')?.remove(); const st = card.querySelector('.state'); if (st && /Running/.test(st.textContent)) st.textContent = 'Ended.'; card.classList.add('ended'); runs.delete(id); }
+}
 export function onHandsEvent(ev, { add, scrollDown, note }) {
   if (ev.type === 'run-start') {
     const card = add('hands-run', `<div class="head"><strong>${ev.recipe ? `Recipe: ${esc(ev.recipe)}` : 'Running'}</strong> <code>${esc(ev.line)}</code></div>
@@ -393,7 +403,7 @@ export async function mountHandsSettings(box) {
       <p class="muted">Hands let Bob do things on this replicant matrix, not just talk about them. Each one is off until you switch it on. Even then he shows you exactly what he'll do (every file, or the exact command) and waits for your click every time, unless you turn on "Work without asking" below. "Allow the rest of this job" only covers the same kind of thing until that job ends. The hard limits below are all on to start with. He never changes his own code or settings. Everything goes in the logbook.</p>
       <label class="switch"><input type="checkbox" data-hmaster ${s.enabled ? 'checked' : ''}><span><strong>Let Bob use Hands</strong> ${tip('The master switch. Off turns every Hand below off.', 'Let Bob use Hands')}${s.enabled && s.held ? '<br><span class="warn-text">Stopped right now with the Hands switch on the chat page. Click it there to carry on.</span>' : ''}</span></label>
       <label class="switch"><input type="checkbox" data-htoday ${s.today ? 'checked' : ''}><span><strong>Offer "Allow this here for today"</strong> <span class="tag">off unless you turn it on</span><br><span class="muted">Command cards get one more button. Pressed, that exact command in that folder runs without a card until midnight. A different command, or anything right after Bob read a web page or file, still asks.</span></span></label>
-            <div class="hands-free${s.free ? ' on' : ''}"><label class="switch"><input type="checkbox" data-hfree ${s.free ? 'checked' : ''}><span><strong>Work without asking</strong> <span class="tag">off unless you turn it on</span><br><span class="muted">No approval cards: he just does the job and tells you what he did. The hard limits below still apply, every action is still in the chat and the logbook, and the ✋ Hands button on the chat page stops him at once. Cloud helpers still ask, because they cost money. Scheduled jobs also run by themselves.</span>${s.free && s.enabled ? '<br><span class="warn-text">On: Bob is working without asking.</span>' : ''}</span></label>${bannerHidden() ? '<button type="button" class="link" data-hbannerback>Show the banner again</button>' : ''}</div>
+            <div class="hands-free${s.free ? ' on' : ''}"><label class="switch"><input type="checkbox" data-hfree ${s.free ? 'checked' : ''}><span><strong>Work without asking</strong> <span class="tag">off unless you turn it on</span><br><span class="muted">No approval cards: he just does the job and tells you what he did. The hard limits below still apply, every action is still in the chat and the logbook, and the ✋ Hands button on the chat page stops him at once. Cloud helpers still ask, because they cost money. Scheduled jobs also run by themselves.</span>${s.free && s.enabled ? '<br><span class="warn-text">On: Bob is working without asking.</span>' : ''}</span></label></div>
       ${v.hands.map((h) => `<label class="switch"><input type="checkbox" data-hand="${esc(h.id)}" ${s[h.id]?.on ? 'checked' : ''}><span><strong>${esc(h.label)}</strong>${h.trial ? ' <span class="tag">trial, unproven</span>' : ''} ${tip(esc(h.what || ''), h.label)}</span></label>`).join('')}
       ${officeLine(v.office, s.enabled && s.office?.on)}
       ${securityLine(s.enabled && s.security?.on)}
@@ -473,6 +483,7 @@ export async function mountHandsSettings(box) {
       if ('hstrict' in el.dataset) return await set({ strictOffline: el.checked }, el.checked ? 'Strict offline commands is on: while Web is off, commands run with no network.' : 'Strict offline commands is off: commands work as before.');
       if (el.dataset.hmytool) { v = await post('/api/hands/mytools', { name: el.dataset.hmytool, on: el.checked }); draw(); return say(el.checked ? 'Tool on.' : 'Tool off. Bob won\'t use it until you turn it back on.'); }
       if (el.dataset.hpack) { const r = await post('/api/hands/packs', { id: el.dataset.hpack, on: el.checked }); v = r; draw(); return say(r.note); }
+      if (el.dataset.h3d) { const r = await post('/api/hands/mcp', { way3d: el.dataset.h3d }); v = r; draw(); return say(r.note); }
       if (el.dataset.hmcp) { const r = await post('/api/hands/mcp', { id: el.dataset.hmcp, on: el.checked }); v = r; draw(); return say(r.note); }
       if (el.dataset.hsched) { sched = await post('/api/hands/schedules', { id: el.dataset.hsched, on: el.checked }); draw(); return say(el.checked ? 'Schedule on.' : 'Schedule off.'); }
       if (el.dataset.hrt) { try { await post('/api/routines', { id: el.dataset.hrt, on: el.checked }); await loadRt(); draw(); say(el.checked ? 'Routine on.' : 'Routine off.'); } catch (err) { el.checked = !el.checked; say(err.message); } return; }
@@ -484,7 +495,6 @@ export async function mountHandsSettings(box) {
     if (!b) return;
     e.stopPropagation();
     try {
-      if ('hbannerback' in b.dataset) { setBannerHidden(null); draw(); return say('The "Bob is working without asking" banner will show again while it\'s on.'); }
       if ('hfreeyes' in b.dataset) return await set({ free: true }, 'On. Bob works without asking now. The hard limits still apply, and ✋ Hands on the chat page stops him.');
       if ('hfreeno' in b.dataset) { b.closest('.free-confirm')?.remove(); return say('Left off. Bob still asks before every action.'); }
       if ('hstopall' in b.dataset) { const r = await post('/api/hands/stop-all'); v = r; draw(); say(`Stopped ${r.stopped} thing${r.stopped === 1 ? '' : 's'}. All Hands are off.`); showStopAll(false); return; }
@@ -538,6 +548,7 @@ export async function mountHandsSettings(box) {
       if (b.dataset.hmcpcheck) { b.disabled = true; say('Checking (the first time can take a minute while it gets ready)…'); const r = await post('/api/hands/mcp', { id: b.dataset.hmcpcheck, check: true }); v = r; draw(); return say(r.note); }
       if (b.dataset.hmcptools) { const ul = b.closest('li').querySelector('.mcp-tools'); ul.hidden = !ul.hidden; b.textContent = ul.hidden ? 'Show tools' : 'Hide tools'; return; }
       if (b.dataset.hmcpdel) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Click again to remove'; return; } const r = await post('/api/hands/mcp', { id: b.dataset.hmcpdel, remove: true }); v = r; draw(); return say(r.note); }
+      if ('hblenderlink' in b.dataset) { b.disabled = true; say('Putting Bob\'s add-on in Blender…'); const r = await post('/api/hands/mcp', { blenderLink: true }); v = r; draw(); return say(r.note); }
       if (b.dataset.hmcppreset) {
         const pr = v.mcp?.presets?.[b.dataset.hmcppreset];
         if (!pr) return;

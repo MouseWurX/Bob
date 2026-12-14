@@ -62,8 +62,12 @@ export const SWITCH_KEYS = SWITCHES.map((s) => s.key);
 // On unless switched off (the owner, 26 Nov: the calculator "On by default"). It only works sums out by code, reads
 // nothing and sends nothing. DEFAULTS_V counts these changes: a saved block from before it has its default-on switches
 // turned on once (an old saved "false" was only ever the old default), and a switch turned off after that stays off.
-export const DEFAULT_ON = ['calculator'];
-export const DEFAULTS_V = 1;
+// Dec 6 2026 (the owner: Bob on Qwen 4 said he had no way to make a folder): "Let Bob make folders" is on by default too.
+// It only makes empty folders, in the folders the Files Hand may use, on its card (or without one under Autonomy), and
+// Undo takes them away. DEFAULT_SINCE says which DEFAULTS_V turned each one on, so a bump turns on only the new one.
+export const DEFAULT_ON = ['calculator', 'makeFolders'];
+export const DEFAULTS_V = 2;
+export const DEFAULT_SINCE = { calculator: 1, makeFolders: 2 };
 // On by default only while one of these brains is Bob's brain (cfg.models.bob: a catalogue id or an Ollama name), where an A/B showed
 // a gain; anyone's own on or off wins. The owner OK'd it on Nov 30.
 //   pictureText: Nov 30 OCR A/B, Qwen 3.8 27B went from 13 to 18 of 20 picture-to-Excel runs fully right. Bob's default 35B and
@@ -98,8 +102,8 @@ export function cleanBase(v) {
 export function cleanMoreTools(v) {
   const x = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const out = {};
-  const fresh = !(Number(x.defaultsV) >= DEFAULTS_V); // saved before DEFAULTS_V (or never saved)
-  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (fresh || x[k] !== false) : BRAIN_DEFAULT_ON[k] ? (typeof x[k] === 'boolean' ? x[k] : null) : x[k] === true;
+  const savedV = Number(x.defaultsV) || 0; // the DEFAULTS_V it was saved at (0: before any, or never saved)
+  for (const k of SWITCH_KEYS) out[k] = DEFAULT_ON.includes(k) ? (savedV < (DEFAULT_SINCE[k] || 1) || x[k] !== false) : BRAIN_DEFAULT_ON[k] ? (typeof x[k] === 'boolean' ? x[k] : null) : x[k] === true;
   out.defaultsV = DEFAULTS_V;
   // Email: where to read from. The app password itself is in the locked store (EMAIL_KEY).
   out.emailHost = clip(x.emailHost, 120).replace(/[^\w.-]/g, '');
@@ -151,6 +155,8 @@ export const GROUP_WORDS = {
   webtools: /\b(watch (?:a |the |this |that )?(?:page|site|price|link)|keep an eye on|tell me when (?:it|the|this|that) changes?|price (?:drop|change)|(?:new )?release|in stock|watches|api|web service|endpoint|webhook|json api|call (?:the |my )?(?:\w+ )?(?:api|service))\b/i,
   data: /\b(csv|tsv|sqlite|database|\.db\b|sql|query|rows?|columns?|table|spreadsheet data|chart|graph|plot|bar chart|line chart|pie chart|spell\w*|grammar|typos?|proofread\w*|compare|diff\w*|what changed|differences?|versions?)\b/i,
   scan: /\b(ocr|scan(?:ned|s)?|receipts?|invoices?|screenshots?|photo(?:graph)?s? of|pictures? of (?:a |the |my )?(?:table|page|list|form|receipt|invoice|sheet)|(?:table|text|numbers|words) (?:in|from|on) (?:a |the |this |that |my )?(?:picture|photo|image|screenshot|scan)|(?:picture|photo|image|screenshot|scan) (?:in)?to (?:excel|a spreadsheet|a table|xlsx|csv|text)|read (?:the |this |that )?(?:picture|photo|image|screenshot)|\.(?:png|jpe?g|bmp|gif))\b/i,
+  // Dec 10 2026 Wizard card (walk.js): steps only the person can do. In a group so the start of every chat stays small.
+  walk: /\b(walk (?:me|us) through|step by step|set ?up|setup|install\w*|configure|sign (?:me )?(?:in|up)|log ?in|account|api key|keys?|tokens?|passwords?|credentials?|bios|uefi|admin\w*|permission|enable|turn on|connect|link (?:my|the)|subscribe|register)\b/i,
   meeting: /\b(meeting|recording|recorded|transcri\w*|minutes|who said what|interview|lecture|podcast|voice memo|audio file|\.(?:mp3|wav|m4a|ogg|webm|flac))\b/i
 };
 export const GROUP_TOOLS = {
@@ -159,7 +165,8 @@ export const GROUP_TOOLS = {
   webtools: ['watch_page', 'call_api'],
   data: ['query_data', 'make_chart', 'check_spelling', 'compare_files'],
   scan: ['read_picture_text'],
-  meeting: ['meeting_notes']
+  meeting: ['meeting_notes'],
+  walk: ['walk_me_through']
 };
 export const GROUP_WHAT = {
   calc: 'exact sums and unit conversions with a calculator; make a password or passphrase',
@@ -167,5 +174,6 @@ export const GROUP_WHAT = {
   webtools: 'watch a web page for a change; call a web service the user saved',
   data: 'ask questions of a CSV or database file; draw a chart from data; check spelling and grammar; compare two files',
   scan: 'read the text or tables in a photo, scan or screenshot (OCR), checked, ready for a spreadsheet',
+  walk: 'a card for steps only a person can do (sign in, a key, BIOS)',
   meeting: 'turn a meeting recording into a transcript with who said what, for notes'
 };

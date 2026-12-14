@@ -74,3 +74,9 @@ body.watch-page { display: flex; flex-direction: column; height: 100vh; margin: 
 }
 .watch-solid { width: 100%; margin: -2px 0 4px; height: 14px; }
 .watch-colour { width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: none; flex: none; cursor: pointer; }
+
+/* A data map (numbers per block from outside a scan): only the cube, its colouring, and the blocks worth a look */
+body.map-mode #watchSkills, body.map-mode #watchCutBox, body.map-mode #watchDialBox, body.map-mode #watchTrainBox,
+body.map-mode #watchCmpBox, body.map-mode #watchAll, body.map-mode #watchNone, body.map-mode #watchColours, body.map-mode #watchWordsBox, body.map-mode #watchCaption, body.map-mode #watchPlayer { display: none !important; }
+.watch-marks { margin-top: 0.5em; line-height: 1.7; }
+.watch-mark-note { color: var(--warn, #e6a23c); }

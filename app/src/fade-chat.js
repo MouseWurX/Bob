@@ -137,7 +137,7 @@ export function sweepAll(cfg, brain, ids, now = Date.now()) {
 export function clearChat(cfg, brain, id, { forGood = false, now = Date.now() } = {}) {
   const sid = safeId(id);
   if (!sid) return { error: 'Which chat? Send its id as sessionId, like { "sessionId": "main" }.' };
-  if ([...(brain.turns?.values?.() || [])].some((t) => t?.sessionId === sid) || (brain.queue || []).some((j) => j.sessionId === sid && j.state !== 'done')) return { error: 'Bob is still on this chat. Wait until he has finished, or press Stop.' };
+  if ([...(brain.turns?.values?.() || [])].some((t) => t?.sessionId === sid) || (brain.queue || []).some((j) => j.sessionId === sid && ['waiting', 'working'].includes(j.state))) return { error: 'Bob is still on this chat. Wait until he has finished, or press Stop.' };
   if (!forGood) { markCleared(cfg, sid, now); return { ok: true, forGood: false }; }
   for (const f of chatFiles(cfg, sid)) fs.rmSync(f, { force: true });
   try { brain.sessions?.delete?.(sid); } catch {}

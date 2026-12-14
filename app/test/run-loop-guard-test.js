@@ -72,7 +72,7 @@ const until = async (f, ms = 4000) => { for (let i = 0; i < ms / 20; i++) { if (
   check('wrapUp fires once', wrapUp(ctx, msgs, 'stale', 'Sam') && !wrapUp(ctx, msgs, 'errors', 'Sam') && msgs.length === 1);
   check('wrapUp turns tools off and hides its note', ctx.noTools && ctx.lastRound && msgs[0].hidden && msgs[0].role === 'system');
   const d = droppedNote([{ function: { name: 'read_file' } }, { function: { name: 'read_file' } }, { function: { name: 'web_search' } }], 6);
-  check('158: the dropped calls are named once each', d === '(Not run: 3 more calls in that reply, past the 6 one reply may run: read_file, web_search. Call again any you still need.)', d);
+  check('158: the skipped copies are named once each', d === '(Not run: 3 exact copies of a call already in that reply: read_file, web_search. Each call ran once.)', d);
 }
 
 // ---------- 160: a real ending ----------
@@ -151,17 +151,18 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
 }
 { // 158: dropped calls are named back
   reset();
-  const many = Array.from({ length: MAX_CALLS_PER_REPLY + 2 }, (_, i) => ['web_search', { query: `q${i}` }]);
+  // Dec 10 2026 (the owner): no count cap; only exact copies within one reply are skipped.
+  const many = [...Array.from({ length: 8 }, (_, i) => ['web_search', { query: `q${i}` }]), ['web_search', { query: 'q0' }], ['web_search', { query: 'q1' }]];
   script = [calls(...many), { role: 'assistant', content: 'Here you go.' }];
   await run('search eight things');
-  check('158: only the first six ran', ran.length === MAX_CALLS_PER_REPLY);
+  check('158: all eight different calls ran, the two copies did not', ran.length === 8, String(ran.length));
   const second = seenMsgs[1] || [];
-  check('158: the brain is told which calls did not run', second.some((m) => m.role === 'system' && /^\(Not run: 2 more calls in that reply/.test(m.content)), JSON.stringify(second.slice(-3)));
+  check('158: the brain is told which copies did not run', second.some((m) => m.role === 'system' && /^\(Not run: 2 exact copies of a call already in that reply/.test(m.content)), JSON.stringify(second.slice(-3)));
 }
 { // 159: two all-error rounds -> answer
   reset();
   toolImpl = (name) => ({ text: `Error: ${name} broke (${ran.length})` });
-  script = [...Array.from({ length: ERROR_ROUNDS }, (_, i) => call('web_search', { query: `x${i + 1}` })), (o) => ({ role: 'assistant', content: o.tools?.length ? 'tools still there' : 'The search kept failing.' })];
+  script = [...Array.from({ length: ERROR_ROUNDS }, (_, i) => call('web_search', { query: `x${i + 1}` })), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'The search kept failing.' })];
   await run('find x');
   check(`159: after ${ERROR_ROUNDS} failing rounds, the next has no tools`, seenTools[ERROR_ROUNDS] === 0, seenTools.join(','));
   check('159: he says what failed', brain.session('main').at(-1)?.content === 'The search kept failing.');
@@ -181,7 +182,7 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
   reset();
   toolImpl = () => ({ text: 'Saved.' });
   const a = ['write_file', { path: 'a.txt', content: 'x' }], b = ['write_file', { path: 'b.txt', content: 'y' }];
-  script = [calls(a), calls(b), calls(a), calls(b), (o) => ({ role: 'assistant', content: o.tools?.length ? 'tools still there' : 'Saving keeps undoing itself.' })];
+  script = [calls(a), calls(b), calls(a), calls(b), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'Saving keeps undoing itself.' })];
   await run('save both files');
   check('155: the back-and-forth is caught after two loops', ran.length === 4 && seenTools[4] === 0, `${ran.join(',')} | ${brain.session('main').at(-1)?.content}`);
   check('155: one hidden line told him why', hiddenNotes().some((t) => t === WRAP_NOTES.cycle('Sam')));
@@ -198,7 +199,7 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
   reset();
   let w = 0;
   toolImpl = (name) => ({ text: name === 'read_file' ? 'old text' : `Wrote a.txt (${++w})` });
-  script = [call('read_file', { path: 'a.txt' }), call('write_file', { path: 'a.txt', content: 'x1' }), call('read_file', { path: 'a.txt' }), call('write_file', { path: 'a.txt', content: 'x2' }), call('read_file', { path: 'a.txt' }), call('write_file', { path: 'a.txt', content: 'x3' }), call('read_file', { path: 'a.txt' }), (o) => ({ role: 'assistant', content: o.tools?.length ? 'tools still there' : 'The file will not change.' })];
+  script = [call('read_file', { path: 'a.txt' }), call('write_file', { path: 'a.txt', content: 'x1' }), call('read_file', { path: 'a.txt' }), call('write_file', { path: 'a.txt', content: 'x2' }), call('read_file', { path: 'a.txt' }), call('write_file', { path: 'a.txt', content: 'x3' }), call('read_file', { path: 'a.txt' }), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'The file will not change.' })];
   await run('fix a.txt');
   check('156: same read, same result, three times: he answers', brain.session('main').at(-1)?.content === 'The file will not change.', `${ran.join(',')} | ${brain.session('main').at(-1)?.content}`);
 }
@@ -213,6 +214,17 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
   ];
   await run('what is the weather?');
   check('152: no more than 3 asks (each kind of send-back once)', asked <= 3, String(asked));
+}
+{ // Dec 10 2026 (the owner): the same look-up after something changed is new work, in one reply or across replies
+  reset();
+  script = [calls(['web_search', { query: 'todo list' }], ['remember', { fact: 'likes tea' }], ['web_search', { query: 'todo list' }]), { role: 'assistant', content: 'Done.' }];
+  await run('find todos, note, find again');
+  check('Dec 10: a copy after a change in the same reply still runs', ran.filter((n) => n === 'web_search').length === 2, ran.join(',') + ' | ' + logs.filter((l) => l.startsWith('tool')).join(' / '));
+  reset();
+  script = [1, 2, 3, 4].map((i) => calls(i % 2 ? ['web_search', { query: 'todo list' }] : ['remember', { fact: 'fact ' + i }]));
+  script.push(calls(['web_search', { query: 'todo list' }]), { role: 'assistant', content: 'Done.' });
+  await run('search, note, search, note, search');
+  check('Dec 10: the same search three times with changes in between all ran', ran.filter((n) => n === 'web_search').length === 3, ran.join(',') + ' | ' + logs.filter((l) => l.startsWith('tool')).join(' / '));
 }
 { // 157, Nov 23: no calls-per-turn cap (was 40): 42 searches that keep finding new things all run
   reset();
@@ -237,7 +249,7 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
 { // Nov 23 (Legion Go): folder after folder refused -> he stops looking, says so, and answers
   reset();
   toolImpl = (name, args) => ({ text: `Error: I'm not allowed to look in ${args?.path}. Allowed: C:\\inn` });
-  script = [...Array.from({ length: REFUSED_IN_A_ROW }, (_, i) => call('list_folder', { path: `C:\\x${i}` })), (o) => ({ role: 'assistant', content: o.tools?.length ? 'tools still there' : 'this.cfg is part of your paste.' })];
+  script = [...Array.from({ length: REFUSED_IN_A_ROW }, (_, i) => call('list_folder', { path: `C:\\x${i}` })), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'this.cfg is part of your paste.' })];
   await run('what does this.cfg do?');
   check(`after ${REFUSED_IN_A_ROW} refusals, the next round has no tools`, ran.length === REFUSED_IN_A_ROW && brain.session('main').at(-1)?.content === 'this.cfg is part of your paste.', `${ran.length} | ${brain.session('main').at(-1)?.content}`);
   check('the stop is said in the chat', events.some((e) => e.type === 'announce' && e.text === LOUD_LINES.refused));
@@ -259,11 +271,11 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
   let skew = 0;
   Date.now = () => realNow() + skew;
   toolImpl = (name) => { skew += 11 * 60000; return { text: `${name} ok ${skew}` }; }; // each call "takes" 11 minutes
-  script = [call('web_search', { query: 'a' }), (o) => ({ role: 'assistant', content: o.tools?.length ? 'tools still there' : 'Out of time, here is what I have.' })];
+  script = [call('web_search', { query: 'a' }), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'Out of time, here is what I have.' })];
   await run('a long job');
   Date.now = realNow;
   // Nov 23 (the owner's rule: no time caps): with the job time limit switch off, nothing ends a turn on time.
-  check('161: past 10 minutes, the tools are still there', seenTools[1] > 0 && brain.session('main').at(-1)?.content === 'tools still there', seenTools.join(','));
+  check('161: past 10 minutes, the tools are still there', seenTools[1] > 0 && brain.session('main').at(-1)?.content === 'Tools still there', seenTools.join(','));
 }
 { // 161: the limit is read fresh at every check, so a change in Settings counts at once, even mid-job
   for (const [from, to, wraps] of [[60, 10, false], [10, 30, false]]) { // Nov 23: no always-on ceiling, so neither wraps
@@ -273,10 +285,10 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
     let skew = 0;
     Date.now = () => realNow() + skew;
     toolImpl = (name) => { skew += 11 * 60000; saveSettings(brain.cfg, { jobHelps: { minutes: to } }); return { text: `${name} ok ${skew}` }; };
-    script = [call('web_search', { query: 'a' }), (o) => ({ role: 'assistant', content: o.tools?.length ? 'still going' : 'Out of time.' })];
+    script = [call('web_search', { query: 'a' }), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Still going' : 'Out of time.' })];
     await run('a long job');
     Date.now = realNow;
-    check(`161: the limit changed from ${from} to ${to} minutes mid-job ${wraps ? 'wraps it up' : 'lets it carry on'}`, (seenTools[1] === 0) === wraps && brain.session('main').at(-1)?.content === (wraps ? 'Out of time.' : 'still going'), seenTools.join(','));
+    check(`161: the limit changed from ${from} to ${to} minutes mid-job ${wraps ? 'wraps it up' : 'lets it carry on'}`, (seenTools[1] === 0) === wraps && brain.session('main').at(-1)?.content === (wraps ? 'Out of time.' : 'Still going'), seenTools.join(','));
   }
   saveSettings(brain.cfg, { jobHelps: { minutes: 10 } });
 }

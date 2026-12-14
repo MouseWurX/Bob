@@ -45,7 +45,7 @@ check('the phone app names the app on its card', /ev\.mcp \? `\$\{ev\.mcp\.app\}
 check('a restart never redoes an app step blindly', SIDE_EFFECT.test('mcp_use') && WAIT_IF_CUT.test('mcp_use') && !SIDE_EFFECT.test('mcp_tools'));
 
 // ---------- the list of apps ----------
-check('presets for Blender and Unreal', PRESETS.blender.needsUv && /Bob can get it/.test(PRESETS.blender.note) && PRESETS.blender.cmd === 'uvx' && PRESETS.blender.args[0] === 'blender-mcp' && /^http:\/\/127\.0\.0\.1/.test(PRESETS.unreal.url));
+check('presets for Blender (Bob\'s own link, nothing online) and Unreal', PRESETS.blender.url === 'http://127.0.0.1:9877/mcp' && !PRESETS.blender.cmd && /nothing goes online/.test(PRESETS.blender.note) && /^http:\/\/127\.0\.0\.1/.test(PRESETS.unreal.url));
 {
   const a = addServer(cfg, { name: 'Blender', cmd: 'uvx', args: ['blender-mcp'], on: true });
   check('a new app comes in switched off, even if asked otherwise', a.on === false && loadServers(cfg)[0].id === 'blender');

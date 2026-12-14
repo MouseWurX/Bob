@@ -36,6 +36,7 @@ function kv(key, type, value) {
   if (type === 8) { const s = Buffer.from(value); v = Buffer.alloc(8 + s.length); v.writeBigUInt64LE(BigInt(s.length)); s.copy(v, 8); }
   else if (type === 4) { v = Buffer.alloc(4); v.writeUInt32LE(value); }
   else if (type === 7) { v = Buffer.from([value ? 1 : 0]); }
+  else if (type === 9 && typeof value[0] === 'string') { const items = value.map((x) => { const b = Buffer.from(x); const l = Buffer.alloc(8); l.writeBigUInt64LE(BigInt(b.length)); return Buffer.concat([l, b]); }); const h2 = Buffer.alloc(12); h2.writeUInt32LE(8); h2.writeBigUInt64LE(BigInt(value.length), 4); v = Buffer.concat([h2, ...items]); }
   else if (type === 9) { v = Buffer.alloc(12 + 4 * value.length); v.writeUInt32LE(4); v.writeBigUInt64LE(BigInt(value.length), 4); value.forEach((x, i) => v.writeUInt32LE(x, 12 + 4 * i)); }
   return Buffer.concat([h, v]);
 }
@@ -998,7 +999,7 @@ check('the Lab test\'s weather question uses a neutral city', /weather like in L
     check('keep what each changed needs the parent', (() => { try { mixFloats('ties', ta, tb, 0.5); return false; } catch (e) { return /parent/.test(e.message); } })());
   }
   { const pl = planMix({ a: aFile, b: bFile, how: 'ties', name: 'X' }); check('the mix plan asks for the parent when keeping what each changed', pl.problems.some((x) => /parent/.test(x)));
-    const ok = planMix({ a: aFile, b: bFile, how: 'slerp', name: 'X' }); check('a good mix plan has no problems and a size', !ok.problems.length && ok.bytes > 0 && MIX_IDS.length === 3); }
+    const ok = planMix({ a: aFile, b: bFile, how: 'slerp', name: 'X' }); check('a good mix plan has no problems and a size', !ok.problems.length && ok.bytes > 0 && MIX_IDS.length === 7); }
   const mixOut = path.join(hdir, 'mix.gguf');
   await mixGguf({ a: aFile, b: bFile, how: 'even', lean: 0, name: 'Half', out: mixOut });
   { const g2 = readGguf(mixOut), ga = readGguf(aFile), gb = readGguf(bFile); const fd = fs.openSync(mixOut, 'r'), fa = fs.openSync(aFile, 'r'), fb = fs.openSync(bFile, 'r');
@@ -1013,6 +1014,61 @@ check('the Lab test\'s weather question uses a neutral city', /weather like in L
     // weight 0: both +10 (agree) -> +10; weight 3: A +10, B -10 (conflict) -> parent; weight 1: neither -> parent
     check('keep what each changed, on files: agreed +10 kept, conflicts and untouched weights stay the parent', near(m[0], p[0] + 10) && near(m[3], p[3]) && near(m[1], p[1]));
     fs.closeSync(fd); fs.closeSync(fp); }
+
+  // Dec 6: the other mixing ways, and experts from several brains
+  { const p = new Float32Array([0, 0, 0, 0]), a = new Float32Array([2, 4, -2, 0]), b = new Float32Array([2, -4, 2, 6]);
+    const task = mixFloats('task', a, b, 0.5, { p, strength: 1 });
+    check('add what each learned is the parent plus the average change', [...task].every((x, i) => near(x, (a[i] + b[i]) / 2)));
+    const task2 = mixFloats('task', a, b, 0.5, { p, strength: 2 });
+    check('strength pushes the changes further', [...task2].every((x, i) => near(x, a[i] + b[i])));
+    const big = 4000, pa = new Float32Array(big), da = new Float32Array(big).fill(1), db = new Float32Array(big).fill(1);
+    const dare = mixFloats('dare', da, db, 0.5, { p: pa, density: 0.5, seed: 'blk.0.x' });
+    const zero = [...dare].filter((x) => x === 0).length, mean = dare.reduce((s, x) => s + x, 0) / big;
+    check('drop and rescale drops about the share asked and keeps the average change', zero > big * 0.15 && zero < big * 0.35 && near(mean, 1, 0.1), `${zero} ${mean}`);
+    check('drop and rescale gives the same brain every time', [...mixFloats('dare', da, db, 0.5, { p: pa, density: 0.5, seed: 'blk.0.x' })].every((x, i) => x === dare[i]));
+    const dt = mixFloats('dare_ties', new Float32Array([1, 1]), new Float32Array([1, -1]), 0.5, { p: new Float32Array(2), density: 1 });
+    check('drop, rescale, then vote averages agreeing changes and settles conflicts', near(dt[0], 1) && Math.abs(dt[1]) <= 1);
+    const crumbs = new Float32Array(1000).map((_, i) => (i === 999 ? 1000 : i < 100 ? 0.001 : 1));
+    const bc = mixFloats('breadcrumbs', crumbs, crumbs, 0.5, { p: new Float32Array(1000), density: 0.85, outliers: 0.005 });
+    check('keep the middle changes drops the huge outlier and the tiny ones', bc[999] === 0 && bc[0] === 0 && near(bc[500], 1));
+    const need = planMix({ a: aFile, b: bFile, how: 'dare', name: 'X' }); check('every parent way asks for the parent', need.problems.some((x) => /parent/.test(x))); }
+  { const MOE = await import('../src/lab-moe.js');
+    const dense = (file, name, add, arch = 'llama') => makeGguf(file, [['general.architecture', 8, arch], ['general.name', 8, name], [`${arch}.block_count`, 4, 2], [`${arch}.embedding_length`, 4, EMB], [`${arch}.feed_forward_length`, 4, FF], ['general.file_type', 4, 0]], [
+      { name: 'token_embd.weight', dims: [EMB, 5], fill: (i) => (i % EMB === i % 5 ? 1 : 0) },
+      ...[0, 1].flatMap((L) => [{ name: `blk.${L}.attn_q.weight`, dims: [EMB, EMB], fill: (i) => i + add }, { name: `blk.${L}.ffn_gate.weight`, dims: [EMB, FF], fill: (i) => 100 * L + i + add }, { name: `blk.${L}.ffn_up.weight`, dims: [EMB, FF], fill: (i) => 100 * L + i + add + 0.5 }, { name: `blk.${L}.ffn_down.weight`, dims: [FF, EMB], fill: (i) => 100 * L + i + add + 0.25 }]),
+      { name: 'output_norm.weight', dims: [EMB], fill: () => 1 }
+    ]);
+    const d1 = path.join(hdir, 'd1.gguf'), d2 = path.join(hdir, 'd2.gguf'), d3 = path.join(hdir, 'd3.gguf'), q3 = path.join(hdir, 'q3.gguf');
+    dense(d1, 'Coder', 0); dense(d2, 'Writer', 1000); dense(d3, 'Maths', 2000); dense(q3, 'Qwen', 0, 'qwen3');
+    const brains = [{ name: 'Coder', gguf: d1, words: 'code' }, { name: 'Writer', gguf: d2, words: 'story' }, { name: 'Maths', gguf: d3, words: '' }];
+    const pl = MOE.planExperts({ brains, used: 2 });
+    check('the experts plan is ready for three dense brains of one shape', !pl.problems.length && pl.experts === 3 && pl.bytes > 0, JSON.stringify(pl.problems));
+    check('the experts plan refuses brains of different kinds in words', /same kind/.test(MOE.planExperts({ brains: [brains[0], { name: 'Qwen', gguf: q3 }] }).problems.join(' ')));
+    check('the experts plan refuses brains that already have experts', /already has experts/.test(MOE.planExperts({ brains: [{ name: 'A', gguf: aFile }, { name: 'B', gguf: bFile }] }).problems.join(' ')));
+    check('one brain is not enough for experts', MOE.planExperts({ brains: [brains[0]] }).problems.length > 0);
+    const out = path.join(hdir, 'experts.gguf');
+    const res = await MOE.expertsGguf({ brains, used: 2, name: 'Three Heads', out });
+    const g2 = readGguf(out), f2 = brainFacts(g2), fd = fs.openSync(out, 'r');
+    const exps = g2.tensors.find((t) => t.name === 'blk.1.ffn_up_exps.weight'), inp = g2.tensors.find((t) => t.name === 'blk.1.ffn_gate_inp.weight');
+    const v = readTensorFloats(fd, g2, exps), r = readTensorFloats(fd, g2, inp);
+    check('the experts file says 3 experts, 2 per word, and keeps its kind', f2.arch === 'llama' && f2.experts === 3 && f2.used === 2 && f2.layers === 2 && g2.meta['general.name'] === 'Three Heads', JSON.stringify(f2));
+    check('each expert is its brain\'s own feed-forward table, laid end to end', exps.dims.join() === `${EMB},${FF},3` && v[0] === 100.5 && v[EMB * FF] === 1100.5 && v[2 * EMB * FF] === 2100.5);
+    check('the dense feed-forward tables are gone and every layer has a router', !g2.tensors.some((t) => /ffn_(gate|up|down)\.weight$/.test(t.name)) && g2.tensors.filter((t) => /ffn_gate_inp/.test(t.name)).length === 2 && inp.dims.join() === `${EMB},3`);
+    const len = (e) => Math.hypot(...r.slice(e * EMB, (e + 1) * EMB));
+    check('each router row has length one, and the third (no words) is random', [0, 1, 2].every((e) => near(len(e), 1)) && res.way === 'random'); // the made-up files carry no word list, so every row starts at random
+    fs.closeSync(fd);
+    const qout = path.join(hdir, 'q-experts.gguf'), q4 = path.join(hdir, 'q4.gguf'); dense(q4, 'Qwen2', 5, 'qwen3');
+    await MOE.expertsGguf({ brains: [{ name: 'Qwen', gguf: q3 }, { name: 'Qwen2', gguf: q4 }], used: 1, name: 'Q', out: qout });
+    const gq = readGguf(qout);
+    check('Qwen 3 brains become a qwen3moe brain with its keys renamed', gq.meta['general.architecture'] === 'qwen3moe' && gq.meta['qwen3moe.block_count'] === 2 && gq.meta['qwen3moe.expert_count'] === 2 && gq.meta['qwen3moe.expert_feed_forward_length'] === FF && !Object.keys(gq.meta).some((k) => k.startsWith('qwen3.')));
+    const w1 = path.join(hdir, 'w1.gguf'), w2 = path.join(hdir, 'w2.gguf');
+    for (const [f, n] of [[w1, 'W1'], [w2, 'W2']]) makeGguf(f, [['general.architecture', 8, 'llama'], ['general.name', 8, n], ['llama.block_count', 4, 1], ['llama.embedding_length', 4, EMB], ['llama.feed_forward_length', 4, FF], ['general.file_type', 4, 0], ['tokenizer.ggml.tokens', 9, ['Ġcode', 'Ġstory', 'Ġthe', 'x', 'y']]], [
+      { name: 'token_embd.weight', dims: [EMB, 5], fill: (i) => (Math.floor(i / EMB) === i % EMB ? 1 : 0) }, { name: 'blk.0.ffn_gate.weight', dims: [EMB, FF], fill: (i) => i }, { name: 'blk.0.ffn_up.weight', dims: [EMB, FF], fill: (i) => i }, { name: 'blk.0.ffn_down.weight', dims: [FF, EMB], fill: (i) => i }]);
+    const wout = path.join(hdir, 'w-experts.gguf');
+    const wres = await MOE.expertsGguf({ brains: [{ name: 'W1', gguf: w1, words: 'code' }, { name: 'W2', gguf: w2, words: 'story' }], used: 1, name: 'W', out: wout });
+    { const gw = readGguf(wout), fw = fs.openSync(wout, 'r'), rr = readTensorFloats(fw, gw, gw.tensors.find((t) => t.name === 'blk.0.ffn_gate_inp.weight')); fs.closeSync(fw);
+      check('with words, each expert\'s router row points at its words in the word table', wres.way === 'words' && near(rr[0], 1) && near(rr[EMB + 1], 1) && near(rr[1], 0)); }
+    check('rough words find word pieces', MOE.roughTokens('hello', ['Ġhel', 'lo', 'Ġthe', 'x']).join() === '0,1'); }
 
   // stack
   check('layer ranges are checked in words', (() => { try { stackLayers([{ brain: 'a', start: 0, end: 5 }], 2); return false; } catch (e) { return /layers 0 to 1/.test(e.message); } })() && stackLayers([{ brain: 'a', start: 0, end: 1 }, { brain: 'b', start: 1, end: 1 }], 2, 2).length === 3);
@@ -1067,7 +1123,7 @@ check('the Lab test\'s weather question uses a neutral city', /weather like in L
     test: async () => fakeQuiz(66)
   } });
   const hv = hlab.view();
-  check('the page gets the mixing ways, the layer choices, the kept kinds and the prompt lists', hv.mixWays.length === 3 && hv.layerChoices.length === 3 && hv.kept.length === 5 && hv.plainPrompts.length && hv.reluctantPrompts.length && hv.homeMaxGB === PLAY_MAX_GB);
+  check('the page gets the mixing ways, the layer choices, the kept kinds and the prompt lists', hv.mixWays.length === 7 && hv.layerChoices.length === 3 && hv.kept.length === 5 && hv.plainPrompts.length && hv.reluctantPrompts.length && hv.homeMaxGB === PLAY_MAX_GB);
   { const pl = hlab.planHome('refusals', { from: 'rel-a', name: '' }); check('a home plan wants a name', pl.problems.some((x) => /name/.test(x)));
     const pl2 = hlab.planHome('mix', { a: 'rel-a', b: 'rel-a', name: 'Same' }); check('mixing a brain with itself is refused', pl2.problems.some((x) => /two different/.test(x)));
     const pl3 = hlab.planHome('nope', { name: 'x' }); check('an unknown home way is refused', pl3.problems.some((x) => /no home way/.test(x))); }

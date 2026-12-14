@@ -26,7 +26,7 @@
     set(k, v) { try { if (globalThis.BobLock) globalThis.BobLock.set(k, JSON.stringify(v)); else localStorage.setItem(`bob.${k}`, JSON.stringify(v)); } catch { /* full or blocked: carry on in memory */ } }
   };
   const RENT_DEFAULTS = { on: false, service: 'gemini', model: 'gemini-4-neon', inPerM: 0, outPerM: 0 }; // 🏗 settings.phoneRent, off
-  const DEFAULTS = { mode: 'auto', phoneOn: false, phoneTools: false, phoneOnline: false, phoneHands: false, phoneShortcuts: '', voiceLog: false, voiceNames: null, voiceFormulas: '', voiceInputs: null, voiceFile: '', voiceStage: 0, voiceKeepListening: false, phoneModel: 'gemma4-e2b', freeWhenIdle: true, idleMinutes: 5, readAloud: false, mathView: false, userName: '', theme: 'moondust', effort: 'low', resume: false, redo: true, fade: { on: false, minutes: 60, mode: 'hide' }, promptMenu: false, textSize: 100, readableFont: false, deskLayout: false,
+  const DEFAULTS = { mode: 'auto', phoneOn: false, phoneTools: false, phoneOnline: false, phoneHands: false, phoneShortcuts: '', voiceLog: false, voiceNames: null, voiceFormulas: '', voiceInputs: null, voiceFile: '', voiceStage: 0, voiceKeepListening: false, phoneModel: 'gemma4-e2b', freeWhenIdle: true, idleMinutes: 5, readAloud: false, mathView: false, userName: '', theme: 'moondust', effort: 'low', resume: false, redo: true, fade: { on: false, minutes: 60, mode: 'hide' }, promptMenu: false, textSize: 100, readableFont: false, deskLayout: false, naughtyList: false,
     // Voice, phone and Bob-Net (items 133 to 142, 2026-11-11): every one off to start with.
     talkOver: false, wakeOn: false, netVoices: false, shareOn: false, widgetReminder: false, lowData: 'off', hfAgain: true, hfShort: false, readerSpeed: 1 };
   const settings = { ...DEFAULTS, ...store.get('settings', {}) };
@@ -1329,11 +1329,13 @@
     $('voice-log-on').checked = settings.voiceLog;
     drawDocs();
     $('idle-min').value = String(settings.idleMinutes);
+    $('naughty-list').checked = settings.naughtyList === true;
+    const shown = L.phoneList(S.models, settings.naughtyList, settings.phoneModel);
     const box = $('brain-models');
     box.textContent = '';
     // Each model family (Gemma, Qwen, ...) behind its own header, closed until you open it, like the Brain catalogue.
     const fams = new Map();
-    for (const m of S.models) { const f = m.family || 'Other brains'; if (!fams.has(f)) fams.set(f, []); fams.get(f).push(m); }
+    for (const m of shown) { const f = m.family || 'Other brains'; if (!fams.has(f)) fams.set(f, []); fams.get(f).push(m); }
     const openFams = new Set(store.get('openFamilies', []));
     const famList = {};
     for (const [f, list] of [...fams].sort((a, b) => Number(b[1].some((m) => m.pick === 'recommended')) - Number(a[1].some((m) => m.pick === 'recommended')))) {
@@ -1349,7 +1351,7 @@
       d.addEventListener('toggle', () => { const s = new Set(store.get('openFamilies', [])); if (d.open) s.add(f); else s.delete(f); store.set('openFamilies', [...s]); });
       box.append(d);
     }
-    for (const m of S.models) {
+    for (const m of shown) {
       const have = Boolean(phoneStatus.files?.[m.file.name]);
       const fit = L.fits(m, phoneStatus.ramTotalMB);
       const using = settings.phoneModel === m.id;
@@ -1363,6 +1365,7 @@
       const b = el('div', { class: 'box' },
         el('div', { class: 'title' }, m.name,
           m.pick === 'recommended' ? el('span', { class: 'badge', text: 'Recommended' }) : null,
+          m.naughty === true ? el('span', { class: 'badge naughty', text: '😈 Naughty list' }) : null,
           using && have ? el('span', { class: 'badge quiet', text: 'In use' }) : null),
         el('p', { class: 'help-line', text: `${m.what} ${m.license}.` }),
         !fit.ok ? el('p', { class: 'help-line', text: "This phone is short on memory for it; it may be closed by Android while it thinks." }) : fit.tight ? el('p', { class: 'help-line', text: 'It fits, with not much room to spare. Close big apps if replies stall.' }) : null,
@@ -1638,6 +1641,7 @@
   drawVoiceTile();
   $('phone-online').addEventListener('change', (e) => { settings.phoneOnline = e.target.checked && settings.phoneTools; saveSettings(); drawBrain(); });
   $('docs-add').addEventListener('click', () => phone('docs.add').then((r) => { if (r) toast(`Added ${r.name} to Bob's documents.`); drawDocs(); }).catch((e) => toast(`Couldn't add it: ${e.message}`)));
+  $('naughty-list').addEventListener('change', (e) => { settings.naughtyList = e.target.checked; saveSettings(); drawBrain(); });
   $('free-idle').addEventListener('change', (e) => { settings.freeWhenIdle = e.target.checked; saveSettings(); sendBrainConfig(); });
   $('idle-min').addEventListener('change', (e) => { settings.idleMinutes = Number(e.target.value); saveSettings(); sendBrainConfig(); });
   $('unload-now').addEventListener('click', () => phone('brain.unload').then(() => { toast('Phone brain let go of its memory.'); refreshPhone(); }));

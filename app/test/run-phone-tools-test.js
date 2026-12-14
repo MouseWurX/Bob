@@ -217,6 +217,19 @@ check('PhoneDocs.kt: plain names only, 5 old versions kept, https and public add
 const models = JSON.parse(read('android/phone-models.json')).models;
 check('phone brains: LFM3 1.7B and Qwen3.5 4B come from the catalog (pinned files)', ['lfm3-1.7b', 'qwen3.5-4b'].every((id) => models.find((m) => m.id === id)?.fromCatalog === id) && ['lfm3-1.7b', 'qwen3.5-4b'].every((id) => S.models.find((m) => m.id === id)?.file?.sha256));
 check('phone brains: Gemma 4 E2B stays the recommended one', S.models[0].id === 'gemma4-e2b');
+// The naughty list on the phone: small catalog brains with the refusals cut out, hidden until its switch is on.
+{ const cat = JSON.parse(read('catalog.json')).models;
+  const naughty = S.models.filter((m) => m.naughty === true);
+  check('naughty list: the small Heretic brains are on the phone list, pinned from the catalog', ['qwen3.5-4b-heretic', 'qwen3.5-2b-heretic'].every((id) => naughty.some((m) => m.id === id && m.file?.sha256)));
+  check('naughty list: phone marks match the catalog\'s, both ways', models.every((m) => !m.fromCatalog || (cat.find((c) => c.id === m.fromCatalog)?.naughty === true) === (m.naughty === true)));
+  check('naughty list: every phone brain fits a phone (5 GB at most)', S.models.every((m) => m.file.bytes < 5e9));
+  check('naughty list: hidden while off, listed while on', !L.phoneList(S.models, false, 'gemma4-e2b').some((m) => m.naughty) && L.phoneList(S.models, true, 'gemma4-e2b').length === S.models.length);
+  check('naughty list: one already in use stays listed when off', L.phoneList(S.models, false, 'qwen3.5-4b-heretic').filter((m) => m.naughty).map((m) => m.id).join() === 'qwen3.5-4b-heretic');
+  check('naughty list: off by default, never recommended', /naughtyList: false/.test(read('android/app/src/main/assets/www/phone.js')) && naughty.every((m) => m.pick !== 'recommended'));
+  const { adviceFor } = await import(pathToFileURL(path.join(root, 'installer/install-guides.js')));
+  check('naughty list: the install guides never offer one', !adviceFor({ cls: 'android', gpu: 'none', ramGB: 8 }, { models: cat }, { models }).models.some((m) => /Heretic|Uncensored/.test(m.name)));
+  const H0 = (await import(pathToFileURL(path.join(www, 'help.js'))), globalThis.BobHelp), all0 = JSON.stringify(H0.sections);
+  check('naughty list: Help, glossary and FAQ', H0.sections.some((s) => s.id === 'phone-naughty') && /<dt>Naughty list<\/dt>/.test(all0) && /Why can't I pick a Heretic brain on the phone/.test(all0)); }
 const H = (await import(pathToFileURL(path.join(www, 'help.js'))), globalThis.BobHelp);
 const helpAll = JSON.stringify(H.sections);
 check('help: a section, glossary entries and FAQ rows', H.sections.some((s) => s.id === 'phone-tools') && /<dt>Bob's documents<\/dt>/.test(helpAll) && /Put back the version before/.test(helpAll) && /A total shows a formula/.test(helpAll));

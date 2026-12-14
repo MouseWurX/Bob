@@ -21,12 +21,13 @@ import { homeReportHtml } from './lab-home-ways.js'; // 1.5.164 the Forge's home
 import { goBtn, goWhere } from './lab-go.js'; // a button on every "get one in Get models" message
 import { queueHtml, queueClick, queueBtn, queueAdd } from './lab-queue.js'; // Nov 11: the job queue
 import { createPlus } from './lab-plus.js'; // Lab items 101 to 112: Taste test, Run again, Before and after, Safety check, recipe files, clean repeats, Lab extras
+import { createBench } from './lab-bench.js'; // Dec 6 the Workbench: the Lab as simple as Paint
 import { mineHtml } from './lab-mine.js'; // My Lab: what this Lab has made and measured, in one list
 
 const $ = (id) => document.getElementById(id);
 // The tabs are sorted by what you're doing. Each thing lives on one tab: making, teaching, testing, looking inside,
 // learning how brains work, rented runs, and My Lab (what you've made so far).
-const TABS = [['make', 'Make a brain'], ['teach', 'Teach'], ['test', 'Test'], ['inside', 'Look inside'], ['learn', 'Learn'], ['forge', 'Forge'], ['steps', 'Steps'], ['mine', 'My Lab']];
+const TABS = [['bench', 'Workbench'], ['make', 'Make a brain'], ['teach', 'Teach'], ['test', 'Test'], ['inside', 'Look inside'], ['learn', 'Learn'], ['forge', 'Forge'], ['steps', 'Steps'], ['mine', 'My Lab']];
 // The pages under a tab. 'challenges' and 'learn' are drawn here; the rest are the Playground's pages (public/lab-playground.js).
 const SUBS = { teach: ['teach', 'best'], test: ['challenges', 'taste', 'smaller', 'longer', 'faster'], inside: ['peek', 'watch'], learn: ['learn', 'diffusion'] };
 const SUB_LABEL = { challenges: 'Challenges', taste: 'Taste test', learn: 'Experiments', lessons: 'Lessons', ...Object.fromEntries(PLAY_PAGES) };
@@ -44,6 +45,7 @@ const JOBS = [
 ];
 // What Professional adds on each tab, said beside the switch in one short line, so it never looks like a button that does nothing.
 const MODE_NOTES = {
+  bench: 'Professional adds the proper name of each tool, like quantization or DARE-TIES merging.',
   make: 'Professional adds the proper name of each job and step, like quantization or expert pruning.',
   teach: 'Professional adds each page\'s proper name.',
   test: 'Professional adds run settings, the question log, your own packs, and a pick of sizes on Smaller.',
@@ -63,7 +65,7 @@ const PARTS = { general: 'General knowledge', tools: 'Picking the right tool', c
 export function createLab({ api, note, go, page = false }) {
   const dlg = $('lab'), body = $('lab-body');
   $('lab-close').onclick = () => dlg.close();
-  let view = null, step = 'brain', plan = null, showRecipe = false, msg = '', askUnload = null, tab = 'make', job = '';
+  let view = null, step = 'brain', plan = null, showRecipe = false, msg = '', askUnload = null, tab = 'bench', job = '';
   const folds = { fill: false, senses: false }; // which fold-away parts are open, kept across redraws
   const sub = { teach: 'teach', test: 'challenges', inside: 'peek', learn: 'learn' }; // the page showing under each tab
   const isCh = () => tab === 'test' && sub.test === 'challenges';
@@ -117,6 +119,13 @@ export function createLab({ api, note, go, page = false }) {
   // 1.5.164 Peek inside: Cut these out opens Make a brain, step 3, with the keep file; Send to the Forge opens the Forge tab (the file is in its keep-file list).
   const pk = createPeek({ api, view: () => view, cutWith: async ({ brain: id, file, experts }) => { r.from = id; const b = brain(); if (!r.name && b) r.name = `${b.name} Lab`; r.template = ''; r.smaller = { sight: false, hearing: false, cut: { how: 'file', file, keep: experts, cover: 0.95, strong: [] }, files: [], measure: false, try: false, tryStop: true }; tab = 'make'; job = 'cut'; step = 'smaller'; await replan(); $('lab-tab-make')?.focus(); }, toForge: () => { tab = 'forge'; fg.reload().then(() => draw()); draw(); $('lab-tab-forge')?.focus(); } });
   document.addEventListener('lab-page-ready', () => { if (isPlay() && dlg.open) draw(); }); // 1.5.167 Longer, Faster, Teach it
+  // Dec 6 the Workbench (public/lab-bench.js): its Cut experts, Test it and Teach it open their own pages.
+  const bn = createBench({ api, view: () => view, reload: () => load(), openPage: (t, s, id) => {
+    if (t === 'make') { setJob(s === 'cut' ? 'cut' : ''); if (id) { r.from = id; const b = brain(); if (b && !r.name) r.name = `${b.name} Lab`; } }
+    if (t === 'test' && id) ch.from = id;
+    if (t === 'forge') fg.reload().then(() => draw());
+    show(t, s || '').then(() => $(`lab-tab-${t}`)?.focus());
+  } });
   const pg = createPlayground({ api, view: () => view, saveState, sections: [pk] });
   const rc = createRecipes({ api, recipe: r, view: () => view, replan: () => replan(), draw: () => draw() });
   // Lab items 101 to 112 (public/lab-plus.js). Run again fills Make a brain or Challenges with the old job's settings.
@@ -477,6 +486,7 @@ export function createLab({ api, note, go, page = false }) {
     const modeRow = `<div class="lab-top"><div class="lab-mode" role="radiogroup" aria-label="How much to show"><button type="button" class="lab-chip${pro ? '' : ' on'}" role="radio" aria-checked="${!pro}" data-labmode="simple">Keep it simple</button><button type="button" class="lab-chip${pro ? ' on' : ''}" role="radio" aria-checked="${pro}" data-labmode="pro">Professional</button></div><span class="muted lab-mode-note">${esc(MODE_NOTES[tab] || '')}</span>
       <div class="lab-engine"><label class="pick-inline"><span>Lab engine</span><select data-labengine aria-label="Lab engine">${[['', 'Same as Bob\'s brains'], ['brainengine', 'Brain Engine'], ['llamacpp', 'llama.cpp']].map(([v, l]) => `<option value="${v}" ${v === (en.pick || '') ? 'selected' : ''} ${v === 'brainengine' && !en.brainEngineHere ? 'disabled' : ''}>${l}${v === 'brainengine' && !en.brainEngineHere ? ' (not here yet)' : ''}</option>`).join('')}</select></label>${en.found ? (en.version ? `<span class="muted">${esc(en.version)}</span>` : '') : `<span class="muted">None found yet.</span>${goBtn('engines', 'Get one')}`}</div></div>`;
     const tabs = `<div class="lab-tabs" role="tablist" aria-label="Lab pages">${TABS.map(([id, label]) => `<button type="button" role="tab" id="lab-tab-${id}" class="lab-tab${tab === id ? ' on' : ''}" aria-selected="${tab === id}" aria-controls="lab-page-${id}" tabindex="${tab === id ? 0 : -1}" data-tab="${id}">${esc(label)}</button>`).join('')}</div>${modeRow}`;
+    if (tab === 'bench') { body.innerHTML = `<div class="lab">${tabs}${bn.html()}</div>`; return; }
     if (tab === 'mine') { body.innerHTML = `<div class="lab">${tabs}${mineHtml(view)}${plus.switchesHtml()}</div>`; return; }
     if (tab === 'steps') { body.innerHTML = `<div class="lab">${tabs}${stp.html(pro)}</div>`; return; }
     if (tab === 'learn' && sub.learn === 'lessons' && !view.lessons) sub.learn = 'learn'; // switched off while showing
@@ -514,10 +524,18 @@ export function createLab({ api, note, go, page = false }) {
     </div></div>`;
   }
 
+  // After a redraw, put focus back on the same control: by id, else by its first data- attribute and value.
+  function refocus(el) {
+    if (el.id && $(el.id)) return $(el.id).focus();
+    const key = Object.keys(el.dataset)[0]; if (!key) return;
+    const attr = key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()), v = el.dataset[key];
+    (body.querySelector(v ? `[data-${attr}="${CSS.escape(v)}"]` : `[data-${attr}]`) || body.querySelector('.bench-opts h3'))?.focus?.();
+  }
   body.addEventListener('change', async (e) => {
     if (e.target.closest?.('#lab-console, #lc-dialog')) return; // 15 Nov the Forge console listens for itself
     const el = e.target; msg = '';
     if ('labengine' in el.dataset) { try { view.engine = await api('/api/lab/engine', { engine: el.value }); } catch (err) { msg = err.message; } await replan(); $('lab-body')?.querySelector('[data-labengine]')?.focus(); return; } // 1.5.17x
+    if (tab === 'bench') { const f = await bn.change(el, draw); if (f) { draw(); refocus(el); } return; } // Dec 6
     if (isLearn() || isLessons()) return; // the Learn experiments and Lessons listen for themselves
     { const f = await plus.change(el); if (f) { if (f === 'draw') { draw(); $(el.id)?.focus(); } return; } } // Lab items 101 to 112
     { const f = await sn.change(el); if (f) { if (f === 'draw') { draw(); $(el.id)?.focus(); } return; } }
@@ -591,6 +609,7 @@ export function createLab({ api, note, go, page = false }) {
   });
   body.addEventListener('input', (e) => { // the slider and its number box move together
     if (e.target.closest?.('#lab-console, #lc-dialog')) return;
+    if (tab === 'bench') { bn.input(e.target, () => draw()); return; } // Dec 6
     if (isPlay() && pg.input(e.target)) return;
     if (gd.input(e.target)) return; // 1.5.164
     if (px.input(e.target)) return; // 1.5.168
@@ -607,6 +626,7 @@ export function createLab({ api, note, go, page = false }) {
     msg = '';
     if (b.dataset.tab) { await show(b.dataset.tab); $(`lab-tab-${tab}`)?.focus(); return; }
     if (b.dataset.labgo) { const w = goWhere(b.dataset.labgo); if (w) go?.(w); return; } // "Open Get models" and friends
+    if (tab === 'bench') { const f = await bn.click(b, draw); if (f === 'draw') { draw(); refocus(b); } if (f) return; } // Dec 6
     if (b.dataset.playpage && subsOf(tab)?.includes(b.dataset.playpage)) { await show(tab, b.dataset.playpage); $(`play-page-${sub[tab]}`)?.focus(); return; }
     { // Nov 11: the job queue's own buttons, on any page
       let nq = null; try { nq = await queueClick(b, api); } catch (err) { msg = err.message; return draw(); }
@@ -715,6 +735,6 @@ export function createLab({ api, note, go, page = false }) {
     // Progress from the Lab job (the server's 'lab' events).
     fullUpdate(full) { if (!view) return; view.full = full; if (dlg.open) draw(); if (full?.state === 'done' || full?.state === 'failed') load(); }, // Bring in a full-size brain: progress, then the lists again
     queueUpdate(q) { if (!view || !q) return; view.queue = q; if (dlg.open) draw(); },
-    update(run) { if (!view) return; rc.runUpdate(run); const i = view.runs.findIndex((x) => x.id === run.id); if (i >= 0) view.runs[i] = run; else view.runs.unshift(run); if (plus.kinds.includes(run.kind) && run.state !== 'running') { plus.runDone(run).then(() => load()).then(() => { if (dlg.open) draw(); }); return; } if ((run.kind === 'challenge' || run.kind?.startsWith('ladder') || ['mix', 'stack', 'refusals', 'refusals-try'].includes(run.kind)) && run.state !== 'running') { load(); return; } if (isLearn()) return; if (dlg.open && !body.contains(document.activeElement)) draw(); else if (dlg.open) { const live = body.querySelector('.lab-runs'); if (live) live.outerHTML = runsHtml(); } }
+    update(run) { if (!view) return; if (tab === 'bench') { const i = view.runs.findIndex((x) => x.id === run.id); if (i >= 0) view.runs[i] = run; else view.runs.unshift(run); if (run.state !== 'running') load().then(() => { if (dlg.open || page) draw(); }); else { const bar = body.querySelector('.bench-bar'); if (bar) bar.outerHTML = bn.bar(); } return; } rc.runUpdate(run); const i = view.runs.findIndex((x) => x.id === run.id); if (i >= 0) view.runs[i] = run; else view.runs.unshift(run); if (plus.kinds.includes(run.kind) && run.state !== 'running') { plus.runDone(run).then(() => load()).then(() => { if (dlg.open) draw(); }); return; } if ((run.kind === 'challenge' || run.kind?.startsWith('ladder') || ['mix', 'stack', 'refusals', 'refusals-try', 'experts'].includes(run.kind)) && run.state !== 'running') { load(); return; } if (isLearn()) return; if (dlg.open && !body.contains(document.activeElement)) draw(); else if (dlg.open) { const live = body.querySelector('.lab-runs'); if (live) live.outerHTML = runsHtml(); } }
   };
 }

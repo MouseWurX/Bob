@@ -156,7 +156,7 @@ const put = (rel, body = 'x', root = work) => { const f = path.join(root, rel); 
   check('turning it on asks first, in the page (no browser dialog)', /'hfree' in el\.dataset && el\.checked\) \{ el\.checked = false; return askFree\(\); \}/.test(ui) && /Work without asking\?<\/strong> He'll move files/.test(ui) && !/confirm\(/.test(ui));
   check('the confirm mentions schedules, limits and ✋ Hands', /Scheduled jobs will also run by themselves\. Hard limits still apply, and ✋ Hands stops him at any time\./.test(ui));
   check('Settings has no separate Stop everything button (✋ Hands is the one kill switch)', !/data-hstopall>/.test(ui));
-  check('the banner button says ✋ Stop Hands', /id="freeBannerStop"[^>]*>✋ Stop Hands</.test(html));
+  check('no banner over the chat ever (the owner, Dec 6); ✋ Stop Hands is in the bar', !/id="freeBanner"/.test(html) && /id="handsQuick"[^>]*>.*✋ Stop Hands/.test(html));
   check('working without asking shows orange on 🔓 Autonomy, not twice on ✋ Hands', /free-btn\[data-free="true"\] \.st \{ background: var\(--warn\)/.test(css) && !/hands-btn\[data-free/.test(css) && !/not asking/.test(fs.readFileSync(new URL('../public/hands-switch.js', import.meta.url), 'utf8')));
 }
 

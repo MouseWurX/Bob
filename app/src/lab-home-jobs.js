@@ -3,9 +3,10 @@
 import { PLAY_MAX_GB } from './lab-playground.js';
 import path from 'node:path';
 import fs from 'node:fs';
-import { MIX_IDS, planMix, planStack, mixGguf, shareOf, stackGguf } from './lab-merge.js';
+import { MIX_IDS, PARENT_WAYS, planMix, planStack, mixGguf, shareOf, stackGguf } from './lab-merge.js';
 import { planRefusals, pickLayers, removeRefusals, writeTeachBack, TEACH_BACK_SET, RELUCTANT_PROMPTS, PLAIN_PROMPTS, readDirections, reflexCheck, keptCheck } from './lab-refusals.js';
 import { brainFacts, readGguf } from './lab-gguf.js';
+import { planExperts, expertsGguf, MOE_MAX } from './lab-moe.js'; // Dec 6: experts from several brains
 import { startServer } from './lab-test.js';
 import { inspect, slugOf, madeBrains, labModelsDir, writeJson, round1, GB, measureRecord, sha256File } from './lab-measure.js';
 import { lessonSetsDir, run } from './lab-plan.js';
@@ -30,14 +31,14 @@ export const homeJobs = {
     const dir = path.join(labModelsDir(this.cfg), slug), out = path.join(dir, `${slug}.gguf`);
     if (name && fs.existsSync(out)) problems.push(`There's already a file for ${name} in the Lab's folder. Pick another name.`);
     const tools = this.tools();
-    let a = null, b = null, parent = null, bytes = 0, refusals = null, mix = null, stack = null;
+    let a = null, b = null, parent = null, bytes = 0, refusals = null, mix = null, stack = null, experts = null;
     if (kind === 'mix') {
       a = this.homeBrain(form.a, 'the first brain'); b = this.homeBrain(form.b, 'the second brain');
       for (const x of [a, b]) if (x.problem) problems.push(x.problem);
       if (a.brain && b.brain && a.brain.id === b.brain.id) problems.push('Pick two different brains to mix.');
       const how = MIX_IDS.includes(form.how) ? form.how : 'slerp';
-      if (how === 'ties') { parent = this.homeBrain(form.parent, 'the parent brain'); if (parent.problem) problems.push(parent.problem); }
-      if (!problems.length) { mix = planMix({ a: a.brain.gguf, b: b.brain.gguf, parent: parent?.brain?.gguf || '', how, lean: form.lean, name }); problems.push(...mix.problems); notes.push(...mix.notes); bytes = mix.bytes; }
+      if (PARENT_WAYS.has(how)) { parent = this.homeBrain(form.parent, 'the parent brain'); if (parent.problem) problems.push(parent.problem); }
+      if (!problems.length) { mix = planMix({ a: a.brain.gguf, b: b.brain.gguf, parent: parent?.brain?.gguf || '', how, lean: form.lean, name, density: form.density, strength: form.strength }); problems.push(...mix.problems); notes.push(...mix.notes); bytes = mix.bytes; }
       if (a.brain && b.brain && a.brain.license && b.brain.license && a.brain.license !== b.brain.license) notes.push(`The mix carries both licences: ${a.brain.license} and ${b.brain.license}. The stricter one applies.`);
       if ([a.brain, b.brain].some((x) => x && /non-?commercial|\bnc\b/i.test(x.license || ''))) notes.push('One parent is non-commercial, so the mix is too.');
       notes.push('Test the mix against both parents in Challenges and Compare; a mix can\'t know anything neither parent knew.');
@@ -45,6 +46,18 @@ export const homeJobs = {
       a = this.homeBrain(form.a, 'the first brain'); if (a.problem) problems.push(a.problem);
       if (form.b) { b = this.homeBrain(form.b, 'the second brain'); if (b.problem) problems.push(b.problem); }
       if (!problems.length) { stack = planStack({ a: a.brain.gguf, b: b?.brain?.gguf || '', ranges: Array.isArray(form.ranges) ? form.ranges : [], name }); problems.push(...stack.problems); notes.push(...stack.notes); bytes = stack.bytes; }
+    } else if (kind === 'experts') {
+      // Running files are fine here: the experts' tables are copied, never re-numbered, so no size limit but the disk's.
+      const picked = (Array.isArray(form.experts) ? form.experts : []).slice(0, MOE_MAX).filter((x) => x && x.id);
+      const list = picked.map((x) => ({ x, brain: this.brains().find((y) => y.id === String(x.id)) }));
+      for (const { x, brain } of list) if (!brain) problems.push(`There's no brain called ${String(x.id).slice(0, 60)} here any more. Pick it again.`);
+      if (list.length && list.every((l) => l.brain)) {
+        experts = planExperts({ brains: list.map(({ x, brain }) => ({ name: brain.name, gguf: brain.gguf, words: String(x.words || '').slice(0, 400) })), used: form.used ?? 2 });
+        problems.push(...experts.problems); notes.push(...experts.notes); bytes = experts.bytes;
+        a = { brain: list[0].brain }; b = list[1] ? { brain: list[1].brain } : null;
+        const lic = [...new Set(list.map((l) => l.brain.license).filter(Boolean))];
+        if (lic.length > 1) notes.push(`The new brain carries every licence: ${lic.join(', ')}. The strictest one applies.`);
+      } else if (!list.length) problems.push('Pick at least 2 brains to become experts.');
     } else if (kind === 'refusals') {
       a = this.homeBrain(form.from, 'a brain'); if (a.problem) problems.push(a.problem);
       const pr = planRefusals(form, { facts: a.facts, tools: { cvector: this.stepFns.direction ? { found: true } : tools.cvector, server: this.stepFns.checks ? { found: true } : tools.server } });
@@ -56,15 +69,15 @@ export const homeJobs = {
     try { fs.mkdirSync(path.dirname(dir), { recursive: true }); const st = fs.statfsSync(path.dirname(dir)); freeGB = Math.round((st.bavail * st.bsize) / 1e9); } catch {}
     const diskGB = Math.round((bytes / 1e9) * 10) / 10;
     if (freeGB !== null && bytes && freeGB < diskGB + 2) problems.push(`The new brain takes about ${diskGB} GB of disk and there's ${freeGB} GB free. Free some space first.`);
-    return { kind, name, slug, dir, out, a, b, parent, problems: [...new Set(problems)], notes, diskGB, refusals, mix, stack };
+    return { kind, name, slug, dir, out, a, b, parent, problems: [...new Set(problems)], notes, diskGB, refusals, mix, stack, experts, list: kind === 'experts' ? (Array.isArray(form.experts) ? form.experts : []).filter((x) => x && x.id).map((x) => ({ brain: this.brains().find((y) => y.id === String(x.id)), words: String(x.words || '').slice(0, 400) })) : null };
   },
   async startHome(kind, form = {}, { unload = false } = {}) {
     const p = this.planHome(kind, form);
     if (p.problems.length) throw new Error(p.problems[0]);
     const wait = await this.preflight({ unload }); if (wait) return wait;
-    const label = { mix: 'Mix the two brains', stack: 'Write the stacked layers', refusals: 'Take the direction out of the weights' }[kind];
+    const label = { mix: 'Mix the two brains', stack: 'Write the stacked layers', refusals: 'Take the direction out of the weights', experts: 'Put the experts together' }[kind];
     const steps = [...(kind === 'refusals' ? [{ id: 'direction', label: 'Find the refusal direction' }] : []), { id: kind, label }, ...(kind === 'refusals' && p.refusals.check ? [{ id: 'check', label: 'Check the reflex and the kept refusals' }] : []), ...(kind === 'refusals' && !p.refusals.check ? [{ id: 'reflex', label: 'Check the reflex' }] : []), { id: 'test', label: 'The Lab test' }];
-    const r = { id: `lab-${this.now().toString(36)}`, kind, name: p.name, slug: p.slug, from: p.a.brain.id, fromName: kind === 'mix' ? `${p.a.brain.name} and ${p.b.brain.name}` : p.a.brain.name, license: kind === 'mix' ? [...new Set([p.a.brain.license, p.b.brain.license].filter(Boolean))].join(' + ') : p.a.brain.license, state: 'running', at: this.now(), steps: steps.map((s) => ({ ...s, state: 'waiting' })), progress: 0, form: { ...form, name: p.name } };
+    const r = { id: `lab-${this.now().toString(36)}`, kind, name: p.name, slug: p.slug, from: p.a.brain.id, fromName: kind === 'experts' ? p.list.map((l) => l.brain.name).join(', ') : kind === 'mix' ? `${p.a.brain.name} and ${p.b.brain.name}` : p.a.brain.name, license: kind === 'experts' ? [...new Set(p.list.map((l) => l.brain.license).filter(Boolean))].join(' + ') : kind === 'mix' ? [...new Set([p.a.brain.license, p.b.brain.license].filter(Boolean))].join(' + ') : p.a.brain.license, state: 'running', at: this.now(), steps: steps.map((s) => ({ ...s, state: 'waiting' })), progress: 0, form: { ...form, name: p.name } };
     if (kind === 'refusals') { r.naughty = p.refusals.naughty; r.refusalsOut = true; }
     this.runs.push(r); this.save();
     const ac = new AbortController();
@@ -104,9 +117,15 @@ export const homeJobs = {
       } else if (p.kind === 'mix') {
         set('mix', 'running');
         const how = MIX_IDS.includes(p.mix && r.form.how) ? r.form.how : 'slerp';
-        await mixGguf({ a: p.a.brain.gguf, b: p.b.brain.gguf, parent: p.parent?.brain?.gguf || '', how, lean: r.form.lean, name: p.name, out: p.out }, { onProgress, signal });
-        report.mix = { how, lean: Number(r.form.lean) || 0, share: Math.round(100 * shareOf(r.form.lean)), parents: [p.a.brain.name, p.b.brain.name], parent: p.parent?.brain?.name || '' };
+        await mixGguf({ a: p.a.brain.gguf, b: p.b.brain.gguf, parent: p.parent?.brain?.gguf || '', how, lean: r.form.lean, name: p.name, out: p.out, density: r.form.density, strength: r.form.strength }, { onProgress, signal });
+        report.mix = { how, density: Number(r.form.density) || null, strength: Number(r.form.strength) || null, lean: Number(r.form.lean) || 0, share: Math.round(100 * shareOf(r.form.lean)), parents: [p.a.brain.name, p.b.brain.name], parent: p.parent?.brain?.name || '' };
         set('mix', 'done');
+      } else if (p.kind === 'experts') {
+        set('experts', 'running');
+        const res = await expertsGguf({ brains: p.list.map((l) => ({ name: l.brain.name, gguf: l.brain.gguf, words: l.words })), used: r.form.used ?? 2, name: p.name, out: p.out }, { onProgress, signal });
+        report.experts = { names: p.list.map((l) => l.brain.name), used: Number(r.form.used) || 2, router: res.way, arch: res.arch };
+        log(`put ${res.experts} experts together (${res.arch}), router from ${res.way}`);
+        set('experts', 'done');
       } else if (p.kind === 'stack') {
         set('stack', 'running');
         await stackGguf({ a: p.a.brain.gguf, b: p.b?.brain?.gguf || '', ranges: r.form.ranges, name: p.name, out: p.out }, { onProgress, signal });

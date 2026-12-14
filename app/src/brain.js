@@ -1,5 +1,6 @@
 // Bob's brain: runs a conversation turn, picks the right model, announces swaps,
 // calls tools, asks the user for approval when needed, and keeps a logbook.
+import { knowledgeTool } from './knowledge-build.js'; // Dec 8 Digest into knowledge
 import { pastedText } from './loop-help.js'; // Nov 24: a long paste's kind comes from its ends
 import { kindOfAddress } from './links.js'; // 1.5.214: SCUT's Auto cap (a cable or Wi-Fi)
 import fs from 'node:fs';
@@ -245,6 +246,7 @@ export class Brain {
       check_spelling: spellTool(cfg, on('spellCheck')), meeting_notes: meetingTool(cfg, on('meetingNotes')),
       compare_files: compareTool(cfg, on('compareFiles')), read_picture_text: pictureTextTool(cfg, on('pictureText'))
     });
+    this.tools.build_knowledge = knowledgeTool(() => this.lab); // Dec 8 Digest into knowledge (knowledge-build.js): server.js sets this.lab; offered only while ticked in the Lab
     this.tools.make_3d_part = parts3dTool(this); // 3D parts (parts3d.js), only with its setting on
     this.tools.make_3d_model = model3dTool(this); // Pictures to 3D models (model3d.js), only with its setting on
     // 1.5.91: the Set it up card for something missing or switched off. Listed only while something is (offTools).
@@ -291,7 +293,7 @@ export class Brain {
       const split = m.split !== false && m.size > 0;
       const ramGB = split ? gb(Math.max(0, m.size - (m.vram || 0))) : null;
       // estimate: llama.cpp without a per-process figure from nvidia-smi (common on Windows) only knows the file size.
-      return { name: m.name, ...(m.beside ? { label: `${m.name} (beside, ${m.onCard ? 'on the graphics card' : 'on the processor'})`, beside: true } : {}), gb: split ? gb(m.vram || 0) : gb(m.vram || m.size), ramGB, estimate: !split && !m.vram, ctx: m.ctx || null, onCard: m.beside ? Boolean(m.onCard) : (m.vram > 0 || (!m.vram && !chat.cpu && !split)), chat: !m.beside && sameModel(m.name, chat.model) };
+      return { name: m.name, ...(m.beside ? { label: `${m.name} (beside, ${m.onCard ? 'on the graphics card' : 'on the processor'})`, beside: true } : {}), gb: split ? gb(m.vram || 0) : gb(m.vram || m.size), ramGB, estimate: m.estimate === true || (!split && !m.vram), ctx: m.ctx || null, onCard: m.beside ? Boolean(m.onCard) : (m.vram > 0 || (!m.vram && !chat.cpu && !split)), chat: !m.beside && sameModel(m.name, chat.model), ...(m.cacheMiB > 0 ? { cacheGB: gb(m.cacheMiB * 1048576) } : {}), ...(m.measuredCard ? { measuredCard: true } : {}) };
     });
     const ramKnown = models.some((m) => m.ramGB != null);
     const state = this.waking ? 'waking' : this.turns.size ? 'working' : models.length ? 'awake' : 'asleep';

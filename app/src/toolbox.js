@@ -13,7 +13,7 @@ import { packsWords, packsWhat } from './toolpacks.js';
 import { selfWorkWords } from './self-work.js';
 import { GROUP_WORDS, GROUP_TOOLS, GROUP_WHAT } from './more-tools.js'; // 🧰 More tools, each only while its switch is on
 
-export const CORE = ['notice_board', 'remember', 'reminders', 'list_folder', 'read_file', 'web_search', 'fetch_page', 'bob_help', 'ask_specialist', 'show_made', 'pick_session', 'edit_my_message', 'offer_setup', 'use_tools', 'ask_user'];
+export const CORE = ['notice_board', 'remember', 'reminders', 'list_folder', 'read_file', 'web_search', 'fetch_page', 'bob_help', 'ask_specialist', 'ask_head', 'show_made', 'pick_session', 'edit_my_message', 'offer_setup', 'use_tools', 'ask_user'];
 
 // Groups Bob can add. `what` is what Bob reads in use_tools; `words` is the cheap pre-check on the user's message.
 const WORK_GROUPS = {
@@ -31,6 +31,11 @@ const WORK_GROUPS = {
     what: 'write or edit files, save spreadsheets, search inside files and documents, map a codebase, see what changed (git)',
     tools: ['write_file', 'edit_file', 'save_spreadsheet', 'search_files', 'find_in_documents', 'code_map', 'git_look'],
     words: /\b(save|write|edit|git|commits?|diffs?|what (?:i |we )?changed|uncommitted|documents?|txt|csv|xlsx|spreadsheet|excel|pdfs?|word (?:doc|file)s?|search (?:my|the|in|for)|find (?:in|where|the (?:file|doc|document|pdf))|grep|jot|text file|notes? file|(?:in|through) my (?:files|documents|docs|folders)|where did I (?:mention|write|put|say|save)|which (?:file|document|doc|pdf))\b/i
+  },
+  knowledge: { // Dec 8 Digest into knowledge (knowledge-build.js): only while "Let Bob start these from chat" is ticked
+    what: 'turn files and folders into a knowledge pack: a brain reads them and writes down the facts in them (a Lab job that can take hours)',
+    tools: ['build_knowledge'],
+    words: /\b(knowledge(?: ?base| pack)?|digest|distil+\w*|(?:pull|get|take) (?:the )?facts|facts? (?:from|out of)|lightwell)\b/i
   },
   parts3d: { // "3D parts" (parts3d.js): only while it's on (offTools hides it otherwise)
     what: 'make exact 3D parts (STL files for a 3D printer) from an OpenSCAD recipe: brackets, boxes, lids, spacers, replacement parts; and turn a picture into a textured 3D model (GLB): figurines, characters, props',

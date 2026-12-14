@@ -1,0 +1,17 @@
+{
+  "note": "7 Dec 2026: lesson sets no training or heal may ever read (lesson-scorer.mjs rule G1, specs/lesson-scorer/RULES.md). A lesson matches an entry by its source (and version, when the entry lists versions) or by its made date (inclusive, the date stamped on the set). Add entries only on the owner's word or a record of it; never remove one without the owner.",
+  "entries": [
+    {
+      "id": "bob-lessons-v1-v3",
+      "source": "MouseWurX/bob-lessons",
+      "versions": ["v1", "v2", "v3"],
+      "why": "Hugging Face bob-lessons v1 to v3 are poisoned (owner, records of 6 Dec). v4 (clean-2026-11-16, 440 lessons) is not on this list."
+    },
+    {
+      "id": "made-nov-8-14",
+      "made_from": "2026-11-08",
+      "made_to": "2026-11-14",
+      "why": "Every lesson set made 8 to 14 November 2026 is poisoned (owner's rule), from any source, local or Hugging Face."
+    }
+  ]
+}

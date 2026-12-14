@@ -176,12 +176,16 @@ export function containerThreads(cfg, { cpus = os.cpus().length || 1, limit = co
   return Number.isInteger(limit) && limit > 0 && limit < cpus ? limit : null;
 }
 
-export function everydayTurboArgs(cfg, { build = 0, args = [], mtp = 0, cpu = false, guesser = null } = {}) {
+// Dec 4 2026 (Unsloth's Qwen 4 guide): Qwen 4's own guesser keeps about 89% of one guess and 68% of two. With part
+// of the brain in RAM, two guesses ran slower than one, so: 1 when part of it sits in RAM, 2 when it is all on the card.
+export const tableGuesses = (args = []) => (args.some((a) => PARTLY_IN_RAM.includes(a)) ? 1 : 2);
+
+export function everydayTurboArgs(cfg, { build = 0, args = [], mtp = 0, cpu = false, guesser = null, max = TURBO_EVERYDAY_MAX } = {}) {
   // guesser: mtpArgs() for the brain (its own head, or the file beside it); without it, mtp > 0 means its own head
   const g = guesser || (mtp > 0 ? ['--spec-type', 'draft-mtp'] : []);
   if (!turboEverydayOn(cfg) || cpu || !g.length || !newSpecFlags(build)) return [];
   if (args.some((a) => ['--spec-type', '-md', '--model-draft', '--spec-draft-model', '--spec-draft-hf', '-hfd'].includes(a))) return [];
-  return [...g, ...draftNumArgs(build, TURBO_EVERYDAY_MAX)];
+  return [...g, ...draftNumArgs(build, max || TURBO_EVERYDAY_MAX)];
 }
 
 // ---------- 103 Lock brain memory ----------
@@ -290,7 +294,10 @@ export const helpHasTiers = (text) => /\bLLAMA_KV_TIERS\b/.test(String(text ?? '
 // Progressive needs both; without them it falls back to Smaller too (the nearest in room).
 // Progressive 8+2 (Turbo only, Nov 20) needs the 2-bit type (patch 0046) and Progressive Memory.
 export function memTypeOf(cfg, model, { q3 = false, q2 = false, tiers = false } = {}) {
-  const t = cfg?.turbo === true ? turboMem(cfg) : cfg?.brainMemType?.[model];
+  // Dec 6 (the owner's Qwen 4 ran flat 4-bit under Turbo though Progressive was picked for it): a brain's own pick that is
+  // as small as Turbo's or tiered (Smallest, a Progressive kind) wins over Turbo's default; one Turbo's own setting names wins.
+  const own = cfg?.brainMemType?.[model];
+  const t = cfg?.turbo === true ? (!TURBO_MEMS.includes(cfg?.turboMem) && own && own !== 'small' && TURBO_MEMS.includes(own) ? own : turboMem(cfg)) : own;
   if (t === 'smallest') return q3 ? 'smallest' : 'small';
   if (t === 'progressive' || t === 'progressive2' || t === 'progressive83') return q3 && tiers ? t : 'small';
   if (t === 'progressive84') return tiers ? t : 'small'; // 4-bit base: needs Progressive Memory, not the 3-bit type

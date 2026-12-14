@@ -13,9 +13,10 @@ export const ctxOn = (cfg) => cfg?.brainCtxOn === true;
 // it makes short chats a little worse, so it's only used while a stretched size is picked for that brain: at 256K
 // and below nothing changes. The stretch is the size picked over what the brain was made for (512K is 2x, 1M is 4x).
 export const stretchOn = (cfg) => cfg?.brainCtxStretch === true;
-export const STRETCH_CHOICES = [524288, 1048576];
-export const ALL_CTX = [...CTX_CHOICES, ...STRETCH_CHOICES];
-export const STRETCH_MOST = 4; // the guide's own example goes to 4x (about 1M); never further
+// 512K and 1M from Qwen's guide; 2M and 4M for Qwen4, made for 1M and stretched up to 4x (the owner, 2026-12-04).
+export const STRETCH_CHOICES = [524288, 1048576, 2097152, 4194304];
+export const ALL_CTX = [...new Set([...CTX_CHOICES, ...STRETCH_CHOICES])];
+export const STRETCH_MOST = 4; // four times what the brain was made for; never further
 // Which brains can stretch, and from what, from Qwen's own model cards (the owner's ask, 2026-11-09: Qwen3 and
 // Qwen3 Coder too). { native, most } or null:
 // - Qwen3.5/3.6 (qwen35, qwen35moe), made for 256K: the guide above, to 1M. Bob's ladder (Riker, Bill, Bobert and
@@ -27,6 +28,9 @@ export function stretchPlan(info) {
   if (!info) return null;
   const arch = String(info.arch || '').toLowerCase();
   if (/^qwen35/.test(arch)) return info.ctxTrain === 262144 ? { native: 262144, most: 1048576 } : null;
+  // Dec 6 (the owner: "YaRN could push to 4 million"): Qwen 4 is 1M native, so the family's 4x stretch reaches 4M. Not in
+  // Qwen's card yet and untested in our lab (its sparse attention may not take it); only past 1M, only when picked.
+  if (/^qwen4/.test(arch)) return info.ctxTrain === 1048576 ? { native: 1048576, most: 4194304 } : null;
   if (arch === 'qwen3' || arch === 'qwen3moe') {
     if (info.ctxTrain === 262144 && /coder/i.test(String(info.name || ''))) return { native: 262144, most: 1048576 };
     if (info.ctxTrain === 32768 || info.ctxTrain === 40960) return { native: 32768, most: 131072 };

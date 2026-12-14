@@ -12,7 +12,8 @@ import { awakeTimeout, timersFor } from './hang-guard.js';
 import { noteWait } from './loop-guard.js';
 import { saveSettings } from './config.js';
 import { pickedCtx, GAMING_CTX } from './model-ctx.js';
-import { gaming } from './sessions.js';
+import { gaming, brainDefaults, BIGGEST_STEPS } from './sessions.js';
+import { cleanWalk, walkResult, WALK_TIMEOUT_MS } from './walk.js'; // Dec 10 2026 Wizard card
 import { MORE_SECONDS, thinkStream, fitContext, TOO_LONG, APPROVAL_TIMEOUT_MS, UNCAUGHT_QUIET_MS } from './brain-words.js';
 import { apuRoom, APU_MIN_CTX, memGrowCtx } from './brain-lanes.js';
 
@@ -126,9 +127,12 @@ export const askingParts = {
           catch (e2) { if (grown.signal?.aborted || !TOO_LONG.test(String(e2?.message))) throw e2; e = e2; opts = grown; }
         }
       }
-      const tighter = fitContext(opts.messages, opts.ctx, opts.tools, 0.4, per);
+      // Dec 6 (the owner: Qwen 4 stopped with "more than this brain can hold"): cut the tool results harder, and if that's
+      // not enough, leave the oldest messages out of what's sent (the saved chat keeps them), so the job goes on.
+      const tighter = fitContext(opts.messages, opts.ctx, opts.tools, 0.4, per, { dropShare: 0.6 });
       if (tighter === opts.messages) throw tooLongError(e, opts.ctx);
-      this.log('chat', `the brain said the chat was too long (${String(e.message).slice(0, 120)}); cut the tool results harder and asked again`);
+      this.log('chat', `the brain said the chat was too long (${String(e.message).slice(0, 120)}); cut the tool results harder${tighter.length < opts.messages.length ? ` and left the ${opts.messages.length - tighter.length} oldest messages out` : ''}, and asked again`);
+      if (tighter.length < opts.messages.length) emit?.({ type: 'announce', text: 'This chat got longer than my memory holds, so I left the oldest messages out and carried on. They are still in the chat.' });
       try { return await this.chatRetry({ ...opts, messages: tighter }, { emit, who }); }
       catch (e3) { if (opts.signal?.aborted || !TOO_LONG.test(String(e3?.message))) throw e3; throw tooLongError(e3, opts.ctx); }
     }
@@ -289,7 +293,35 @@ export const askingParts = {
     ctx.emit({ type: 'approval-result', id, allowed: Boolean(said) });
     this.setState(prev.state === 'waiting' ? 'thinking' : prev.state, '', prev.model);
     this.log('approval', `asked a question with ${list.length} choices: ${said ? 'answered' : 'no answer'}`); // item 248: the question and answer stay in the chat
-    return said ? `${who} picked: ${said}` : `${who} didn't answer. Carry on with your best guess and say which you picked.`;
+    return said ? `${who} picked: ${said}` : `${who} didn't answer in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes. Decide yourself: look up what you can with read-only tools, write "Confidence: N/10" (under 7, look up more first), then pick the safest choice that can be undone and write one line: Decision: <your pick> | Others: <the other choices worth taking> | Why: <why this one> | To change: <easy, medium or hard, and how>. Carry on.`;
+  },
+  // Dec 10 2026 Wizard card (walk.js): steps only the person can do, one at a time on one card. Keys pasted on it go
+  // straight to the locked store (server.js /api/walk-key); the brain only hears which steps were done.
+  async walkMeThrough(args, ctx) {
+    const who = this.cfg.userName || 'the user';
+    const walk = cleanWalk(args);
+    if (ctx?.job?.guest) return `Not for this job: list the steps for ${ctx.job.guest.from} in your reply instead.`;
+    const id = crypto.randomUUID();
+    const prev = this.state;
+    (this.walks ||= new Map()).set(id, { ...walk, saved: new Set(), runs: {} });
+    this.setState('waiting', walk.title);
+    ctx.emit({ type: 'approval', id, text: walk.title, walk, sessionId: ctx.sessionId });
+    const waitFrom = Date.now();
+    const note = await new Promise((resolve) => {
+      const timer = awakeTimeout(() => done(false), WALK_TIMEOUT_MS, { bag: timersFor(ctx.signal) });
+      const done = (v, rows, items, n) => { timer.clear(); this.approvals.delete(id); resolve(typeof n === 'string' ? n : ''); };
+      this.approvals.set(id, done);
+      ctx.signal?.addEventListener('abort', () => done(false), { once: true });
+    });
+    noteWait(ctx.signal, Date.now() - waitFrom);
+    const saved = [...(this.walks.get(id)?.saved || [])], runs = this.walks.get(id)?.runs || {};
+    this.walks.delete(id);
+    let a = null; try { a = JSON.parse(note); } catch {}
+    const result = walkResult(walk, a ? JSON.stringify({ ...a, saved, runs }) : '', who);
+    ctx.emit({ type: 'approval-result', id, allowed: Boolean(a) });
+    this.setState(prev.state === 'waiting' ? 'thinking' : prev.state, '', prev.model);
+    this.log('approval', `walked ${who} through ${walk.steps.length} steps: ${a ? `${Number(a.done) || 0} done${saved.length ? `, saved ${saved.join(', ')}` : ''}` : 'no answer'}`);
+    return result;
   },
   // rows: for a card with a plan, the ids of the rows the user ticked.
   // items: for a card with every OK on it (together.js), the steps the person ticked: [{ n, rows? }].
@@ -379,6 +411,15 @@ export const askingParts = {
     // Settings review: in Gaming the brain is on the processor beside the game, so a pick never makes it bigger there.
     want = pick && gaming(this.cfg) ? Math.min(pick, want || GAMING_CTX) : pick || want;
     if (!want) return null;
+    // Dec 6 (the owner: "qwen4 is native 1 million"): a brain that asks for its biggest (Qwen 4) gets the biggest size,
+    // up to what it was made for, that fits this computer's card and RAM. A size picked by hand is used as picked.
+    if (!pick && !gaming(this.cfg) && brainDefaults(model, 'bob').biggest && want === brainDefaults(model, 'bob').ctx) {
+      for (const c of BIGGEST_STEPS.filter((v) => !max || v <= max)) {
+        const r = await Promise.resolve(this.engine.roomFor?.(model, c)).catch(() => null);
+        if (r?.fits !== false) { if (c !== want) this.log('model', `${model}: ${c / 1024}K chat memory, the biggest that fits here${r?.needGB ? ` (~${r.needGB} GB of ~${r.roomGB} GB)` : ''}`); want = c; break; }
+        want = c; // even the smallest step doesn't fit: try it anyway (the estimate never stops a load)
+      }
+    }
     const fit = max ? Math.min(pick && pick > max ? pick : max, want) : want;
     // 1.5.126: on built-in graphics, shorter still when the RAM says so (apuRoom above).
     // Nov 12: the estimate never stops a load. Nov 22 (a friend's Legion Go, 3 GB set aside, 4.5 GB free: 32K left

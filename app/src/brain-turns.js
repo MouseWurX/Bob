@@ -20,6 +20,8 @@ import { howtosOn, worthOffering } from './howtos.js';
 import { isGuestId } from './guest-chat.js';
 import { hkSettings } from './housekeeping.js';
 import { asDoc, embedModel } from './embed-prefix.js';
+import { decidedLine, leftLine } from './assume.js';
+import { unslop } from './plain-reply.js';
 import { NO_ANSWER_PARKED, MAX_TRACE, CLAIM_CORRECTION, OBSERVE_CORRECTION } from './brain-words.js';
 import { BESIDE_FAILED } from './brain-lanes.js';
 
@@ -58,13 +60,16 @@ export const turnParts = {
         ok = true;
         if (!job) return;
         job.state = 'done';
+        if (job.decided?.length) emit({ type: 'announce', text: decidedLine(job.decided) }); // Dec 10 2026: the choices he made alone, for review
         // Item 196: a card timed out with no answer. The job is parked in Tasks, waiting for the OK (Carry on asks again).
         if (job.waitingOk) {
           job.waitingOk = undefined;
-          const why = '[Bob note, not from the user: a card for this job timed out with no answer, and the user pressed Carry on. Ask for the OK again and carry on from where you stopped; don\'t greet the user again.';
+          const left = job.leftForOk || [];
+          const why = `[Bob note, not from the user: ${left.length ? `these steps were left undone because nobody answered their cards: ${left.join('; ')}. The rest of the job went on. The user pressed Carry on: ask for the OK on those again (one card if you can), do them, and finish` : 'a card for this job timed out with no answer, and the user pressed Carry on. Ask for the OK again and carry on from where you stopped'}; don't greet the user again.`;
           try { const plan = carryOnPlan(job); job.before = finishedSteps(job); job.cutStep = null; job.carryOn = plan.note ? plan.note.replace(/^\[Bob note[^\n]*/, why) : `${why}]`; } catch { job.carryOn = `${why}]`; }
           job.state = 'interrupted'; job.error = NO_ANSWER_PARKED;
-          emit({ type: 'announce', text: `⏸ ${NO_ANSWER_PARKED}` });
+          emit({ type: 'announce', text: left.length ? leftLine(left) : `⏸ ${NO_ANSWER_PARKED}` });
+          job.leftForOk = undefined; job.leftKeys = undefined;
         }
       })
       .catch(async (e) => {
@@ -105,7 +110,12 @@ export const turnParts = {
         // Nov 23: GUPPI's records (guppi-notes.js) go with the answer too, for a reload. Display only: the brain is sent
         // only role and content (LlamaCpp.toOpenAI), so Bob never reads them.
         if (tstore.guppi?.length && !job?.guest) { const last = [...this.session(sessionId)].reverse().find((m) => m.role === 'assistant' && !m.tool_calls?.length && !m.step); if (last) last.guppi = [...(last.guppi || []), ...tstore.guppi].slice(-20); }
+        // Dec 10 2026 (the owner: "final answers to the human should be unslopped"): plain-reply.js on the answer; the
+        // window draws the chat again when it changed.
+        let plainId = '';
+        if (!job?.guest) { const last = [...this.session(sessionId)].reverse().find((m) => m.role === 'assistant' && !m.tool_calls?.length && !m.step); if (last && typeof last.content === 'string' && !last.plain) { const p = unslop(last.content); last.plain = true; if (p !== last.content) { last.content = p; plainId = last.id || 'plain'; } } }
         if (!job?.guest) this.saveSession(sessionId); // 1.5.72: a job from another Bob isn't kept as a chat here
+        if (plainId) emit({ type: 'rewound', id: plainId });
         if (!job?.guest) { const last = [...this.session(sessionId)].reverse().find((m) => m.role === 'assistant' && !m.tool_calls?.length && !m.step); if (last?.id) emit({ type: 'answer-id', id: last.id }); } // item 11: Save as a test needs it
         // Item 13: how full this chat left the brain's memory, for the meter by Effort.
         const st = this.engine?.lastStats; if (!job?.guest && st?.used && st.ctx && st.at >= (job?.startedAt || 0)) {
@@ -140,7 +150,7 @@ export const turnParts = {
         if (job && !switchTo && !job.parked && job.state !== 'waiting') { job.doneAt = Date.now(); for (const st of job.steps || []) if (st.state === 'in progress') st.state = job.state === 'done' ? 'completed' : job.state; this.saveQueue(); }
         if (switchTo) { this.saveQueue(); this.autoSwitch(switchTo.id, 'bob', switchTo.why).catch((e) => this.log('error', `session switch: ${e.message}`)).finally(() => this.pump()); return; }
         setTimeout(() => this.pump(), 0);
-        setTimeout(() => this.settle().catch(() => {}), 0); // after pump, so a waiting job keeps its brain
+        setTimeout(() => this.settle({ noWake: Boolean(job?.head) }).catch(() => {}), 0); // after pump, so a waiting job keeps its brain. Dec 10 2026 (the owner): a chat head's turn never loads Bob's brain afterwards
       });
     return turnId;
   },

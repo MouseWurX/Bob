@@ -167,8 +167,14 @@
     return { ok: ramTotalMB - needMB >= 2500, tight: ramTotalMB - needMB < 4000 };
   }
 
+  // The naughty list (refusals cut out): listed only while its switch is on. Like the PC, one already in use stays
+  // listed, so switching off never strands the brain you chose; Bob just stops offering the rest.
+  function phoneList(models, naughtyOn, usingId) {
+    return (models || []).filter((m) => m.naughty !== true || naughtyOn === true || m.id === usingId);
+  }
+
   // Back up and move: this phone's own things as one file. Never a passcode or a sign-in (those stay with Android).
-  const PHONE_BACKUP_SETTINGS = ['mode', 'phoneModel', 'freeWhenIdle', 'idleMinutes', 'readAloud', 'userName', 'theme', 'effort', 'resume'];
+  const PHONE_BACKUP_SETTINGS = ['mode', 'phoneModel', 'naughtyList', 'freeWhenIdle', 'idleMinutes', 'readAloud', 'userName', 'theme', 'effort', 'resume'];
   function phoneBackup({ settings = {}, chats = [], memory = '', bobs = [], made = '' } = {}) {
     const s = {};
     for (const k of PHONE_BACKUP_SETTINGS) if (k in settings) s[k] = settings[k];
@@ -353,5 +359,5 @@
     return `${m} min`;
   }
 
-  globalThis.BobLogic = { fadeTurns, fadeWords, netAddress, bigJob, BIG_JOBS, pickAnswerer, canDo, phoneSystem, markdown, esc, chatTitle, size, fits, phoneBackup, phoneRestore, wakeWord, talkOver, shortSay, selfEcho, voiceFor, readPieces, lowData, glanceWords, carryMsgs, shareWords, deskFull, deskEnterSends };
+  globalThis.BobLogic = { fadeTurns, fadeWords, netAddress, bigJob, BIG_JOBS, pickAnswerer, canDo, phoneSystem, markdown, esc, chatTitle, size, fits, phoneBackup, phoneRestore, wakeWord, talkOver, shortSay, selfEcho, voiceFor, readPieces, lowData, glanceWords, carryMsgs, shareWords, deskFull, deskEnterSends, phoneList };
 })();

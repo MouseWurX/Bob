@@ -154,11 +154,19 @@ export function createFadeChat(app) {
     for (const el of log.querySelectorAll('.msg:not([data-at])')) el.dataset.at = String(now); // said in this window just now
     if (!f.on || showAll || fading || app.busy()) return;
     const cut = now - f.minutes * 60e3;
-    const old = [...log.querySelectorAll('.msg[data-at]')].filter((el) => Number(el.dataset.at) < cut);
+    // Dec 10 2026 (the owner: "the chat keeps refreshing and i have to keep scrolling to the bottom"): a message the
+    // chat kept after a redraw (Bob keeps some past their time) was "old" again 20 s later, so the chat redrew every 20 s
+    // and threw you off your place. One redraw per fade: whatever is still there afterwards stays, and isn't faded again.
+    const old = [...log.querySelectorAll('.msg[data-at]:not([data-fadekept])')].filter((el) => Number(el.dataset.at) < cut);
     if (!old.length) return;
     fading = true;
     old.forEach((el) => el.classList.add('fading-out'));
-    setTimeout(async () => { fading = false; if (!app.busy()) await reload(); }, document.body.classList.contains('still') ? 0 : 1500);
+    setTimeout(async () => {
+      fading = false;
+      if (app.busy()) return;
+      await reload();
+      for (const el of app.log.querySelectorAll('.msg[data-at]')) if (Number(el.dataset.at) < cut) el.dataset.fadekept = '1';
+    }, document.body.classList.contains('still') ? 0 : 1500);
   }
   setInterval(tick, 20000);
 

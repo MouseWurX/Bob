@@ -7,6 +7,7 @@ import { sttProvider } from './stt.js';
 import { deadline as withDeadline, quietGuard } from './hang-guard.js'; // item 212
 import { recordBrainFile } from './engine-care.js';
 import { ownEntries, ownModels, ownResolve } from './own-models.js';
+import { foundPlaces, readLinks, findSummary } from './model-find.js'; // Dec 14 2026 models found on the drives
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -241,7 +242,7 @@ export class ModelShop {
   }
 
   roots() {
-    return [...new Set([this.dir, ...(this.cfg.modelSearchRoots || [])])].filter((r) => fs.existsSync(r));
+    return [...new Set([this.dir, ...(this.cfg.modelSearchRoots || []), ...foundPlaces(this.cfg)])].filter((r) => fs.existsSync(r));
   }
 
   // Nov 18 2026: a scan older than ten minutes is run again in the background, so a brain copied into a model
@@ -263,11 +264,12 @@ export class ModelShop {
         for (const e of entries) {
           const p = path.join(dir, e.name);
           if (e.isDirectory()) { if (!SKIP.has(e.name) && !e.name.startsWith('.')) await walk(p, depth + 1); continue; }
-          if (!e.isFile() || !MODEL_EXT.has(path.extname(e.name).toLowerCase())) continue;
+          // Dec 14 2026: a file link (found\ on the drives, src/model-find.js) counts like the file; folder links are never walked.
+          if (!(e.isFile() || e.isSymbolicLink()) || !MODEL_EXT.has(path.extname(e.name).toLowerCase())) continue;
           if (e.name.endsWith('.part')) continue;
           try {
             const st = await fsp.stat(p);
-            if (st.size >= MIN_BYTES) files.push({ path: p, name: e.name, size: st.size, kind: guessKind(p), owner: ownerOf(p) });
+            if (st.isFile() && st.size >= MIN_BYTES) files.push({ path: p, name: e.name, size: st.size, kind: guessKind(p), owner: ownerOf(p) });
           } catch {}
         }
       };
@@ -364,7 +366,7 @@ export class ModelShop {
     return {
       categories: this.catalog.categories, packs: this.catalog.packs, models, extras, engines: engineStatus(this.cfg), engineChoices: engineChoices(this.cfg),
       bigBrains: this.catalog.bigBrains || [], updated: this.catalog.updated || '', // 1.5.137: the really big brains (Rented brains) and the list's date
-      scannedAt: this.found.at, ollamaRunning: Boolean(ollama), job: this.job, downloads: this.downloadsView(),
+      scannedAt: this.found.at, drivesText: readLinks(this.cfg) ? findSummary(readLinks(this.cfg)) : '', ollamaRunning: Boolean(ollama), job: this.job, downloads: this.downloadsView(),
       active: { engine: this.cfg.engine, models: this.cfg.models, painter: this.cfg.painter?.engine, stt: this.cfg.stt?.provider }
     };
   }
@@ -481,6 +483,7 @@ export class ModelShop {
     if (!entry) throw new Error('No such model in the catalog.');
     const blocked = gatedBlock(this.cfg, entry); // Nov 22 2026: a gated brain downloads only with the switch on and a key saved
     if (blocked) throw new Error(blocked);
+    if (typeof entry.notYet === 'string' && entry.notYet) throw new Error(`${entry.name} isn't available to download yet. ${entry.notYet}`); // Dec 3 2026 Our Models
     return { id, name: entry.name, kind: 'model', total: Math.round(entry.sizeGB * 1e9), viaOllama: this.viaOllama(entry) };
   }
 

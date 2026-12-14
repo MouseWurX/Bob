@@ -1,0 +1,31 @@
+// The rental stall watchdog (6 Dec 2026, model-lab/AGENTS.md section 3): the Qwen 4 Bobs rerun's download crawled for
+// 3 hours and its "still running" beat lines kept the old 30-minute check quiet. This reads kit-common's text only, so
+// it runs on every computer; the behaviour itself is proven by kit-common/test-watchdog.sh, a dry run on Linux with
+// fake slow downloads, stuck steps and beat lines (no GPU, no network, no money).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+let pass = 0, fail = 0;
+const check = (name, ok) => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`); };
+const here = path.dirname(fileURLToPath(import.meta.url));
+const kc = path.join(here, '..', 'model-lab', 'kit-common');
+const read = (f) => fs.readFileSync(path.join(kc, f), 'utf8').replace(/\r\n/g, '\n');
+const sh = read('safety.sh'), chk = read('safety_check.py'), dry = read('test-watchdog.sh'), readme = read('README.md');
+
+check('every download can go through kc_download, with a 20 MB/s floor by default', /^kc_download\(\) \{/m.test(sh) && /KC_DL_MIN_MBS:-20\}/.test(sh));
+check('the floor reads both disk and network bytes and keeps the faster', /kc_dl_bytes/.test(sh) && /kc_net_rx/.test(sh) && /drate > nrate \? drate : nrate/.test(sh));
+check('a crawl stops the whole run through kc_stop', /kc_stop "DOWNLOAD TOO SLOW/.test(sh) && /^kc_stop\(\) \{/m.test(sh));
+check('kc_stop packs first and stops a run started from a child script too', /kc_live_pack \)/.test(sh) && /KC_MAIN_PID=\$BASHPID; export KC_OUT KC_MAIN_PID/.test(sh));
+check('the quiet stop is 15 minutes by default (was 30)', /KC_STALL_SECS:-900\}/.test(sh) && !/KC_STALL_SECS:-1800/.test(sh));
+check('beat and heartbeat lines no longer count as progress', /KC_STALL_IGNORE:-safety\.log:stray-files\.txt\*:\*beat\*:\*heartbeat\*/.test(sh));
+check('a silent step that grows the work folder counts as progress', /kc_work_bytes/.test(sh) && /KC_WORK_DIRS-\$\{W:-\}/.test(sh));
+check('nothing is left running: the loops\' own sleeps are stopped on exit', /pkill -TERM -P "\$KC_LIVE_PID,\$KC_WATCH_PID"/.test(sh));
+check('the kit check refuses raw downloads in any script of the kit', /downloads without kc_download/.test(chk) && /os\.walk\(kit_dir\)/.test(chk) && /kc-small-download/.test(chk));
+check('the kit check refuses turning the floor off or a quiet limit over 30 minutes', /KC_DL_MIN_MBS to 0/.test(chk) && /over 30 minutes/.test(chk));
+check('the dry run covers the crawl, a beat-only stuck step, a slow working job and a silent step', ['run_case crawl', 'run_case beat', 'run_case slowjob', 'run_case silent', 'run_case fast', 'run_case net'].every((c) => dry.includes(c)));
+check('the dry run deletes its temp folder and checks for leftover processes', /rm -rf "\$\{T:\?\}"/.test(dry) && /no process left running/.test(dry));
+check('the README explains the Dec 6 watchdog', /Dec 6/.test(readme) && /kc_download/.test(readme));
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

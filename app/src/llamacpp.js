@@ -5,13 +5,27 @@ import { learnPer, promptChars, perFor } from './token-count.js';
 import { perWordFor, perWordWords, sendPerWord } from './experts-per-word.js'; // Brain Engine 0013
 import { replyStats } from './speed-stats.js';
 import fs from 'node:fs';
+import { IN_TEST } from './recycle.js'; // Dec 6: tests never read the real card (cardUsed)
+import { sideBuild } from './side-build.js';
+const NO_TIERS_ARCH = /^qwen4/i; // Dec 6: Progressive Memory doesn't reach these brains' attention yet (see memCaps) // Dec 6: a Lamplight side build's number
 import { commandLineOf } from './util.js';
 import { saveNameOf, idFolderFile } from './models.js';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { tidySchema } from './toolbox.js';
-import { templateFor, samplingFor, replyTokens, familyOf, thinkKwargs } from './model-family.js';
+
+const TOOL_JSON = new WeakMap();
+export function frozenTools(tools) {
+  if (!tools || !tools.length) return undefined;
+  let c = TOOL_JSON.get(tools);
+  if (!c) { c = tidySchema(tools); TOOL_JSON.set(tools, c); }
+  return c;
+}
+
+
+
+import { templateFor, samplingFor, replyTokens, familyOf, thinkKwargs, hasLookupTable } from './model-family.js';
 import { gaming, LONG_CODER } from './sessions.js';
 import { gamingCard, decideCard, readCard, CARD_BUSY_PCT, CARD_MIN_FREE_MB } from './gaming-card.js';
 import { tuning, cpuPlan, startDir, startFile, promptHash, tidyStarts, cardGB } from './tuning.js';
@@ -30,13 +44,15 @@ import { safeSpawn, fallBackIfBlocked, libDirEnv } from './engine-blocked.js'; /
 import { apuNeed, apuPlace, apuKeepBytes, nextStep, stepWords } from './apu-fit.js'; // Nov 12: brains on built-in graphics, sized honestly
 import { readThrottle, heatStep, READ_EVERY_MS as HEAT_EVERY_MS } from './guppi-heat.js'; // Nov 26 GUPPI adjusts for the card's throttling
 import { readAll as measuredReadAll, speedsFor as measuredSpeedsFor } from './measured-db.js'; // Nov 27 the test-results database
+import { wholeAtLoad, placeWholeArgs, dropMtpArgs, devicesFree } from './guppi-whole.js'; // Nov 30 every layer on the card when GUPPI measured it fits
 import { profileFor as guppiProfileFor, pcNow as guppiPcNow, calibrateSpeeds as guppiCalSpeeds } from './guppi-profile.js'; // Nov 26 GUPPI calibrates this PC (Settings, Engine tuning)
 import { readerOnDemandOn, liveLayersOn, liveDialsFit, LIVE_DIALS_FROM_BE, wantsPictures, readerChange, pickCardLayers, cardLayersFrom } from './live-dials.js'; // off unless ticked
-import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
+import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, condCacheFor, noFillFor, maskStepCap, tableEnv, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
 import { tuningArgs, doorbellEnv, registerRamEnv } from './engine-tuning.js';
+import { adapterArgs, streamOn, STREAM_ENV } from './moe-fit.js'; // Dec 8 Fit a big brain: the adapter slot and SSD streaming
 import { turboStandins, STANDIN_ENV, turboDriveStandins, DRIVE_STANDIN_ENV, keepGuessesArgs, keepGuessesEnv, helpHasSink, sinkEnv } from './engine-extras.js'; // Turbo: stand-ins (0043), keep more guesses (0120), sharp start (0122); off unless switched on
-import { helpHasQ3, helpHasQ2, helpHasTiers, tiersEnv, q3CardOk, vulkanFeatures, vulkanCaps, turboExperts, turboPerWord, memArgs, copyGuessArgs, draftNumArgs, laptopThreads, readingArgs, readingChoice, dropReading, everydayTurboArgs, specGateEnv, mtpArgs, lockMemoryArgs, lockRoom, containerThreads } from './engine-extras.js'; // list items 94-103
+import { helpHasQ3, helpHasQ2, helpHasTiers, tiersEnv, q3CardOk, vulkanFeatures, vulkanCaps, turboExperts, turboPerWord, memArgs, copyGuessArgs, draftNumArgs, laptopThreads, readingArgs, readingChoice, dropReading, everydayTurboArgs, tableGuesses, specGateEnv, mtpArgs, lockMemoryArgs, lockRoom, containerThreads } from './engine-extras.js'; // list items 94-103
 import { firstWordMs, learnReadSpeed, replyEnd, EARLY_END, loadDeadline } from './hang-guard.js'; // timeouts and hangs, items 208-217
 import { CrashBudget, crashHoldLine, plainEngineError, memoryFailure, shrinkCtx, memCheck, noRoomLine, shrinkLine, sameSettings, settingsDiff, lastGoodLine, pickPort, SpeedWatch, speedKey, speedBucket, slowLine, checkBrainFile, TextCallWatch, templateLine, readJson, writeJson } from './engine-care.js'; // reliability items 218-228
 
@@ -53,6 +69,71 @@ export function cleanHarmony(text) {
   if (final) return final[1].trim();
   return String(text).replace(/<\|start\|>assistant/g, '').replace(/<\|channel\|>analysis<\|message\|>[\s\S]*?<\|end\|>/g, '').replace(/<\|[a-z]+\|>/g, '').trim();
 }
+// A JSON object or list starting at text[start], or null if it doesn't close. Strings and escapes are honoured, so a
+// brace inside a quoted value doesn't end it.
+function scanJson(text, start) {
+  const stack = [];
+  let inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') {
+      const open = stack.pop();
+      if (!open || (ch === '}') !== (open === '{')) return null;
+      if (!stack.length) { const value = parseJson(text.slice(start, i + 1)); return value === undefined ? null : { value, end: i + 1 }; }
+    }
+  }
+  return null;
+}
+// Every {"name": ...} object anywhere in the text (also a list of them), whatever prose or stray tags surround it.
+function jsonObjects(text, add) {
+  let scans = 0;
+  for (let i = 0; i < text.length && scans < 64; i++) {
+    if (text[i] !== '{' && text[i] !== '[') continue;
+    const hit = scanJson(text, i);
+    if (!hit) continue;
+    scans++; i = hit.end - 1;
+    for (const c of Array.isArray(hit.value) ? hit.value : [hit.value]) {
+      if (c && typeof c === 'object' && typeof c.name === 'string') add(c.name, c.arguments ?? c.parameters ?? c.function?.arguments ?? {});
+    }
+  }
+}
+const XML_ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+function unxml(s) {
+  return String(s).replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, k) => {
+    const key = k.toLowerCase();
+    if (XML_ENT[key]) return XML_ENT[key];
+    if (key[0] === '#') { const n = key[1] === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1)); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
+    return m;
+  });
+}
+function paramValue(raw) {
+  const v = unxml(raw).trim();
+  if (/^[[{]/.test(v)) { const o = parseJson(v); if (o !== undefined) return o; }
+  if (/^(true|false)$/i.test(v)) return v.toLowerCase() === 'true';
+  if (v === 'null') return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(v)) return Number(v);
+  return v;
+}
+// Qwen's XML form: <function=name><parameter=key>value</parameter></function>. Spaces and newlines around the names,
+// and values that run over several lines, are all read.
+function xmlCalls(text, add) {
+  const open = /<\s*function\s*=\s*["']?([\w.:-]+)["']?\s*>/gi;
+  let m;
+  while ((m = open.exec(text))) {
+    const rest = text.slice(open.lastIndex);
+    const stop = rest.search(/<\s*\/\s*function\s*>|<\s*\/\s*tool_call\s*>|<\s*function\s*=|<\s*tool_call\s*>/i);
+    const add2 = stop < 0 ? rest : rest.slice(0, stop);
+    const args = {};
+    const pre = /<\s*parameter\s*=\s*["']?([\w.:-]+)["']?\s*>([\s\S]*?)(?=<\s*\/\s*parameter\s*>|<\s*parameter\s*=|$)/gi;
+    let p;
+    while ((p = pre.exec(add2))) args[p[1]] = paramValue(p[2]);
+    add(m[1], args);
+    if (stop >= 0) open.lastIndex += stop;
+  }
+}
 export function textCalls(content, names) {
   const text = String(content || '').trim();
   if (!text) return null;
@@ -62,17 +143,27 @@ export function textCalls(content, names) {
     const a = typeof args === 'string' ? parseJson(args) : args;
     calls.push({ function: { name, arguments: a && typeof a === 'object' ? a : {} } });
   };
-  // gpt-oss (Harmony)
-  for (const m of text.matchAll(/to=functions\.([\w.-]+)[^<]*?(?:<\|constrain\|>\s*\w+\s*)?<\|message\|>([\s\S]*?)(?:<\|call\|>|<\|end\|>|$)/g)) add(m[1], m[2].trim());
+  // gpt-oss (Harmony): "to=functions.NAME ... <|message|>{...}<|call|>", with or without spaces around "="
+  for (const m of text.matchAll(/to\s*=\s*functions\.\s*([\w.:-]+)[^<]*?(?:<\|constrain\|>\s*\w+\s*)?<\|message\|>([\s\S]*?)(?:<\|call\|>|<\|end\|>|<\|start\|>|$)/g)) add(m[1], m[2].trim());
   if (calls.length) return { calls, text: '' };
-  // <tool_call>{...}</tool_call>, possibly several
-  for (const m of text.matchAll(/<tool_call>\s*([\s\S]*?)\s*(?:<\/tool_call>|$)/g)) { const o = parseJson(m[1]); if (o?.name) add(o.name, o.arguments ?? o.parameters ?? {}); }
+  // Qwen's XML form (Qwen 4, Qwen3-Coder), inside <tool_call> tags or on its own:
+  // <tool_call><function=NAME><parameter=KEY>VALUE</parameter>...</function></tool_call>.
+  // Dec 6 2026 (the owner's saved debug): words written before the call stay the reply.
+  xmlCalls(text, add);
+  if (calls.length) { const at = text.search(/<\s*tool_call\s*>|<\s*function\s*=/i); return { calls, text: at > 0 ? text.slice(0, at).trim() : '' }; }
   if (calls.length) return { calls, text: '' };
-  // A lone JSON object (or a list of them), maybe in ```json fences
-  const body = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  const o = parseJson(body);
-  for (const c of Array.isArray(o) ? o : [o]) if (c && typeof c === 'object' && typeof c.name === 'string') add(c.name, c.arguments ?? c.parameters ?? {});
+  // JSON calls anywhere: a <tool_call> block with a stray </think> before it, a sentence before or after, a fence, or bare
+  const body = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+  jsonObjects(body, add);
   return calls.length ? { calls, text: '' } : null;
+}
+// A reply that starts like a call, or says something short and then writes one, is held back while it streams.
+export function looksLikeTextCall(text) {
+  const t = String(text || '').trimStart();
+  if (!t) return false;
+  if (TEXT_CALL_START.test(t)) return true;
+  const at = t.search(/<tool_call>|<function\s*=|<\|\s*(?:channel|message|start)\s*\|>/i);
+  return at > 0 && at <= 400;
 }
 const samePath = (a, b) => Boolean(a && b) && path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
 export const DEFAULT_CTX = 32768;
@@ -171,6 +262,7 @@ export function besideThreads(cpus = os.cpus()) {
 // 1.5.52 / 1.5.61: the mid-chat system note fold lives in system-notes.js, so Ollama uses it too.
 import { MID_SYSTEM_REFUSED, foldSystem } from './system-notes.js';
 import { stepFitOn, copyPerPassEnv, stepFitPlan, fitPlanEarly, growCap, ubOf, withStep, stepFitLine } from './step-fit.js'; // Nov 27: a smaller step when the working memory doesn't fit the card
+export const noRpcBuild = (out = '') => /RPC not supported in this build|unknown argument: --rpc|invalid argument: --rpc/i.test(String(out));
 export { MID_SYSTEM_REFUSED, foldSystem };
 
 // 1.5.35 (a function since 1.5.72, so the housekeeper can find the embedding file too): see catalogFile below.
@@ -222,7 +314,7 @@ export function sameExceptCtx(a, b) {
 
 export class LlamaCpp {
   // Read fresh each time, so speed settings changed in the app apply to the next brain load.
-  get lc() { return this.cfg.llamacpp || {}; }
+  get lc() { return this.cfg?.llamacpp || {}; }
 
   constructor(cfg, { role = 'main' } = {}) {
     this.perToken = {}; // Nov 11 (item 3): characters per token, per brain, learned from the engine's own counts
@@ -345,7 +437,7 @@ export class LlamaCpp {
     const gb = (b) => Math.round((b / 1024 ** 3) * 10) / 10;
     try {
       const f = this.resolve(model).gguf;
-      const need = needBytes(fs.statSync(f).size, ggufInfo(f)?.shape, ctx, memArgs(this.cfg, model, this.lc.args, this.memCaps()), this.tiersFor(model, ctx)); // 100: the brain's memory type
+      const need = needBytes(fs.statSync(f).size, ggufInfo(f)?.shape, ctx, memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), this.tiersFor(model, ctx)); // 100: the brain's memory type
       if (!need) return { fits: null };
       const room = roomBytes(ramBytes, cardBytes);
       return { fits: need <= room, needGB: gb(need), roomGB: gb(room) };
@@ -426,7 +518,36 @@ export class LlamaCpp {
     // Without a per-process figure from nvidia-smi, how the model splits between card and RAM is unknown.
     // usesCard: it was started on the card. Windows' nvidia-smi often can't say how much one process holds (0), so the
     // Lab's "unload first" checks can't go by vram alone.
-    return [{ name: this.current, own: Boolean(this.currentOwn), size, vram, split: vram > 0, usesCard: this.role !== BESIDE && !this.currentCpu, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX }, ...side];
+    // Dec 6 (the owner: the brain label said the whole Qwen 4 was on a 16 GB card): Windows often won't say what one process
+    // holds, and then a brain bigger than the card was shown all on it. Now it's shown as about the card's worth on it
+    // (less 1 GB for Windows) and the rest in RAM, marked as a guess.
+    const cache = this.currentCacheMiB > 0 && !this.currentCpu ? { cacheMiB: this.currentCacheMiB } : {};
+    // Dec 6: no per-program figure, but the card's change over the load was measured: that much is on the card (its
+    // working memory included), the rest of the file in RAM. Still "about", since another program could have moved too.
+    if (!vram && this.role !== BESIDE && !this.currentCpu && this.loadCard > 0) {
+      const on = Math.min(this.loadCard, size || this.loadCard);
+      return [{ name: this.current, own: Boolean(this.currentOwn), size, vram: on, split: true, estimate: true, measuredCard: true, usesCard: true, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX, ...cache }, ...side];
+    }
+    const card = !vram && this.role !== BESIDE && !this.currentCpu ? cardGB(this.cfg) * 1024 ** 3 : 0;
+    if (card > 0 && size > card - 1024 ** 3) {
+      const on = Math.max(0, card - 1024 ** 3);
+      return [{ name: this.current, own: Boolean(this.currentOwn), size, vram: on, split: true, estimate: true, usesCard: true, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX, ...cache }, ...side];
+    }
+    return [{ name: this.current, own: Boolean(this.currentOwn), size, vram, split: vram > 0, usesCard: this.role !== BESIDE && !this.currentCpu, ctx: this.currentCtx || this.lc.ctx || DEFAULT_CTX, ...cache }, ...side];
+  }
+
+  // Dec 6: how much of the whole card is in use, in bytes, from nvidia-smi; null when unknown (no NVIDIA card or tool).
+  cardUsed() {
+    if (IN_TEST) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      try {
+        execFile('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits'], { timeout: 3000, windowsHide: true }, (err, out) => {
+          const first = String(out || '').split(/\r?\n/)[0].trim();
+          const n = Number(first);
+          resolve(err || !first || !(n >= 0) ? null : n * 1048576);
+        });
+      } catch { resolve(null); }
+    });
   }
 
   // Graphics memory llama-server holds, in bytes, from nvidia-smi (ships with the NVIDIA driver). 0 when unknown.
@@ -530,7 +651,8 @@ export class LlamaCpp {
     catch (e) { if (this.markWarned !== f) { this.markWarned = f; this.log?.('engine', `WARNING: the Brain Engine marker ${f} can't be read (${e.message}), so the engine counts as plain llama.cpp`); } return null; }
   }
   beNo() {
-    return brainEngineBuild(this.engineMark()?.version)?.n || 0;
+    // Dec 6: no marker, but the exe sits in a Lamplight source tree (a side build): its lamplight/VERSION (side-build.js)
+    return brainEngineBuild(this.engineMark()?.version)?.n || (this.engineMark() ? 0 : sideBuild(this.lc.exe)?.n || 0);
   }
   checkBuild(buildInfo) {
     let mark = null;
@@ -549,6 +671,7 @@ export class LlamaCpp {
       // 1.5.169: Brain Engine's marker names the llama.cpp build it sits on (base).
       try { const n = Number(String(JSON.parse(fs.readFileSync(path.join(dir, 'bob-brainengine.json'), 'utf8').replace(/^\uFEFF/, '')).base).replace(/^b/, '')); if (n) return n; } catch {}
     }
+    { const sb = sideBuild(this.lc.exe); if (sb?.base) return sb.base; } // Dec 6: a Lamplight side build's lamplight/BASE
     return 0;
   }
   // 1.5.91: with no marker, ask the engine itself once (its --help) which load flag it knows. Only a real
@@ -597,10 +720,14 @@ export class LlamaCpp {
   kvQ3() { return this.kvCaps().has; }
   kvTiers() { return this.kvCaps().tiers; }
   // The brain's chat memory flags and, for Progressive, its steps (both from the Brains page pick).
-  memCaps() { const c = this.kvCaps(); return { q3: c.has, q2: c.q2, tiers: c.tiers, sink: c.sink === true }; }
+  // Dec 6 (the speed thread, npc): Progressive Memory's sharper copies never reach Qwen 4's sparse-attention layers (an engine
+  // gap), so a Progressive pick there is plain 3-bit and writes slower than 4-bit for nothing. For such a brain the tiers
+  // count as missing and a Progressive pick falls back to Smaller (4-bit), as on an engine without them.
+  memCaps(model) { const c = this.kvCaps(); return { q3: c.has, q2: c.q2, tiers: c.tiers && !(model && this.noTiers(model)), sink: c.sink === true }; }
+  noTiers(model) { try { return NO_TIERS_ARCH.test(String(ggufInfo(this.resolve(model)?.gguf)?.arch || '')); } catch { return false; } }
   // The steps the room counter adds, and that a resize in place must keep: Progressive's rings, then the sharp start.
   tiersFor(model, ctx) {
-    const caps = { ...this.memCaps(), handArgs: this.lc.args };
+    const caps = { ...this.memCaps(model), handArgs: this.lc.args };
     const s = sinkEnv(this.cfg, model, ctx, caps).LLAMA_KV_SINK;
     return [tiersEnv(this.cfg, model, ctx, caps).LLAMA_KV_TIERS || '', s ? `sink:${s}` : ''].filter(Boolean).join(',');
   }
@@ -612,10 +739,13 @@ export class LlamaCpp {
   // it runs. A few GB of RAM are left for the system and the chat's memory.
   readsWhole(args, cpu, gguf) {
     if (cpu || this.lc.loadMode === 'mmap') return false;
+    if (this.tableBrain(gguf)) return false; // Dec 4: its lookup table stays on the drive (model-family.js hasLookupTable)
     if (args.some((a) => ['--mmap', '--no-mmap', '--load-mode', '-lm'].includes(a))) return false; // set by hand
     if (!args.some((a) => ['--fit', '--n-cpu-moe', '-ncmoe', '--cpu-moe', '-ot', '--override-tensor'].includes(a))) return false;
     return !this.biggerThanMemory(gguf);
   }
+  // Dec 4 2026: a brain whose big lookup table is read from the drive as words need it (Qwen 4, Flash-Next).
+  tableBrain(gguf) { try { return Boolean(gguf) && hasLookupTable(ggufInfo(gguf)); } catch { return false; } }
   // The brain file is bigger than the card's share plus the RAM it may use. totalRam is swapped in by the tests.
   biggerThanMemory(gguf) {
     let size = 0;
@@ -656,6 +786,8 @@ export class LlamaCpp {
     const handFlags = [...(lc.args || []), ...(modelArgs || lc.modelArgs?.[model] || [])];
     const tune = this.role === BESIDE ? tuningArgs({}, model) : tuningArgs(this.cfg, model, { handArgs: handFlags, cpu });
     this.tuneEnv = tune.env;
+    // Dec 6: Qwen 4's phrase table stays on the drive (conductor.js tableEnv), unless set by hand
+    { const te = tableEnv(ggufInfo(gguf)?.arch); if (Object.keys(te).length && !(tune.env && 'LLAMA_TABLE_DIRECT' in tune.env)) { this.tuneEnv = { ...(this.tuneEnv || {}), ...te }; if (this.tableSaid !== model) { this.tableSaid = model; this.log?.('engine', `${model}: its phrase table is read from the drive through a 512 MiB window, so it stays out of RAM`); } } }
     const tunedStep = tune.taken.includes('-ub') || Number.isInteger(lc.batch) || Number.isInteger(lc.ubatch);
     const args = [
       ...(lc.preArgs || []),
@@ -666,7 +798,7 @@ export class LlamaCpp {
       ...this.stretchArgs(gguf, ctx || lc.ctx || DEFAULT_CTX),
       ...(mmproj && lc.vision !== false && !(lc.noEyes || []).includes(model) && !this.eyesShut?.has(model) ? ['--mmproj', mmproj] : []), // Lab: "Load without eyes and ears" for one brain; eyesShut: no room (below)
       // 100 (opt-in, the Brains page): the brain's chat memory type, Standard (8-bit) unless picked. Flags set by hand win.
-      ...memArgs(this.cfg, model, lc.args, this.memCaps()),
+      ...memArgs(this.cfg, model, lc.args, this.memCaps(model)),
       // 98 Laptop mode (opt-in): on battery, half the cores. Games-first and threads set by hand win.
       ...(this.role === BESIDE ? ['-t', String(besideThreads())] : cpu && cpuPlan(this.cfg) ? ['-t', String(cpuPlan(this.cfg).threads), ...(cpuPlan(this.cfg).range ? ['--cpu-range', cpuPlan(this.cfg).range] : [])] : laptopThreads(this.cfg) ? ['-t', String(laptopThreads(this.cfg))] : num(lc.threads, '-t').length ? num(lc.threads, '-t') : containerThreads(this.cfg) ? ['-t', String(containerThreads(this.cfg))] : []), // Nov 27: a container's processor limit (off unless switched on)
       ...num(lc.batch, '-b'), ...num(lc.ubatch, '-ub'),
@@ -704,7 +836,7 @@ export class LlamaCpp {
     }
     // The Conductor (Engine tuning, off unless picked): the start step is the chat step, and the reading needs a
     // place on disk while the step changes. A step set by hand (flags, the config file) means no Conductor.
-    this.condChat = 0; this.condWinFull = 0; this.condMax = 0; this.condLoad = 0; this.condSpareMiB = 0;
+    this.condChat = 0; this.condWinFull = 0; this.condMax = 0; this.condLoad = 0; this.condSpareMiB = 0; this.condWholeMtp = false;
     // Nov 24 (the Legion Go check: the Conductor never acted, and nothing said why): when it's on but can't drive this
     // load, the logbook says why, once per brain and reason
     if (conductorOn(this.cfg)) {
@@ -716,7 +848,10 @@ export class LlamaCpp {
     if (conductorOn(this.cfg) && (conductorPicked(this.cfg) || conductorDefaultFits({ beNo: this.beNo(), sharedGraphics: this.cfg.sharedGraphics === true })) && !cpu && this.role !== BESIDE && !tunedStep && !handFlags.some((a) => ['-b', '-ub', '--batch-size', '--ubatch-size'].includes(a))) {
       if (!args.includes('--slot-save-path')) args.push('--slot-save-path', path.join(this.cfg.dataDir, 'conductor'));
       const ub = args.lastIndexOf('-ub');
-      this.condChat = ub >= 0 ? Number(args[ub + 1]) || CHAT_STEP : 512; // llama-server's own step when none is given
+      // Dec 6 (the owner: "why were we stuck at 512?"; npc, Qwen 4: 2048 read 2,394 a second against 512's 710, writing the same):
+      // with no step of Bob's own, GUPPI chats at CHAT_STEP, not llama-server's 512. A calibrated cap (below) still wins.
+      if (ub < 0) args.push('-b', String(CHAT_STEP), '-ub', String(CHAT_STEP));
+      this.condChat = ub >= 0 ? Number(args[ub + 1]) || CHAT_STEP : CHAT_STEP;
       // Nov 24 (the owner: "he needs to make it faster"; Bob's real path on the test PC: the 35B had no copy cache, so
       // GUPPI had nothing to trade and was slower than Let Bob pick; with one, 1a read 3,366 against 2,194 tokens a
       // second with the same words): a brain made of experts that is bigger than the card gets the expert copy cache
@@ -741,11 +876,16 @@ export class LlamaCpp {
       }
       if (prof?.wddmBudget && process.platform === 'win32' && !(this.tuneEnv && 'GGML_CUDA_WDDM_BUDGET' in this.tuneEnv)) { this.tuneEnv = { ...(this.tuneEnv || {}), GGML_CUDA_WDDM_BUDGET: '1' }; this.log?.('engine', `${model}: this PC's GUPPI calibration: the engine plans card memory by Windows' budget`); }
       if (!args.includes('--moe-cache-mib') && !prof?.keepBob && !this.cfg.sharedGraphics && this.beNo() >= COND_FILL_FROM_BE && condCacheWanted({ experts: ggufInfo(gguf)?.experts || 0, fileBytes: (() => { try { return fs.statSync(gguf).size; } catch { return 0; } })(), cardBytes: cardGB(this.cfg) * 1024 ** 3 })) {
-        args.push('--moe-cache-mib', String(COND_CACHE_MIB));
-        this.log?.('engine', `${model}: Conductor: a brain of experts bigger than the card, so the expert copy cache is on (${COND_CACHE_MIB} MiB to start, filled to the card)`);
+        const arch = ggufInfo(gguf)?.arch || '', mib = condCacheFor({ ctx: Number(ctx || lc.ctx || DEFAULT_CTX) || 0, cardGB: cardGB(this.cfg), arch });
+        args.push('--moe-cache-mib', String(mib));
+        this.log?.('engine', `${model}: Conductor: a brain of experts bigger than the card, so the expert copy cache is on (${mib} MiB${noFillFor(arch) ? ', sized for the chat size, not filled' : ' to start, filled to the card'})`);
       }
       const mc = args.lastIndexOf('--moe-cache-mib');
       this.condCacheBase = mc >= 0 ? Number(args[mc + 1]) || 0 : 0; // the copy cache it reads with; writing may get more
+      // Nov 30 (guppi-whole.js): this PC's calibration measured this brain with every layer on the card and MTP on, and no
+      // copy cache fills the card around it, so everyday MTP stays on (the 27B on 16 GB wrote 85-135 tokens a second with
+      // it, against 40-55 without). Taken off again at load when the brain doesn't go whole after all.
+      this.condWholeMtp = this.condCacheBase === 0 && prof?.whole?.mtp === true;
       this.condLoadCtx = Number(ctx || lc.ctx || DEFAULT_CTX) || 0; // for the test-results database (measured-db.js)
       this.condKv = args.includes('-ctk') ? args[args.indexOf('-ctk') + 1] : 'f16';
       // Nov 21, the window lever (off unless switched on): the whole context it loads with, cut to the chat later
@@ -753,6 +893,11 @@ export class LlamaCpp {
       // Nov 23: the copy cache fills the card's free memory (Brain Engine 39 and newer), unless set by hand
       // Nov 23: the biggest step it will read at is planned for at load, and the brain loads at it (see loadAtStep)
       this.condMax = readStepFor(Number(ctx || lc.ctx || DEFAULT_CTX) || 0);
+      // Dec 6 (conductor.js maskStepCap): the attention mask grows with chat size x step, so a long chat reads and chats at
+      // smaller steps (npc, Qwen 4: 256K at 2048, 1M only at 512)
+      { const mcap = maskStepCap({ ctx: Number(ctx || lc.ctx || DEFAULT_CTX) || 0, cardGB: cardGB(this.cfg) || 16 });
+        if (this.condChat > mcap) { const i = args.lastIndexOf('-ub'); if (i >= 0) args[i + 1] = String(mcap); const j = args.lastIndexOf('-b'); if (j >= 0 && Number(args[j + 1]) > mcap) args[j + 1] = String(mcap); this.condChat = mcap; }
+        if (this.condMax > mcap) { this.condMax = Math.max(this.condChat, mcap); if (this.maskSaid !== `${model}:${mcap}`) { this.maskSaid = `${model}:${mcap}`; this.log?.('engine', `${model}: Conductor: steps up to ${mcap} at this chat size, so the attention mask leaves the layers on the card`); } } }
       // built-in graphics (the Go's safe range): read at most APU_MAX_STEP, no fill, no switching (see below)
       this.condApu = this.cfg.sharedGraphics === true;
       if (this.condApu) this.condMax = Math.max(this.condChat, Math.min(this.condMax, APU_MAX_STEP));
@@ -766,7 +911,7 @@ export class LlamaCpp {
         const pick = loadStepBySpeed({ speeds: this.condSpeedsFor(model), chat: this.condChat, max: this.condMax, readTok: recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 16384 });
         if (pick.step !== this.condMax) { this.condMax = pick.step; if (this.speedPickSaid !== `${model}:${pick.step}`) { this.speedPickSaid = `${model}:${pick.step}`; this.log?.('engine', `${model}: Conductor: ${pick.why}, so it reads at up to ${pick.step}`); } }
       }
-      const fill = this.condApu ? {} : fillEnv({ cacheMiB: this.condCacheBase, beNo: this.beNo(), env: this.tuneEnv, step: this.condMax });
+      const fill = this.condApu || noFillFor(ggufInfo(gguf)?.arch) ? {} : fillEnv({ cacheMiB: this.condCacheBase, beNo: this.beNo(), env: this.tuneEnv, step: this.condMax });
       // Nov 24 (the laptop check): load at the read step only where the engine sizes the card around it (the fill)
       // Nov 24, the Legion Go check: switching steps inside a chat changed the words on built-in graphics, so there it
       // loads at its read step and stays, when that still leaves Windows its 1.5 GB with the brain in (else the chat step).
@@ -790,7 +935,8 @@ export class LlamaCpp {
     this.tuneSaid = tune.said;
     if (!cpu && this.role !== BESIDE && !tunedStep) { const why = readingChoice(this.cfg, { recent: this.recentPrompts, model }).why; if (why && why !== this.readingWhy) this.log?.('engine', `${model}: ${why}`); this.readingWhy = why; }
     // 103 Lock brain memory (opt-in): the part of the brain in RAM stays there.
-    if (this.cfg.lockBrainMemory === true && !cpu && this.role !== BESIDE) {
+    if (this.cfg.lockBrainMemory === true && !cpu && this.role !== BESIDE && this.tableBrain(gguf)) this.log?.('engine', `${model}: Lock brain memory is on, but not used for this brain: its lookup table is read from the drive as words need it, and locking would hold all of it in RAM`);
+    else if (this.cfg.lockBrainMemory === true && !cpu && this.role !== BESIDE) {
       let size = 0; try { size = fs.statSync(gguf).size; } catch {}
       const card = (Number(this.cfg.gpuVramGB || this.cfg.cardGB) || 0) * 1024 ** 3 * 0.9;
       const room = lockRoom({ ramPart: Math.max(0, size - card) });
@@ -823,6 +969,9 @@ export class LlamaCpp {
     // aside (src/chat-places.js ramCacheMiB). Brain Engine 46 (patch 0121) also watches the floor while it runs.
     if (this.buildNo() >= 7000 && !args.some((a) => ['--cache-ram', '-cram'].includes(a))) args.push('--cache-ram', String(this.ramCacheSize(gguf, cpu, args)));
     args.push(...this.templateArgs(model, gguf, args));
+    // Dec 8 (the Lab's Fit a big brain): the heal adapter in this brain's slot (src/moe-fit.js), for Bob's own brain only.
+    // An adapter makes the engine copy missed experts to the card instead of working them out on the processor.
+    if (this.role !== BESIDE) { const ad = adapterArgs(this.cfg, model, { args }); if (ad.length) { args.push(...ad); this.log?.('engine', `${model}: the heal adapter ${path.basename(ad[1])} at ${ad[2]} (its slot on the brain's Set up page; the words change a little)`); } }
     // Speculative decoding: a small "draft" model guesses ahead and the big one checks, often 1.5-2x faster.
     // 1.5.16x MTP per brain (the Lab's MTP page, Settings): wins over the one draft for every brain. The brain's own
     // built-in guesser (a multi-token head) needs no second brain; a draft brain is named, never a path.
@@ -847,7 +996,7 @@ export class LlamaCpp {
     // 102 MTP for everyday brains (opt-in): a brain with its own guesser uses it, unless MTP or a draft is set.
     // Nov 23 (the test PC's gate, twice): with the Conductor driving on a graphics card, MTP's own buffers (made after
     // the fill) still pushed 200+ MB off the card at 32K and it ran 3% slower, so the Conductor runs without everyday MTP.
-    { const ev = everydayTurboArgs(this.cfg, { build: this.buildNo(), args, guesser: cpu || this.role === BESIDE || (this.condChat && !this.condApu) ? [] : mtpArgs(gguf), cpu: cpu || this.role === BESIDE });
+    { const ev = everydayTurboArgs(this.cfg, { build: this.buildNo(), args, guesser: cpu || this.role === BESIDE || (this.condChat && !this.condApu && !this.condWholeMtp) ? [] : mtpArgs(gguf), cpu: cpu || this.role === BESIDE, max: this.tableBrain(gguf) ? tableGuesses(args) : undefined });
       args.push(...ev);
       // Nov 23: MTP is on by default, so on a brain where its guesses rarely hold (a small brain, a slow card) Brain
       // Engine pauses drafting while under 30% of guesses are kept (patch 0034), and it never costs writing speed for
@@ -1173,6 +1322,15 @@ export class LlamaCpp {
     catch (e) {
       if (signal?.aborted || /^Stopped\.$/.test(e.message) || e.fellBack) throw e;
       let out = `${this.lastLoadOut || ''}\n${e.message}`;
+      // Nov 30 (guppi-whole.js): every layer on the card didn't start: at once the usual way (the engine's fit), and
+      // not whole again for this brain at this chat memory size or bigger until the engine restarts
+      if (this.wholeNow?.model === model && !cpu && e.code !== 'no_room') {
+        (this.wholeBad ||= {})[model] = this.wholeNow.ctx || 1;
+        this.log?.('engine', `${model}: GUPPI: every layer on the card didn't start (${plainEngineError(out) || e.message.slice(0, 160)}); loading it again the usual way, with the engine's fit`);
+        this.wholeNow = null;
+        try { return await this.startEngine(model, signal, o); }
+        catch (e2) { if (signal?.aborted || /^Stopped\.$/.test(e2.message) || e2.fellBack) throw e2; e = e2; out = `${this.lastLoadOut || ''}\n${e2.message}`; }
+      }
       // Nov 27 (step-fit.js, off unless switched on): ran out of card memory, and the working memory is what filled it
       // (on Linux a load fails where Windows spills): a smaller reading step first, before a smaller chat memory.
       if (!cpu && e.code !== 'no_room' && memoryFailure(out) && this.stepFitCan()) {
@@ -1332,7 +1490,7 @@ export class LlamaCpp {
     if (!card || !Number.isFinite(card.freeMB)) return null;
     let shape = null;
     try { shape = ggufInfo(gguf)?.shape; } catch {}
-    const kvFor = (c) => kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps()), this.tiersFor(model, c)) || 0;
+    const kvFor = (c) => kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), this.tiersFor(model, c)) || 0;
     return { ...memCheck({ fileBytes: size, kvFor, ctx, cardFreeMB: card.freeMB, ramFreeBytes: this.freeRam ? this.freeRam() : os.freemem(), cardOnly }), cardFreeMB: card.freeMB };
   }
 
@@ -1347,7 +1505,7 @@ export class LlamaCpp {
     // file), which is what the Legion Go's measured safe range was found with, until a Go check of the smaller count
     experts = 0;
     const c = ctx || this.lc.ctx || DEFAULT_CTX;
-    const kv = kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps()), this.tiersFor(model, c)) ?? Math.min(c, 131072) * 60 * 1024;
+    const kv = kvBytes(shape, c, memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), this.tiersFor(model, c)) ?? Math.min(c, 131072) * 60 * 1024;
     return apuNeed({ fileBytes: size, kvBytes: kv, ubatch: this.lc.ubatch || 512, extraBytes: extra, experts });
   }
   apuMaxCtx(model) { return this.cfg.sharedGraphics === true ? Number(this.careData.apuFit?.[model]?.maxCtx) || 0 : 0; }
@@ -1439,6 +1597,8 @@ export class LlamaCpp {
     }
     if (this.active > 0) return; // the reply that was running loads it again itself (brain.chatRetry)
     if (memoryFailure(tail)) this.apuStepDown(model, { cpu: opts?.cpu, ctx: opts?.ctx, why: reason }); // Nov 12: built-in graphics only
+    // Nov 30: a whole load that ran out of card memory while running restarts with the engine's fit (guppi-whole.js)
+    if (memoryFailure(tail) && this.wholeNow?.model === model) { (this.wholeBad ||= {})[model] = this.wholeNow.ctx || 1; this.log?.('engine', `${model}: GUPPI: every layer on the card ran out of card memory, so it restarts with the engine's fit`); }
     const t = setTimeout(() => {
       if ((this.child && this.child.exitCode === null) || this.current !== model || this.starting) return; // something else loaded meanwhile
       this.log?.('engine', `${model}: restarting the engine by itself`);
@@ -1518,10 +1678,18 @@ export class LlamaCpp {
     this.placed = null;
     // 222: settings that worked before come in whole; the chat memory asked for now still goes in.
     const args = fixedArgs ? withFlag(fixedArgs, '-c', String(ctx || this.lc.ctx || DEFAULT_CTX)) : this.buildArgs(model, { ctx, cpu, card });
+    // Nov 30 (guppi-whole.js): every layer on the card in place of the engine's fit, when GUPPI measured that it fits.
+    // Picked now so a chat memory change can still happen in place; checked against the card's free memory once the
+    // last brain has let go (below).
+    this.wholeNow = null;
+    const fitArgs = args.slice();
+    let whole = !fixedArgs && !cpu && card !== 'none' ? this.wholePick(model, args, 1e9) : null;
+    if (whole) args.splice(0, args.length, ...placeWholeArgs(args));
     const prevArgs = this.lastArgs;
     this.lastArgs = args;
     // Brain Engine 0035: the same brain with only a new chat memory: changed in place, the brain stays loaded
     if (await this.resizeInPlace(model, args, prevArgs, cpu)) {
+      if (whole) this.wholeNow = { model, ctx: Number(ctx || this.lc.ctx || DEFAULT_CTX) || 0 }; // still every layer on the card
       this.currentCtx = ctx || null;
       this.primedHash = null;
       this.placeChat = null; // the engine's reading was emptied: nothing of the last chat to save
@@ -1529,15 +1697,31 @@ export class LlamaCpp {
       return secs;
     }
     await this.stopServer();
+    if (whole) {
+      const free = await this.cardFreeMiB();
+      const again = this.wholePick(model, fitArgs, free);
+      if (again) whole = again;
+      else {
+        args.splice(0, args.length, ...this.wholeOffArgs(fitArgs));
+        try { this.log?.('engine', `${model}: GUPPI: not every layer on the card this time: the card has ${free == null ? 'an unknown amount' : `${Math.round(free)} MB`} free now, so the engine's fit places it`); } catch {}
+        whole = null;
+      }
+    } else if (this.condWholeMtp && !fixedArgs) args.splice(0, args.length, ...this.wholeOffArgs(args));
     // Bob-Net: a brain too big for this replicant matrix can go over your other Bobs' lent cards (src/share-card.js).
     // Off unless "Spread big brains over my other Bobs' cards" is on; none answering means it loads here like always.
     let helpers = [];
     let sizeGB = 0;
     if (this.role !== BESIDE) this.spreadNow = false;
-    if (this.spread && !noSpread && this.role !== BESIDE && !cpu && card !== 'none') {
+    // Dec 6 2026 (the owner's saved debug: every Qwen 4 load first tried the spread and failed with "RPC not supported
+    // in this build", 12 times, costing each load its time): an engine built without card sharing is remembered, and
+    // the spread isn't tried again on it until the engine changes.
+    let noRpcExe = '';
+    try { noRpcExe = this.exePath(); } catch {}
+    if (this.spread && !noSpread && this.role !== BESIDE && !cpu && card !== 'none' && !(this.noRpc && this.noRpc === noRpcExe)) {
       let file = '';
       try { file = this.resolve(model).gguf; sizeGB = fs.statSync(file).size / 1e9; } catch {}
       helpers = await this.spread.open({ sizeGB, file }).catch(() => []);
+      if (helpers.length && whole) { args.splice(0, args.length, ...this.wholeOffArgs(fitArgs)); whole = null; } // spread: each card's share is fitted
       if (helpers.length) {
         // 1.5.210 (Go Wi-Fi test): a hand split (-ts) put a 1 GB buffer on a handheld whose card shares the computer's
         // memory, and it refused it with 6 GB free. A spread lets --fit size each card's share instead.
@@ -1563,6 +1747,10 @@ export class LlamaCpp {
     if (!helpers.length && this.role !== BESIDE && this.spread?.using?.length) this.spread.close();
     // Nov 12 (apu-fit.js): on built-in graphics, the brain goes where it really fits, read with the memory free now.
     if (!helpers.length && !cpu && card !== 'none') this.apuFit(model, args, ctx || this.lc.ctx || DEFAULT_CTX);
+    if (whole) {
+      this.wholeNow = { model, ctx: Number(ctx || this.lc.ctx || DEFAULT_CTX) || 0 };
+      try { this.log?.('engine', `${model}: GUPPI: ${whole.why}`); } catch {}
+    }
     // A llama-server left over from a crash would hold the port: stop it first.
     const pidFile = path.join(this.cfg.dataDir, `llama-server${this.tag}.pid`);
     try {
@@ -1577,7 +1765,7 @@ export class LlamaCpp {
     if (port !== this.port) { this.log?.('engine', `port ${this.basePort} is taken by another program; starting the engine on ${port}`); this.port = port; this.url = `http://127.0.0.1:${port}`; }
     if (args.includes('--port')) args[args.indexOf('--port') + 1] = String(this.port);
     // 220: the real free memory now, after the last brain let go. Too little: say so, or try a smaller chat memory.
-    if (!roomChecked && this.role !== BESIDE && !helpers.length) {
+    if (!roomChecked && !whole && this.role !== BESIDE && !helpers.length) { // a whole load GUPPI measured, and it falls back by itself
       const room = await this.roomNow(model, ctx || this.lc.ctx || DEFAULT_CTX, args, cpu).catch(() => null);
       if (room) this.log?.('engine', `${model}: card has ${Math.round(room.cardFreeMB)} MB free; needs about ${room.needGB} GB of ${room.haveGB} GB free${room.ok ? '' : ' (not enough)'}`);
       if (room && !room.ok) throw Object.assign(new Error(noRoomLine(this.label(model), room.needGB, room.haveGB)), { code: 'no_room', fitsCtx: room.fitsCtx, noRetry: true });
@@ -1597,13 +1785,16 @@ export class LlamaCpp {
     { const kg = keepGuessesEnv(this.cfg, { args, be: this.beNo() }); if (kg.LLAMA_SPEC_MB) { env = { ...env, ...kg }; this.log?.('engine', `${model}: Turbo: keep more guesses on (a guess the exact check throws away is kept when the brain rates it at least as likely; the words change)`); } }
     if (card !== 'none' && this.role !== BESIDE) { const cp = copyPerPassEnv(this.cfg, this.beNo()); if (cp.GGML_SCHED_WEIGHT_COPY_PER_SPLIT) env = { ...env, ...cp }; } // 0151: a looped brain's passes each get their own copy of the experts
     if (this.tuneEnv && Object.keys(this.tuneEnv).length) env = { ...env, ...this.tuneEnv }; // Engine tuning, set by hand
+    // Dec 8 (the Lab's Fit a big brain): this brain streams its cold experts from the SSD (picked after the job showed it
+    // doesn't fit the card and RAM); the same words, the RAM floor keeps Windows from running short. Set by hand wins.
+    if (this.role !== BESIDE && card !== 'none' && args.includes('--moe-cache-mib') && streamOn(this.cfg, model) && !(this.tuneEnv && 'LLAMA_MOE_DRIVE' in this.tuneEnv)) { env = { ...env, ...STREAM_ENV }; this.log?.('engine', `${model}: cold experts read straight from the SSD (picked in the Lab's Fit a big brain)`); }
     if (this.tuneEnv?.LLAMA_MOE_CACHE_SAVE) { try { fs.mkdirSync(path.dirname(this.tuneEnv.LLAMA_MOE_CACHE_SAVE), { recursive: true }); } catch {} } // the engine writes the saved hot set there
     if (args.includes('--moe-cache-mib') && this.hotEnv?.[RANKING_ENV]) env = { ...env, ...this.hotEnv }; // Nov 16: the hot-expert profile (patch 0016)
     // Nov 20 (patch 0039, opt-in): Progressive chat memory, the newest words kept sharper. Its steps come from the
     // context it loads with (a resize in place that would need other steps starts the engine again instead).
-    { const t = tiersEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(), handArgs: args }); if (t.LLAMA_KV_TIERS) { env = { ...env, ...t }; this.log?.('engine', `${model}: Progressive chat memory, sharper copies of the newest words (${t.LLAMA_KV_TIERS})`); } }
+    { const t = tiersEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(model), handArgs: args }); if (t.LLAMA_KV_TIERS) { env = { ...env, ...t }; this.log?.('engine', `${model}: Progressive chat memory, sharper copies of the newest words (${t.LLAMA_KV_TIERS})`); } }
     // Nov 24 (patch 0122, Turbo only, off unless switched on): the sharp start, the chat's first tokens kept at 16-bit
-    { const s = sinkEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(), handArgs: args }); if (s.LLAMA_KV_SINK) { env = { ...env, ...s }; this.log?.('engine', `${model}: Turbo: sharp start, the chat's first tokens kept at 16-bit (${s.LLAMA_KV_SINK}; the words change a little)`); } }
+    { const s = sinkEnv(this.cfg, model, ctx || this.lc.ctx || DEFAULT_CTX, { ...this.memCaps(model), handArgs: args }); if (s.LLAMA_KV_SINK) { env = { ...env, ...s }; this.log?.('engine', `${model}: Turbo: sharp start, the chat's first tokens kept at 16-bit (${s.LLAMA_KV_SINK}; the words change a little)`); } }
     if (helpers.length) env = { ...env, ...scutEnv(this.cfg, { wired: Boolean(this.spread?.allWired?.()) }), ...linkEnv(this.cfg), ...(this.spread?.sealEnv?.() || {}) }; // SCUT (off unless switched on): the fast link to the lent cards, sealed unless that's switched off
     { const rr = registerRamEnv(env, { args, cpu: card === 'none' }); if (rr.LLAMA_MOE_REGISTER_RAM) { env = { ...env, ...rr }; this.log?.('engine', `${model}: the experts in RAM are locked there for the card (Linux default, Brain Engine 0109)`); } }
     { const db = doorbellEnv(env); if (Object.keys(db).length) { env = { ...env, ...db }; this.log?.('engine', `${model}: the doorbell is on, so ${Object.entries(db).map(([k, v]) => `${k}=${v}`).join(' and ')} (safe on Windows)`); } }
@@ -1645,6 +1836,11 @@ export class LlamaCpp {
     });
     this.child = child;
     this.loadedOk = false;
+    // Dec 6 (the owner: the label said all of Qwen 4 was on the card while its experts sat in RAM): the card's use just
+    // before this load, so the change after it is what this brain really took (Windows won't say per program).
+    this.loadCard = null; this.loadCardBefore = null;
+    this.currentCacheMiB = Number(args[args.indexOf('--moe-cache-mib') + 1]) || 0;
+    if (this.role !== BESIDE && !cpu) { try { this.loadCardBefore = await this.cardUsed(); } catch {} }
     this.perWordSent = null; this.perWordLive = false; // a new engine starts with the brain's own experts per word
     this.current = model;
     this.currentCtx = ctx || null;
@@ -1687,6 +1883,7 @@ export class LlamaCpp {
       if (this.stepFitStop && !signal?.aborted) { const plan = this.stepFitStop; this.stepFitStop = null; throw Object.assign(new Error(`${model}: the fit's plan: ${plan.why}`), { stepFit: plan }); }
       // 1.5.189: a spread that failed loads here like always, instead of leaving no brain.
       if (helpers.length && !signal?.aborted) {
+        if (noRpcBuild(full)) { this.noRpc = noRpcExe; try { this.log?.('engine', `${model}: this engine can't share cards (it was built without it), so I won't try spreading on it again`); } catch {} }
         try { this.log?.('engine', `${model}: spreading over Bob-Net didn't work, so I'm loading it here instead`); } catch {}
         return this.startEngine(model, signal, { ctx, cpu, beside, reserveMB, place, noSpread: true, args: fixedArgs, roomChecked });
       }
@@ -1703,6 +1900,7 @@ export class LlamaCpp {
     started.catch(() => {}); // later exits are handled by isLoaded()
     this.loadedOk = true;
     this.lastLoadFull = full;
+    if (this.loadCardBefore != null) { try { const after = await this.cardUsed(); if (after != null && after > this.loadCardBefore) this.loadCard = after - this.loadCardBefore; } catch {} }
     // Nov 16: hot experts. The engine's own words about the cache go in the logbook, a refused ranking loudly.
     if (args.includes('--moe-cache-mib')) { const c = parseCacheLog(full); this.hotLoad = c;
       if (c.refused) this.log?.('engine', `${model}: WARNING: the engine refused the hot-expert profile (${c.refused}), so the cache fills as words come. Calibrate again.`);
@@ -2044,7 +2242,7 @@ export class LlamaCpp {
   condWinCache(model, win) {
     try {
       const shape = ggufInfo(this.resolve(model).gguf)?.shape;
-      const args = memArgs(this.cfg, model, this.lc.args, this.memCaps()), tiers = this.tiersFor(model, this.condWinFull);
+      const args = memArgs(this.cfg, model, this.lc.args, this.memCaps(model)), tiers = this.tiersFor(model, this.condWinFull);
       return windowCacheMiB(kvBytes(shape, this.condWinFull, args, tiers), kvBytes(shape, win, args, tiers));
     } catch { return 0; }
   }
@@ -2152,6 +2350,42 @@ export class LlamaCpp {
     try { this.guppiSay?.(guppiStop(this.condOff)); } catch {} // Nov 23: GUPPI's record in the chat
   }
 
+  // Nov 30 (guppi-whole.js): every layer on the card for this load? From this PC's calibration, or (switched on) GUPPI's
+  // table. Not on built-in graphics (apu-fit.js places those), the helper engine, or while GUPPI isn't driving.
+  wholePick(model, args, cardFreeMiB) {
+    if (this.role === BESIDE || this.cfg.sharedGraphics === true || !(this.condChat > 0)) return null;
+    let prof = null, gguf = '';
+    try { prof = guppiProfileFor(this.cfg, model, guppiPcNow(this.cfg, { beNo: this.beNo(), ramBytes: this.totalRam ? this.totalRam() : os.totalmem() })); } catch {}
+    if (prof?.stale) prof = null;
+    const table = this.cfg.guppiWholeTable === true;
+    try { gguf = this.resolve(model).gguf || ''; } catch {}
+    let rows = [], pc = null;
+    if (table && !prof?.whole) {
+      try { rows = this.measuredRows ? this.measuredRows() : measuredReadAll(this.cfg); } catch {}
+      try { const p = guppiPcNow(this.cfg, { beNo: this.beNo(), ramBytes: this.totalRam ? this.totalRam() : os.totalmem() }); pc = { cardMiB: (p.cardGB || 0) * 1024, ramMB: (p.ramGB || 0) * 1024, apu: p.sharedGraphics }; } catch {}
+    }
+    try { return wholeAtLoad({ args, prof, rows, file: gguf, pc, cardFreeMiB, bad: this.wholeBad?.[model] || 0, table }); } catch { return null; }
+  }
+  // the card's free memory now in MiB, or null where it can't be read (tests never read the real card): NVIDIA's own
+  // reading first, else the engine's (--list-devices: Vulkan for AMD and Intel, ROCm, SYCL, Metal, any backend)
+  async cardFreeMiB() {
+    const c = await (this.cardReaders?.card || this.main?.cardReaders?.card || (process.env.BOB_TEST ? async () => null : readCard))().catch(() => null);
+    if (Number.isFinite(c?.freeMB)) return c.freeMB;
+    const list = this.cardReaders?.devices || (process.env.BOB_TEST ? async () => '' : () => this.listDevices());
+    const d = devicesFree(await Promise.resolve(list()).catch(() => ''));
+    return Number.isFinite(d?.freeMiB) ? d.freeMiB : null;
+  }
+  // the engine's own list of devices and their free memory (it loads the card libraries and exits)
+  listDevices() {
+    const exe = this.exePath();
+    return new Promise((resolve) => {
+      try { execFile(exe, ['--list-devices'], { timeout: 20000, windowsHide: true, env: libDirEnv(exe), cwd: path.dirname(exe) }, (_e, out, err) => resolve(`${out || ''}\n${err || ''}`)); }
+      catch { resolve(''); }
+    });
+  }
+  // the fit places it after all: and the MTP kept on only for a whole load comes off again
+  wholeOffArgs(args) { return this.condWholeMtp ? dropMtpArgs(args) : args.slice(); }
+
   // Nov 26: this PC's GUPPI profile for a brain (guppi-calibrate.js), read once per load; the logbook says what it does
   guppiProfile(model) {
     let p = null;
@@ -2229,7 +2463,7 @@ export class LlamaCpp {
     return fetch(this.url + '/v1/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? tidySchema(tools) : undefined, stream: true, max_tokens: this.current === model && this.currentCtx > 0 ? this.currentCtx : undefined, // Nov 24: no reply cap, only the memory (a repeating reply is stopped below). 1.5.148 had half the memory. 1.5.26: no empty enums (llama.cpp rejects them)
+      body: JSON.stringify({ model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? frozenTools(tools) : undefined, stream: true, cache_prompt: true, ...(Number(this.lc?.parallel ?? 1) === 1 ? { id_slot: 0 } : {}), max_tokens: this.current === model && this.currentCtx > 0 ? this.currentCtx : undefined, // Nov 24: no reply cap, only the memory (a repeating reply is stopped below). 1.5.148 had half the memory. 1.5.26: no empty enums (llama.cpp rejects them)
         ...this.sampling(model, { tools: !!tools?.length, think, task }),
         ...(Number.isFinite(temperature) ? { temperature } : {}),
         // Nov 24 (the Legion Go check couldn't tell drift from chance): llamacpp.testSeed in the config file, for test
@@ -2293,7 +2527,7 @@ export class LlamaCpp {
           // 1.5.29: a reply that starts like a tool call written as text is held back until the end, so a rescued
           // call (textCalls below) never shows up in the chat as raw JSON.
           if (!tools?.length) onToken && onToken(d.content);
-          else if (held === null) { if (content.trim()) { if (TEXT_CALL_START.test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
+          else if (held === null) { if (content.trim()) { if (looksLikeTextCall(content)) held = content; else { held = false; onToken && onToken(content); } } }
           else if (held === false) onToken && onToken(d.content);
           else held += d.content;
         }

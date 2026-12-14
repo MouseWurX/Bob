@@ -157,6 +157,13 @@ The total is taken from the rental service's statement; the lines above are roun
 
 **What the 1.5.255 release check bought.** Seven tries on rented Linux cards (the first on a 24 GB card, the rest on 16 GB cards) cost about $1.29 in all, and found four real bugs before the release shipped: the engine's own files weren't found outside its build folder, Bob's engine install broke the engine's file links, the copy cache left no room for the picture reader, and the chat cache in RAM counted only part of the brain (and not a container's memory limit). All four are fixed in 1.5.255.
 
+**30 Nov 2026, picture-text reader (from the run logs and write-ups, not billed; not in the totals below yet):**
+
+| Date | Card | Ran for | Rate | What happened | Cost |
+|---|---|---|---|---|---|
+| 30 Nov 2026 | 1x RTX A6000 48 GB | three tries | about $0.69/h | Picture-text reader canary, 35B only: 8 of 10 runs fully right with the reader, 5 of 10 without. The first two tries stopped in setup. | about $0.40 |
+| 30 Nov 2026, evening | 1x L40S 48 GB | about 2.5 h | $1.09/h | Picture-text reader A/B, 8 brain settings, 320 runs ([paper](papers/one-reading-different-answers.md)). | $2.75 |
+
 ### Tools and subscriptions
 
 | What | Cost |

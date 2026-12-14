@@ -129,7 +129,7 @@ check('only the lock screen, the running check and quitting stay open', OPEN_WHI
   && !OPEN_WHILE_LOCKED('GET', '/') && !OPEN_WHILE_LOCKED('GET', '/api/chats') && !OPEN_WHILE_LOCKED('POST', '/api/lock') && !OPEN_WHILE_LOCKED('GET', '/api/memory/text'));
 
 // Settings.
-check('Settings has the 🔒 Passcode lock panel in This replicant matrix', GROUPS.find(([g]) => g === 'This replicant matrix')[1].includes('ev-lock') && CARDS.find((c) => c.id === 'pc').topics.includes('ev-lock'));
+check('Settings has the 🔒 Passcode lock panel in Data and privacy', GROUPS.find(([g]) => g === 'Data and privacy')[1].includes('ev-lock') && CARDS.find((c) => c.id === 'pc').topics.includes('ev-lock'));
 check('closed panel says what is set', lockSummary({ enabled: false }) === 'Off' && /locks after 5 min/.test(lockSummary({ enabled: true, idleMinutes: 5 })) && /chats and memory locked/.test(lockSummary({ enabled: true, encrypt: true })));
 check('the lost-passcode warning is plain', /gone for good/.test(LOST_WARNING) && /spare key/.test(LOST_WARNING) && !/no reset/.test(LOST_WARNING));
 const ui = fs.readFileSync(new URL('../public/lock-settings.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');

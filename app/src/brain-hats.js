@@ -19,6 +19,14 @@ import { sidePick, mootBesideOk, ggufGB } from './brain-lanes.js';
 import { PLAIN_HATS, CODING_HATS } from './brain-words.js';
 import { MAX_STEPS } from './brain.js';
 
+// Milestone 5: the four workflow rules every workbench (tinker) copy gets, appended to its system message
+// in wearHat. One string so the hat prompt and the appended note can never drift apart.
+export const TINKER_WORKFLOW_RULES = `Workflow rules for this workbench:
+- The sandbox is pure JS with no fs and no require, so anything touching files or running programs goes through run_command.
+- Prefer writing a multi-line Python or Node helper into the work folder over a huge inline -c / -e one-liner; run it and read its output.
+- run_command passes cmd straight to spawn, with no shell and no unquoting: never wrap the executable path in extra quotes; arguments go in as separate items.
+- git grep exiting with code 1 and empty stdout means zero matches. That is a normal result, not an error.`;
+
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const hatParts = {
   // What a hat gets besides the task: the conversation so far (newest kept whole, older trimmed to fit),
@@ -182,7 +190,7 @@ export const hatParts = {
     // Raw pictures only go to a brain that can see; any brain still gets the Eyes descriptions above.
     if (ctx.pics?.length && await this.engine.hasVision?.(model).catch(() => false)) userMsg.images = ctx.pics.map((r) => this.refs.base64(r));
     const messages = [
-      { role: 'system', content: this.withLimits(systemPrompt({ hat, now: this.now(), memory: isGuestId(ctx.sessionId) ? '' : this.memory(task), user: this.cfg.userName, backstory: this.backstory(), about: isGuestId(ctx.sessionId) ? '' : this.about(), copy, cat: this.cfg.catName, dials: personalityPrompt(this.cfg.personality, this.cfg.userName || 'the user') }), null, hat) + (hat !== 'reviewer' && careful(ctx.job) ? `\n\n${effortPrompt(ctx.job.effort).replaceAll('{{USER}}', this.cfg.userName || 'the user')}` : '') },
+      { role: 'system', content: this.withLimits(systemPrompt({ hat, now: this.now(), memory: isGuestId(ctx.sessionId) ? '' : this.memory(task), user: this.cfg.userName, backstory: this.backstory(), about: isGuestId(ctx.sessionId) ? '' : this.about(), copy, cat: this.cfg.catName, dials: personalityPrompt(this.cfg.personality, this.cfg.userName || 'the user') }), null, hat) + (hat !== 'reviewer' && careful(ctx.job) ? `\n\n${effortPrompt(ctx.job.effort).replaceAll('{{USER}}', this.cfg.userName || 'the user')}` : '') + (hat === 'tinker' ? '\n\n' + TINKER_WORKFLOW_RULES : '') },
       userMsg
     ];
     let final = '';

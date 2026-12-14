@@ -18,13 +18,16 @@ import { HAND_TOOLS } from './brain.js';
 export const NOW_IN_NOTE = 'given in the note just before the latest message';
 export const CUT_NOTE = (n) => `\n(${n} more characters were cut here so the chat fits in the brain's memory. Answer from what is here if you can.)`;
 // per: characters per token for this brain (item 3, Nov 11: learned from the engine's own counts; 3 is the old guess).
-export function fitContext(messages, ctx, tools, share = 0.75, per = 3) {
+// dropShare (Dec 6): when set, and cutting tool results isn't enough, the oldest messages are left out until the chat fits
+// in that share of the memory (dropOld below). Only after the engine itself said the chat was too long (brain-asking.js).
+export function fitContext(messages, ctx, tools, share = 0.75, per = 3, { dropShare = 0 } = {}) {
   if (!(Number(ctx) > 0) || !Array.isArray(messages)) return messages;
   if (!(Number(per) > 0)) per = 3;
   const size = (m) => Math.ceil(String(m.content ?? '').length / per) + (m.images?.length || 0) * 800 + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / per) : 0) + 8;
   const budget = Math.floor(ctx * share) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0);
   let total = messages.reduce((a, m) => a + size(m), 0);
-  if (total <= budget) return messages;
+  const dropBudget = dropShare > 0 ? Math.floor(ctx * dropShare) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0) : 0;
+  if (total <= budget) return dropBudget && total > dropBudget ? dropOld(messages, dropBudget, size) : messages;
   const out = messages.slice();
   const tool = out.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);
   const lastAsk = [...messages].reverse().find((m) => m.role === 'user');
@@ -39,6 +42,36 @@ export function fitContext(messages, ctx, tools, share = 0.75, per = 3) {
       total += size(out[i]);
     }
   }
+  return dropBudget && total > dropBudget ? dropOld(out, dropBudget, size) : out;
+}
+// Dec 6 2026 (the owner: Qwen 4 stopped with "more than this brain can hold" instead of trimming old chat itself):
+// when cutting tool results isn't enough, the oldest messages are left out of what is sent, oldest first, so the
+// chat goes on. Kept: the instructions, the latest ask, and the newest steps of this job. A step's tool call and its
+// results go together, so the brain never sees a result without the call that asked for it. The saved chat keeps all.
+export const LEFT_OUT_NOTE = (n) => `\n\n(${n} older message${n === 1 ? ' was' : 's were'} left out of this chat so it fits in your memory. If something from earlier is needed and isn't here, say so or look it up again.)`;
+export function dropOld(messages, budget, size) {
+  const out = messages.slice();
+  let total = out.reduce((a, m) => a + size(m), 0);
+  const sys = out[0]?.role === 'system' ? 1 : 0;
+  let lastAsk = -1;
+  for (let i = out.length - 1; i >= 0; i--) if (out[i].role === 'user') { lastAsk = i; break; }
+  let dropped = 0;
+  // A group = one message, or an assistant message with tool calls plus the tool results right after it.
+  const groupEnd = (i) => { let j = i + 1; if (out[i].role === 'assistant' && out[i].tool_calls?.length) while (j < out.length && out[j].role === 'tool') j++; return j; };
+  const drop = (i) => { const j = groupEnd(i); for (let k = i; k < j; k++) total -= size(out[k]); dropped += j - i; out.splice(i, j - i); };
+  // First, everything before the latest ask (older turns), then the oldest steps of this job, keeping the last 4 messages.
+  while (total > budget && sys < out.length) {
+    const ask = out.findLastIndex ? out.findLastIndex((m) => m.role === 'user') : lastAsk;
+    if (ask > sys) { if (out[sys].role === 'tool') { total -= size(out[sys]); out.splice(sys, 1); dropped++; continue; } drop(sys); continue; }
+    const from = ask + 1;
+    if (out.length - from <= 4) break;
+    if (out[from].role === 'tool') { total -= size(out[from]); out.splice(from, 1); dropped++; continue; }
+    drop(from);
+  }
+  if (!dropped) return out;
+  // Start on one of the person's messages (some chat formats need that): a reply left at the front goes too.
+  while (out.length > sys + 1 && out[sys].role !== 'user' && out.slice(sys + 1).some((m) => m.role === 'user')) { total -= size(out[sys]); out.splice(sys, 1); dropped++; }
+  if (sys) out[0] = { ...out[0], content: String(out[0].content ?? '') + LEFT_OUT_NOTE(dropped) };
   return out;
 }
 // Nov 11 (item 7): a long tool result used to keep only its top, so an answer near the bottom (the error at the end of a
@@ -184,7 +217,20 @@ export function quickHandBack(cfg, ctx, reply) {
   if (p.total > 1) return p.kind === 'video' ? 'Here are the clips. Tell me what to change, or ask for more.' : 'Here are the pictures. Tell me what to change, or ask for more.';
   return p.kind === 'video' ? "Here's the clip. Tell me what to change, or ask for another." : "Here's the picture. Tell me what to change, or ask for another.";
 }
-export const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(a ?? {})}`; };
+// Milestone 8: the repeat guard keys on tool name + normalized full args (not a command prefix), so 3 distinct
+// node/python script calls are 3 distinct keys and never false-trigger the stall guard, while 3 genuinely
+// identical calls (same args, any key order or spacing) still hash to one key and halt on the third.
+export const normArgs = (a) => {
+  if (Array.isArray(a)) return a.map(normArgs);
+  if (a && typeof a === 'object') {
+    const out = {};
+    for (const k of Object.keys(a).sort()) out[k] = normArgs(a[k]);
+    return out;
+  }
+  return a; // Dec 13 2026: strings stay as written. Collapsing spaces made two edits that differ only in indentation
+  // (Python, YAML) one call, so the second was skipped as a repeat. JSON spacing and key order are still ignored.
+};
+export const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(normArgs(a ?? {}))}`; };
 export const LINK_NUDGE = 'Web search is on, and the page from the link is just above (the fetch_page result). Answer from it now; never say you have no web access.';
 export const CANT_NUDGE = 'You now have every tool you can use on this PC. If one of them does what was asked, call it now, then give your whole answer again: it replaces your last one. If none does, say so in one line.';
 export const EMPTY_NUDGE = 'Your last reply was empty. You now have every tool you can use on this PC. Do what was asked: call the right tool now (for a picture, make_image), or answer in words.';
@@ -197,9 +243,12 @@ export const COMPACT_KEEP = 6; // item 13: messages kept word for word after "Su
 export const HISTORY_PER = 800, HISTORY_MAX = 240;
 export const historyKeep = (ctx) => Math.min(HISTORY_MAX, Math.max(MAX_HISTORY, Math.floor((Number(ctx) || 0) / HISTORY_PER)));
 export const MORE_SECONDS = 10; // how long "Make another picture?" waits
-export const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
+// Dec 10 2026 (the owner: cards "should time out after a few minutes"): 3 minutes, then Bob decides (NO_ANSWER_NOTE).
+export const APPROVAL_TIMEOUT_MS = 3 * 60 * 1000;
 // Item 196: what Bob reads when nobody answered a card in time. One line, only then.
-export const NO_ANSWER_NOTE = (who) => `Not done: nobody answered the card in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes (it timed out; ${who} didn't say no). The job waits in Tasks for the OK. Say so in one line and stop.`;
+// Dec 10 2026 (the owner: Bob should "continue working through a job", not stop when nobody answers): the step stays
+// undone and is asked again at the end (Carry on); everything else in the job goes on.
+export const NO_ANSWER_NOTE = (who) => `Not done: nobody answered the card in ${Math.round(APPROVAL_TIMEOUT_MS / 60000)} minutes (it timed out; ${who} didn't say no). This step is left for ${who}'s OK and asked again when the job ends; don't retry it. Decide the rest yourself: 1. Look up what you need with read-only tools (read, search, list, look at). 2. Write "Confidence: N/10". Under 7, look up more first. 3. At 7 or more, take the safest way forward that can be undone (a new file instead of overwriting, a draft instead of sending, the Recycle Bin instead of deleting) and write one line: Decision: <what you did> | Others: <other good ways> | Why: <why this one> | To change: <easy, medium or hard, and how>. Then carry on with the job.`;
 export const UNCAUGHT_QUIET_MS = 10 * 60 * 1000; // item 203
 export const NO_ANSWER_PARKED = 'Waiting for your OK: the card timed out with no answer. Press Carry on to be asked again.';
 
@@ -247,7 +296,7 @@ export function loadLine({ mode, who, model, from, copy, secs, label, single = f
 // 1.5.53: thinking goes to the "Bob's thinking" window in small batches (about 8 a second), not token by token.
 export function thinkStream(emit, who, model, every = 120) {
   // The window's box for this brain call starts with the first thought, so a reply with no thinking leaves no empty box.
-  let buf = '', timer = null, started = false;
+  let buf = '', timer = null, started = false, all = ''; // Dec 10 2026: all = the whole thought, kept with the reply so it shows again after a redraw
   const flush = () => { clearTimeout(timer); timer = null; if (buf) { emit({ type: 'think', who, model, text: buf }); buf = ''; } };
-  return { push: (t) => { if (!started) { started = true; emit({ type: 'think-start', who, model }); } buf += t; if (!timer) timer = setTimeout(flush, every); }, flush };
+  return { push: (t) => { if (!started) { started = true; emit({ type: 'think-start', who, model }); } buf += t; all += t; if (!timer) timer = setTimeout(flush, every); }, flush, text: () => all };
 }

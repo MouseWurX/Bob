@@ -161,7 +161,7 @@ function budgetHtml(ctx) {
   if (hw.ramGB) rows.push(line('Memory', top?.memGB || 0, hw.ramGB, `${gb(top?.memGB || 0) || '0 GB'} of ${gb(hw.ramGB)}`));
   rows.push(line('Storage', top?.storageGB ? 1 : 0, 1, top?.storageGB ? `${gb(top.storageGB)} read from the drive as needed` : 'nothing read from the drive'));
   return `<section class="brains-panel"><h3>This replicant matrix ${tipHtml('What my biggest brain in use takes when it is loaded. I load one big brain at a time and swap when a job needs another (about 20 seconds), so they don\'t add up.', 'About these bars')}</h3>
-    ${rows.join('')}<p class="muted">${top ? `With ${esc(top.name)} loaded, my biggest brain in use.` : 'No brain in use yet.'}</p></section>`;
+    ${rows.join('')}<p class="muted">${top ? `What ${esc(top.name)}, my biggest brain in use, takes when it is loaded. This is a plan, not what is loaded now: the brain label at the top of the chat says that.` : 'No brain in use yet.'}</p></section>`;
 }
 
 const jobSelect = (value, jobs, label) => (jobs.length ? `<select class="job-add" data-brainjob="${esc(value)}" aria-label="${esc(label)}"><option value="">+ job</option>${jobs.map((s) => `<option value="${esc(s.id)}">${s.icon} ${esc(s.name)}</option>`).join('')}</select>` : '');
@@ -285,6 +285,7 @@ export function setUpHtml(b, ctx) {
       ${p?.cal?.best ? `<p class="muted">★ Recommended by the last calibration: ${p.cal.best.mode === 'hand' ? `<strong>${p.cal.best.cpuMoe}</strong> by hand` : '<strong>Auto</strong>'}.</p>` : ''}
       <p class="muted" id="place-lock">${lock ? `🔒 ${esc(lock)}` : hand ? 'In use. Takes effect the next time this brain loads.' : 'Set the number any time; it is used once you switch to By hand.'}</p></section>
     ${memTypeHtml(b, ctx)}
+    ${healHtml(b, ctx)}
     ${calibrateHtml(b, ctx)}
     </div>`;
 }
@@ -301,6 +302,20 @@ export function memTypeHtml(b, ctx) {
       <ul class="mem-trade">${rows.map((r) => `<li${r.id === cur ? ' class="on"' : ''}><strong>${esc(r.name)}</strong>${r.gb != null ? ` · about ${r.gb} GB for a 32K chat` : ''} <span class="muted">${esc(r.about)}</span></li>`).join('')}</ul>
       ${p?.turboMem ? `<p class="muted">⚡ Turbo is on, so this brain uses <strong>${esc(MEM_TYPES[p.turboMem]?.name || p.turboMem)}</strong> until Turbo is off (Settings, Engine extras).</p>` : ''}
       <p class="muted">${off ? '🔒 Only with Brain Engine or llama.cpp. Ollama sets its chat memory for every brain at once.' : cur === 'standard' ? 'Standard. Takes effect the next time this brain loads.' : 'In use. Takes effect the next time this brain loads.'}</p></section>`;
+}
+
+// Dec 8 (the Lab's Fit a big brain): the heal adapter slot, and reading cold experts from the SSD. Shown once the Lab
+// has made an adapter for this brain (or streaming was picked); the adapter only loads when it's picked here.
+export function healHtml(b, ctx) {
+  const h = placeOf(b.value, ctx)?.heal;
+  if (!h || (!h.adapters?.length && !h.adapter && !h.stream)) return '';
+  const cur = h.adapter?.file || '';
+  const opts = [`<option value="" ${!cur ? 'selected' : ''}>None</option>`, ...h.adapters.map((a) => `<option value="${esc(a.file)}" ${a.file === cur ? 'selected' : ''}>${esc(a.name)}${a.experts ? ` (${a.experts} experts healed, ${a.mb} MB)` : ` (${a.mb} MB)`}</option>`)];
+  return `<section class="brains-panel"><h3>Heal adapter ${tipHtml('An adapter the Lab\'s Fit a big brain made: it nudges the experts that stand in for others (rerouting) towards the ones they replace. It changes the words a little, so it\'s off until you pick it. Take it off any time; the brain file itself never changes.')}</h3>
+      <div class="row"><label>Adapter <select data-healpick="${esc(b.value)}" aria-label="Heal adapter for ${esc(b.name)}">${opts.join('')}</select></label>
+      <label class="forge-num">Strength <input type="number" min="0.1" max="2" step="0.1" value="${esc(String(h.adapter?.scale ?? 1))}" data-healscale="${esc(b.value)}" aria-label="Adapter strength"></label></div>
+      <label class="lab-opt"><input type="checkbox" data-healstream="${esc(b.value)}" ${h.stream ? 'checked' : ''}> <span><strong>Read cold experts from the SSD</strong><br><span class="muted">For a brain bigger than the card and RAM together. The same words; the busiest experts stay loaded.</span></span></label>
+      <p class="muted">${cur ? 'In use. Takes effect the next time this brain loads. With an adapter, missed experts are copied to the card instead of worked out on the processor.' : 'Takes effect the next time this brain loads.'}</p></section>`;
 }
 
 function emptyJobHtml(slot, ctx) {
@@ -429,7 +444,7 @@ export function brainsHtml(ctx) {
     <section class="brains-panel"><div class="panel-head"><h3>My brains</h3>${calAllHtml(ctx)}</div>
       ${specHtml(ctx)}${calStatusHtml(ctx)}
       ${main ? `<ul class="brain-list">${mainRowHtml(main, ctx)}${shownOthers.map((b) => otherRowHtml(b, ctx)).join('')}</ul>` : noMain}
-      ${kept}${main ? addRowHtml(ctx, main) : ''}
+      ${kept}${main ? addRowHtml(ctx, main) : `<div class="add-file">${ownFormHtml(ctx) || OWN_BUTTONS}</div>`}
       <p class="get-more"><button type="button" class="get-more-btn" data-tab="catalogue">📚 Brain catalogue</button> <span class="muted">Another Bob has it? <strong>Brain Copying</strong> sends it over Bob-Net instead: Settings, Bob-Net. <button type="button" class="mini help-link" data-help="net-files" aria-label="Help: Files and brains">? Help</button></span></p></section>
     ${budgetHtml(ctx)}
     <section class="brains-panel"><h3>Senses and tools</h3>

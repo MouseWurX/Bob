@@ -140,6 +140,7 @@ export function gatherBrains(cfg, { own = [], catalog, catalogFile = () => null,
   for (const e of catalog) {
     if (!textBrain(e, cfg)) continue;
     let f = null; try { f = catalogFile(e.id); } catch {}
+    if (e.ours && !f?.gguf) continue; // Dec 3 2026: Our Models (unproven) are offered here only once their file is on this computer
     add({ id: e.id, name: e.name || e.id, sizeGB: f?.gguf ? gb(f.gguf) || Number(e.sizeGB) || 0 : Number(e.sizeGB) || 0, here: Boolean(f?.gguf), ollama: e.ollama || '' });
   }
   // The brain in each job slot: it gets the job's name; a slot holding a name Bob has no entry for (an Ollama brain) is

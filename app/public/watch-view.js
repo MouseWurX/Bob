@@ -37,7 +37,8 @@ export function layoutOf(rec, parts) {
   const W = sideOf(E + core) + ((sideOf(E + core) - side) % 2 ? 1 : 0); // so the square sits dead centre
   const D = Math.ceil((E + core) / W) + ((Math.ceil((E + core) / W) - side) % 2 ? 1 : 0);
   // No grey core, and the experts don't fill the last rows (128 experts on a 12 by 12 floor leave 16 holes): the holes
-  // become a grey block dead centre instead (4 by 4 there, 2 by 2 for 60 or 32), so the cube is whole.
+  // move to a block dead centre instead (4 by 4 there, 2 by 2 for 60 or 32), so the outside stays a whole cube.
+  // Dec 6: those spots draw nothing (an empty spot holds nothing, so it shows nothing).
   let fw = side, fd = side, fill = false;
   const holes = W * D - E - core;
   if (!core && holes > 0) {
@@ -256,7 +257,7 @@ export function createView(canvas, { still = false, min = [240, 200] } = {}) { /
             if (g.s > 6) { c.strokeStyle = dial > 1 ? k.bg : k.text; c.lineWidth = Math.max(1, g.s * 0.07); c.beginPath(); c.moveTo(x - g.s * 0.14, y); c.lineTo(x + g.s * 0.14, y); if (dial > 1) { c.moveTo(x, y - g.s * 0.09); c.lineTo(x, y + g.s * 0.09); } c.stroke(); }
             c.globalAlpha = 1;
           }
-        } else if (coreRank[i] >= 0 && (grey[l] > 0 || lay.fill) && !hidden.has('grey')) {
+        } else if (coreRank[i] >= 0 && grey[l] > 0 && !hidden.has('grey')) {
           const [x, y] = g.P(cx, floorY(l), cz);
           voxel(x, y, GREY, solid.get('grey') ?? 1);
           wave(l + baseFloors, i, x, y, null);
@@ -365,7 +366,7 @@ export function createView(canvas, { still = false, min = [240, 200] } = {}) { /
       ctx.fillStyle = k.text; ctx.fillText(label, x + fs * 1.1, y);
       ctx.globalAlpha = 1; x += w;
     };
-    if (key && heat) { item(rampColour(0), heat.low); item(rampColour(0.5), '…'); item(rampColour(1), heat.high); item(GREY, say(rec, 'Not experts'), hidden.has('grey')); }
+    if (key && heat) { item(rampColour(0), heat.low); item(rampColour(0.5), '…'); item(rampColour(1), heat.high); if (lay?.core || lay?.base) item(GREY, say(rec, 'Not experts'), hidden.has('grey')); }
     else if (key && mono) { item(oneColour(), say(rec, 'Experts (one colour)')); item(GREY, say(rec, 'Not experts'), hidden.has('grey')); item(null, 'Never picked', hidden.has('never')); }
     else if (key) {
       rec.skills.forEach((s, i) => item(lookOf(i)[0], `${lookOf(i)[1]} ${s.label}`, hidden.has(i)));

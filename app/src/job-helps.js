@@ -81,7 +81,11 @@ export function stepsRan(msgs, from = 0) {
 export const SOFT_STOP_LINE = '⏸ Stopping after this step, as asked. Wrapping up with what I have.';
 
 // ---------------- 53 A time limit per job ----------------
-export const timeLimitMs = (cfg) => (cleanJobHelps(cfg?.jobHelps).minutes) * 60000;
+export const timeLimitMs = (cfg) => {
+  const override = Number(cfg?.defaultJobTimeoutMinutes);
+  const mins = (Number.isFinite(override) && override >= 1 && override <= 480) ? Math.round(override) : cleanJobHelps(cfg?.jobHelps).minutes;
+  return mins * 60000;
+};
 export const TIME_ASK = (mins) => `keep going for ${mins} more minutes. This job has used the ${mins} minutes it was given. (Deny and I wrap up now with what I have.)`;
 export const TIME_UP_NOTE = (who, mins) => `This job has used its time limit (${mins} minutes), and ${who} didn't give more. No more tool calls: say plainly what you did and found, what is left, and how to carry on.`;
 export const TIME_ASK_WAIT_MS = 120000; // no answer in 2 minutes: he wraps up
@@ -117,8 +121,10 @@ const MAX_UNDO_BYTES = 2 * 1024 * 1024;
 const receiptsDir = (cfg) => path.join(cfg.dataDir, 'receipts');
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 // Before a file tool runs: what the file held, so Undo can put it back.
+// Dec 6: a write outside the allowed folders (🔓 Autonomy) always gets its receipt line and Undo, Jobs' receipt on or not.
+const outsideWrite = (brain, name, args) => ['write_file', 'edit_file'].includes(name) && path.isAbsolute(String(args?.path || '')) && !(brain.cfg.readRoots || []).some((r) => { const a = path.resolve(r).toLowerCase(), b = path.resolve(String(args.path)).toLowerCase(); return b === a || b.startsWith(a.replace(/[\/]+$/, '') + path.sep); });
 export function receiptBefore(brain, name, args, ctx) {
-  if (!jobHelp(brain.cfg, 'receipt') || !ctx || !ownJob(ctx.job) || !['write_file', 'edit_file'].includes(name)) return null;
+  if (!(jobHelp(brain.cfg, 'receipt') || outsideWrite(brain, name, args)) || !ctx || !ownJob(ctx.job) || !['write_file', 'edit_file'].includes(name)) return null;
   const file = String(args?.path || '');
   if (!file || !path.isAbsolute(file)) return { file };
   try {
@@ -148,7 +154,9 @@ export function receiptAfter(brain, name, args, res, ctx, before = null) {
     ctx.testedAfterEdit = false;
   }
   if (name === 'run_command' && !failed(text)) ctx.testedAfterEdit = true;
-  if (!jobHelp(brain.cfg, 'receipt') || !ownJob(ctx.job) || failed(text)) return;
+  const outside = outsideWrite(brain, name, args);
+  if (!(jobHelp(brain.cfg, 'receipt') || outside) || !ownJob(ctx.job) || failed(text)) return;
+  if (outside) brain.log?.('hands', `outside the allowed folders (Autonomy), noted on the receipt: ${name} ${args.path}`);
   const items = ctx.receipt ||= [];
   if (items.length >= 40) return;
   if (['write_file', 'edit_file'].includes(name)) {
@@ -162,7 +170,7 @@ export function receiptAfter(brain, name, args, res, ctx, before = null) {
         fs.writeFileSync(path.join(receiptsDir(brain.cfg), `${undo}.json`), JSON.stringify({ file, existed: before.existed, before: before.before ?? null, afterHash: hash(after), at: Date.now() }));
       } catch { undo = ''; }
     }
-    items.push({ kind: 'file', what: name === 'write_file' ? (before?.existed === false ? 'Created' : 'Wrote') : 'Edited', path: file, ...(undo ? { undo } : {}) });
+    items.push({ kind: 'file', what: name === 'write_file' ? (before?.existed === false ? 'Created' : 'Wrote') : 'Edited', path: file, ...(undo ? { undo } : {}), ...(outside ? { outside: true } : {}) });
   } else if (name === 'run_command') {
     let sum = name; try { sum = brain.tools?.[name]?.summary ? brain.tools[name].summary(args || {}) : name; } catch {}
     items.push({ kind: 'command', what: 'Ran', text: clip(sum, 200) });
@@ -253,7 +261,7 @@ export function keepDenyNote(brain, note) {
 }
 export const NO_NOTE = (who, what, why) => `${who} said no to: ${what}${why ? ` (their reason: "${why}")` : ''}. Remember this for the rest of this chat: don't offer or try the same thing again, in other words or by another tool, unless ${who} asks for it. Ask what they'd like instead.`;
 export function noteNo(brain, ctx, name, args, text) {
-  if (!jobHelp(brain.cfg, 'rememberNo') || !ownJob(ctx.job) || !/said no/.test(String(text || ''))) return;
+  if (!jobHelp(brain.cfg, 'rememberNo') || !ownJob(ctx.job) || !/^The user said no\b/.test(String(text || ''))) return;
   let what = name; try { what = brain.tools?.[name]?.summary ? brain.tools[name].summary(args || {}) : name; } catch {}
   const why = brain.denyNote && Date.now() - brain.denyNote.at < 60000 ? brain.denyNote.text : '';
   brain.denyNote = null;
@@ -341,7 +349,7 @@ export function afterAnswer(brain, ctx, reply) {
   if (jobHelp(brain.cfg, 'sources')) add += sourcesBlock(ctx.web);
   if (jobHelp(brain.cfg, 'howSure') && !/how sure|not sure|unsure|uncertain|can't be sure|couldn't confirm/i.test(String(reply.content || ''))) add += thinLine(ctx.web);
   if (add) { ctx.emit?.({ type: 'token', text: add }); reply.content = `${String(reply.content || '')}${add}`; }
-  if (jobHelp(brain.cfg, 'receipt') && ctx.receipt?.length) {
+  if ((jobHelp(brain.cfg, 'receipt') || ctx.receipt?.some((i) => i.outside)) && ctx.receipt?.length) { // Dec 6: outside the folders always shows
     ctx.emit?.({ type: 'receipt', items: ctx.receipt.slice(0, 40) });
     reply.receipt = ctx.receipt.slice(0, 40);
     brain.log?.('jobs', `receipt: ${ctx.receipt.length} line${ctx.receipt.length === 1 ? '' : 's'}`);

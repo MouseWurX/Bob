@@ -35,6 +35,19 @@ const PIPER_ARM64_SHA = 'fea0fd2d87c54dbc7078d0f878289f404bd4d6eea6e7444a77835d1
 // the release his pin names (bob.brainEngine.tag). Builds from before then were named after their llama.cpp tag.
 // From build 5 a release is named N1bN2 (brain-engine-5b12282: build 5 on llama.cpp b12282; public/engine-name.js).
 const PIN_TAG = (() => { try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.brainEngine?.tag || ''; } catch { return ''; } })();
+// Dec 7 2026 Quiet uv: the maker's uv sends this computer's details (system, CPU, Python, libc) with every download,
+// and has no switch for it. Bob's own trimmed uv (installer/quiet-uv, built by .github/workflows/quiet-uv.yml) sends
+// only "uv/<version>". Once the owner publishes that build, package.json bob.quietUv.tag names its release and every
+// uv Bob gets comes from it. Empty until then: the maker's uv, as before.
+import { QUIET_UV_TAG } from './quiet-tools.js';
+export { QUIET_UV_TAG };
+const UV_FROM = QUIET_UV_TAG ? { repo: 'MouseWurX/Bob', tag: QUIET_UV_TAG, quietUv: true } : { repo: 'astral-sh/uv' };
+// Nov 28: where the engine's release lives. Builds up to 46 are pre-releases on Bob's own GitHub; Lamplight now has its
+// own repo (MouseWurX/Lamplight: llama.cpp with each patch as a commit). bob.brainEngine.repo names it once a Lamplight
+// release there is proven; only these two repos are ever accepted, anything else falls back to Bob's own.
+export const ENGINE_REPOS = ['MouseWurX/Bob', 'MouseWurX/Lamplight'];
+export const engineRepo = (pin) => (ENGINE_REPOS.includes(pin?.repo) ? pin.repo : 'MouseWurX/Bob');
+const PIN_REPO = (() => { try { return engineRepo(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.brainEngine); } catch { return 'MouseWurX/Bob'; } })();
 export const TESTED_LLAMA = (() => { try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).bob?.bundledLlamaTag || ''; } catch { return ''; } })();
 // Where our saved copy of llama.cpp's tested release lives (app/docs/llama-cpp-map.md).
 export const LLAMA_COPY_REPO = 'MouseWurX/Bob';
@@ -66,10 +79,10 @@ export const ENGINES = [
     // brains, listed for everyone (not only while the Lab is on). When it's here Bob runs his brains on it
     // (config.js pickLlamaExe); Settings, Engines can switch back to plain llama.cpp.
     id: 'brainengine', name: 'Brain Engine', what: 'Bob\'s own engine for brains, made to give him more room to work with them (it can switch experts off without reloading, for the Lab). Built on the open-source llama.cpp, not an official llama.cpp build. When it\'s here, Bob runs his brains on it. It has its own folder, so the plain llama.cpp that came with Bob stays as it is.',
-    repo: 'MouseWurX/Bob', tag: PIN_TAG || (TESTED_LLAMA ? `brain-engine-${TESTED_LLAMA}` : ''), base: 'llamacpp', dir: 'brain-engine', exe: 'llama-server.exe',
-    nvidia: [], other: [/^brain-engine-.*-win-x64\.zip$/], runtime: () => null,
+    repo: PIN_REPO, tag: PIN_TAG || (TESTED_LLAMA ? `brain-engine-${TESTED_LLAMA}` : ''), base: 'llamacpp', dir: 'brain-engine', exe: 'llama-server.exe',
+    nvidia: [], other: [/^(?:brain-engine|lamplight)-.*-win-x64\.zip$/], runtime: () => null,
     mac: { unavailable: 'Brain Engine has no Mac build yet.' },
-    linux: { tag: PIN_TAG || (TESTED_LLAMA ? `brain-engine-${TESTED_LLAMA}` : ''), other: [/^brain-engine-.*-linux-x64\.tar\.gz$/] },
+    linux: { tag: PIN_TAG || (TESTED_LLAMA ? `brain-engine-${TESTED_LLAMA}` : ''), other: [/^(?:brain-engine|lamplight)-.*-linux-x64\.tar\.gz$/] },
     linuxArm64: { unavailable: 'Brain Engine has no ARM Linux build yet.' }
   },
   {
@@ -110,7 +123,7 @@ export const ENGINES = [
   {
     // uv builds Bob a private Python for music and sound effects; nothing touches other Pythons on the PC.
     id: 'audio', name: 'Audio tools', what: 'Music (ACE-Step 1.5) and sound effects (AudioLDM 2). About 12 GB with the models. Bob keeps his own copy of the packages, and his own Python if this replicant matrix has none.',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },
@@ -123,7 +136,7 @@ export const ENGINES = [
     // 🧊 Picture to 3D (model3d.js): the same uv, a private Python 3.12, PyTorch for CUDA 12.8, add-ons GitHub compiled
     // for Bob (pinned in model3d/addons-pins.json, sha256-checked), TRELLIS.2 at its pinned commit and its weights.
     id: 'model3d', name: '3D workshop', what: `Picture to 3D: TRELLIS.2 (Microsoft, MIT) turns one picture into a textured 3D model. Needs an NVIDIA graphics card; 16 GB is best, smaller cards may run out of memory. About 28 GB with the models. Meta's DINOv3 picture reader comes under Meta's DINOv3 licence (no military or weapons use). NVIDIA's nvdiffrast part is for non-commercial use.`,
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     // getters: model3d.js may not be loaded yet when this list is made (audio.js and model3d.js import each other's neighbours)
@@ -137,7 +150,7 @@ export const ENGINES = [
   {
     // Same uv as the audio tools; only the small Kokoro package is added. The voice files come from Voice & conversation, Talking.
     id: 'kokoro', name: 'Kokoro voices', what: 'Bob\'s voice: Kokoro-82M (Apache-2.0), natural-sounding and small, runs on the processor. About 100 MB, plus a 330 MB voice pack from Voice & conversation, Talking. Uses Python 3.12 or 3.11 if it\'s here; otherwise Bob gets his own (about 15 MB).',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },
@@ -148,7 +161,7 @@ export const ENGINES = [
   },
   {
     id: 'chatterbox', name: 'Chatterbox voice', what: 'Bob\'s voice: Chatterbox (MIT, Resemble AI). Very natural, can copy a voice from a short recording, uses the graphics card (about 4 GB while talking). About 4 GB to set up, plus 3 GB of model on first use. Uses Python 3.12 or 3.11 if it\'s here; otherwise Bob gets his own (about 15 MB).',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },
@@ -161,7 +174,7 @@ export const ENGINES = [
     // 1.5.78: the same uv, for the Connected apps (MCP) Hand: uvx starts MCP add-ons that come as Python packages
     // (Blender MCP is "uvx blender-mcp"). One already on the PC counts.
     id: 'uv', name: 'uv (for connected apps)', what: 'Starts MCP add-ons that come as Python packages, like Blender MCP, for the Connected apps (MCP) Hand. About 20 MB. If uv is already on your replicant matrix, Bob uses that one.',
-    repo: 'astral-sh/uv', dir: 'audio-workshop', exe: 'uv.exe',
+    ...UV_FROM, dir: 'audio-workshop', exe: 'uv.exe',
     nvidia: [], other: [/^uv-x86_64-pc-windows-msvc\.zip$/],
     runtime: () => null,
     mac: { other: [/^uv-aarch64-apple-darwin\.tar\.gz$/] },
@@ -664,7 +677,7 @@ async function installOverlay(cfg, e, { nvidia, pub, signal, tick }) {
   if (!b.tag) throw new Error(`${e.name} needs ${b.name}'s tested build, and this Bob doesn't name one.`);
   const base = await findRelease(b, nvidia, signal);
   const own = await findRelease(e, nvidia, signal);
-  if (!own.rel.prerelease && !own.rel.tag_name.startsWith('brain-engine-')) throw new Error(`${e.name}'s release isn't the one I expect. Stopped.`);
+  if (!own.rel.prerelease && !/^(?:brain-engine|lamplight)-/.test(own.rel.tag_name)) throw new Error(`${e.name}'s release isn't the one I expect. Stopped.`);
   const rtRe = nvidia && b.runtime(base.asset.name);
   const rt = rtRe ? (base.rel.assets || []).find((a) => rtRe.test(a.name)) : null;
   pub.total = base.asset.size + (rt?.size || 0) + own.asset.size; pub.done = 0;

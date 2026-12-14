@@ -8,7 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { LlamaCpp } from '../src/llamacpp.js';
-import { readerSpareEnv, READER_SPARE_EXTRA_MIB, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, speedAt, noteSwitch, switchGuess, planLine, readStepFor, CHAT_STEP, READ_STEP, BIG_STEP, expectOut, cacheGrow, freeFrom, CACHE_FLIP_MAX, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, WIN_STEP, fillEnv, FILL_FROM_BE, loadAtStep, mtpBlocksSwitch, MTP_SWITCH_FROM_BE, apuStepOk, APU_MAX_STEP, APU_FLOOR, mtpSpareEnv, loadStepBySpeed, cleanSpeeds, LOAD_PICK_MARGIN } from '../src/conductor.js';
+import { readerSpareEnv, READER_SPARE_EXTRA_MIB, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, speedAt, noteSwitch, switchGuess, planLine, readStepFor, CHAT_STEP, READ_STEP, BIG_STEP, expectOut, cacheGrow, freeFrom, CACHE_FLIP_MAX, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, WIN_STEP, fillEnv, FILL_FROM_BE, loadAtStep, mtpBlocksSwitch, MTP_SWITCH_FROM_BE, apuStepOk, APU_MAX_STEP, APU_FLOOR, mtpSpareEnv, loadStepBySpeed, cleanSpeeds, LOAD_PICK_MARGIN, condCacheFor, noFillFor, maskStepCap, tableEnv } from '../src/conductor.js';
 import { cleanTuning, mergeTuning } from '../src/engine-tuning.js';
 import { HELP } from '../public/help-content.js';
 
@@ -266,6 +266,36 @@ fs.rmSync(tmp, { recursive: true, force: true });
   const e = new LlamaCpp({ agentDir: d, dataDir: d, gpuVramGB: 1e-6, llamacpp: { models: { moe } } }); clearInterval(e.idleTimer); e.beNo = () => 45;
   const a = e.buildArgs('moe');
   check('GUPPI by default turns the copy cache on for a brain of experts bigger than the card (read from its file)', a.includes('--moe-cache-mib'), a.join(' '));
+  check("with no step of Bob's own, GUPPI chats at step 2048, not llama-server's 512 (Dec 6)", a[a.lastIndexOf('-ub') + 1] !== '512' && e.condChat === 2048, a.join(' '));
   fs.rmSync(d, { recursive: true, force: true }); }
+// Dec 6 (the owner: "why didn't GUPPI use those levers?"): his Bob ran a Lamplight side build (<tree>/build/bin) with no
+// marker, so GUPPI read "not Brain Engine" and stood back. The tree's lamplight/VERSION and BASE now say which it is.
+{ const { forgetSideBuilds } = await import('../src/side-build.js');
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-side-')); fs.mkdirSync(path.join(t, 'lamplight')); fs.mkdirSync(path.join(t, 'build', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(t, 'lamplight', 'VERSION'), '47\r\n'); fs.writeFileSync(path.join(t, 'lamplight', 'BASE'), 'b12359 b1b770d9\r\n');
+  const exe = path.join(t, 'build', 'bin', 'llama-server.exe'); forgetSideBuilds();
+  const e = new LlamaCpp({ agentDir: t, dataDir: t, llamacpp: { exe, models: {} } }); clearInterval(e.idleTimer);
+  check('a Lamplight side build counts as its own number, so GUPPI drives it', e.beNo() === 47 && conductorDefaultFits({ beNo: e.beNo() }), String(e.beNo()));
+  check('and its llama.cpp base counts, so --fit is used', e.buildNo() === 12359 && e.fitOn(), String(e.buildNo()));
+  fs.writeFileSync(path.join(t, 'build', 'bin', 'bob-brainengine.json'), JSON.stringify({ version: 'brain-engine-45b12359', base: 'b12359' })); forgetSideBuilds();
+  check('a real marker beside the exe still wins', e.beNo() === 45);
+  const o = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-plain-')); forgetSideBuilds();
+  const p = new LlamaCpp({ agentDir: o, dataDir: o, llamacpp: { exe: path.join(o, 'llama-server'), models: {} } }); clearInterval(p.idleTimer);
+  check('a plain llama.cpp with no tree is still not Brain Engine', p.beNo() === 0);
+  fs.rmSync(t, { recursive: true, force: true }); fs.rmSync(o, { recursive: true, force: true }); }
+// Dec 6: Progressive Memory doesn't reach Qwen 4's sparse attention yet, so its Progressive pick falls back to 4-bit
+{ const { writeGgufFrom } = await import('../src/lab-gguf.js');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-q4-'));
+  const mk = async (name, arch) => { const f = path.join(d, name), buf = Buffer.alloc(64); await writeGgufFrom(f, { kvs: [{ key: 'general.architecture', type: 8, value: arch }], tensors: [{ name: 'x.weight', dims: [16, 4], type: 0, bytes: buf.length, data: async () => buf }] }); return f; };
+  const q4 = await mk('q4.gguf', 'qwen4exp'), q36 = await mk('q36.gguf', 'qwen35moe');
+  const e = new LlamaCpp({ agentDir: d, dataDir: d, llamacpp: { models: { q4, q36 } } }); clearInterval(e.idleTimer);
+  e.kvCaps = () => ({ has: true, q2: true, tiers: true, sink: false });
+  check('Qwen 4: no Progressive tiers (they miss its attention), so a Progressive pick is 4-bit; other brains keep them', e.memCaps('q4').tiers === false && e.memCaps('q36').tiers === true && e.memCaps().tiers === true);
+  fs.rmSync(d, { recursive: true, force: true }); }
+// Dec 6 (the speed thread, Qwen 4 on npc): the fill lost at every chat size, a fixed cache by chat size won, and a long
+// chat needs a smaller step (the attention mask grows with chat size x step: 1M only kept all 42 layers at 512)
+check('Qwen 4: a fixed copy cache by chat size (8000 MiB to 128K, 4000 at 256K, 2000 past it), no fill; other brains keep the fill', condCacheFor({ ctx: 65536, cardGB: 16, arch: 'qwen4exp' }) === 8000 && condCacheFor({ ctx: 131072, cardGB: 16, arch: 'qwen4exp' }) === 8000 && condCacheFor({ ctx: 262144, cardGB: 16, arch: 'qwen4exp' }) === 4000 && condCacheFor({ ctx: 1048576, cardGB: 16, arch: 'qwen4exp' }) === 2000 && condCacheFor({ ctx: 262144, cardGB: 16, arch: 'qwen35moe' }) === COND_CACHE_MIB && noFillFor('qwen4exp') && !noFillFor('qwen35moe'));
+check('the step shrinks as the chat grows: 4096 to 128K, 2048 at 256K, 1024 at 512K, 512 at 1M; a 16 GB card that reports 15.9 counts as 16', maskStepCap({ ctx: 131072, cardGB: 16 }) === 4096 && maskStepCap({ ctx: 262144, cardGB: 15.92 }) === 2048 && maskStepCap({ ctx: 524288, cardGB: 16 }) === 1024 && maskStepCap({ ctx: 1048576, cardGB: 16 }) === 512 && maskStepCap({ ctx: 32768, cardGB: 16 }) === BIG_STEP && maskStepCap({}) === BIG_STEP);
+check('Qwen 4: its phrase table is read from the drive through a 512 MiB window; other brains get nothing', tableEnv('qwen4exp').LLAMA_TABLE_DIRECT === '1' && tableEnv('qwen4exp').LLAMA_TABLE_DIRECT_MIB === '512' && Object.keys(tableEnv('qwen35moe')).length === 0);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

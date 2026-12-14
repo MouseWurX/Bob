@@ -10,7 +10,7 @@ import { roughTokens } from './share-brains.js';
 import { estimateText } from './rental.js';
 import { refusedFolder } from './folder-offer.js';
 import { handsRoots } from './hands-files.js';
-import { handsSettings, cleanHands, readOnlyRoots } from './hands-settings.js';
+import { handsSettings, cleanHands, readOnlyRoots, freeOn } from './hands-settings.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const setupParts = {
@@ -47,7 +47,8 @@ export const setupParts = {
   // needs a step that did X; counts and sizes, quotes and web links need a result (or the chat) that holds them.
   // One short note under the answer when something is off; nothing is added to what the brain reads.
   checkRecord(ctx, reply) {
-    if (!reply || reply.correction || ctx.recordChecked || ctx.job?.guest) return;
+    // Dec 10 2026 (the owner: yes, off for the Gemini heads): a chat head's answers aren't checked against the record.
+    if (!reply || reply.correction || ctx.recordChecked || ctx.job?.guest || ctx.job?.head) return;
     ctx.recordChecked = true;
     let v = null;
     try {
@@ -108,6 +109,7 @@ export const setupParts = {
   // Returns words for the tool result ('' when no card could be made: the refusal stands on its own).
   offerFolder(args, ctx) {
     if (!ctx?.emit || ctx.job?.guest) return '';
+    if (freeOn(this.cfg)) return ''; // Dec 6 (the owner): 🔓 Autonomy never asks, so no folder card
     const who = this.cfg.userName || 'the user';
     let folder = '';
     try { folder = refusedFolder(args, handsRoots(this.cfg), { never: [...readOnlyRoots(this.cfg), this.cfg.dataDir].filter(Boolean) }); } catch { folder = ''; }

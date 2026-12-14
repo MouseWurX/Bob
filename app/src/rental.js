@@ -11,11 +11,13 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { keyEnv } from './cloud.js';
-import { LlamaCpp, cleanHarmony, textCalls, TEXT_CALL_START, MAX_REPLY_TOKENS } from './llamacpp.js';
+import { LlamaCpp, cleanHarmony, textCalls, looksLikeTextCall, MAX_REPLY_TOKENS } from './llamacpp.js';
 import { tidySchema } from './toolbox.js';
 import { familyOf, thinkKwargs } from './model-family.js';
 import { parseJson } from './util.js';
 import { savedKey, userKeysOn } from './secret-box.js';
+import { headReady, headSpent, headTurn } from './head-chat.js'; // Dec 6 2026: chat heads on your own key
+import { chatAnthropic } from './anthropic-chat.js';
 
 export const RENT_PREFIX = 'bob-rental-'; // every machine Bob starts is named this way, so he only ever stops his own
 
@@ -193,7 +195,7 @@ export class Ledger {
   monthSpent(now = this.now()) {
     const d = new Date(now);
     const from = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-    return this.load().filter((r) => r.at >= from).reduce((n, r) => n + (Number(r.usd) || 0), 0);
+    return this.load().filter((r) => r.at >= from && !String(r.rental || '').startsWith('head')).reduce((n, r) => n + (Number(r.usd) || 0), 0);
   }
   recent(n = 20) { return this.load().slice(-n).reverse(); }
 }
@@ -202,16 +204,22 @@ export class Ledger {
 // The same request shape llama-server takes (LlamaCpp.toOpenAI), so tool calls, pictures and system notes work the same.
 // Google's OpenAI-style door rejects fields it doesn't know (chat_template_kwargs), and Gemini thinks unless told
 // otherwise: off = its lowest level, Bob's high or extreme = high, anything else = Google's own default.
+// Dec 10 2026 (the owner: "why am i only seeing the steps now not the thinking in line with the steps"): Gemini only
+// sends its thinking back when asked (include_thoughts). Google says reasoning_effort and thinking_level can't go
+// together, so the level goes in the same thinking_config.
 export function googleThink(think) {
-  if (think === false) return { reasoning_effort: 'low' };
-  if (think === 'high' || think === 'extreme') return { reasoning_effort: 'high' };
-  return {};
+  const level = think === false ? 'low' : (think === 'high' || think === 'extreme') ? 'high' : null;
+  return { extra_body: { google: { thinking_config: { ...(level ? { thinking_level: level } : {}), include_thoughts: true } } } };
 }
 
 export async function chatOpenAI({ url, key, model, messages, tools, signal, onToken, onThink, think, google = false, fetchImpl = fetch, log = () => {} }) {
   const headers = { 'content-type': 'application/json' };
   if (key) headers.authorization = `Bearer ${key}`;
   const body = { model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? tidySchema(tools) : undefined, stream: true, stream_options: { include_usage: true }, max_tokens: MAX_REPLY_TOKENS };
+  // Dec 10 2026 (Hydrogen: 400 "Function call is missing a thought_signature"): Gemini wants its signature back on every
+  // tool call in the history. A call Gemini didn't make itself (Bob's own steps, an older brain's, a saved chat) has none,
+  // so it gets Google's documented stand-in. Calls Gemini made keep their real signature.
+  if (google) for (const m of body.messages || []) for (const c of (m && m.role === 'assistant' && Array.isArray(m.tool_calls) ? m.tool_calls : [])) { if (!c.extra_content?.google?.thought_signature) c.extra_content = { ...(c.extra_content || {}), google: { ...(c.extra_content?.google || {}), thought_signature: 'skip_thought_signature_validator' } }; }
   Object.assign(body, google ? googleThink(think) : thinkKwargs(familyOf(model), think)); // 15 Nov 2026: GPT-OSS reads a reasoning level (off = low)
   let res;
   try { res = await fetchImpl(`${url.replace(/\/$/, '')}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal }); }
@@ -222,7 +230,7 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
     e.status = res.status;
     throw e;
   }
-  let content = '', held = null, usage = null;
+  let content = '', held = null, usage = null, inThought = false, thoughtChars = 0;
   const calls = [];
   let buf = '';
   const decoder = new TextDecoder();
@@ -238,14 +246,25 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
       const ev = parseJson(data);
       if (!ev) continue;
       if (ev.error) throw new Error('the rented brain said: ' + scrubKey(ev.error.message || JSON.stringify(ev.error), [key]));
-      if (ev.usage) usage = { in: ev.usage.prompt_tokens, out: ev.usage.completion_tokens, usd: ev.usage.cost ?? ev.usage.total_cost ?? null };
+      if (ev.usage) { const cached = Number(ev.usage.prompt_tokens_details?.cached_tokens ?? ev.usage.cached_tokens ?? ev.usage.cached_content_token_count ?? 0) || 0; usage = { in: ev.usage.prompt_tokens, out: ev.usage.completion_tokens, ...(cached ? { cached } : {}), usd: ev.usage.cost ?? ev.usage.total_cost ?? null }; } // Dec 10 2026: words Google read from its cache (billed 95% off on Gemini 4)
       const d = ev.choices?.[0]?.delta || {};
-      const thought = d.reasoning_content || d.reasoning;
-      if (thought && onThink) onThink(thought);
+      // Dec 10 2026: a thought chunk can still carry Google's <thought> and </thought> markers; they never show.
+      const thought = String(d.reasoning_content || d.reasoning || (google && d.extra_content?.google?.thought === true ? d.content : '') || '').replace(/<\/?thought>/g, '');
+      if (thought) thoughtChars += String(thought).length; if (thought && onThink) onThink(thought);
+      if (google && d.extra_content?.google?.thought === true) d.content = '';
+      // Dec 10 2026: Google's OpenAI door sends Gemini's thoughts inside the text, wrapped in <thought> ... </thought>.
+      if (google && d.content) {
+        let rest = String(d.content), said = '';
+        while (rest) {
+          if (inThought) { const e = rest.indexOf('</thought>'); const part = e < 0 ? rest : rest.slice(0, e); thoughtChars += part.length; if (part && onThink) onThink(part); if (e < 0) rest = ''; else { inThought = false; rest = rest.slice(e + 10); } }
+          else { rest = rest.replace(/<\/thought>/g, ''); const s = rest.indexOf('<thought>'); if (s < 0) { said += rest; rest = ''; } else { said += rest.slice(0, s); inThought = true; rest = rest.slice(s + 9); } } // a stray closing marker (its thought came flagged) never shows
+        }
+        d.content = said;
+      }
       if (d.content) {
         content += d.content;
         if (!tools?.length) onToken && onToken(d.content);
-        else if (held === null) { if (content.trim()) { if (TEXT_CALL_START.test(content.trimStart())) held = content; else { held = false; onToken && onToken(content); } } }
+        else if (held === null) { if (content.trim()) { if (looksLikeTextCall(content)) held = content; else { held = false; onToken && onToken(content); } } }
         else if (held === false) onToken && onToken(d.content);
         else held += d.content;
       }
@@ -274,7 +293,7 @@ export async function chatOpenAI({ url, key, model, messages, tools, signal, onT
     reply = { role: 'assistant', content, tool_calls: tool_calls.length ? tool_calls : undefined };
   }
   if (!usage) usage = { in: Math.ceil(JSON.stringify(body.messages).length / 4), out: Math.ceil((content.length + JSON.stringify(tool_calls).length) / 4), usd: null, guessed: true };
-  log('rent', `reply: ${usage.in} words in, ${usage.out} out${usage.usd != null ? `, ${money(usage.usd)}` : ''}`);
+  log('rent', `reply: ${thoughtChars ? `(thought ${thoughtChars} chars) ` : ''}${usage.in} words in${usage.cached ? ` (${usage.cached} from Google's cache)` : ''}, ${usage.out} out${usage.usd != null ? `, ${money(usage.usd)}` : ''}`);
   return { reply, usage };
 }
 
@@ -628,6 +647,7 @@ export class Rentals {
 
   // One job's turn on the rented brain: the machine is started if it has to be, the reply is streamed, the ledger kept.
   async chat(rental, { messages, tools, signal, onToken, onThink, think, job, emit = () => {} }) {
+    if (rental?.head) return this.headChat(rental, { messages, tools, signal, onToken, onThink, think, job, emit });
     const s = serviceOf(rental.service);
     const key = this.keyFor(rental);
     const can = this.canStart(rental, 0);
@@ -650,6 +670,22 @@ export class Rentals {
     const total = run ? this.machineCost(run) : usd;
     emit({ type: 'rent', action: 'used', rental: rental.name, usd: money(total), monthUsd: money(this.spent() + (run ? this.machineCost(run) : 0)), tokensIn: usage.in, tokensOut: usage.out });
     this.checkCaps(rental, run);
+    return reply;
+  }
+
+  // Dec 6 2026 (head-chat.js): a Claude, OpenAI or Gemini chat head on the owner's own key. Its only guard is that
+  // company's monthly limit (Settings, Connectors); the rental limits and the Hire it card are for hired machines.
+  headSpent(id) { return headSpent(this.ledger.load(), id, this.now()); }
+  headCheck(rental) { return headReady(this.cfg, rental.head, { env: this.env(), spent: this.headSpent(rental.head) }); }
+  async headChat(rental, { messages, tools, signal, onToken, onThink, think, job, emit }) {
+    const can = this.headCheck(rental);
+    if (!can.ok) throw new Error(can.why);
+    const key = this.env()[rental.keyEnv];
+    const { reply, usage } = await headTurn(rental, { key, messages, tools, signal, onToken, onThink, think, fetchImpl: this.fetch, log: this.log, chatOpenAI, chatAnthropic, scrub: (t) => scrubKey(t, [key]) });
+    let usd = usage.usd;
+    if (usd == null) { const cached = Math.min(usage.in || 0, usage.cached || 0); const cPer = rental.cachedPerM ?? rental.inPerM ?? 0; usd = ((rental.inPerM || 0) * ((usage.in || 0) - cached) + cPer * cached + (rental.outPerM || 0) * (usage.out || 0)) / 1e6; } // Dec 10 2026: cached words at the cached price
+    this.ledger.add({ rental: rental.id, name: rental.name, service: rental.service, model: rental.model, tokensIn: usage.in || 0, tokensOut: usage.out || 0, usd: Math.round(usd * 10000) / 10000, guessed: Boolean(usage.guessed), job: job?.id || null });
+    emit({ type: 'rent', action: 'used', rental: rental.name, usd: money(usd), monthUsd: money(this.headSpent(rental.head)), tokensIn: usage.in, tokensOut: usage.out });
     return reply;
   }
 

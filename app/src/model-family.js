@@ -19,6 +19,9 @@ export function familyOf(model, info) {
   if (arch.startsWith('gemma4') || /gemma[-_ ]?4/.test(hay)) return 'gemma4';
   if (/gpt[-_ ]?oss/.test(hay)) return 'gpt-oss';
   if (/qwen[-_ ]?3[-_ ]?coder|qwen3moe.*coder|coder.*qwen3/.test(hay) || (arch.startsWith('qwen3') && /coder/.test(hay))) return 'qwen3-coder';
+  // Dec 4 2026: Qwen 4 (Qwen4-35B-A3B and tunes of it). Its file says qwen4exp, the same as Qwen3.8 Flash-Next, so
+  // only the name tells them apart (Flash-Next keeps the Qwen3.6 settings).
+  if (/qwen[-_ ]?4(?![\d.]|exp)/.test(`${info?.name || ''} ${model || ''}`.toLowerCase())) return 'qwen4';
   if (/^qwen3(?:5|6|7|8|9|next)/.test(arch) || /qwen[-_ ]?3\.[5-9]/.test(hay)) return 'qwen3.5';
   if (arch === 'qwen3' || arch === 'qwen3moe' || /qwen[-_ ]?3\b|qwen3[-_:]/.test(hay)) return 'qwen3';
   if (arch === 'qwen2' || /qwen[-_ ]?2\.5/.test(hay)) return 'qwen2.5';
@@ -61,7 +64,11 @@ const SAMPLING = {
   'qwen3.5': { temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, presence_penalty: 1.5, repeat_penalty: 1.0 },
   'qwen3.5-thinking': { temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0, repeat_penalty: 1.0 },
   'qwen3.5-thinking-coding': { temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0, repeat_penalty: 1.0 },
-  'qwen2.5': { temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, repeat_penalty: 1.05 }
+  'qwen2.5': { temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, repeat_penalty: 1.05 },
+  // Dec 4 2026: Qwen 4's model card. Thinking: 1.0/0.95/20, presence 0. No thinking: 0.7/0.8/20, presence 1.5.
+  // It lists no separate coding set, so coding jobs use the thinking one.
+  qwen4: { temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, presence_penalty: 1.5, repeat_penalty: 1.0 },
+  'qwen4-thinking': { temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0, repeat_penalty: 1.0 }
 };
 export const TOOL_TEMP = 0.6;
 
@@ -105,7 +112,7 @@ export function samplingFor(lc, model, gguf, { tools = false, think, task, own }
   const info = gguf ? ggufInfo(gguf) : null;
   const fam = familyOf(model, info);
   // Qwen3 hybrid brains think unless told not to; their thinking mode has its own settings. Instruct 2507 never thinks.
-  const key = fam === 'qwen3' && think !== false && !/instruct/i.test(`${model} ${info?.name || ''}`) ? 'qwen3-thinking' : fam;
+  const key = fam === 'qwen3' && think !== false && !/instruct/i.test(`${model} ${info?.name || ''}`) ? 'qwen3-thinking' : fam === 'qwen4' && think !== false ? 'qwen4-thinking' : fam;
   const preset = fam === 'qwen3.5' ? presetFor(think, task) : null;
   const key2 = preset ? QWEN_PRESETS[preset].key : key;
   const mine = preset && own?.on === true ? cleanPresets(own)[preset] || {} : {};
@@ -134,5 +141,19 @@ export function thinkKwargs(fam, think) {
     if (think === 'high' || think === 'extreme') return { chat_template_kwargs: { reasoning_effort: 'high' } };
     return {};
   }
+  // Dec 4 2026: Qwen 4 reads a top-level reasoning_effort (xhigh, high = its default, low, off). Sent inside
+  // chat_template_kwargs alone, the engine answers HTTP 500, so it goes at the top of the request.
+  if (fam === 'qwen4') {
+    if (think === false) return { reasoning_effort: 'off' };
+    if (think === 'high' || think === 'extreme') return { reasoning_effort: 'xhigh' };
+    return {};
+  }
   return think === false ? { chat_template_kwargs: { enable_thinking: false } } : {};
 }
+
+// Dec 4 2026: a brain with a big lookup table (Qwen 4's and Qwen3.8 Flash-Next's n-gram table, about 11.5 GB on
+// Qwen4-35B-A3B). The engine reads the table's rows from the drive as words need them (lazy mode, on by itself for
+// tables over 4 GiB), which works only while the file is memory-mapped, so Bob never reads such a brain in whole and
+// never locks it in RAM.
+export const TABLE_ARCHES = ['qwen4exp'];
+export const hasLookupTable = (info) => TABLE_ARCHES.includes(String(info?.arch || '').toLowerCase());

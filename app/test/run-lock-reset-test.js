@@ -167,7 +167,7 @@ const acct = read('src/email-account.js');
 check('Bob can only email his own account (no "to" from outside)', /to: a\.user/.test(acct) && !/b\.to\b/.test(acct));
 
 // Settings, Help and the phone.
-check('📧 Email account sits in Online services (both views)', GROUPS.find(([g]) => g === 'Connections')[1].includes('adv-email') && CARDS.find((c) => c.id === 'online').topics.includes('adv-email'));
+check('📧 Email account sits in Connectors', GROUPS.find(([g]) => g === 'Connectors')[1].includes('adv-email') && CARDS.find((c) => c.id === 'online').topics.includes('adv-email'));
 const ids = new Set(HELP.map((h) => h.id));
 check('Help: Email account page, its question, the reset settings and the glossary', ids.has('settings-email') && ids.has('faq-email-where') && /Spare key on another Bob/.test(HELP.find((h) => h.id === 'settings-lock').html) && /Spare key \(passcode reset\)/.test(HELP.find((h) => h.id === 'glossary').html));
 check('Help says plainly what a code can and cannot do', /lock screen only/.test(HELP.find((h) => h.id === 'faq-lock-forgot').html));

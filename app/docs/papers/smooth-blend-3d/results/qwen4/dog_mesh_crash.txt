@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/tmp/sb/scripts/run.py", line 34, in <module>
+    m.make()  # mesh code builds its own objects and materials in the scene
+    ~~~~~~^^
+  File "/tmp/sb/scripts/objects_q4/dog_mesh.py", line 102, in make
+    _ball("ear_%s" % ("L" if sx < 0 else "R"),
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          (sx * 0.108, -0.455, 0.735), (0.030, 0.072, 0.108), fur_dk,
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          rot=rot, seg=20, rings=12)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/sb/scripts/objects_q4/dog_mesh.py", line 56, in _ball
+    M = M @ rot
+        ~~^~~~~
+ValueError: matrix1 * matrix2: matrix1 number of columns and the matrix2 number of rows must be the same

@@ -28,6 +28,8 @@ const BENIGN_ENV = new Set(['LLAMA_MOE_CACHE_LOG_EVERY', 'LLAMA_MOE_CACHE_FILL',
 //   unknown), settings: { step, batch, cacheMiB, cacheShare, fill, kv, ctx, cpuMoe, fit, mtp, env: [] },
 //   prompt: { kind, n }, result: { readTps, writeTps, firstWordS, writtenN, textSha, peakC, smMHz, throttle },
 //   fit: { ok, why } (a try that didn't fit, spilled or tripped: ok false)
+//   Nov 30: settings.place 'whole' (every layer on the card, no fit: -ngl 999), settings.mmproj (the picture reader on the
+//   card), result.cardPeakMiB (the most the engine held on the card) and result.minFreeMiB (the least the card had free)
 // the hardware's other measures, for comparing machines along more than card size (the owner, Nov 27: "look at it 3
 // dimensionally or more"): compute capability, top memory clock, PCIe link, processor threads, driver
 const HW_KEYS = { cc: 'n', memClockMHz: 'n', pcieGen: 'n', pcieWidth: 'n', threads: 'n', cpuQuota: 'n', ramMHz: 'n', driver: 's', sim: 'n' };
@@ -40,9 +42,9 @@ export function cleanRow(r) {
     brain: { file: path.basename(String(r.brain.file)).slice(0, 200), ...(num(r.brain.bytes) ? { bytes: num(r.brain.bytes) } : {}) },
     pc: { card: String(r.pc.card || '').slice(0, 80), cardMiB: num(r.pc.cardMiB), ramMB: num(r.pc.ramMB), ...(r.pc.cpu ? { cpu: String(r.pc.cpu).trim().slice(0, 80) } : {}), ...(r.pc.os ? { os: String(r.pc.os).slice(0, 60) } : {}), ...(r.pc.apu ? { apu: true } : {}), ...(r.pc.hw && typeof r.pc.hw === 'object' ? { hw: cleanHw(r.pc.hw) } : {}) },
     be: r.be === null || r.be === undefined ? null : num(r.be),
-    settings: { step: num(s.step) || 512, ...(num(s.batch) ? { batch: num(s.batch) } : {}), cacheMiB: num(s.cacheMiB) || 0, ...(s.cacheShare != null ? { cacheShare: num(s.cacheShare) } : {}), ...(s.fill ? { fill: true } : {}), ...(s.kv ? { kv: String(s.kv) } : {}), ...(num(s.ctx) ? { ctx: num(s.ctx) } : {}), ...(s.cpuMoe != null ? { cpuMoe: num(s.cpuMoe) } : {}), ...(s.fit ? { fit: true } : {}), ...(s.mtp ? { mtp: true } : {}), ...(Array.isArray(s.env) && s.env.length ? { env: s.env.map(String).slice(0, 12) } : {}), ...(s.code ? { code: String(s.code).slice(0, 40) } : {}) },
+    settings: { step: num(s.step) || 512, ...(num(s.batch) ? { batch: num(s.batch) } : {}), cacheMiB: num(s.cacheMiB) || 0, ...(s.cacheShare != null ? { cacheShare: num(s.cacheShare) } : {}), ...(s.fill ? { fill: true } : {}), ...(s.kv ? { kv: String(s.kv) } : {}), ...(num(s.ctx) ? { ctx: num(s.ctx) } : {}), ...(s.cpuMoe != null ? { cpuMoe: num(s.cpuMoe) } : {}), ...(s.fit ? { fit: true } : {}), ...(s.place === 'whole' ? { place: 'whole' } : {}), ...(s.mmproj ? { mmproj: true } : {}), ...(s.mtp ? { mtp: true } : {}), ...(Array.isArray(s.env) && s.env.length ? { env: s.env.map(String).slice(0, 12) } : {}), ...(s.code ? { code: String(s.code).slice(0, 40) } : {}) },
     ...(r.prompt ? { prompt: { ...(r.prompt.kind ? { kind: String(r.prompt.kind).slice(0, 40) } : {}), ...(num(r.prompt.n) ? { n: num(r.prompt.n) } : {}) } } : {}),
-    result: Object.fromEntries(Object.entries({ readTps: num(res.readTps), writeTps: num(res.writeTps), firstWordS: num(res.firstWordS), writtenN: num(res.writtenN), peakC: num(res.peakC), smMHz: num(res.smMHz) }).filter(([, v]) => v != null && v >= 0)),
+    result: Object.fromEntries(Object.entries({ readTps: num(res.readTps), writeTps: num(res.writeTps), firstWordS: num(res.firstWordS), writtenN: num(res.writtenN), peakC: num(res.peakC), smMHz: num(res.smMHz), cardPeakMiB: num(res.cardPeakMiB), minFreeMiB: num(res.minFreeMiB) }).filter(([, v]) => v != null && v >= 0)),
     ...(r.fit ? { fit: { ok: r.fit.ok !== false, ...(r.fit.why ? { why: String(r.fit.why).slice(0, 200) } : {}) } } : {})
   };
   if (res.textSha) out.result.textSha = String(res.textSha).slice(0, 16);
@@ -142,6 +144,26 @@ export function speedsFor(rows, { file, pc, be = 0, cache = false, ctx = 32768, 
   return null;
 }
 
+// Nov 30 (the owner: "If guppi needs fixing to do his job fix it"; the 27B on a 16 GB card: Q3_K_M with MTP fit whole
+// at 14,894 MiB and wrote 85-135 tokens a second, but the engine's own fit put part of it in RAM and it wrote 25-50):
+// whether this brain file ran with every layer on the card, measured. -> { peakMiB, ctx, kv, minFreeMiB, card, cardMiB,
+// level } of the closest such row (the least card memory it needed), or null. Only rows that ran safely with the card's
+// peak use measured count, at this chat memory size or bigger, the same chat memory type or a bigger one, and with the
+// picture reader or the guesser on the card when this load has them.
+const KV_BYTES = { f32: 4, f16: 2, bf16: 2, q8_0: 1.06, q5_1: 0.75, q5_0: 0.69, iq4_nl: 0.56, q4_1: 0.63, q4_0: 0.56, q3_0: 0.44, q2_kv: 0.31 };
+export const kvSize = (kv) => KV_BYTES[String(kv || 'f16').toLowerCase()] ?? 2;
+export function wholeFor(rows, { file, ctx = 32768, kv = 'q8_0', mmproj = false, mtp = false, pc = null } = {}) {
+  const name = path.basename(String(file || '')).toLowerCase();
+  if (!name) return null;
+  const ok = rows.filter((r) => r.brain.file.toLowerCase() === name && r.settings.place === 'whole' && r.fit?.ok !== false && r.result.cardPeakMiB > 0
+    && (r.settings.ctx || 0) >= ctx && kvSize(r.settings.kv || 'f16') >= kvSize(kv) && (!mmproj || r.settings.mmproj) && (!mtp || r.settings.mtp));
+  if (!ok.length) return null;
+  const here = pc ? ok.filter((r) => samePc(r.pc, pc)) : [];
+  const use = here.length ? here : ok;
+  const r = use.slice().sort((a, b) => a.result.cardPeakMiB - b.result.cardPeakMiB)[0];
+  return { peakMiB: r.result.cardPeakMiB, ctx: r.settings.ctx || null, kv: r.settings.kv || 'f16', minFreeMiB: r.result.minFreeMiB ?? null, card: r.pc.card || '', cardMiB: r.pc.cardMiB || null, level: here.length ? 'this PC' : 'another PC', source: r.source };
+}
+
 // one row from one of Bob's own timed tries (GUPPI calibrates this PC, the Brains page's Calibrate). pc: pcNow's
 // { os, cardGB, ramGB, sharedGraphics } plus the card's name and MiB when read; extra/env: the try's engine flags
 export function rowFromTry({ at, source, gguf, fileBytes, pc = {}, be = null, extra = [], env = null, ctx = null, kv = null, promptN = null, result = {}, fit = null } = {}) {
@@ -162,7 +184,9 @@ export function settingsFromCmd(cmd = '', env = []) {
     step: num(flag(a, '-ub') ?? flag(a, '--ubatch-size')) || 512, batch: num(flag(a, '-b') ?? flag(a, '--batch-size')) || null,
     cacheMiB: num(flag(a, '--moe-cache-mib')) || 0, cacheShare: flag(a, '--moe-cache-cpu-share') != null ? num(flag(a, '--moe-cache-cpu-share')) : null,
     fill: (env || []).includes('LLAMA_MOE_CACHE_FILL'), kv: flag(a, '-ctk') || flag(a, '--cache-type-k') || null, ctx: num(flag(a, '-c') ?? flag(a, '--ctx-size')) || null,
-    cpuMoe: flag(a, '--n-cpu-moe') != null ? num(flag(a, '--n-cpu-moe')) : null, fit: a.includes('--fit'), mtp: /draft|mtp/.test(spec) || a.includes('-md') || a.includes('--model-draft'), env: (env || []).map(String)
+    cpuMoe: flag(a, '--n-cpu-moe') != null ? num(flag(a, '--n-cpu-moe')) : null, fit: a.includes('--fit') && flag(a, '--fit') !== 'off',
+    place: (a.includes('-ngl') || a.includes('--n-gpu-layers')) && Number(flag(a, '-ngl') ?? flag(a, '--n-gpu-layers')) >= 99 && !(a.includes('--fit') && flag(a, '--fit') !== 'off') && flag(a, '--n-cpu-moe') == null && !a.includes('--cpu-moe') && !a.includes('-ot') && !a.includes('--override-tensor') ? 'whole' : null,
+    mmproj: a.includes('--mmproj') && !a.includes('--no-mmproj-offload'), mtp: /draft|mtp/.test(spec) || a.includes('-md') || a.includes('--model-draft'), env: (env || []).map(String)
   };
 }
 export const beOf = (engine) => { const m = /^(?:be|brain-engine-?|ll)(\d+)/i.exec(String(engine || '')); return m ? Number(m[1]) : /^(plain|stock)$/i.test(String(engine || '')) ? 0 : null; };

@@ -47,7 +47,7 @@ check('an older or equal build is not offered', !checkUpdate().newer);
 // rollback copy, waits for Bob to be idle, PowerShell 5.1 safe.
 const ps = fs.readFileSync(new URL('../installer/bob-build-window.ps1', import.meta.url), 'utf8');
 check('window steps are verify, runtime, tests, app, done (swap mode: swap, done)', ["'verify'", "'runtime'", "'tests'", "'app'", "'swap'", "'done'"].every((x) => ps.includes(`id = ${x}`)) && !/id = '(tools|build)'/.test(ps));
-check('nothing is built: no electron-builder, no npm install, no dist folder on the update path', !/dist:portable|electron-builder|npm install|\\dist'|'dist'/.test(ps) && /\$Commands = @\{ tests = 'npm test' \}/.test(ps));
+check('nothing is built: no electron-builder, no npm install, no dist folder on the update path', !/dist:portable|electron-builder|npm install|\\dist'|'dist'/.test(ps) && /\$Commands = @\{ tests = \$\(if \(\$FullTests\) \{ 'npm test' \} else \{ 'node installer\/quick-check\.js' \}\) \}/.test(ps));
 check('failure is decided by exit codes, not by text on stderr', /ExitCode/.test(ps) && /2>&1/.test(ps));
 check('keeps the previous Bob (resources\\app-previous, and Bob-previous.exe when Electron changes)', /Rename-Item -LiteralPath \$cur -NewName 'app-previous'/.test(ps) && /Bob-previous\.exe/.test(ps));
 check('an update stages Bob in resources\\app.new and swaps only once Bob has closed', /Join-Path \$Res 'app\.new'/.test(ps) && /-not \(Bob-Running\) -and \(Apply-Update 'new'\)/.test(ps) && /-not \(Bob-Running\) -and \(Apply-Update 'pending'\)/.test(ps));
