@@ -189,9 +189,10 @@ export function repeating(text) {
   const m = t.trimEnd().match(/([\s\S]{8,400}?)\1{7,}$/);
   return Boolean(m && m[0].length >= 1500);
 }
-export function thinkBudget(model, think) {
-  if (think === false) return 0;
-  return THINK_BUDGET[think] || (LONG_CODER.test(String(model || '')) ? LONG_THINK_BUDGET : 0);
+// Dec 14 2026 (the owner: no thinking budgets, they break answers): no brain's thinking is cut off any more. A think
+// that goes round in circles is still stopped by repeating() and asked again (chatOnce).
+export function thinkBudget() {
+  return 0;
 }
 
 // How long a brain may sit unused in memory: the shared setting ollamaKeepAlive ("10m", "30m", "1h", or "-1" for never).

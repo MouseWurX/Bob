@@ -99,9 +99,7 @@ check('the glossary says coding always thinks and chat doesn\'t', /Thinking firs
   const { LlamaCpp, thinkBudget, LONG_THINK_BUDGET, THINK_BUDGET, repeating } = await import('../src/llamacpp.js');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob budget '));
   const lc = new LlamaCpp({ agentDir: tmp, dataDir: tmp, llamacpp: {} });
-  check('Qwen3.6 thinking has a budget at Low (Coding thinks by default) and at High', thinkBudget(id, undefined) === LONG_THINK_BUDGET && thinkBudget(id, 'high') === LONG_THINK_BUDGET && LONG_THINK_BUDGET >= 8192 && LONG_THINK_BUDGET <= 16384);
-  check('Medium keeps its own shorter budget; no thinking means no budget', thinkBudget(id, 'medium') === THINK_BUDGET.medium && thinkBudget(id, false) === 0);
-  check('other brains thinking at High are left as they were', thinkBudget('qwen3.8-27b', 'high') === 0 && thinkBudget('gemma4:26b', undefined) === 0);
+  check('no thinking budgets at any level (the owner, Dec 14: they break answers)', [undefined, 'medium', 'high', 'extreme', false].every((k) => thinkBudget(id, k) === 0 && thinkBudget('qwen4-35b-a3b', k) === 0) && LONG_THINK_BUDGET > 0 && THINK_BUDGET.medium > 0);
   const realFetch = globalThis.fetch;
   const bodies = [];
   const thinkChunks = (n) => Array.from({ length: n }, () => 'data: {"choices":[{"delta":{"reasoning_content":"hm"}}]}\n\n').join('');

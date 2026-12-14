@@ -20,7 +20,7 @@ export const careful = (job) => ['high', 'extreme'].includes(cleanEffort(job?.ef
 export const bigThinker = (job) => cleanEffort(job?.effort) !== 'low'; // drafts on the big brain
 
 // The brain that thinks at Medium, High and Extreme: Deep thinking if one is picked, otherwise the main Brain slot.
-// Always on the graphics card. Medium thinks for a while (a budget on llama.cpp, 1.5.19); High and Extreme think hard.
+// Always on the graphics card. Dec 14 2026: every level thinks the same amount (the brain's own); High and Extreme add steps, not thinking, and nothing cuts thinking short.
 export function draftBrain(cfg, effort = 'high') {
   const model = (!oneBrainOn(cfg) && !soloOn(cfg) && cfg.sessionBrains?.deep) || cfg.models?.bob; // One brain (or Effort on one brain): the main brain thinks
   return model ? { model, cpu: false, think: cleanEffort(effort) === 'medium' ? 'medium' : 'high', ctx: null } : null;
