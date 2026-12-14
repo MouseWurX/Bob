@@ -17,6 +17,12 @@
 // Lossy by nature (rerouting changes the words; the heal only narrows the gap), so it's a Lab job, and in daily use
 // rerouting stays behind Turbo. The deciding test is real jobs done right, not these numbers (the owner, Nov 21).
 //
+// Dec 14: real inputs. With a capture from Lamplight's llama-act-dump (0327, `--act-tensors in,act --act-step 1`, run
+// with rerouting on), the inputs are what the experts really read: a row filed under expert c whose activation is
+// stand-in s's own (s's gate and up on that input) is a word where s stood in for c; rows under s that are s's own are
+// its own work. Targets stay what c (or s) would write on that input, from the brain's own weights. Half the rows fit,
+// the other half check. A stand-in with too few real rows falls back to the made-up samples above, and says so.
+//
 // Built-ins only (the job folder gets a copy). Layers run side by side on worker threads; each finished layer is
 // saved, so a stopped heal picks up where it was.
 import fs from 'node:fs';
@@ -28,6 +34,7 @@ import { dequant, bytesFor, canRead, kindName } from './moe-dequant.js';
 
 export const HEAL_DEFAULTS = { rank: 8, samples: 0, strength: 0.25, maxPairs: 24, cover: 0.95, tilt: 3, seed: 1 };
 export const RIDGES = [0.01, 0.1, 1];
+export const MIN_REAL_ROWS = 16; // fewer real stand-in rows than this (fit half) and the made-up samples are used
 export const MIN_GAIN = 0.05; // the stand-in error must fall by at least 5% (relative) on fresh samples
 
 // ---- the engine's stand-in log (Lamplight 0043, at -lv 5): "stand-ins: word W layer L: n (miss->standin ...)" ----
@@ -183,6 +190,44 @@ export function lowRank(M, rows, cols, r, seed = 1) {
 }
 const sq = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return s; };
 
+// ---- a capture from llama-act-dump (Lamplight 0327) ----
+// experts/info.json {n_embd, n_ff, dtype, kinds}; experts/layer-<il>/expert-<e>.<kind>.<dtype>, a row per (token, pick).
+export function openCapture(dir) {
+  if (!dir) return null;
+  try {
+    const info = JSON.parse(fs.readFileSync(path.join(dir, 'experts', 'info.json'), 'utf8').replace(/^\uFEFF/, ''));
+    if (!info.n_embd || !info.n_ff || !['f16', 'f32'].includes(info.dtype)) return null;
+    return { dir: path.join(dir, 'experts'), ...info };
+  } catch { return null; }
+}
+function captureFile(cap, layer, e, kind, width) {
+  const f = path.join(cap.dir, `layer-${layer}`, `expert-${e}.${kind}.${cap.dtype}`);
+  if (!fs.existsSync(f)) return null;
+  const b = fs.readFileSync(f), size = cap.dtype === 'f16' ? 2 : 4, n = Math.floor(b.length / (size * width));
+  return { n, X: dequant(b.subarray(0, n * width * size), cap.dtype === 'f16' ? 1 : 0, n * width) };
+}
+// Rows (inputs) of `from`'s files where expert s's own gate and up give the logged activation, up to `max`, spread.
+function rowsOf(cap, layer, from, Ws, nEmbd, nFf, max) {
+  const inp = captureFile(cap, layer, from, 'in', nEmbd), act = captureFile(cap, layer, from, 'act', nFf);
+  if (!inp || !act) return new Float32Array(0);
+  const n = Math.min(inp.n, act.n), keep = [];
+  for (let r = 0; r < n; r++) {
+    const x = inp.X.subarray(r * nEmbd, (r + 1) * nEmbd), h = hidden(Ws.G, Ws.U, x, 1, nEmbd, nFf), a = act.X.subarray(r * nFf, (r + 1) * nFf);
+    let d = 0, t = 0; for (let f = 0; f < nFf; f++) { d += (h[f] - a[f]) ** 2; t += a[f] * a[f]; }
+    if (t > 0 && d <= 0.04 * t) keep.push(r); // within 20%: the f16 input's rounding moves it up to ~7%, another expert's is 100% and more
+  }
+  const pick = keep.length > max ? Array.from({ length: max }, (_, i) => keep[Math.floor((i * keep.length) / max)]) : keep;
+  const X = new Float32Array(pick.length * nEmbd);
+  pick.forEach((r, i) => X.set(inp.X.subarray(r * nEmbd, (r + 1) * nEmbd), i * nEmbd));
+  return X;
+}
+const halves = (X, nEmbd) => {
+  const n = X.length / nEmbd, a = [], b = [];
+  for (let r = 0; r < n; r++) (r % 2 ? b : a).push(r);
+  const take = (idx) => { const Y = new Float32Array(idx.length * nEmbd); idx.forEach((r, i) => Y.set(X.subarray(r * nEmbd, (r + 1) * nEmbd), i * nEmbd)); return { X: Y, N: idx.length }; };
+  return { fit: take(a), check: take(b) };
+};
+
 // ---- one layer ----
 export function healLayer(brain, item, opts = {}) {
   const o = { ...HEAL_DEFAULTS, ...opts };
@@ -193,27 +238,42 @@ export function healLayer(brain, item, opts = {}) {
   const gamma = sh.norm ? wholeTensor(sh.norm) : new Float32Array(nEmbd).fill(1);
   const router = sh.router ? wholeTensor(sh.router) : null; // nExp rows of nEmbd
   const dirOf = (e) => { if (!router) return null; const d = new Float32Array(nEmbd); let s = 0; for (let i = 0; i < nEmbd; i++) { d[i] = router[e * nEmbd + i] * gamma[i]; s += d[i] * d[i]; } s = Math.sqrt(s) || 1; for (let i = 0; i < nEmbd; i++) d[i] /= s; return d; };
+  const cap = openCapture(o.capture);
   const experts = [];
   for (const { s, covers } of item.standins) {
     if (s >= nExp || covers.some((x) => x.c >= nExp)) continue;
-    const Ws = expertWeights(sh, s), total = covers.reduce((a, x) => a + x.n, 0) || 1;
-    const S = new Float32Array(nFf * nFf), Bt = new Float32Array(nFf * nEmbd); // H^T H and H^T R (so the solve gives dD^T)
+    const Ws = expertWeights(sh, s);
     const seedOf = (e, k) => (o.seed * 1000003 + item.layer * 9176 + e * 131 + k) >>> 0;
+    // the inputs: real rows from the capture when there are enough, else made-up samples
+    let real = null;
+    if (cap) {
+      const max = 2 * N;
+      const own = halves(rowsOf(cap, item.layer, s, Ws, nEmbd, nFf, max), nEmbd);
+      const per = covers.map((x) => ({ ...x, ...halves(rowsOf(cap, item.layer, x.c, Ws, nEmbd, nFf, max), nEmbd) })).filter((x) => x.fit.N && x.check.N);
+      const got = per.reduce((a, x) => a + x.fit.N, 0);
+      if (got >= MIN_REAL_ROWS && own.fit.N && own.check.N) real = { own, per, rows: got + per.reduce((a, x) => a + x.check.N, 0) };
+    }
+    const use = real ? real.per : covers;
+    const total = use.reduce((a, x) => a + x.n, 0) || 1;
+    const S = new Float32Array(nFf * nFf), Bt = new Float32Array(nFf * nEmbd); // H^T H and H^T R (so the solve gives dD^T)
     // its own work: targets are what it writes now, so they only add to S
-    const Xo = samples(N, nEmbd, gamma, dirOf(s), o.tilt, seedOf(s, 1)), Ho = hidden(Ws.G, Ws.U, Xo, N, nEmbd, nFf);
-    addTN(S, Ho, Ho, N, nFf, nFf, (1 - o.strength) / N);
+    const ownFit = real ? real.own.fit : { X: samples(N, nEmbd, gamma, dirOf(s), o.tilt, seedOf(s, 1)), N };
+    const Ho = hidden(Ws.G, Ws.U, ownFit.X, ownFit.N, nEmbd, nFf);
+    addTN(S, Ho, Ho, ownFit.N, nFf, nFf, (1 - o.strength) / ownFit.N);
     const fits = [];
-    for (const { c, n } of covers) {
-      const w = (o.strength * n) / total / N, Wc = expertWeights(sh, c);
-      const X = samples(N, nEmbd, gamma, dirOf(c), o.tilt, seedOf(c, 2));
-      const Hs = hidden(Ws.G, Ws.U, X, N, nEmbd, nFf), Yc = timesT(hidden(Wc.G, Wc.U, X, N, nEmbd, nFf), Wc.D, N, nFf, nEmbd), Ys = timesT(Hs, Ws.D, N, nFf, nEmbd);
-      const R = new Float32Array(N * nEmbd); for (let i = 0; i < R.length; i++) R[i] = Yc[i] - Ys[i];
-      addTN(S, Hs, Hs, N, nFf, nFf, w); addTN(Bt, Hs, R, N, nFf, nEmbd, w);
-      // fresh samples for the check
-      const Xv = samples(N, nEmbd, gamma, dirOf(c), o.tilt, seedOf(c, 3)), Hv = hidden(Ws.G, Ws.U, Xv, N, nEmbd, nFf);
-      const Yv = timesT(hidden(Wc.G, Wc.U, Xv, N, nEmbd, nFf), Wc.D, N, nFf, nEmbd), Rv = timesT(Hv, Ws.D, N, nFf, nEmbd);
+    for (const x of use) {
+      const { c, n } = x, Wc = expertWeights(sh, c);
+      const F = real ? x.fit : { X: samples(N, nEmbd, gamma, dirOf(c), o.tilt, seedOf(c, 2)), N };
+      const w = (o.strength * n) / total / F.N;
+      const Hs = hidden(Ws.G, Ws.U, F.X, F.N, nEmbd, nFf), Yc = timesT(hidden(Wc.G, Wc.U, F.X, F.N, nEmbd, nFf), Wc.D, F.N, nFf, nEmbd), Ys = timesT(Hs, Ws.D, F.N, nFf, nEmbd);
+      const R = new Float32Array(F.N * nEmbd); for (let i = 0; i < R.length; i++) R[i] = Yc[i] - Ys[i];
+      addTN(S, Hs, Hs, F.N, nFf, nFf, w); addTN(Bt, Hs, R, F.N, nFf, nEmbd, w);
+      // fresh inputs for the check
+      const V = real ? x.check : { X: samples(N, nEmbd, gamma, dirOf(c), o.tilt, seedOf(c, 3)), N };
+      const Hv = hidden(Ws.G, Ws.U, V.X, V.N, nEmbd, nFf);
+      const Yv = timesT(hidden(Wc.G, Wc.U, V.X, V.N, nEmbd, nFf), Wc.D, V.N, nFf, nEmbd), Rv = timesT(Hv, Ws.D, V.N, nFf, nEmbd);
       for (let i = 0; i < Rv.length; i++) Rv[i] = Yv[i] - Rv[i];
-      fits.push({ c, n, Hv, Rv, ref: sq(Yv) });
+      fits.push({ c, n, Hv, Rv, N: V.N, ref: sq(Yv) });
     }
     let tr = 0; for (let i = 0; i < nFf; i++) tr += S[i * nFf + i];
     // three ridge strengths, the one that does best on the fresh samples is kept
@@ -225,21 +285,22 @@ export function healLayer(brain, item, opts = {}) {
       // the check, on fresh samples: stand-in error before and after
       let before = 0, after = 0, ref = 0;
       for (const fv of fits) {
-        const P = timesT(fv.Hv, low, N, nFf, nEmbd);
+        const P = timesT(fv.Hv, low, fv.N, nFf, nEmbd);
         let a = 0; for (let i = 0; i < P.length; i++) a += (fv.Rv[i] - P[i]) ** 2;
         const share = fv.n / total; before += share * sq(fv.Rv) / (fv.ref || 1); after += share * a / (fv.ref || 1); ref += share;
       }
       // how much s's own work moves (fresh samples of its own), in the same units: share of the output's size
-      const own = sq(timesT(Hov, low, N, nFf, nEmbd)) / ownRef;
+      const own = sq(timesT(Hov, low, OV.N, nFf, nEmbd)) / ownRef;
       return { A, B, low, before, after, ref, lam, own };
     };
-    const Xov = samples(N, nEmbd, gamma, dirOf(s), o.tilt, seedOf(s, 5)), Hov = hidden(Ws.G, Ws.U, Xov, N, nEmbd, nFf);
-    const ownRef = sq(timesT(Hov, Ws.D, N, nFf, nEmbd)) || 1;
+    const OV = real ? real.own.check : { X: samples(N, nEmbd, gamma, dirOf(s), o.tilt, seedOf(s, 5)), N };
+    const Hov = hidden(Ws.G, Ws.U, OV.X, OV.N, nEmbd, nFf);
+    const ownRef = sq(timesT(Hov, Ws.D, OV.N, nFf, nEmbd)) || 1;
     // the ridge that gains most for the stand-in work after what it costs s's own work
     const { A, B, before, after, ref, lam, own } = RIDGES.map(tryRidge).sort((x, y) => (y.before - y.after - y.own) - (x.before - x.after - x.own))[0];
     const gain = before ? (before - after) / before : 0;
     const keep = gain >= (o.minGain ?? MIN_GAIN) && own < before - after;
-    experts.push({ s, covers: covers.map((x) => ({ c: x.c, n: x.n })), before: before / (ref || 1), after: after / (ref || 1), gain, own, keep, ridge: lam, A: keep ? A : null, B: keep ? B : null });
+    experts.push({ s, covers: covers.map((x) => ({ c: x.c, n: x.n })), inputs: real ? 'real' : 'made-up', rows: real ? real.rows : 0, before: before / (ref || 1), after: after / (ref || 1), gain, own, keep, ridge: lam, A: keep ? A : null, B: keep ? B : null });
   }
   return { layer: item.layer, nFf, nEmbd, nExp, rank: r, experts };
 }

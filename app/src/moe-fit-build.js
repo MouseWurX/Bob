@@ -30,6 +30,12 @@ export const FILES = ['moe-fit-worker.js', 'moe-fit.js', 'moe-heal.js', 'moe-deq
 export const FINAL = ['done', 'failed', 'stopped'];
 const JOB_RE = /^[a-z0-9-]{1,90}$/;
 const here = path.dirname(fileURLToPath(import.meta.url));
+// Lamplight's llama-act-dump (0327) beside the engine: with it the heal learns from what the experts really read.
+export function actDumpBeside(exe, { exists = fs.existsSync } = {}) {
+  if (!exe) return '';
+  const f = path.join(path.dirname(exe), `llama-act-dump${path.extname(exe)}`);
+  return exists(f) ? f : '';
+}
 export const jobsDir = (cfg) => path.join(labDir(cfg), 'moefit-jobs');
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'brain';
 const stamp14 = (ms) => { const d = new Date(ms + -new Date(ms).getTimezoneOffset() * 60e3).toISOString(); return `${d.slice(0, 4)}${d.slice(5, 7)}${d.slice(8, 10)}-${d.slice(11, 13)}${d.slice(14, 16)}${d.slice(17, 19)}`; };
@@ -114,7 +120,7 @@ function launch(lab, id, { spawnFn = spawn, now = Date.now() } = {}) {
   return id;
 }
 
-export async function start(lab, b, { spawnFn = spawn, now = Date.now, go = null, unload = null, size, ram } = {}) {
+export async function start(lab, b, { spawnFn = spawn, now = Date.now, go = null, unload = null, size, ram, exists } = {}) {
   const c = cleanPlan(lab, b);
   if (c.problems.length) throw new Error(c.problems.join(' '));
   if (jobsView(lab).some((j) => j.active)) throw new Error('A fit job is already going. Wait for it, or stop it.');
@@ -124,7 +130,7 @@ export async function start(lab, b, { spawnFn = spawn, now = Date.now, go = null
   fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(adaptersDir(lab.cfg), { recursive: true });
   const heal = { rank: Math.max(2, Math.min(32, Math.round(Number(b.rank) || HEAL_DEFAULTS.rank))), strength: Math.max(0.05, Math.min(0.75, Number(b.strength) || HEAL_DEFAULTS.strength)) };
   writeJson(path.join(dir, 'job.json'), {
-    id, brain: { id: c.brain.id, name: c.brain.name, gguf: c.brain.gguf, files: plan.files }, exe: c.exe, plan, ctx: 16384,
+    id, brain: { id: c.brain.id, name: c.brain.name, gguf: c.brain.gguf, files: plan.files }, exe: c.exe, actDump: actDumpBeside(c.exe, exists ? { exists } : {}), plan, ctx: 16384,
     cacheMiB: plan.where === 'card' ? 0 : condCacheFor({ ctx: 16384, cardGB: cardGB(lab.cfg), arch: plan.arch }), baseEnv: tableEnv(plan.arch),
     heal, healScale: cleanScale(b.scale), prompts: FIT_PROMPTS, adapterFile: path.join(adaptersDir(lab.cfg), adapterName(c.brain.gguf, stamp14(t))),
     createdAt: t, go: { by: 'owner', at: localIso(t), note: go || 'pressed Start on Fit a big brain in Bob\'s Lab' }

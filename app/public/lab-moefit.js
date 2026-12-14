@@ -22,7 +22,7 @@ export function createMoefit({ api }) {
     const rows = r.rows.map((x) => x.skipped ? `<tr><th scope="row">${esc(x.arm)}</th><td colspan="5" class="muted">${esc(x.skipped)}</td></tr>`
       : `<tr><th scope="row">${esc(x.arm)}</th><td>${x.passed} of ${x.of}${x.looped ? ` (${x.looped} looped)` : ''}</td><td>${x.compared == null ? '-' : `${x.sameAsFirst} of ${x.compared}`}</td><td>${n(x.write)}</td><td>${n(x.read, 0)}</td><td>${n(x.standinsPerWord, 2)}${x.notUsed ? ` <span class="error">${esc(x.notUsed)}</span>` : ''}</td></tr>`).join('');
     return `<table class="fit-table"><caption>Before and after</caption><thead><tr><th scope="col">Test</th><th scope="col">Right answers</th><th scope="col">Same words as reroute off</th><th scope="col">Writing (words/s)</th><th scope="col">Reading (words/s)</th><th scope="col">Stand-ins a word</th></tr></thead><tbody>${rows}</tbody></table>
-      ${r.heal ? `<p class="muted">${r.heal.note ? esc(r.heal.note) : `Heal: ${r.heal.kept} of ${r.heal.tried} stand-ins got better, in ${r.heal.layers} layers.`}</p>` : ''}`;
+      ${r.heal ? `<p class="muted">${r.heal.note ? esc(r.heal.note) : `Heal: ${r.heal.kept} of ${r.heal.tried} stand-ins got better, in ${r.heal.layers} layers, learned from ${r.heal.inputs === 'real' ? 'what the experts really read' : 'made-up inputs'}.`}</p>` : ''}`;
   }
   function jobLine(j) {
     const L = j.live || {}, slot = mv?.slots?.[j.model], a = j.report?.adapter;

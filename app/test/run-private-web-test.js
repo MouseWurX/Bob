@@ -59,7 +59,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-privweb-'));
   sent.length = 0;
   const prev = globalThis.bobRoute; delete globalThis.bobRoute;
   const e2 = await webGet({ privateWeb: { route: 'socks5://127.0.0.1:9050' } }, 'https://a.example', {}, direct).then(() => null, (e) => e);
-  check('no way to route here (not the desktop app): stops, never direct', e2?.route === true && sent.length === 0 && /desktop app/.test(e2.message));
+  // Nov 30 2026: without the desktop app's route, Bob's own (src/route-fetch.js) is used; here nothing listens on 9050.
+  check('no desktop app: Bob\'s own route is tried, and when it is down he stops, never direct', e2?.route === true && sent.length > 0 && sent.every((x) => x.via === 'route') && /stopped instead of going direct/.test(e2.message), e2?.message);
   globalThis.bobRoute = prev;
   const t = await testRoute({ privateWeb: { route: 'socks5://127.0.0.1:9050' } }, { routed: { fetch: async () => ({ ok: true, status: 200, json: async () => ({ IsTor: true, IP: '203.0.113.9' }) }) } });
   check('Test shows the address the internet sees', t.ok && /203\.0\.113\.9, a Tor address/.test(t.says));

@@ -95,7 +95,8 @@ fs.mkdirSync(env.LOCALAPPDATA, { recursive: true });
 
 // ---------- The window, the phone, the installer and the words ----------
 {
-  const cellar = publicText('cellar.js'), server = serverText(), main = read('electron/main.cjs'), ps = read('installer/bob-build-window.ps1'), readme = read('../README.md'), guide = read('docs/USER-GUIDE.md'), inv = read('docs/SETTINGS-INVENTORY.md');
+  // Nov 30 2026: Bob.exe's first-run question and the move live in electron/home-setup.cjs (shared with Bob Light).
+  const cellar = publicText('cellar.js'), server = serverText(), main = read('electron/main.cjs') + read('electron/home-setup.cjs'), ps = read('installer/bob-build-window.ps1'), readme = read('../README.md'), guide = read('docs/USER-GUIDE.md'), inv = read('docs/SETTINGS-INVENTORY.md');
   check('Change folder… uses the same picker as Settings', /'chestbrowse' in b\.dataset.*purpose: 'save'/.test(cellar));
   check('the brain serves thumbnails and the home folder, local only for home', /p === '\/api\/thumb'/.test(server) && /p === '\/api\/home'/.test(server) && /thumbFor\(cfg, d\.path\)/.test(server) && /homeProblem\(folder, \{ current: cfg\.agentDir \}\)/.test(server) && /globalThis\.bobHome\.move/.test(server));
   check('Settings has Bob\'s home folder with Browse…, Move here… and one Yes', /'ev-home', '📦 Bob\\'s home folder'/.test(cellar) && /data-homebrowse>Browse…/.test(cellar) && /data-homemove>Move here…/.test(cellar) && /'Move there anyway' : 'Yes, move everything'/.test(cellar) && /data-homeno>Not now/.test(cellar) && /confirm: true/.test(cellar));

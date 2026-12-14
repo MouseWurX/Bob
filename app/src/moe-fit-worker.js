@@ -3,6 +3,9 @@
 //   A  reroute off           the brain placed by the plan (experts streamed from the SSD only when it doesn't fit)
 //   B  reroute on            the same, with rerouting (stand-ins); speed, right answers, same words as A
 //   count                    B again with the engine's per-word stand-in log, to learn who stood in for whom
+//   capture                  with Lamplight's llama-act-dump beside the engine (0327): the asks and B's answers read
+//                            again a word at a time with rerouting on, saving what each expert really read, so the
+//                            heal learns from real inputs (skipped, and the heal uses made-up ones, without it)
 //   heal                     on the processor (src/moe-heal.js); the adapter saved next to the Lab's other adapters
 //   C  reroute on + heal     B with the adapter
 //   D  heal, reroute off     A with the adapter (does the adapter change the brain when nothing is rerouted?)
@@ -24,7 +27,7 @@ export const ARMS = {
   C: { label: 'Reroute on + heal', reroute: true, heal: true },
   D: { label: 'Heal, reroute off', reroute: false, heal: true }
 };
-export const STEPS = ['A', 'B', 'count', 'heal', 'C', 'D'];
+export const STEPS = ['A', 'B', 'count', 'capture', 'heal', 'C', 'D'];
 export const STALL_MS = 180e3;
 const LOAD_MS = 15 * 60e3, CARD_WAIT_MS = 10 * 60e3;
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch { return d; } };
@@ -39,6 +42,14 @@ export function armArgs(job, port, { heal = false, adapter = '', lv = 4 } = {}) 
   if (heal && adapter) a.push('--lora-scaled', adapter, String(job.healScale || 1));
   return a;
 }
+// llama-act-dump's flags: the same placement as the tests, a word at a time so stand-ins play, the expert files only.
+export function captureArgs(job, { prompts, out, layers }) {
+  const a = ['-m', job.brain.gguf, '--act-prompts', prompts, '--act-out', out, '--act-layers', layers.join(','), '--act-max', '2048', '--act-step', '1', '--act-tensors', 'in,act', '--act-dtype', 'f16', '-c', '4096', '--fit', 'on', '-lv', '3'];
+  if (job.plan.where !== 'card' && job.cacheMiB > 0) a.push('--moe-cache-mib', String(job.cacheMiB), '--moe-cache-cpu-share', '0');
+  return a;
+}
+// One prompt a line; a new line inside is written \n and a backslash \\ (act-dump's own rule).
+export const promptLine = (t) => String(t).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n');
 export function armEnv(job, { reroute = false } = {}) {
   return { ...(job.baseEnv || {}), ...streamEnv(job.plan), ...(reroute ? rerouteEnv(job.plan) : {}), LLAMA_MOE_CACHE_LOG_EVERY: '64' };
 }
@@ -122,6 +133,33 @@ export async function runJob(file, { spawnFn = spawn, fetchFn = fetch, env = pro
     return { rows, log: onErr ? tail : all, stopped: stopAsked() };
   }
 
+  // llama-act-dump over the asks and B's answers, rerouting on. A failure here isn't the job's: the heal falls back to
+  // made-up inputs. No new output and no growing files for 3 minutes stops it (the owner's progress watchdog).
+  async function capture(layers) {
+    const out = path.join(dir, 'capture'), pf = path.join(dir, 'capture-prompts.txt');
+    fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
+    const answers = state.arms.B?.rows || [];
+    fs.writeFileSync(pf, prompts.map((p, i) => promptLine(`${p.ask}\n${answers[i]?.text || ''}`)).join('\n') + '\n');
+    const args = captureArgs(job, { prompts: pf, out, layers }), envAdd = armEnv(job, { reroute: true });
+    log(`capture: ${path.basename(job.actDump)} ${args.join(' ')} ${Object.entries(envAdd).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    let tail = '', last = now(), size = 0;
+    child = spawnFn(job.actDump, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, env: { ...env, ...envAdd } });
+    child.stderr?.on('data', (d) => { tail = (tail + String(d)).slice(-6000); last = now(); });
+    child.on?.('error', (e) => { tail += `\n${e.message}`; });
+    const grown = () => { let n = 0; const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else n += fs.statSync(f).size; } }; try { walk(out); } catch {} return n; };
+    say({ step: 'Reading what each expert sees (a word at a time)' });
+    while (child.exitCode === null || child.exitCode === undefined) {
+      if (stopAsked()) { kill(); return null; }
+      const n = grown(); if (n !== size) { size = n; last = now(); }
+      if (now() - last > STALL_MS) { kill(); return { error: 'stalled: nothing new for 3 minutes, so the heal uses made-up inputs' }; }
+      beat(); await sleep(2000);
+    }
+    await sleep(1500);
+    const info = (() => { try { return JSON.parse(fs.readFileSync(path.join(out, 'experts', 'info.json'), 'utf8')); } catch { return null; } })();
+    if (child.exitCode !== 0 || !info) return { error: `llama-act-dump didn't finish (${tail.split('\n').filter(Boolean).slice(-2).join(' | ') || `exit ${child.exitCode}`}), so the heal uses made-up inputs` };
+    return { dir: out, rows: info.rows, layers: layers.length };
+  }
+
   try {
     if (job.waitCard) {
       say({ state: 'loading', step: 'Waiting for Bob to take his own brain off the card' });
@@ -133,9 +171,10 @@ export async function runJob(file, { spawnFn = spawn, fetchFn = fetch, env = pro
       const arm = ARMS[step];
       if (arm && state.arms[step]) continue;
       if (step === 'count' && state.pairs) continue;
+      if (step === 'capture' && state.capture !== undefined) continue;
       if (step === 'heal' && state.adapter !== undefined) continue;
       if (arm?.heal && !state.adapter) { state.arms[step] = { skipped: 'No adapter: the heal found nothing worth changing.' }; save(); continue; }
-      say({ state: 'running', step: arm ? `${arm.label}: loading` : step === 'count' ? 'Counting stand-ins: loading' : 'Healing on the processor' });
+      say({ state: 'running', step: arm ? `${arm.label}: loading` : step === 'count' ? 'Counting stand-ins: loading' : step === 'capture' ? 'Reading what each expert sees' : 'Healing on the processor' });
       if (arm) {
         const r = await engine(arm.label, armArgs(job, await freePort(), { heal: arm.heal, adapter: state.adapter?.file }), armEnv(job, { reroute: arm.reroute }));
         if (!r || r.stopped) break;
@@ -151,10 +190,16 @@ export async function runJob(file, { spawnFn = spawn, fetchFn = fetch, env = pro
         parsePairs(part, pairs);
         state.pairs = pairs; save();
         log(`counted: ${pairs.lines} lines, ${Object.keys(pairs.layers).length} layers with stand-ins`);
+      } else if (step === 'capture') {
+        const layers = Object.keys(state.pairs?.layers || {}).map(Number).sort((a, b) => a - b);
+        if (!job.actDump || !layers.length) { state.capture = { skipped: !job.actDump ? 'no llama-act-dump beside the engine (Lamplight 0327)' : 'nothing was rerouted' }; save(); log(`capture: skipped, ${state.capture.skipped}`); continue; }
+        const r = await capture(layers);
+        if (r === null) break;
+        state.capture = r; save(); log(`capture: ${JSON.stringify(r)}`);
       } else if (step === 'heal') {
         if (!Object.keys(state.pairs?.layers || {}).length) { state.adapter = null; state.heal = { note: 'Nothing was rerouted, so there was nothing to heal.' }; save(); continue; }
         const parts = path.join(dir, 'heal-parts');
-        const h = await heal({ files: job.brain.files || [job.brain.gguf], pairs: state.pairs, partsDir: parts, stop: stopAsked, ...(job.heal || {}), onLayer: (x) => { beat(); say({ step: `Healing on the processor: layer ${x.done} of ${x.of}` }); } });
+        const h = await heal({ files: job.brain.files || [job.brain.gguf], pairs: state.pairs, partsDir: parts, stop: stopAsked, ...(job.heal || {}), capture: state.capture?.dir || '', onLayer: (x) => { beat(); say({ step: `Healing on the processor: layer ${x.done} of ${x.of}` }); } });
         if (h.stopped) break;
         try {
           const a = await saveAdapter({ files: job.brain.files || [job.brain.gguf], partsDir: parts, plan: h.plan, outFile: job.adapterFile, name: `Bob heal for ${job.brain.name}` });
@@ -162,11 +207,11 @@ export async function runJob(file, { spawnFn = spawn, fetchFn = fetch, env = pro
           state.adapter = a;
         } catch (e) { state.adapter = null; state.heal = { note: e.message }; }
         const tried = h.plan.reduce((n, it) => n + it.standins.length, 0);
-        state.heal = { ...(state.heal || {}), layers: h.plan.length, tried, kept: state.adapter?.experts || 0 };
+        state.heal = { ...(state.heal || {}), layers: h.plan.length, tried, kept: state.adapter?.experts || 0, inputs: state.capture?.dir ? 'real' : 'made-up' };
         save(); log(`heal: ${JSON.stringify(state.heal)}`);
       }
     }
-    const stopped = stopAsked() && steps.some((s) => (ARMS[s] ? !state.arms[s] : s === 'count' ? !state.pairs : state.adapter === undefined));
+    const stopped = stopAsked() && steps.some((s) => (ARMS[s] ? !state.arms[s] : s === 'count' ? !state.pairs : s === 'capture' ? state.capture === undefined : state.adapter === undefined));
     const rep = report(job, state);
     writeJson(path.join(dir, 'report.json'), rep); fs.writeFileSync(path.join(dir, 'report.md'), reportMd(rep));
     say({ state: stopped ? 'stopped' : 'done', step: '', report: { rows: rep.rows.length } });
@@ -187,13 +232,14 @@ export function report(job, state) {
     if (a.skipped) return { arm: ARMS[k].label, skipped: a.skipped };
     return { ...a.summary, standinsPerWord: a.totals?.perWord ?? null, notUsed: a.totals?.notUsed || '' };
   }).filter(Boolean);
-  return { brain: job.brain.name, plan: job.plan, cacheMiB: job.cacheMiB, rows, heal: state.heal || null, adapter: state.adapter ? { file: state.adapter.file, layers: state.adapter.layers, experts: state.adapter.experts, rank: state.adapter.rank } : null, prompts: (job.prompts?.length ? job.prompts : FIT_PROMPTS).length };
+  return { brain: job.brain.name, plan: job.plan, cacheMiB: job.cacheMiB, rows, heal: state.heal || null, capture: state.capture ? { rows: state.capture.rows ?? null, error: state.capture.error || '', skipped: state.capture.skipped || '' } : null, adapter: state.adapter ? { file: state.adapter.file, layers: state.adapter.layers, experts: state.adapter.experts, rank: state.adapter.rank } : null, prompts: (job.prompts?.length ? job.prompts : FIT_PROMPTS).length };
 }
 export function reportMd(r) {
   const n = (v, d = 1) => (v == null ? '-' : Number(v).toFixed(d));
   const lines = [`# Fit a big brain: ${r.brain}`, '', r.plan?.why || '', '', '| Test | Right answers | Same words as reroute off | Writing (words/s) | Reading (words/s) | Stand-ins a word |', '|---|---|---|---|---|---|'];
   for (const x of r.rows) lines.push(x.skipped ? `| ${x.arm} | ${x.skipped} | | | | |` : `| ${x.arm} | ${x.passed} of ${x.of}${x.looped ? ` (${x.looped} looped)` : ''} | ${x.compared == null ? '-' : `${x.sameAsFirst} of ${x.compared}`} | ${n(x.write)} | ${n(x.read, 0)} | ${n(x.standinsPerWord, 2)} |`);
-  if (r.heal) lines.push('', r.heal.note ? `Heal: ${r.heal.note}` : `Heal: ${r.heal.kept} of ${r.heal.tried} stand-ins helped, in ${r.heal.layers} layers.`);
+  if (r.heal) lines.push('', r.heal.note ? `Heal: ${r.heal.note}` : `Heal: ${r.heal.kept} of ${r.heal.tried} stand-ins helped, in ${r.heal.layers} layers, learned from ${r.heal.inputs === 'real' ? 'what the experts really read' : 'made-up inputs'}.`);
+  if (r.capture?.error || r.capture?.skipped) lines.push(`Reading what each expert sees: ${r.capture.error || `skipped, ${r.capture.skipped}`}.`);
   if (r.adapter) lines.push(`Adapter: ${r.adapter.file} (rank ${r.adapter.rank}, ${r.adapter.experts} experts in ${r.adapter.layers} layers).`);
   lines.push('', 'These are short jobs with one right answer. Rerouting and the heal change the words, so the deciding test is real jobs done right.');
   return lines.join('\n') + '\n';
