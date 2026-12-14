@@ -1,0 +1,61 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='438' viewBox='0 0 760 438' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='One setting, the reading step, put Lamplight ahead of FLYX'>
+<rect width='760' height='438' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>One setting, the reading step, put Lamplight ahead of FLYX</text>
+<text x='24.0' y='58.0' font-size='14' fill='#52514e' text-anchor='start'>Qwen 4 35B on one 16 GB card, 64K chat, 11.5K-token prompt. Tokens a second; longer is</text>
+<text x='24.0' y='77.0' font-size='14' fill='#52514e' text-anchor='start'>faster.</text>
+<rect x='24.0' y='92.0' width='12.0' height='12.0' rx='2' fill='#257de0'/>
+<text x='42.0' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Lamplight</text>
+<rect x='133.5' y='92.0' width='12.0' height='12.0' rx='2' fill='#f47230'/>
+<text x='151.5' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>FLYX</text>
+<text x='264.0' y='134.0' font-size='13' fill='#0b0b0b' text-anchor='start' font-weight='600'>Reading the prompt</text>
+<line x1='264.0' y1='144.0' x2='264.0' y2='358.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='264.0' y='376.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='343.5' y1='144.0' x2='343.5' y2='358.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='343.5' y='376.0' font-size='12' fill='#52514e' text-anchor='middle'>1,000</text>
+<line x1='423.0' y1='144.0' x2='423.0' y2='358.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='423.0' y='376.0' font-size='12' fill='#52514e' text-anchor='middle'>2,000</text>
+<text x='252.0' y='168.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Step 512 (llama.cpp default)</text>
+<rect x='264.0' y='155.0' width='56.4' height='16.0' rx='3' fill='#257de0'/>
+<text x='326.4' y='167.0' font-size='12' fill='#52514e' text-anchor='start'>710</text>
+<text x='252.0' y='198.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Step 512 + stream-ahead</text>
+<rect x='264.0' y='185.0' width='56.8' height='16.0' rx='3' fill='#257de0'/>
+<text x='326.8' y='197.0' font-size='12' fill='#52514e' text-anchor='start'>714</text>
+<text x='252.0' y='228.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Step 1024 + stream-ahead + pinned</text>
+<rect x='264.0' y='215.0' width='113.5' height='16.0' rx='3' fill='#257de0'/>
+<text x='383.5' y='227.0' font-size='12' fill='#52514e' text-anchor='start'>1,428</text>
+<text x='252.0' y='258.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Step 2048 + stream-ahead + pinned</text>
+<rect x='264.0' y='245.0' width='176.8' height='16.0' rx='3' fill='#257de0'/>
+<text x='446.8' y='257.0' font-size='12' fill='#52514e' text-anchor='start'>2,224</text>
+<text x='252.0' y='288.0' font-size='13' fill='#0b0b0b' text-anchor='end' font-weight='600'>Step 2048</text>
+<rect x='264.0' y='275.0' width='190.3' height='16.0' rx='3' fill='#257de0'/>
+<text x='460.3' y='287.0' font-size='12' fill='#52514e' text-anchor='start'>2,394</text>
+<text x='252.0' y='318.0' font-size='13' fill='#0b0b0b' text-anchor='end'>FLYX, plain</text>
+<rect x='264.0' y='305.0' width='152.6' height='16.0' rx='3' fill='#f47230'/>
+<text x='422.6' y='317.0' font-size='12' fill='#52514e' text-anchor='start'>1,920</text>
+<text x='252.0' y='348.0' font-size='13' fill='#0b0b0b' text-anchor='end'>FLYX, MTP</text>
+<rect x='264.0' y='335.0' width='144.0' height='16.0' rx='3' fill='#f47230'/>
+<text x='414.0' y='347.0' font-size='12' fill='#52514e' text-anchor='start'>1,811</text>
+<text x='517.0' y='134.0' font-size='13' fill='#0b0b0b' text-anchor='start' font-weight='600'>Writing after it</text>
+<line x1='517.0' y1='144.0' x2='517.0' y2='358.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='517.0' y='376.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='604.5' y1='144.0' x2='604.5' y2='358.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='604.5' y='376.0' font-size='12' fill='#52514e' text-anchor='middle'>50</text>
+<line x1='692.0' y1='144.0' x2='692.0' y2='358.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='692.0' y='376.0' font-size='12' fill='#52514e' text-anchor='middle'>100</text>
+<rect x='517.0' y='155.0' width='156.8' height='16.0' rx='3' fill='#257de0'/>
+<text x='679.8' y='167.0' font-size='12' fill='#52514e' text-anchor='start'>89.6</text>
+<rect x='517.0' y='185.0' width='95.7' height='16.0' rx='3' fill='#257de0'/>
+<text x='618.7' y='197.0' font-size='12' fill='#52514e' text-anchor='start'>54.7</text>
+<rect x='517.0' y='215.0' width='153.3' height='16.0' rx='3' fill='#257de0'/>
+<text x='676.3' y='227.0' font-size='12' fill='#52514e' text-anchor='start'>87.6</text>
+<rect x='517.0' y='245.0' width='150.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='673.0' y='257.0' font-size='12' fill='#52514e' text-anchor='start'>85.7</text>
+<rect x='517.0' y='275.0' width='158.4' height='16.0' rx='3' fill='#257de0'/>
+<text x='681.4' y='287.0' font-size='12' fill='#52514e' text-anchor='start'>90.5</text>
+<rect x='517.0' y='305.0' width='134.0' height='16.0' rx='3' fill='#f47230'/>
+<text x='657.0' y='317.0' font-size='12' fill='#52514e' text-anchor='start'>76.6</text>
+<rect x='517.0' y='335.0' width='140.4' height='16.0' rx='3' fill='#f47230'/>
+<text x='663.4' y='347.0' font-size='12' fill='#52514e' text-anchor='start'>80.2</text>
+<text x='24.0' y='396.0' font-size='12' fill='#52514e' text-anchor='start'>Stream-ahead lowered writing speed in every row it was on. Data: read-console.txt (last warm run of each</text>
+<text x='24.0' y='413.0' font-size='12' fill='#52514e' text-anchor='start'>row; FLYX from its own bench lines).</text>
+</svg>

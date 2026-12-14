@@ -1,0 +1,114 @@
+(Each args line's model path is shortened to <Q4> = <root>\Bob\hf\qwen4-35b\UD-Q4_K_XL\Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf. Otherwise as logged.)
+device guard (start): clean
+card baseline (temp C, sm MHz, mem MHz, W, MiB): 38.85, 202, 405, 18.08, 616
+avail RAM MB: 20663
+env: LLAMA_GRAMMAR_CHECK=1;LLAMA_SPEC_GATE_TIME=1;LLAMA_SPEC_WIDTH=auto;LLAMA_RESERVE_AT_LOAD=1;LLAMA_CKPT_LEAN=1
+args: -m "<Q4>" -fa on --jinja --load-mode mmap --lazy-mode on -ctk q8_0 -ctv q8_0 -np 1 -c 65536 --host 127.0.0.1 --port 8094 --no-webui --fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0 --backend-sampling
+[R-base] ready=True load_s=22.2 vram_MiB=15196 ws_MB=6977 minAvail_MB=13622 guard=
+R-base c run0 ttft=47.70s eng_pp=29(warm): pt=1373 ct=128 pp=29 gen=66.7 eng_gen=66.1 acc=undefined/undefined
+R-base c run1 ttft=11.50s eng_pp=120: pt=1373 ct=128 pp=119 gen=88.4 eng_gen=88.4 acc=undefined/undefined
+R-base c run2 ttft=2.66s eng_pp=516: pt=1373 ct=128 pp=516 gen=104.6 eng_gen=104.6 acc=undefined/undefined
+R-base d run0 ttft=17.76s eng_pp=647(warm): pt=11462 ct=128 pp=646 gen=77.1 eng_gen=77.1 acc=undefined/undefined
+R-base d run1 ttft=16.78s eng_pp=683: pt=11462 ct=128 pp=683 gen=83.2 eng_gen=83.2 acc=undefined/undefined
+R-base d run2 ttft=16.14s eng_pp=710: pt=11462 ct=128 pp=710 gen=89.6 eng_gen=89.6 acc=undefined/undefined
+GPU util median % 57 samples 292
+DONE peak MiB 15377
+[R-base] peak vram_MiB=15377 peak ws_MB=16888 minAvail_MB=3778 client=0 guard= crash= trims=2 peak_shared_MB=118
+card after: 43.82, 210, 7001, 25.90, 643
+row R-base exit 0
+card baseline (temp C, sm MHz, mem MHz, W, MiB): 42.33, 277, 405, 18.86, 671
+avail RAM MB: 21163
+env: LLAMA_GRAMMAR_CHECK=1;LLAMA_SPEC_GATE_TIME=1;LLAMA_SPEC_WIDTH=auto;LLAMA_RESERVE_AT_LOAD=1;LLAMA_CKPT_LEAN=1;LLAMA_MOE_STREAM_AHEAD=1
+args: -m "<Q4>" -fa on --jinja --load-mode mmap --lazy-mode on -ctk q8_0 -ctv q8_0 -np 1 -c 65536 --host 127.0.0.1 --port 8094 --no-webui --fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0 --backend-sampling
+[R-sa] ready=True load_s=10.8 vram_MiB=14979 ws_MB=6976 minAvail_MB=14233 guard=
+R-sa c run0 ttft=36.74s eng_pp=37(warm): pt=1373 ct=128 pp=37 gen=29.9 eng_gen=29.9 acc=undefined/undefined
+R-sa c run1 ttft=1.94s eng_pp=718: pt=1373 ct=128 pp=710 gen=99.6 eng_gen=99.5 acc=undefined/undefined
+R-sa c run2 ttft=1.72s eng_pp=799: pt=1373 ct=128 pp=798 gen=104.4 eng_gen=104.4 acc=undefined/undefined
+R-sa d run0 ttft=23.90s eng_pp=480(warm): pt=11462 ct=128 pp=480 gen=60.2 eng_gen=60.2 acc=undefined/undefined
+R-sa d run1 ttft=14.43s eng_pp=795: pt=11462 ct=128 pp=794 gen=83.9 eng_gen=83.9 acc=undefined/undefined
+R-sa d run2 ttft=16.06s eng_pp=714: pt=11462 ct=128 pp=714 gen=54.7 eng_gen=54.7 acc=undefined/undefined
+GPU util median % 36 samples 255
+DONE peak MiB 15378
+[R-sa] peak vram_MiB=15378 peak ws_MB=17123 minAvail_MB=2412 client=0 guard= crash= trims=3 peak_shared_MB=246
+card after: 44.64, 382, 810, 19.95, 652
+row R-sa exit 0
+card baseline (temp C, sm MHz, mem MHz, W, MiB): 43.13, 352, 405, 19.48, 643
+avail RAM MB: 14941
+env: LLAMA_GRAMMAR_CHECK=1;LLAMA_SPEC_GATE_TIME=1;LLAMA_SPEC_WIDTH=auto;LLAMA_RESERVE_AT_LOAD=1;LLAMA_CKPT_LEAN=1;LLAMA_MOE_STREAM_AHEAD=1;LLAMA_MOE_PINNED_UPLOAD=1
+args: -m "<Q4>" -fa on --jinja --load-mode mmap --lazy-mode on -ctk q8_0 -ctv q8_0 -np 1 -c 65536 --host 127.0.0.1 --port 8094 --no-webui --fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0 --backend-sampling
+[R-sa-pin] ready=True load_s=16.5 vram_MiB=14976 ws_MB=6591 minAvail_MB=3455 guard=
+R-sa-pin c run0 ttft=51.57s eng_pp=27(warm): pt=1373 ct=128 pp=27 gen=20.5 eng_gen=20.4 acc=undefined/undefined
+R-sa-pin c run1 ttft=4.93s eng_pp=283: pt=1373 ct=128 pp=278 gen=53.0 eng_gen=69.1 acc=undefined/undefined
+R-sa-pin c run2 ttft=3.26s eng_pp=423: pt=1373 ct=128 pp=422 gen=79.1 eng_gen=79.1 acc=undefined/undefined
+R-sa-pin d run0 ttft=26.48s eng_pp=436(warm): pt=11462 ct=128 pp=433 gen=39.4 eng_gen=39.4 acc=undefined/undefined
+R-sa-pin d run1 ttft=18.91s eng_pp=607: pt=11462 ct=128 pp=606 gen=50.0 eng_gen=50.0 acc=undefined/undefined
+R-sa-pin d run2 ttft=13.45s eng_pp=853: pt=11462 ct=128 pp=852 gen=74.0 eng_gen=73.9 acc=undefined/undefined
+GPU util median % 21 samples 323
+DONE peak MiB 15377
+[R-sa-pin] peak vram_MiB=15373 peak ws_MB=12652 minAvail_MB=2153 client=0 guard= crash= trims=7 peak_shared_MB=374
+card after: 46.02, 322, 7001, 26.06, 659
+row R-sa-pin exit 0
+card baseline (temp C, sm MHz, mem MHz, W, MiB): 42.73, 555, 405, 19.03, 655
+avail RAM MB: 22556
+env: LLAMA_GRAMMAR_CHECK=1;LLAMA_SPEC_GATE_TIME=1;LLAMA_SPEC_WIDTH=auto;LLAMA_RESERVE_AT_LOAD=1;LLAMA_CKPT_LEAN=1;LLAMA_MOE_STREAM_AHEAD=1;LLAMA_MOE_PINNED_UPLOAD=1
+args: -m "<Q4>" -fa on --jinja --load-mode mmap --lazy-mode on -ctk q8_0 -ctv q8_0 -np 1 -c 65536 --host 127.0.0.1 --port 8094 --no-webui --fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0 --backend-sampling -b 1024 -ub 1024
+[R-sa-pin-ub1024] ready=True load_s=11.2 vram_MiB=14977 ws_MB=6863 minAvail_MB=15572 guard=
+R-sa-pin-ub1024 c run0 ttft=33.93s eng_pp=40(warm): pt=1373 ct=128 pp=40 gen=32.3 eng_gen=32.3 acc=undefined/undefined
+R-sa-pin-ub1024 c run1 ttft=1.67s eng_pp=834: pt=1373 ct=128 pp=824 gen=100.1 eng_gen=100.1 acc=undefined/undefined
+R-sa-pin-ub1024 c run2 ttft=1.34s eng_pp=1027: pt=1373 ct=128 pp=1024 gen=102.0 eng_gen=102.0 acc=undefined/undefined
+R-sa-pin-ub1024 d run0 ttft=17.60s eng_pp=653(warm): pt=11462 ct=128 pp=651 gen=69.4 eng_gen=69.4 acc=undefined/undefined
+R-sa-pin-ub1024 d run1 ttft=8.54s eng_pp=1343: pt=11462 ct=128 pp=1341 gen=87.1 eng_gen=87.1 acc=undefined/undefined
+R-sa-pin-ub1024 d run2 ttft=8.03s eng_pp=1428: pt=11462 ct=128 pp=1427 gen=87.6 eng_gen=87.6 acc=undefined/undefined
+GPU util median % 24 samples 199
+DONE peak MiB 15393
+[R-sa-pin-ub1024] peak vram_MiB=15386 peak ws_MB=18373 minAvail_MB=3532 client=0 guard= crash= trims=1 peak_shared_MB=410
+card after: 44.82, 180, 7001, 25.75, 638
+row R-sa-pin-ub1024 exit 0
+card baseline (temp C, sm MHz, mem MHz, W, MiB): 42.33, 187, 405, 18.58, 641
+avail RAM MB: 22498
+env: LLAMA_GRAMMAR_CHECK=1;LLAMA_SPEC_GATE_TIME=1;LLAMA_SPEC_WIDTH=auto;LLAMA_RESERVE_AT_LOAD=1;LLAMA_CKPT_LEAN=1;LLAMA_MOE_STREAM_AHEAD=1;LLAMA_MOE_PINNED_UPLOAD=1
+args: -m "<Q4>" -fa on --jinja --load-mode mmap --lazy-mode on -ctk q8_0 -ctv q8_0 -np 1 -c 65536 --host 127.0.0.1 --port 8094 --no-webui --fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0 --backend-sampling -b 2048 -ub 2048
+[R-sa-pin-ub2048] ready=True load_s=10.4 vram_MiB=15137 ws_MB=6669 minAvail_MB=15693 guard=
+R-sa-pin-ub2048 c run0 ttft=26.32s eng_pp=52(warm): pt=1373 ct=128 pp=52 gen=22.9 eng_gen=22.8 acc=undefined/undefined
+R-sa-pin-ub2048 c run1 ttft=1.99s eng_pp=695: pt=1373 ct=128 pp=689 gen=102.3 eng_gen=102.3 acc=undefined/undefined
+R-sa-pin-ub2048 c run2 ttft=0.83s eng_pp=1653: pt=1373 ct=128 pp=1647 gen=102.4 eng_gen=102.4 acc=undefined/undefined
+R-sa-pin-ub2048 d run0 ttft=16.01s eng_pp=718(warm): pt=11462 ct=128 pp=716 gen=69.5 eng_gen=69.5 acc=undefined/undefined
+R-sa-pin-ub2048 d run1 ttft=7.12s eng_pp=1611: pt=11462 ct=128 pp=1610 gen=70.1 eng_gen=70.0 acc=undefined/undefined
+R-sa-pin-ub2048 d run2 ttft=5.16s eng_pp=2224: pt=11462 ct=128 pp=2219 gen=85.7 eng_gen=85.7 acc=undefined/undefined
+GPU util median % 22 samples 166
+DONE peak MiB 15533
+[R-sa-pin-ub2048] peak vram_MiB=15533 peak ws_MB=19117 minAvail_MB=2660 client=0 guard= crash= trims=2 peak_shared_MB=482
+card after: 44.50, 292, 810, 20.53, 644
+row R-sa-pin-ub2048 exit 0
+card baseline (temp C, sm MHz, mem MHz, W, MiB): 42.82, 232, 405, 18.84, 631
+avail RAM MB: 22699
+env: LLAMA_GRAMMAR_CHECK=1;LLAMA_SPEC_GATE_TIME=1;LLAMA_SPEC_WIDTH=auto;LLAMA_RESERVE_AT_LOAD=1;LLAMA_CKPT_LEAN=1
+args: -m "<Q4>" -fa on --jinja --load-mode mmap --lazy-mode on -ctk q8_0 -ctv q8_0 -np 1 -c 65536 --host 127.0.0.1 --port 8094 --no-webui --fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0 --backend-sampling -b 2048 -ub 2048
+[R-ub2048] ready=True load_s=15.2 vram_MiB=15284 ws_MB=6669 minAvail_MB=15963 guard=
+R-ub2048 c run0 ttft=41.26s eng_pp=33(warm): pt=1373 ct=128 pp=33 gen=43.8 eng_gen=43.6 acc=undefined/undefined
+R-ub2048 c run1 ttft=6.70s eng_pp=206: pt=1373 ct=128 pp=205 gen=102.1 eng_gen=102.1 acc=undefined/undefined
+R-ub2048 c run2 ttft=1.61s eng_pp=856: pt=1373 ct=128 pp=854 gen=106.5 eng_gen=106.5 acc=undefined/undefined
+R-ub2048 d run0 ttft=8.78s eng_pp=1312(warm): pt=11462 ct=128 pp=1305 gen=74.4 eng_gen=74.4 acc=undefined/undefined
+R-ub2048 d run1 ttft=5.04s eng_pp=2286: pt=11462 ct=128 pp=2276 gen=86.2 eng_gen=86.2 acc=undefined/undefined
+R-ub2048 d run2 ttft=4.79s eng_pp=2394: pt=11462 ct=128 pp=2391 gen=90.5 eng_gen=90.4 acc=undefined/undefined
+GPU util median % 5 samples 184
+DONE peak MiB 15443
+[R-ub2048] peak vram_MiB=15443 peak ws_MB=18742 minAvail_MB=3556 client=0 guard= crash= trims=2 peak_shared_MB=226
+card after: 44.13, 202, 7001, 25.89, 651
+row R-ub2048 exit 0
+== flyx-nospec start
+== flyx-nospec exit 0, 38 s
+   1/2 | prompt 1427 tok | prefill  995.4 ms | 128 tok  1477.7 ms =   85.9 tok/s | 1.00 tok/round | length
+flyx: request plan 1: 136 experts a layer, 1024-row prefill passes, 8192 exact positions on the GPU, 0 copies in host memory -> 123 experts a layer, 4096-row prefill passes, 8192 exact positions on the GPU, 0 copies in host memory in 0.88 s (624 expert pages, 1.31 GB; gain 4978 ms of 11057 ms (prefill +5076, decode -99) and 416 ms each for 3 requests like the recent ones, for a 860 ms switch; landed short of the plan: 6139 ms against its 6079, 11057 where it was)
+   2/2 | prompt 11462 tok | prefill 5969.6 ms | 128 tok  1657.4 ms =   76.6 tok/s | 1.00 tok/round | length
+device after : sm 2895 MHz, mem 13801 MHz, 134 of 300 W, 48 C
+2 prompts, 0 ended: 254 tokens after the first in 254 rounds = 1.000 tokens/round, 81.0 tok/s (decode), 10 s in all (cuda, widths 0 (1.0 ms))
+== flyx-auto start
+== flyx-auto exit 0, 63 s
+   1/2 | prompt 1427 tok | prefill 1053.1 ms | 128 tok  1567.4 ms =   81.0 tok/s | 1.87 tok/round | length
+flyx: request plan 1: 127 experts a layer, 1024-row prefill passes, 12288 exact positions on the GPU, 0 copies in host memory -> 103 experts a layer, 4096-row prefill passes, 12288 exact positions on the GPU, 0 copies in host memory in 1.23 s (981 expert pages, 2.06 GB; gain 4853 ms of 8307 ms (prefill +5028, decode -175) and 306 ms each for 3 requests like the recent ones, for a 1314 ms switch; landed short of the plan: 3495 ms against its 3454, 8307 where it was)
+   2/2 | prompt 11462 tok | prefill 6329.2 ms | 128 tok  1583.6 ms =   80.2 tok/s | 1.81 tok/round | length
+device after : sm 2895 MHz, mem 13801 MHz, 133 of 300 W, 49 C
+2 prompts, 0 ended: 254 tokens after the first in 138 rounds = 1.841 tokens/round, 80.6 tok/s (decode), 11 s in all (cuda, widths 0 (11.1 ms), mtp 1 (16.5 ms), mtp 3 (25.7 ms), mtp 5 (33.8 ms), mtp 7 (42.8 ms), mtp 15 (72.0 ms))
+READ DONE
+device guard (end): clean
