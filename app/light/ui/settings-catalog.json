@@ -4572,6 +4572,106 @@
       "type": "number",
       "default": 8091,
       "was": "llamacpp.port (config)"
+    },
+    {
+      "key": "gameSwitch",
+      "section": "models",
+      "advanced": false,
+      "label": "Switch to Gaming when a game starts",
+      "description": "When a game uses the graphics card, tasks pause and the card is cleared until it closes.",
+      "type": "switch",
+      "default": true,
+      "was": "Switch to Gaming when a game starts"
+    },
+    {
+      "key": "gamingBrainFor",
+      "section": "models",
+      "advanced": true,
+      "label": "Gaming model per game",
+      "description": "Which model runs while each game is open.",
+      "type": "text",
+      "default": {},
+      "was": "Gaming brain for each game"
+    },
+    {
+      "key": "guppiWholeTable",
+      "section": "performance",
+      "advanced": true,
+      "label": "Whole model on the card from the fit table",
+      "description": "Uses the calibrated fit table so a model that just fits stays fully on the card.",
+      "type": "switch",
+      "default": false,
+      "was": "Whole on the card from GUPPI's table"
+    },
+    {
+      "key": "skills",
+      "section": "agent",
+      "advanced": false,
+      "label": "Skills",
+      "description": "Short know-how read before a matching kind of task, such as code, lookups or Office files.",
+      "type": "switch",
+      "default": true,
+      "was": "Skills"
+    },
+    {
+      "key": "labCouncil",
+      "section": "models",
+      "advanced": true,
+      "label": "Workshop: pay parent models",
+      "description": "Lets the Lab use paid parent models for teaching, within a spending cap.",
+      "type": "switch",
+      "default": false,
+      "was": "Let the Lab pay parent brains"
+    },
+    {
+      "key": "extraWriteRoots",
+      "section": "agent",
+      "advanced": true,
+      "label": "Extra folders to read and write",
+      "description": "Folders outside the usual ones that tasks may read and change.",
+      "type": "path",
+      "default": [],
+      "was": "extraWriteRoots (settings.json)"
+    },
+    {
+      "key": "defaultJobTimeoutMinutes",
+      "section": "agent",
+      "advanced": true,
+      "label": "Task time limit",
+      "description": "Minutes a task may run before it stops, from 1 to 480.",
+      "type": "number",
+      "default": null,
+      "was": "defaultJobTimeoutMinutes (settings.json)"
+    },
+    {
+      "key": "headLimits",
+      "section": "connectors",
+      "advanced": false,
+      "label": "Spending limit per cloud helper",
+      "description": "Dollar limit for each cloud chat helper: Claude, OpenAI and Gemini.",
+      "type": "number",
+      "default": {},
+      "was": "Chat head $ limits"
+    },
+    {
+      "key": "cloudKeyFiles",
+      "section": "connectors",
+      "advanced": true,
+      "label": "Cloud key files",
+      "description": "Files that hold a cloud service key, read instead of a saved key.",
+      "type": "path",
+      "default": {},
+      "was": "cloudKeyFiles (settings.json)"
+    },
+    {
+      "key": "knowledgeEngine",
+      "section": "models",
+      "advanced": true,
+      "label": "Knowledge engine path",
+      "description": "A newer engine program for Digest into knowledge, for models the Lab engine lacks.",
+      "type": "path",
+      "default": "",
+      "was": "knowledgeEngine (settings.json)"
     }
   ],
   "plugins": [
