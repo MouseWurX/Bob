@@ -237,7 +237,7 @@ check('app_look still reads named controls as before (no pointer to click_at whe
 appsDriver.stop();
 
 // ---------- The window code and the helper script ----------
-const bw = read('electron/browser-window.cjs');
+const bw = read('electron/browser-window.cjs') + read('electron/browser-scripts.cjs'); // Nov 30 2026: the page scripts moved to browser-scripts.cjs
 check('the window has its own profile, no downloads, no permissions, http(s) only and never Bob\'s own pages', bw.includes("privacy.on ? 'bob-browser-private' : 'persist:bob-browser'") && bw.includes('partition: partition()') && /will-download', \(e\) => e\.preventDefault\(\)/.test(bw) && /setPermissionRequestHandler\(\(wc, perm, cb\) => cb\(false\)\)/.test(bw) && /setPermissionCheckHandler\(\(\) => false\)/.test(bw) && /\/\^https\?:\$\/\.test\(u\.protocol\)/.test(bw) && /url\.startsWith\(base\)/.test(bw));
 check('pop-ups and new windows open in the same window or not at all', /setWindowOpenHandler\(\(\{ url \}\) => \{ if \(okUrl\(url\)\) wc\.loadURL\(url\)[^;]*; return \{ action: 'deny' \}/.test(bw) && /will-navigate/.test(bw) && /will-redirect/.test(bw));
 check('the window is titled "Bob is browsing" and keeps that in front of the page title', /title: 'Bob is browsing'/.test(bw) && /setTitle\(`Bob is browsing: /.test(bw));
