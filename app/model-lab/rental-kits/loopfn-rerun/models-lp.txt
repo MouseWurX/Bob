@@ -1,0 +1,24 @@
+# name | hf repo | revision | file (- for vllm rows) | bytes | sha256 | server flags | family | note
+# Looped Flash-Next A/B (Dec 3 2026): one base (Qwen/Qwen3.8-Flash-Next-FP8, gated: needs HF_TOKEN with the licence accepted),
+# one add-on (alesha-pro ckpt_final, sha checked at setup), one vLLM. Arms differ ONLY by the two VLLM_LOOPED_* keys:
+#   t1 = 1 pass  (the plugin calls the stock forward and loads no add-on: plain Flash-Next)
+#   t2 = 2 passes (as the authors ship it; LoopCD off)
+#   cd = 2 passes + LoopCD-Hidden omega 0.2 (the plugin's default switch VLLM_LOOPED_THINKING=1: on for every token)
+# Rounds are interleaved (t1, t2, cd, then again) so a capped pod still leaves fair sets. Bob as he ships: Effort medium,
+# Look closer off, Qwen family (Bob's own sampling and thinking). 128K context a job (the authors served 64K).
+# Dec 3: the Lamplight arm (lp-arm.sh). One file made on the pod from the base commit pinned in these rows (BASE_COMMIT:
+# replace with the full 40-character commit of Qwen/Qwen3.8-Flash-Next-FP8 before launch; prelaunch refuses it until then,
+# and the pod refuses a commit other than the one the vLLM rows get): FP8 -> Q8_0 -> IQ1_M (1.75 bits, importance matrix
+# from wikitext-2) + the same add-on bytes (2 passes). Arms differ only by LLAMA_LOOP_PASSES / LLAMA_LOOP_CD.
+# Order: vLLM round 1, Lamplight rounds 1 and 2 (cheap: about 20-30 min a row on an H200 by the Flash-Next GGUF rows of Nov 30),
+# then vLLM round 2, so a capped pod still has every arm once.
+# Dec 3 (the owner: "we're going to make it a heretic as well"): his stock-trained add-on on a HERETIC base (the heretic-2
+# Flash-Next IQ4_XS the heretic-ab pods ran, 128 GB): 1 pass vs 2. Does an add-on survive a Heretic base? (decides the day-one order)
+fn@lpt1#1 | Qwen/Qwen3.8-Flash-Next-FP8 | BASE_COMMIT | convert:IQ1_M+loop | 0 | | LLAMA_LOOP_PASSES=1 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Lamplight IQ1_M (made on the pod) T=1 (plain, bit for bit), round 1
+fn@lpt2#1 | Qwen/Qwen3.8-Flash-Next-FP8 | BASE_COMMIT | convert:IQ1_M+loop | 0 | | LLAMA_LOOP_PASSES=2 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Lamplight IQ1_M (made on the pod) T=2, round 1
+fn@lpcd#1 | Qwen/Qwen3.8-Flash-Next-FP8 | BASE_COMMIT | convert:IQ1_M+loop | 0 | | LLAMA_LOOP_PASSES=2 LLAMA_LOOP_CD=0.2 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Lamplight IQ1_M (made on the pod) T=2 + LoopCD 0.2, round 1
+fn@lpt1#2 | Qwen/Qwen3.8-Flash-Next-FP8 | BASE_COMMIT | convert:IQ1_M+loop | 0 | | LLAMA_LOOP_PASSES=1 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Lamplight IQ1_M (made on the pod) T=1 (plain, bit for bit), round 2
+fn@lpt2#2 | Qwen/Qwen3.8-Flash-Next-FP8 | BASE_COMMIT | convert:IQ1_M+loop | 0 | | LLAMA_LOOP_PASSES=2 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Lamplight IQ1_M (made on the pod) T=2, round 2
+fn@lpcd#2 | Qwen/Qwen3.8-Flash-Next-FP8 | BASE_COMMIT | convert:IQ1_M+loop | 0 | | LLAMA_LOOP_PASSES=2 LLAMA_LOOP_CD=0.2 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Lamplight IQ1_M (made on the pod) T=2 + LoopCD 0.2, round 2
+fn@hlt1#1 | spiritfather/Qwen3.8-Flash-Next-heretic-2-i1-GGUF | 5947329c61eb6777df1f30547a6d9586c0052c5c | convert:gguf=IQ4_XS/Qwen3.8-Flash-Next-heretic-2-IQ4_XS-*-of-00005.gguf+loop | 0 | | LLAMA_LOOP_PASSES=1 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Heretic-2 IQ4_XS + stock add-on, T=1 (plain Heretic), round 1
+fn@hlt2#1 | spiritfather/Qwen3.8-Flash-Next-heretic-2-i1-GGUF | 5947329c61eb6777df1f30547a6d9586c0052c5c | convert:gguf=IQ4_XS/Qwen3.8-Flash-Next-heretic-2-IQ4_XS-*-of-00005.gguf+loop | 0 | | LLAMA_LOOP_PASSES=2 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c AUTO -np 8 | qwen | test: Heretic-2 IQ4_XS + stock add-on, T=2, round 1

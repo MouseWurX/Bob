@@ -1,0 +1,7 @@
+# loopfn kit (Dec 3): what every launch must be (kit-common prelaunch.py checks every row against this)
+effort=medium          # Bob as he ships
+look_closer=off        # Bob as he ships (the held-out A/B kits run it off)
+keep=test              # held-out jobs + code test only; nothing here becomes a lesson
+fold_vllm=on           # Qwen templates refuse mid-chat system messages; vLLM rows fold them
+allow_unpinned=fn      # the base asks for "main"; the commit used is written to sha256.txt (seen Dec 3: 7fb48d708ca6)
+cap_usd=30

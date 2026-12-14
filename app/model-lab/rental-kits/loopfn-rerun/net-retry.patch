@@ -1,0 +1,65 @@
+diff --git a/app/model-lab/do-jobs.mjs b/app/model-lab/do-jobs.mjs
+index b43a916..599a343 100644
+--- a/app/model-lab/do-jobs.mjs
++++ b/app/model-lab/do-jobs.mjs
+@@ -170,6 +170,11 @@ function newest(d) { let t = 0; const walk = (x) => { let es = []; try { es = fs
+ // 23 Nov: the checker's problems as Bob sees them: the first one to fix on its own line, then the rest
+ export function fixText(problems) { const [a, ...rest] = problems; return `I ran the game in Godot. Fix this first: ${a}${rest.length ? `\nAlso found:\n${rest.map((x) => `- ${x}`).join('\n')}` : ''}\nThen tell me, and I will run it again.`; }
+ const seedAll = o.seed !== undefined && o.seed !== true && Number(o.seed) >= 0 ? Number(o.seed) : null;
++// Dec 1 (core mix: the 27B Rust set stopped at 163 of 516 on one "fetch failed"): a row whose error is a lost server
++// is not a run. At start it moves to runs-net-lost.jsonl, so its job runs again; every other row is kept and skipped.
++const NET_LOST = /ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|UND_ERR|fetch failed|socket hang up|other side closed|llama-server 50[234]/;
++{ const all = readJsonl(F.runs), lost = all.filter((r) => NET_LOST.test(r.error || ''));
++  if (lost.length) { for (const r of lost) appendJsonl(path.join(dir, 'runs-net-lost.jsonl'), r); fs.writeFileSync(F.runs, all.filter((r) => !lost.includes(r)).map((r) => JSON.stringify(r) + '\n').join('')); say(`resume: ${lost.length} run(s) that lost the server moved to runs-net-lost.jsonl; their jobs run again`); } }
+ const done = new Set(readJsonl(F.runs).map((r) => r.id));
+ const queue = jobs.filter((j) => !done.has(j.id)).slice(0, Number(o.count || 1e9));
+ say(`pre-flight: jobs file(s) ${files.join(', ')}: ${jobs.length + held.length} rows`);
+@@ -701,10 +706,17 @@ async function runJob(j) {
+       const t0 = Date.now();
+       // 23 Nov (gq2-games: a 30-minute build died on one "fetch failed"): a dropped connection is asked again, twice,
+       // after 15 and 45 s; the cause is kept on the step (net_retries) so a server that fell over shows in the record
++      // Dec 1 (core mix 27B: one "fetch failed" ended a 516-job set at 163): asked again after 15, 45, 90, 180, 300 and
++      // 300 s (LAB_NET_WAITS, seconds), and a 502/503/504 counts as a dropped server too. Still lost after that: the
++      // job is NOT saved (the worker stops the set, do-jobs exits 75, the pod restarts the server and runs it again).
+       let r, netErr = [];
++      const netWaits = String(process.env.LAB_NET_WAITS || '15,45,90,180,300,300').split(',').map(Number).filter((x) => x >= 0);
+       for (let k = 0; ; k++) {
+-        try { r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: sent, signal: q.signal }); break; }
+-        catch (e) { if (q.signal?.aborted || k >= 2) { e.message = `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}${netErr.length ? ` after ${netErr.length} retries` : ''}`; throw e; } netErr.push(String(e.cause?.code || e.message).slice(0, 80)); await wait(k ? 45000 : 15000); }
++        try {
++          r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: sent, signal: q.signal });
++          if ([502, 503, 504].includes(r.status) && k < netWaits.length) { netErr.push(`http ${r.status}`); await r.text().catch(() => ''); await wait(netWaits[k] * 1000); continue; }
++          break;
++        } catch (e) { if (q.signal?.aborted || k >= netWaits.length) { e.message = `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}${netErr.length ? ` after ${netErr.length} retries` : ''}`; throw e; } netErr.push(String(e.cause?.code || e.message).slice(0, 80)); await wait(netWaits[k] * 1000); }
+       }
+       if (!r.ok) {
+         const full = await r.text();
+@@ -841,16 +853,21 @@ const worldKinds = {};
+ // by the test world (harness-faults.mjs), no new job starts, so a rental isn't spent on runs the read can't use.
+ // --world-stop off keeps going (for a run meant to find such faults).
+ const worldStopOn = String(o['world-stop'] ?? 'on').toLowerCase() !== 'off';
++let netLost = 0;
+ async function worker() {
+   while (next < queue.length && Date.now() < stopAt) {
+     const j = queue[next++];
+     let row;
+     try { row = await runJob(j); } catch (e) { row = { id: j.id, job: j.job, text: j.text, error: String(e.message || e).slice(0, 400), steps: [], at: new Date().toISOString() }; }
++    if (NET_LOST.test(row.error || '')) {   // Dec 1: not a run; kept aside, the job stays undone for the resume
++      netLost++; save(path.join(dir, 'runs-net-lost.jsonl'), row);
++      if (next < queue.length) say(`the brain is gone (${String(row.error).slice(0, 120)}): stopping; ${queue.length - next} job(s) not started and ${row.id} stay undone (exit 75: the pod restarts the server and resumes)`);
++      next = queue.length; continue;
++    }
+     save(F.runs, row); ran++;
+     if (row.harness?.length) { worldRuns++; for (const f of row.harness) worldKinds[f.kind] = (worldKinds[f.kind] || 0) + 1; say(`     test world: ${row.harness.map((f) => `${f.kind} (${String(f.detail).slice(0, 80)})`).join('; ')}`); }
+     if (worldStopOn && !worldStop && ran >= 10 && worldRuns / ran >= 0.3 && next < queue.length) { worldStop = true; say(`${worldRuns} of ${ran} runs were decided by the test world, not the brain (${Object.entries(worldKinds).map(([k, v]) => `${k} ${v}`).join(', ')}): stopping, so no more of the rental goes on runs the read can't use. Fix the test world (npm run lab:selftest) and run again.`); next = queue.length; }
+     say(`${String(ran).padStart(3)} ${row.error ? 'ERR ' : row.said ? 'done' : 'no words'} ${row.id} ${String(row.text).slice(0, 60)} -> ${(row.steps || []).flatMap((s) => s.calls || []).map((c) => c.name).join(',') || 'no tool'} (${row.asks || 0} steps, ${(row.secs || 0).toFixed(0)} s${row.standins?.length ? `, stand-ins: ${row.standins.join(',')}` : ''})`);
+-    if (/ECONNREFUSED|fetch failed/.test(row.error || '')) { say('the brain is gone (connection refused): stopping'); next = queue.length; }
+     // 23 Nov (held1: the inbox set stopped at 22 of 28 because general jobs' web searches failed): only the jobs that
+     // search the live web are left out; mail, office, repository, made-up web, game and Blender jobs carry on
+     if (searchStop && next < queue.length) { const before = queue.length - next; const keep = queue.slice(next).filter((x) => x.mail || x.office || x.repo || x.web || x.game || x.blender); queue.splice(next, queue.length - next, ...keep); searchSkipped += before - keep.length; if (before - keep.length) say(`5 web searches in a row found nothing (the search pages may be blocking this PC): ${before - keep.length} job(s) that search the live web left out; ${keep.length} that don't carry on`); }
+@@ -863,4 +880,5 @@ const n = all.length, by = (f) => all.filter(f).length;
+ const lines = [`# Do jobs: ${path.basename(dir)}`, '', `${n} runs. Answered in words: ${by((r) => r.said)}. Errors: ${by((r) => r.error)}. Called a tool this test Bob hasn't got: ${by((r) => r.missing?.length)}. With a scene: ${by((r) => r.scene?.files?.length || r.scene?.folders?.length || r.scene?.board || r.scene?.memory)}. Effort: ${effort}${solo ? ' (one brain)' : ''}. Every run is read by Opus before any is kept. Decided by the test world, not the brain: ${by((r) => r.harness?.length)}${(() => { const k = {}; for (const r of all) for (const f of r.harness || []) k[f.kind] = (k[f.kind] || 0) + 1; return Object.keys(k).length ? ` (${Object.entries(k).map(([a, b]) => `${a} ${b}`).join(', ')})` : ''; })()}.${worldStop ? ' Stopped early: 3 in 10 runs or more were decided by the test world.' : ''}${searchSkipped ? ` Web search found nothing 5 times in a row: ${searchSkipped} job(s) that search the live web were left out.` : ''}${budgetStop ? ` Stopped early: ${runCap - capUsed() <= 0 ? `this run's search cap (${runCap})` : "this month's search budget"} was used.` : ''}`, '', `Web searches this run: ${webSearches}${cachePath ? ` (+${cacheHits} answered from the shared cache)` : ''}; Tavily searches (the backup, and key checks): ${searches}${Number.isFinite(searchesLeft()) ? ` (about ${Math.max(0, searchesLeft())} more allowed)` : ''}. Jobs not started: ${Math.max(0, queue.length - ran)}.`];
+ fs.writeFileSync(F.summary, scrub(lines.join('\n') + '\n'));
+ say(`\n${lines.slice(2).join('\n')}\nRuns: ${F.runs}`);
++if (netLost) { say(`${netLost} job(s) lost the server and were not saved: exit 75 (resume runs only the jobs not done)`); process.exit(75); }
+ process.exit(0);
