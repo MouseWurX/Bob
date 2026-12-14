@@ -1,0 +1,40 @@
+{
+  "id": "fwtune",
+  "ready": false,
+  "version": "2026-12-08",
+  "waiting": "Forward tune is waiting for its first proof on the 4B. It also needs the Lab to pass its engine folder and the full model as GGUF. You can set it up now; Start opens once the proof passes.",
+  "stepLabel": "Forward tune (no training)",
+  "lessons": "none",
+  "card": false,
+  "program": { "path": "lab_fwtune.py", "with": "python" },
+  "args": ["--bin", "{engine}", "--full", "{full}", "--squeezed", "{squeezed}", "--calib", "{calib}", "--check", "{check}",
+           "--wiki", "{wiki}", "--rounds", "{rounds}", "--damp", "{damp}", "--pre", "{pre}",
+           ["--imatrix", "{imatrix}"], ["--types-file", "{typesFile}"], ["--qtype", "{qtype}"],
+           "--work", "{work}", "--out", "{out}", "--report", "{report}"],
+  "settings": [
+    { "id": "rounds", "label": "Rounds", "kind": "number", "min": 1, "max": 6, "step": 1, "default": 3,
+      "hint": "Each round probes the file again and keeps the change only if drift on held-out text went down." },
+    { "id": "damp", "label": "Step size", "kind": "share", "min": 0.1, "max": 1, "step": 0.1, "default": 0.5,
+      "hint": "Share of the full correction taken each round. Smaller is safer and needs more rounds." },
+    { "id": "pre", "label": "Also try clipping before the squeeze", "kind": "switch", "default": false,
+      "hint": "Clips the worst outliers in the full model, squeezes it again and keeps whichever drifts less. Off by default. Unproven in our lab, as we have yet to test it." }
+  ],
+  "notes": [
+    "Forward passes only: no training, no lessons. Runs on the processor in minutes for a 4B.",
+    "Changes only norm weights and block scales, so the tuned file has the same size, types and speed.",
+    "Kept only if drift on held-out text goes down and neutral drift does not rise. Otherwise the file is left as it was, and the report says why.",
+    "It can't add knowledge the model never had. Facts come from the knowledge lookup.",
+    "Works on stock types today. WickTrim and WickBook files are next."
+  ],
+  "fields_needed": {
+    "engine": "Lamplight's bin folder (llama-imatrix, llama-perplexity, llama-bench, llama-quantize)",
+    "full": "the full model as GGUF (BF16 or F16) the squeezed file was made from",
+    "squeezed": "the squeeze or cut job's file",
+    "calib": "probe text: the Lab's tool-work calibration text",
+    "check": "held-out text for the paired check (the Lab's calib-test text)",
+    "wiki": "neutral text (wikitext-2 test, as in kld.md)",
+    "imatrix": "optional, PRE: the imatrix the squeeze used",
+    "typesFile": "optional, PRE: the squeeze's tensor type file",
+    "qtype": "optional, PRE: the squeeze's type"
+  }
+}
