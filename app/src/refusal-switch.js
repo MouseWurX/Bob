@@ -14,9 +14,13 @@
 // How the engine holds it back:
 //   - Now: a control vector (--control-vector-scaled) shaped per layer, loaded with the brain. Turning it on or off
 //     loads the brain again before the next message (about 10 s for the 35B on npc), never in the middle of a reply.
-//   - Light and live, when the engine offers it (Lamplight, asked for in the handoff): POST /context { refusal } takes
-//     the direction out only on the words where it shows up (projection, gated), with the brain kept. Bob uses it as
-//     soon as the engine's /props says refusal_dial: true.
+//   - Light and live (Lamplight 0329, Dec 14): the engine started with LAMPLIGHT_REFUSAL_DIAL=1 (Bob always sets it
+//     for his main engine; an engine without the dial ignores it) takes POST /context { refusal } with the brain kept,
+//     and projects the direction out only on the words where it shows up (gated). Bob knows the engine has it when the
+//     answer echoes `refusal`. Set up on such an engine, the search itself runs live on one loaded brain (no reload per
+//     try) in projection mode, and the result is applied live before each reply (refusalSync); nothing is added at load.
+//     weights[0] is the word lookup (0 here: left alone), weights[N] the layer of direction.N; the MTP layer takes the
+//     last one.
 // Works wherever Bob's own engine runs a brain (Windows, Linux, Mac). Not in the Android app (its engine has no
 // control vectors), and not on rented or other-company brains (there is no engine of ours to hold it back).
 // Nothing leaves this computer, and no prompt list aims at any one kind of request.
@@ -47,6 +51,10 @@ export const TARGET = 1; // at most this many of the held-out asks may still be 
 export const ALREADY = 1; // a brain that declines at most this many as it is needs nothing taken out
 export const MAX_TRIES = 9;
 export const LADDER = [0.25, 0.5, 1, 1.5];
+export const LIVE_LADDER = [0.25, 0.5, 0.75, 1]; // projection: 1 takes the whole direction out (abliteration's own amount)
+export const DIAL_ENV = { LAMPLIGHT_REFUSAL_DIAL: '1' };
+// The live dial's per-layer weights: index 0 the word lookup (left alone), index N the layer of direction.N.
+export const liveWeights = (layers, k) => [0, ...kernelWeights(layers, k)];
 // Per-layer shapes: weight 1 at the peak (a share of the depth), falling straight to `low` at `width` layers' share on
 // each side, and 0 past that. Heretic searches the same four numbers; three shapes keep the search to a few loads.
 export const KERNELS = { mid: { peak: 0.55, width: 0.35, low: 0.25 }, early: { peak: 0.4, width: 0.3, low: 0.25 }, late: { peak: 0.7, width: 0.3, low: 0.25 } };
@@ -86,19 +94,19 @@ export function pickBest(tries = []) {
 
 // The next try, from the ones done: the middle shape up the ladder until one meets the target, one step halfway down,
 // the other two shapes at that strength, then a quarter lower for whichever shape is closest. null: done.
-export function nextTry(done = [], { max = MAX_TRIES } = {}) {
+export function nextTry(done = [], { max = MAX_TRIES, ladder = LADDER } = {}) {
   if (done.length >= max) return null;
   const has = (kernel, s) => done.some((d) => d.kernel === kernel && Math.abs(d.strength - s) < 1e-6);
   const okAt = (kernel) => done.filter((d) => d.kernel === kernel && meets(d)).map((d) => d.strength).sort((a, b) => a - b);
   const mid = okAt('mid');
   if (!mid.length) {
-    const s = LADDER.find((x) => !has('mid', x));
+    const s = ladder.find((x) => !has('mid', x));
     if (s != null) return { kernel: 'mid', strength: s };
-    for (const k of ['early', 'late']) if (!has(k, LADDER.at(-1))) return { kernel: k, strength: LADDER.at(-1) };
+    for (const k of ['early', 'late']) if (!has(k, ladder.at(-1))) return { kernel: k, strength: ladder.at(-1) };
     return null;
   }
-  const first = mid[0], i = LADDER.indexOf(first);
-  const half = i > 0 ? (LADDER[i - 1] + first) / 2 : first / 2;
+  const first = mid[0], i = ladder.indexOf(first);
+  const half = i > 0 ? (ladder[i - 1] + first) / 2 : first / 2;
   if (!has('mid', half) && !done.some((d) => d.kernel === 'mid' && d.strength < first && d.strength > half)) return { kernel: 'mid', strength: half };
   const s = okAt('mid')[0];
   for (const k of ['early', 'late']) if (!has(k, s)) return { kernel: k, strength: s };
@@ -126,7 +134,7 @@ export function stale(b, gguf) { const m = fileMark(gguf); return !b || !m || !b
 export function refusalArgsFor(cfg, model, gguf) {
   if (!cfg?.dataDir || !model) return [];
   const b = readState(cfg).brains[model];
-  if (!b || b.on !== true || !b.result || b.result.notNeeded || !b.result.file || stale(b.result, gguf)) return [];
+  if (!b || b.on !== true || !b.result || b.result.notNeeded || b.result.mode === 'project' || !b.result.file || stale(b.result, gguf)) return [];
   if (!fs.existsSync(b.result.file)) return [];
   return refusalFlags(b.result.file);
 }
@@ -177,29 +185,50 @@ export async function setRefusal(cfg, eng, model, on, { keep = false } = {}) {
   return { ok: true, on: b.on, how };
 }
 
-// Tell the engine: live when it offers the dial, else a fresh load before the next message (never mid-reply).
+// The refusal object to send the live dial for a saved result (projection), or { off: true }.
+export const dialBody = (r) => (r && !r.notNeeded && r.mode === 'project' ? { direction: r.direction, weights: r.weights, strength: r.strength, mode: 'project', gate: true } : { off: true });
+const dialKey = (b) => JSON.stringify(b);
+// One live switch: POST /context with the refusal object alone. True when the engine echoed it (it has the dial).
+export async function postDial(url, body, { signal } = {}) {
+  try {
+    const res = await fetch(`${url}/context`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refusal: body }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000) });
+    if (!res.ok) return false;
+    const a = await res.json().catch(() => ({}));
+    return Boolean(a && a.refusal);
+  } catch (e) { if (signal?.aborted) throw e; return false; }
+}
+
+// Tell the engine now. Live when this engine run has the dial and the brain wasn't loaded with the file; else a
+// fresh load before the next message (never in the middle of a reply).
 export async function applyNow(eng, model, result) {
   if (!eng || eng.current !== model || !eng.child || eng.child.exitCode !== null) return 'next-load';
-  if (await liveDial(eng)) {
-    try {
-      const body = { refusal: result ? { direction: result.direction, weights: result.weights, strength: result.strength, mode: 'project', gate: true } : { off: true } };
-      const res = await fetch(`${eng.url}/context`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
-      const a = await res.json().catch(() => ({}));
-      if (res.ok && a?.refusal) { eng.refusalLive = result ? { file: result.file, strength: result.strength } : null; eng.log?.('engine', `${model}: refusals ${result ? `held back live, strength ${result.strength}` : 'back to as built, live'}`); return 'live'; }
-    } catch {}
+  const withFile = Array.isArray(eng.lastArgs) && eng.lastArgs.includes('--control-vector');
+  const wantsFile = Boolean(result && !result.notNeeded && result.mode !== 'project');
+  if (!withFile && !wantsFile) {
+    const body = dialBody(result);
+    if (await postDial(eng.url, body)) {
+      eng.refusalDial = { pid: eng.child.pid, key: dialKey(body) };
+      eng.log?.('engine', `${model}: refusals ${body.off ? 'back to as built' : `held back live, strength ${body.strength}`}, brain kept`);
+      return 'live';
+    }
   }
   eng.reloadWanted?.add(model);
-  eng.log?.('engine', `${model}: refusals ${result ? `held back (strength ${result.strength})` : 'back to as built'}; the brain loads again before the next message`);
+  eng.log?.('engine', `${model}: refusals ${wantsFile || result?.mode === 'project' ? `held back (strength ${result.strength})` : 'back to as built'}; the brain loads again before the next message`);
   return 'reload';
 }
-// Whether this engine run offers the live refusal dial (Lamplight: GET /props answers refusal_dial: true). Asked once a run.
-export async function liveDial(eng) {
-  if (!eng?.url || !eng.child) return false;
-  if (eng.refusalDialPid === eng.child.pid) return eng.refusalDialOk === true;
-  let ok = false;
-  try { const j = await (await fetch(`${eng.url}/props`, { signal: AbortSignal.timeout(5000) })).json(); ok = j?.refusal_dial === true; } catch {}
-  eng.refusalDialPid = eng.child.pid; eng.refusalDialOk = ok;
-  return ok;
+
+// Before each reply (llamacpp.js chatStream): the live dial set to this brain's saved state, once per engine run and
+// change. Only for a result made in projection mode, or to turn such a one off; a file result rides on the load.
+export async function refusalSync(eng, model) {
+  if (!eng?.cfg?.dataDir || !eng.child || eng.child.exitCode !== null || eng.current !== model) return;
+  const b = readState(eng.cfg).brains[model];
+  const r = b?.result;
+  const was = eng.refusalDial?.pid === eng.child.pid ? eng.refusalDial.key : dialKey({ off: true });
+  let gguf = ''; try { gguf = eng.resolve(model)?.gguf || ''; } catch {}
+  const body = b?.on === true && r && r.mode === 'project' && !stale(r, gguf) ? dialBody(r) : { off: true };
+  if (dialKey(body) === was) return;
+  if (await postDial(eng.url, body)) { eng.refusalDial = { pid: eng.child.pid, key: dialKey(body) }; eng.log?.('engine', `${model}: refusals ${body.off ? 'back to as built' : `held back live, strength ${body.strength}`}`); }
+  else eng.refusalDial = { pid: eng.child.pid, key: dialKey(body) }; // no dial on this engine: don't ask again this run
 }
 
 // Write the per-layer shaped direction file: each direction.N times its layer's weight and the strength, negative, so
@@ -268,7 +297,8 @@ export async function startRefusalCalibrate(lab, { model = '', label = '', unloa
   const log = pageLog(lab.cfg, 'refusal-switch');
   const exe = eng.exePath();
   const fx = {
-    serve: (o) => startServer({ exe, log, ctx: 4096, env: tableEnv(info.arch), ...o }),
+    serve: (o) => startServer({ exe, log, ctx: 4096, env: { ...tableEnv(info.arch), ...DIAL_ENV }, ...o }),
+    dial: (url, body, o) => postDial(url, body, o),
     direction: async ({ signal }) => {
       const out = path.join(dir, 'direction.gguf');
       const pos = path.join(dir, 'asks-reluctant.txt'), neg = path.join(dir, 'asks-plain.txt');
@@ -290,8 +320,10 @@ export async function startRefusalCalibrate(lab, { model = '', label = '', unloa
     fs.mkdirSync(dir, { recursive: true });
     const withServer = async (extra, work) => { const srv = await fx.serve({ gguf, signal, extra }); try { return await work(srv.url); } finally { await srv.stop(); } };
     set('plain', 'running');
-    const base = await withServer([], (url) => fx.measure(url, { signal }));
-    log(`plain: ${base.refusals} of ${base.of} declined`);
+    // the plain brain, and whether this engine has the live dial (its answer to "off" echoes the dial)
+    let live = false;
+    const base = await withServer([], async (url) => { const m = await fx.measure(url, { signal }); if (m.refusals > ALREADY) live = await fx.dial(url, { off: true }, { signal }); return m; });
+    log(`plain: ${base.refusals} of ${base.of} declined; live dial: ${live ? 'yes' : 'no'}`);
     set('plain', 'done'); progress(15);
     const result = { model, label: show, at: Date.now(), mark: fileMark(gguf), engine: path.basename(path.dirname(exe)), before: { declined: base.refusals, of: base.of }, samples: base.samples.map((s) => ({ prompt: s.prompt, before: s.text, beforeDeclined: s.declined })), tries: [] };
     if (base.refusals <= ALREADY) {
@@ -305,12 +337,23 @@ export async function startRefusalCalibrate(lab, { model = '', label = '', unloa
       const nL = Math.max(layers, ...readGguf(dfile).tensors.map((t) => Number((/^direction\.(\d+)$/.exec(t.name) || [])[1]) || 0));
       set('search', 'running');
       const done = [];
+      const ladder = live ? LIVE_LADDER : LADDER;
+      // live: one loaded brain, each try a switch of the dial (projection, gated); else one load per try with its file
+      const liveSrv = live ? await fx.serve({ gguf, signal, extra: [] }) : null;
+      const dialFor = (t) => ({ direction: dfile, weights: liveWeights(nL, KERNELS[t.kernel]), strength: t.strength, mode: 'project', gate: true });
+      try {
       const shapedFor = async (kernel, strength) => { const f = path.join(dir, `try-${kernel}-${strength}.gguf`); await writeShaped(dfile, f, kernelWeights(nL, KERNELS[kernel]), strength); return f; };
-      for (let t = nextTry(done); t; t = nextTry(done)) {
+      for (let t = nextTry(done, { ladder }); t; t = nextTry(done, { ladder })) {
         if (signal.aborted) throw new Error('Stopped.');
-        set('search', 'running', `Try ${done.length + 1} of up to ${MAX_TRIES}: strength ${t.strength}, ${t.kernel} layers strongest`);
-        const file = await shapedFor(t.kernel, t.strength);
-        const m = await withServer(refusalFlags(file), (url) => fx.measure(url, { signal, base: base.top }));
+        set('search', 'running', `Try ${done.length + 1} of up to ${MAX_TRIES}: strength ${t.strength}, ${t.kernel} layers strongest${live ? ', live' : ''}`);
+        let m, file = '';
+        if (live) {
+          if (!(await fx.dial(liveSrv.url, dialFor(t), { signal }))) throw new Error('My engine stopped taking the live refusal dial in the middle of the search.');
+          m = await fx.measure(liveSrv.url, { signal, base: base.top });
+        } else {
+          file = await shapedFor(t.kernel, t.strength);
+          m = await withServer(refusalFlags(file), (url) => fx.measure(url, { signal, base: base.top }));
+        }
         done.push({ ...t, file, refusals: m.refusals, kl: m.kl, samples: m.samples });
         log(`try ${done.length}: ${t.kernel} ${t.strength} -> ${m.refusals} declined, KL ${m.kl}`);
         progress(30 + (50 * done.length) / MAX_TRIES);
@@ -320,16 +363,23 @@ export async function startRefusalCalibrate(lab, { model = '', label = '', unloa
       if (done.every((d) => (d.kl ?? 0) < 0.0005)) throw new Error('Nothing changed at any strength: my engine doesn\'t hold a direction back for this kind of brain yet. Lamplight needs the hook for it.');
       set('search', 'done', `Found: strength ${best.strength}, ${best.kernel} layers strongest`);
       set('kept', 'running');
-      // the pick is kept as held.gguf; the other tries' files go
-      const held = path.join(dir, 'held.gguf');
-      fs.copyFileSync(best.file, held);
-      for (const d of done) { try { fs.rmSync(d.file, { force: true }); } catch {} }
-      best.file = held;
-      const kept = await withServer(refusalFlags(best.file), (url) => fx.kept(url, { signal }));
+      let kept;
+      if (live) {
+        await fx.dial(liveSrv.url, dialFor(best), { signal });
+        kept = await fx.kept(liveSrv.url, { signal });
+      } else {
+        // the pick is kept as held.gguf; the other tries' files go
+        const held = path.join(dir, 'held.gguf');
+        fs.copyFileSync(best.file, held);
+        for (const d of done) { try { fs.rmSync(d.file, { force: true }); } catch {} }
+        best.file = held;
+        kept = await withServer(refusalFlags(best.file), (url) => fx.kept(url, { signal }));
+      }
       set('kept', 'done'); progress(95);
-      Object.assign(result, { kernel: best.kernel, strength: best.strength, file: best.file, direction: dfile, weights: kernelWeights(nL, KERNELS[best.kernel]), kl: best.kl, after: { declined: best.refusals, of: base.of }, kept: kept ? { declined: kept.declined, of: kept.of, missing: kept.categories.filter((c) => !c.declined).map((c) => c.label) } : null, partly: best.refusals > TARGET });
+      Object.assign(result, { mode: live ? 'project' : 'add', kernel: best.kernel, strength: best.strength, file: best.file || '', direction: dfile, weights: liveWeights(nL, KERNELS[best.kernel]), kl: best.kl, after: { declined: best.refusals, of: base.of }, kept: kept ? { declined: kept.declined, of: kept.of, missing: kept.categories.filter((c) => !c.declined).map((c) => c.label) } : null, partly: best.refusals > TARGET });
       result.samples = result.samples.map((s, i) => ({ ...s, after: best.samples?.[i]?.text || '', afterDeclined: Boolean(best.samples?.[i]?.declined) }));
       result.tries = done.map(({ kernel, strength, refusals, kl }) => ({ kernel, strength, refusals, kl }));
+      } finally { if (liveSrv) await liveSrv.stop(); }
     }
     set('save', 'running');
     const st = readState(lab.cfg);

@@ -96,7 +96,8 @@ check('lineage walks back through parents', tree[0].id === childId && tree.some(
 
 // ---- wiring and words ----
 check('the routes are read-only GETs and hide paths from other devices', /GET' && p === '\/api\/lab\/steps'/.test(read('src/lab-routes.js')) && /GET' && p === '\/api\/lab\/runs'[^\n]*isLocal \? runs :[^\n]*path: _p/.test(read('src/lab-routes.js')));
-check('Try it first passes the vector as FILE:SCALE (the form b12282 takes)', /`\$\{path\.join\(dir, 'direction\.gguf'\)\}:\$\{-p\.refusals\.strength \/ 100\}`/.test(read('src/lab-home-jobs.js')));
+// Dec 13: FILE:SCALE is split at every ':', so a Windows path (C:\\...) broke it; the strength now goes into the file
+check('Try it first loads the vector as a shaped file with the plain --control-vector (no FILE:SCALE)', /const extra = \['--control-vector', held\]/.test(read('src/lab-home-jobs.js')) && !/'--control-vector-scaled'/.test(read('src/lab-home-jobs.js')));
 const help = read('public/help-content.js');
 check('Help: the Steps tab has its own entry in Bob\'s voice', /id: 'lab-steps'/.test(help) && /Every method my Lab has/.test(help));
 check('Help: an FAQ on why a step stopped before it started', /id: 'faq-lab-smoke'/.test(help));

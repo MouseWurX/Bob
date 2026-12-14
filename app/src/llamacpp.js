@@ -35,7 +35,7 @@ import { buildMatches, brainEngineName, brainEngineBuild } from '../public/engin
 import { hotArgs, RANKING_ENV, parseCacheLog } from './hot-experts.js'; // Nov 16: hot experts on the card (opt-in)
 import { Embedder } from './embedder.js';
 import { ggufInfo } from './gguf.js';
-import { refusalArgsFor } from './refusal-switch.js'; // Dec 13 Answer without refusing
+import { refusalArgsFor, refusalSync, DIAL_ENV } from './refusal-switch.js'; // Dec 13 Answer without refusing
 import { placeArgs } from './brain-place.js';
 import { selfWorkOn } from './self-work.js';
 import { stretchOn, stretchMax as stretchMost, stretchPlan, yarnArgs, needBytes, roomBytes, kvBytes } from './model-ctx.js';
@@ -787,6 +787,9 @@ export class LlamaCpp {
     const handFlags = [...(lc.args || []), ...(modelArgs || lc.modelArgs?.[model] || [])];
     const tune = this.role === BESIDE ? tuningArgs({}, model) : tuningArgs(this.cfg, model, { handArgs: handFlags, cpu });
     this.tuneEnv = tune.env;
+    // Dec 14 Answer without refusing (Lamplight 0329): the live refusal dial, on for Bob's own engine; it does nothing
+    // until the switch sends it a direction, and an engine without it ignores the variable
+    if (this.role !== BESIDE) this.tuneEnv = { ...(this.tuneEnv || {}), ...DIAL_ENV };
     // Dec 6: Qwen 4's phrase table stays on the drive (conductor.js tableEnv), unless set by hand
     { const te = tableEnv(ggufInfo(gguf)?.arch); if (Object.keys(te).length && !(tune.env && 'LLAMA_TABLE_DIRECT' in tune.env)) { this.tuneEnv = { ...(this.tuneEnv || {}), ...te }; if (this.tableSaid !== model) { this.tableSaid = model; this.log?.('engine', `${model}: its phrase table is read from the drive through a 512 MiB window, so it stays out of RAM`); } } }
     const tunedStep = tune.taken.includes('-ub') || Number.isInteger(lc.batch) || Number.isInteger(lc.ubatch);
@@ -2113,6 +2116,7 @@ export class LlamaCpp {
     if (this.noMidSystem.has(model)) messages = foldSystem(messages);
     await this.sendPerWord(model);
     await this.liveDials({ model, messages }).catch((e) => this.liveStop(model, e.message)); // off unless ticked
+    if (this.role !== BESIDE && this.active <= 1) await refusalSync(this, model).catch(() => {}); // Dec 14: the live refusal dial, as this brain's switch says
     await this.conduct({ model, messages, tools, think, task, temperature, signal }).catch((e) => this.condStop(model, e.message));
     // Item 14 (Nov 11): a reply that stops sending words is stopped, not waited on until someone presses Stop. Once
     // words are coming, a quiet spell longer than STALL_MS (twice that when the brain is spread over other Bobs' cards)

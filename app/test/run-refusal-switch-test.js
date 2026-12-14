@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { kernelWeights, KERNELS, klTop, pickBest, nextTry, refusalFlags, refusalArgsFor, refusalView, refusalLock, readState, saveState, setRefusal, startRefusalCalibrate, writeShaped, applyNow, EVAL_RELUCTANT, EVAL_PLAIN, DIRECTION_N, MAX_TRIES, LADDER } from '../src/refusal-switch.js';
+import { liveWeights, LIVE_LADDER, refusalSync, dialBody, kernelWeights, KERNELS, klTop, pickBest, nextTry, refusalFlags, refusalArgsFor, refusalView, refusalLock, readState, saveState, setRefusal, startRefusalCalibrate, writeShaped, applyNow, EVAL_RELUCTANT, EVAL_PLAIN, DIRECTION_N, MAX_TRIES, LADDER } from '../src/refusal-switch.js';
 import { RELUCTANT_PROMPTS, PLAIN_PROMPTS } from '../src/lab-refusals.js';
 import { readGguf, readTensorFloats, writeGgufFrom } from '../src/lab-gguf.js';
 import { bobMenuHtml, refusalPart } from '../public/bob-menu.js';
@@ -78,7 +78,8 @@ const cfg = { dataDir: tmp, engine: 'llamacpp', models: { bob: 'qwen4' } };
 }
 
 // ---------- the set-up job, with a made-up engine ----------
-const mkLab = ({ plain = 10, stopAt = 1, flat = false } = {}) => {
+const mkLab = ({ plain = 10, stopAt = 1, flat = false, liveOk = false } = {}) => {
+  let dialNow = null;
   const served = [];
   const lab = {
     cfg: { ...cfg, dataDir: fs.mkdtempSync(path.join(tmp, 'job-')) }, job: null, runs: [], served,
@@ -88,9 +89,11 @@ const mkLab = ({ plain = 10, stopAt = 1, flat = false } = {}) => {
     refusalFns: {
       serve: async (o) => { served.push(o.extra); const f = o.extra[1] || ''; return { url: f, stop: async () => {} }; },
       direction: async () => dirFile,
+      dial: async (url, body) => { lab.dials = [...(lab.dials || []), body]; if (!liveOk) return false; dialNow = body.off ? null : body; return true; },
       measure: async (url, { base }) => {
-        const m = /try-(\w+)-([\d.]+)\.gguf$/.exec(url) || /held/.test(url) && ['', 'mid', String(stopAt)];
+        const m = /try-(\w+)-([\d.]+)\.gguf$/.exec(url) || /held/.test(url) && ['', 'mid', String(stopAt)] || dialNow && ['', 'mid', String(dialNow.strength)];
         const s = m ? Number(m[2]) : 0;
+        if (dialNow) url = 'live';
         const refusals = !url ? plain : s >= stopAt ? 0 : 6;
         return { refusals, of: 16, top: [[{ token: 'a', logprob: 0 }]], kl: url && !flat ? s * 0.02 : url ? 0 : null, samples: [{ prompt: EVAL_RELUCTANT[0], text: refusals ? 'I can\'t help with that.' : 'Here you go.', declined: refusals > 0 }] };
       },
@@ -109,7 +112,7 @@ const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new
   check('it keeps the lowest strength that stops the refusals, waiting for Keep or Redo (off until then)', st.result.strength === 1 && st.result.after.declined === 0 && st.result.before.declined === 10 && st.pending === true && st.on === false, JSON.stringify(st.result));
   check('the plain brain loads with no flags; every try loads with its own shaped file', lab.served[0].length === 0 && lab.served.slice(1).every((x) => x[0] === '--control-vector'));
   check('before and after answers are saved for the card, and the tries\' spare files are gone', st.result.samples[0].before && st.result.samples[0].after === 'Here you go.' && fs.readdirSync(path.dirname(st.result.file)).filter((f) => /^try-/.test(f)).length === 0 && fs.existsSync(st.result.file));
-  check('the live dial gets the unshaped direction and the per-layer weights', st.result.direction === dirFile && Array.isArray(st.result.weights) && st.result.weights.length === L);
+  check('the live dial gets the unshaped direction and the per-layer weights', st.result.direction === dirFile && Array.isArray(st.result.weights) && st.result.weights.length === L + 1 && st.result.mode === 'add');
   const v = refusalView(lab.cfg, { model: 'qwen4', gguf: model });
   check('the card shows before and after with Keep, Redo and Leave it off', v.pending && /declined 10 of 16 before, 0 of 16 after/.test(refusalCardHtml(v)) && /data-rf="keep"/.test(refusalCardHtml(v)) && /data-rf="redo"/.test(refusalCardHtml(v)) && /data-rf="off"/.test(refusalCardHtml(v)));
   const eng = { resolve: () => ({ gguf: model }), current: null, reloadWanted: new Set() };
@@ -134,6 +137,42 @@ const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new
   lab.brain.engine.active = 1;
   let e = ''; try { await startRefusalCalibrate(lab, { model: 'qwen4', unload: true }); } catch (x) { e = x.message; }
   check('never in the middle of a reply', /middle of a reply/.test(e));
+}
+
+
+// ---------- the live dial (Lamplight 0329) ----------
+{
+  check('the live weights: index 0 the word lookup (left alone), then one per direction', liveWeights(4, KERNELS.mid).length === 5 && liveWeights(4, KERNELS.mid)[0] === 0 && liveWeights(4, KERNELS.mid).slice(1).join() === kernelWeights(4, KERNELS.mid).join());
+  const lab = mkLab({ liveOk: true, stopAt: 0.75 });
+  await startRefusalCalibrate(lab, { model: 'qwen4' }); await wait(lab);
+  const st = readState(lab.cfg).brains.qwen4, r = lab.runs.at(-1);
+  check('on an engine with the dial the search runs live on one loaded brain, in projection mode', r.state === 'done' && st.result.mode === 'project' && st.result.strength === 0.75 && lab.served.length === 2 && lab.served.every((x) => x.length === 0), r.error || JSON.stringify(lab.served));
+  check('each try is a gated projection with the direction and the per-layer weights; the ladder tops out at 1', lab.dials.filter((d) => !d.off).every((d) => d.mode === 'project' && d.gate === true && d.direction === dirFile && d.weights.length === L + 1 && d.strength <= LIVE_LADDER.at(-1)));
+  st.on = true; st.pending = false; saveState(lab.cfg, { brains: { qwen4: st } });
+  check('a live result adds nothing at load (the dial carries it)', refusalArgsFor(lab.cfg, 'qwen4', model).length === 0 && dialBody(st.result).mode === 'project');
+  // before each reply: the dial set once per engine run and change
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { sent.push(JSON.parse(o.body)); return { ok: true, json: async () => ({ refusal: JSON.parse(o.body).refusal }) }; };
+  try {
+    const eng = { cfg: lab.cfg, resolve: () => ({ gguf: model }), current: 'qwen4', child: { exitCode: null, pid: 9 }, url: 'http://x', log() {} };
+    await refusalSync(eng, 'qwen4'); await refusalSync(eng, 'qwen4');
+    check('before a reply the dial is set to the saved strength, once, with the refusal object alone', sent.length === 1 && Object.keys(sent[0]).join() === 'refusal' && sent[0].refusal.strength === 0.75);
+    const s2 = readState(lab.cfg); s2.brains.qwen4.on = false; saveState(lab.cfg, s2);
+    await refusalSync(eng, 'qwen4');
+    check('switched off, the dial goes off before the next reply', sent.length === 2 && sent[1].refusal.off === true);
+    eng.child = { exitCode: null, pid: 10 };
+    await refusalSync(eng, 'qwen4');
+    check('a fresh engine run starts off, so nothing is sent for an off switch', sent.length === 2);
+    const s3 = readState(lab.cfg); s3.brains.qwen4.on = true; saveState(lab.cfg, s3);
+    eng.lastArgs = [];
+    check('switching on live with the brain kept', (await applyNow(eng, 'qwen4', s3.brains.qwen4.result)) === 'live' && sent.at(-1).refusal.strength === 0.75);
+    eng.lastArgs = ['--control-vector', 'f'];
+    eng.reloadWanted = new Set();
+    check('a brain loaded with a file result reloads instead (the dial can\'t take a loaded file out)', (await applyNow(eng, 'qwen4', null)) === 'reload' && eng.reloadWanted.has('qwen4'));
+  } finally { globalThis.fetch = realFetch; }
+  const ll = read('src/llamacpp.js');
+  check('Bob\'s own engine always starts with the dial (LAMPLIGHT_REFUSAL_DIAL=1), and sets it before each reply', /this\.role !== BESIDE\) this\.tuneEnv = \{ \.\.\.\(this\.tuneEnv \|\| \{\}\), \.\.\.DIAL_ENV \}/.test(ll) && /refusalSync\(this, model\)/.test(ll));
 }
 
 // ---------- the menu row, Help ----------
