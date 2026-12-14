@@ -116,6 +116,13 @@ check('llama.cpp: the draft brain gets no draft of its own', !lc.buildArgs('smal
   check('llama.cpp (1.5.19): 32K context when nothing picks one', dat('-c') === '32768');
   check('llama.cpp (1.5.19): with --fit, no -ngl (so fit can trim)', d.includes('--fit') && !d.includes('-ngl'));
   check('llama.cpp (1.5.19): one slot, so the chat gets the whole context', dat('-np') === '1'); }
+{ // Dec 13 2026 (team.js): helpers on Bob's own engine: Bob's slot + 3 helper slots on one shared pool, side by side.
+  const d = new LlamaCpp({ engine: 'llamacpp', agentDir: tmp, dataDir: tmp, llamacpp: { models: { big }, fit: true } }).buildArgs('big');
+  check('helpers on: 4 slots sharing one memory pool (-kvu), the whole context for each', d[d.indexOf('-np') + 1] === '4' && d.includes('-kvu') && d[d.indexOf('-c') + 1] === '32768');
+  const off = new LlamaCpp({ engine: 'llamacpp', helperChats: false, agentDir: tmp, dataDir: tmp, llamacpp: { models: { big }, fit: true } }).buildArgs('big');
+  check('helpers off: one slot as before', off[off.indexOf('-np') + 1] === '1' && !off.includes('-kvu'));
+  const cpuArgs = new LlamaCpp({ engine: 'llamacpp', agentDir: tmp, dataDir: tmp, llamacpp: { models: { big }, fit: true } }).buildArgs('big', { cpu: true });
+  check('a brain on the processor keeps one slot', cpuArgs[cpuArgs.indexOf('-np') + 1] === '1'); }
 { const d = new LlamaCpp({ agentDir: tmp, dataDir: tmp, llamacpp: { models: { big }, fit: false } }).buildArgs('big');
   check('llama.cpp: without fit, every layer on the card as before', d[d.indexOf('-ngl') + 1] === '999' && !d.includes('--fit')); }
 { const d = new LlamaCpp({ agentDir: tmp, dataDir: tmp, llamacpp: { models: { big }, fit: true, gpuLayers: 30, args: ['-np', '2'] } }).buildArgs('big');

@@ -40,6 +40,8 @@ export const FRONT_DESK = `You are at the front desk. You have tools; use them i
 - Longer writing: outline, draft, then re-read once before handing it over.
 - If {{USER}} says no to something, accept it gracefully.`;
 
+// The hats' names in plain words (was in brain-words.js).
+export const PLAIN_HATS = { tinker: 'Coding', ledger: 'Spreadsheets', scout: 'Research', painter: 'Images & video', reviewer: 'Review' };
 export const HATS = {
   tinker: {
     label: 'workbench', 

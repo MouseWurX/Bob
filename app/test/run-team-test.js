@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { teamOn, readTeams, pickHelperChat, sendToHelper, helperFinished, teamBoard, teamNotes, helperFits, cleanTo, boardText, notesFor, teamOf, memberName, backText, BOB } from '../src/team.js';
+import { helperState, hasTeams, freeHelperSlot, helperSlots, HELPER_SLOTS, teamOn, readTeams, pickHelperChat, sendToHelper, helperFinished, teamBoard, teamNotes, helperFits, cleanTo, boardText, notesFor, teamOf, memberName, backText, BOB } from '../src/team.js';
 import { hatFor, setHat } from '../src/chat-hats.js';
 import { midJobFits } from '../src/mid-job.js';
 import { awayPlan } from '../src/share-jobs.js';
@@ -14,6 +14,9 @@ import { TOOL_KINDS } from '../src/tool-kinds.js';
 import { SETTING_KEYS } from '../src/config.js';
 import { HELP } from '../public/help-content.js';
 import { buildTools } from '../src/tools.js';
+import { mineSub } from '../public/net-overlay.js';
+import { pathsIn, repoOf, repoIn, openCopy, closeCopy, copyWords } from '../src/helper-copy.js';
+import { sendToHelperWithCopy, closeHelperCopyFor } from '../src/team.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra && !ok ? ' -> ' + extra : ''}`); };
@@ -52,11 +55,13 @@ check('no chat with that hat: a new helper chat', p2.made && /^helper-scout-[a-f
 
 // ---------- Sending ----------
 const c1 = ctxFor('main');
+check('no team yet: the team board tool is not handed over', hasTeams(cfg) === false);
 const r1 = sendToHelper(brain, { hat: 'tinker', task: 'Write scraper.py' }, c1);
 check('the job is queued in the helper chat, marked as a helper job', queued[0].sessionId === 'mine-new' && queued[0].helper.team === 'main' && queued[0].helper.hat === 'tinker' && /Write scraper\.py/.test(queued[0].text) && /Coding helper/.test(queued[0].text));
 check('Bob is told to carry on, not to do it himself, and the turn does not end', /Don't do the sent parts yourself/.test(r1) && c1.sentToHelper === true);
 check('the chat says where it went', said.some((e) => e.type === 'announce' && /Coding helper/.test(e.text)));
 check('the owner\'s own chat keeps its hat', hatFor(cfg, 'mine-new') === 'tinker');
+check('once a helper has a job, there is a team (the board tool is handed over)', hasTeams(cfg) === true);
 const r2 = sendToHelper(brain, { hat: 'scout', task: 'Find the API docs' }, ctxFor('main'));
 const scoutChat = queued[1].sessionId;
 check('a new helper chat wears its hat', /^helper-scout-/.test(scoutChat) && hatFor(cfg, scoutChat) === 'scout');
@@ -70,11 +75,21 @@ check('bad hat or empty task refused', throws(() => sendToHelper(brain, { hat: '
 const helperJob = { id: queued[0].id, helper: queued[0].helper, at: Date.now() - 1000, effort: 'low' };
 const hctx = { sessionId: 'mine-new', job: helperJob };
 const b1 = teamBoard(brain, { say: 'Which site should the scraper target?', to: 'Research' }, hctx);
-check('a helper leaves a note for another by name', /Note left for Research/.test(b1) && readTeams(cfg).teams.main.board.at(-1).from === 'Coding');
+const before = queued.length;
+const b0 = teamBoard(brain, { say: 'Which folder should scraper.py go in?', to: 'bob' }, hctx);
+check('a helper\'s note for Bob wakes Bob in the main chat (once), when he isn\'t busy there', queued.length === before + 1 && queued.at(-1).sessionId === 'main' && queued.at(-1).fromHelpers && /Which folder/.test(queued.at(-1).text) && /team_board \(to: Coding\)/.test(queued.at(-1).text) && /Bob answers on the board|he answers on the board/.test(b0));
+queued.pop(); // (that wake isn't part of the rest of this test)
+brain.queue = [{ sessionId: 'main', state: 'working' }];
+teamBoard(brain, { say: 'Also, CSV or JSON?', to: 'Bob' }, hctx);
+check('Bob busy in the main chat: the note waits on the board, no second job', queued.length === before);
+brain.queue = [];
+const bob = teamBoard(brain, { say: 'Use C:\\work. CSV.', to: 'Coding' }, { sessionId: 'main', job: { id: 'w1' } });
+check('Bob\'s answer goes on the board and wakes nobody', /Note left for Coding/.test(bob) && queued.length === before);
+check('a helper leaves a note for another by name', /Note left for Research/.test(b1) && readTeams(cfg).teams.main.board.some((x) => x.from === 'Coding' && x.to === 'Research'));
 const sctx = { sessionId: scoutChat, job: { id: queued[1].id, helper: queued[1].helper, at: Date.now() - 5000 } };
 const n1 = teamNotes(cfg, sctx);
 check('the note reaches Research between its steps, once', /Coding: Which site/.test(n1) && teamNotes(cfg, sctx) === '');
-check('Coding doesn\'t get its own note back', teamNotes(cfg, { ...hctx, teamSeen: 0 }) === '');
+{ const mine = teamNotes(cfg, { ...hctx, teamSeen: 0 }); check('Coding gets Bob\'s answer but never its own notes back', /Bob: Use C:/.test(mine) && !/- Coding:/.test(mine), mine); }
 check('names: Bob, a hat by name or id, else everyone', cleanTo('bob', { helpers: { tinker: 'a' } }) === 'Bob' && cleanTo('coding', { helpers: { tinker: 'a' } }) === 'Coding' && cleanTo('tinker', { helpers: { tinker: 'a' } }) === 'Coding' && cleanTo('', {}) === 'all');
 check('the board shows notes for that member and to all', /Coding to Research/.test(boardText(readTeams(cfg).teams.main.board, 'Research')) && !/Coding to Research/.test(boardText([{ from: 'Coding', to: 'Research', text: 'x' }], 'Spreadsheets')));
 check('notesFor skips old and own notes', notesFor([{ from: 'A', at: 1, text: 'x' }, { from: 'B', at: 5, text: 'y' }], 'A', 2).length === 1);
@@ -84,6 +99,8 @@ check('no team: the board says how to start one', throws(() => teamBoard(brain, 
 brain.session('mine-new').push({ role: 'assistant', content: 'Wrote C:\\work\\scraper.py and ran it: 40 rows.' });
 const back1 = helperFinished(brain, { ...helperJob, state: 'done' });
 check('one helper done, one still working: nothing goes back yet', back1 === null && queued.length === 2);
+check('head status: the finished helper is done, the other still at work, Bob\'s own chat is no helper', helperState(cfg, 'mine-new')?.done === true && helperState(cfg, scoutChat)?.done === false && helperState(cfg, 'main') === null);
+check('a helper\'s head says working, waiting or done', mineSub({ helper: { done: false }, hatLabel: 'Coding', busy: true, state: 'working' }) === 'Coding helper · Working' && mineSub({ helper: { done: false }, hatLabel: 'Research', busy: true, state: 'waiting' }) === 'Research helper · Waiting its turn' && mineSub({ helper: { done: true }, hatLabel: 'Coding' }) === 'Coding helper · Done');
 brain.session(scoutChat).push({ role: 'assistant', content: 'Docs at https://example.org/api, rate limit 10/s.' });
 helperFinished(brain, { id: queued[1].id, helper: queued[1].helper, state: 'done', effort: 'low' });
 const back = queued[2];
@@ -100,6 +117,12 @@ const plan = awayPlan(netBrain, research, { can: { web: true, chat: true, resear
 check('a helper that can leave goes to a free Bob before it waits here', plan?.why === 'busy', JSON.stringify(plan));
 check('the same job not from a helper waits here as before', awayPlan(netBrain, { ...research, helper: undefined }, { can: {}, webOn: true, laneBusy: true }) === null);
 
+// ---------- Side by side: helper slots ----------
+check('four slots with helpers on Bob\'s engine (Bob + 3), none elsewhere or off', HELPER_SLOTS === 3 && helperSlots({ engine: 'llamacpp' }) === 3 && helperSlots({ engine: 'ollama' }) === 0 && helperSlots({ engine: 'llamacpp', helperChats: false }) === 0);
+const slotBrain = (n, busy = []) => ({ engine: { helperSlotsLoaded: () => n }, turns: new Map(busy.map((l) => [l, {}])) });
+check('a helper takes the first free slot', freeHelperSlot(slotBrain(3)) === 1 && freeHelperSlot(slotBrain(3, ['helper-1'])) === 2 && freeHelperSlot(slotBrain(3), new Set(['helper-1', 'helper-2'])) === 3);
+check('all busy, or no slots loaded: it waits its turn', freeHelperSlot(slotBrain(3, ['helper-1', 'helper-2', 'helper-3'])) === 0 && freeHelperSlot(slotBrain(0)) === 0 && freeHelperSlot({ turns: new Map() }) === 0);
+
 // ---------- Tool wiring ----------
 const tools = buildTools(cfg);
 check('team_board is a tool, its kind is known', Boolean(tools.team_board?.schema) && TOOL_KINDS.team_board?.risk === 'change');
@@ -112,5 +135,40 @@ check('Help, FAQ and glossary explain it', Boolean(help('helper-chats')) && Bool
 check('Help says where the switch is and what platforms', /Helpers in their own chats/.test(help('helper-chats').html) && /Windows, Mac, Linux and Android/.test(help('helper-chats').html));
 
 fs.rmSync(dataDir, { recursive: true, force: true });
+// ---------- A coding helper's own copy (helper-copy.js) ----------
+{
+  check('paths in the job\'s words, Windows (with spaces) and others', JSON.stringify(pathsIn('Fix C:\\Work Stuff\\Game\\app\\src\\a.js, and /home/sam/web/x.py.')) === JSON.stringify(['C:\\Work Stuff\\Game\\app\\src\\a.js', '/home/sam/web/x.py']));
+  const gits = new Set([path.resolve('/home/sam/web'), path.resolve('/data/bob')]);
+  const exists = (p) => gits.has(path.dirname(p)) && path.basename(p) === '.git';
+  check('the repository is the nearest folder up holding .git', repoOf('/home/sam/web/src/x.py', { exists }) === path.resolve('/home/sam/web') && repoOf('/tmp/none/x', { exists }) === '');
+  check('the copies\' own folder never counts', repoIn({ dataDir: '/data/bob' }, 'look at /data/bob/helper-copies/x/a.json', { exists: (p) => p === path.resolve('/data/bob/helper-copies/x/.git') }) === '' && repoIn({ dataDir: '/data/bob' }, 'edit /home/sam/web/a.js', { exists }) === path.resolve('/home/sam/web'));
+  const calls = [];
+  const run = (code = 0, out = '') => async (g, args) => { calls.push(args.join(' ')); return { code, out }; };
+  const c = await openCopy({ dataDir: '/data/inn/bob', innDir: '/data/inn' }, { repo: '/home/sam/web', chat: 'helper-tinker-ab12' }, { run: run(), mkdir: () => {} });
+  check('its copy: a worktree on a branch of its own, in Bob\'s inn, where his file tools may write', c.branch === 'bob-helper-helper-tinker-ab12' && c.copy === path.join('/data/inn', 'helper-copies', 'helper-tinker-ab12') && calls.some((a) => /worktree add -B bob-helper-helper-tinker-ab12/.test(a)));
+  check('the helper is told to work only in its copy', /never in \/home\/sam\/web/.test(copyWords(c)) && copyWords(c).includes(c.copy));
+  let failed = ''; try { await openCopy({ dataDir: '/d' }, { repo: '/r', chat: 'x' }, { run: async (g, a) => ({ code: a.includes('add') ? 128 : 0, out: 'fatal: no HEAD' }), mkdir: () => {} }); } catch (e) { failed = e.message; }
+  check('no copy possible: says why', /couldn't make its copy \(fatal: no HEAD\)/.test(failed));
+  calls.length = 0;
+  const merged = await closeCopy(c, 'Coding helper: fix', { run: run() });
+  check('done: committed, merged back, copy and branch removed', /merged into/.test(merged) && calls.some((a) => /merge --no-ff/.test(a)) && calls.some((a) => /worktree remove/.test(a)) && calls.some((a) => /branch -D/.test(a)));
+  calls.length = 0;
+  const clash = await closeCopy(c, 'x', { run: async (g, a) => { calls.push(a.join(' ')); return { code: a.includes('merge') && !a.includes('--abort') ? 1 : 0, out: '' }; } });
+  check('a clash: the merge is undone and the branch keeps the work', /on branch bob-helper-helper-tinker-ab12/.test(clash) && calls.some((a) => /merge --abort/.test(a)) && !calls.some((a) => /branch -D/.test(a)));
+  const none = await closeCopy(c, 'x', { run: async (g, a) => ({ code: a.includes('commit') ? 1 : 0, out: 'nothing to commit, working tree clean' }) });
+  check('no changes: says so', /changed no files/.test(none));
+  // Through the team: a Coding part naming a repository gets a copy; the line rides back with its answer.
+  const before = queued.length;
+  const cx = ctxFor('copy-main');
+  await sendToHelperWithCopy(brain, { hat: 'tinker', task: 'Fix /home/sam/web/a.js' }, cx, { repoIn: () => '/home/sam/web', openCopy: async (cf, o) => ({ repo: o.repo, copy: '/data/bob/helper-copies/x', branch: 'bob-helper-x' }) });
+  const cj = queued[before];
+  check('the Coding helper\'s job starts with where its copy is', cj && /^## Your own copy/.test(cj.text) && cx.sentToHelper === true);
+  await sendToHelperWithCopy(brain, { hat: 'scout', task: 'Read /home/sam/web/README.md' }, cx, { repoIn: () => '/home/sam/web', openCopy: async () => { throw new Error('never'); } });
+  check('only Coding gets a copy', !/Your own copy/.test(queued[before + 1].text));
+  const job = { id: cj.jobId || cj.id, helper: cj.helper, state: 'done' };
+  const line = await closeHelperCopyFor(brain, job, { closeCopy: async () => 'Its changes are merged into /home/sam/web.' });
+  check('its work is merged back first, and the line goes on the job', /merged into/.test(line) && job.copyLine === line);
+  check('a helper without a copy: nothing to merge', await closeHelperCopyFor(brain, { id: 'zz', helper: { team: 'copy-main' } }) === '');
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

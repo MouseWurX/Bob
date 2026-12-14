@@ -16,7 +16,9 @@ export function chatHue(id) {
 }
 
 // busy(id): Bob is working on (or has queued) a message in that chat. now: the chat open in the window, always shown.
-export function chatHeads(cfg, { busy = () => false, now = '', n = CHAT_HEADS, stat = (f) => fs.statSync(f).mtimeMs, read = readChat } = {}) {
+// Dec 14 2026 (helpers, team.js): state(id) says 'working' or 'waiting' (queued behind another job), and helper(id) says
+// whether the chat is a helper's and its part is done, so each head shows working, waiting or done.
+export function chatHeads(cfg, { busy = () => false, state = () => '', helper = () => null, now = '', n = CHAT_HEADS, stat = (f) => fs.statSync(f).mtimeMs, read = readChat } = {}) {
   const dated = [];
   for (const id of chatIds(cfg)) {
     if (!ownChat(id) || id === 'ask-box') continue; // the little Ask box (ask.js) keeps its own chat
@@ -29,6 +31,8 @@ export function chatHeads(cfg, { busy = () => false, now = '', n = CHAT_HEADS, s
   return pick.map(({ id, at }) => {
     let title = '(empty chat)'; try { title = chatTitle(read(cfg, id)); } catch {}
     const hat = hatFor(cfg, id);
-    return { id, title: id === 'main' && title === '(empty chat)' ? 'Main chat' : title, at, hue: chatHue(id), busy: busy(id) === true, hat, hatLabel: hatLabel(hat) };
+    const st = ['working', 'waiting'].includes(state(id)) ? state(id) : '';
+    const h = helper(id);
+    return { id, title: id === 'main' && title === '(empty chat)' ? 'Main chat' : title, at, hue: chatHue(id), busy: busy(id) === true || Boolean(st), state: st, helper: h ? { done: h.done === true } : null, hat, hatLabel: hatLabel(hat) };
   });
 }

@@ -16,6 +16,7 @@ import { Ledger, doneBefore, doneBeforeNote } from './handoff.js';
 import { expectFrom } from './verify.js';
 import { presetFor, presetGroups, LimitedGroups, presetBrain, presetPrompt } from './presets.js';
 import { hatFor } from './chat-hats.js';
+import { teamOn } from './team.js';
 import { groupsFor, allToolsOn, saysCant, groupOf, quickFollowUpsOn } from './toolbox.js';
 import { bigThinker, draftBrain, effortPrompt, cleanEffort } from './moot.js';
 import { modelFor, currentSession, CTX_CHOICES, brainDefaults, quickOnCpu, LONG_CODER } from './sessions.js';
@@ -117,6 +118,7 @@ export const runOnParts = {
     if (job && 'soloLedger' in job) { const prev = job.soloLedger; if (prev && job.soloAgain) { ctx.ledger.actions.unshift(...prev.actions); ctx.ledger.outputs.unshift(...prev.outputs); } job.soloLedger = ctx.ledger; }
     this.gate.track(signal, ctx.ledger);
     ctx.loaded = this.startGroups(sessionId, text); // toolbox groups this turn (use_tools adds more)
+    if (job?.fromHelpers && teamOn(this.cfg)) ctx.loaded.add('team'); // team.js: a helper's note or the answers back: Bob can answer on the board
     // Assistant presets (presets.js, off unless switched on): this chat's preset, if it has one. Its tool groups are a
     // limit no later add gets past; "Talking only" means no tools at all. Never for guests (Discord, Telegram).
     ctx.preset = job?.guest ? null : presetFor(this.cfg, sessionId);

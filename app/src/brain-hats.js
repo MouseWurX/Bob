@@ -239,6 +239,7 @@ export const hatParts = {
       }
       reply ||= await this.chatSafe({
         model, messages: hatView(step), tools: stepTools, signal: ctx.signal, cpu, think, ctx: brainCtx, ...(beside ? { beside: true } : {}),
+        ...(ctx.job?.slot && !beside ? { slot: ctx.job.slot } : {}), // team.js: a helper writes in its own slot, side by side
         ...(CODING_HATS.has(hat) ? { task: 'coding' } : {}), // 1.5.148: Qwen's coding preset for code work
         onToken: (t) => ctx.emit({ type: 'token', text: t })
       }, { emit: ctx.emit, who: hat });

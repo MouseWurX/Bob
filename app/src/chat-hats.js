@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HATS } from './persona.js';
-import { PLAIN_HATS } from './brain-words.js';
+import { PLAIN_HATS } from './persona.js';
 
 export const MAX_HAT_CHATS = 2000;
 export const hatsFile = (cfg) => path.join(cfg.dataDir, 'chat-hats.json');

@@ -17,6 +17,7 @@ import { autoSessionOn } from './auto-session.js';
 import { stopAway, awayPlan, awayWaitLine, sendAway } from './share-jobs.js';
 import { netChatTarget, failNetChat, isNetChat } from './net-overlay.js';
 import { webOn } from './web.js';
+import { freeHelperSlot } from './team.js';
 
 // What the job's chat says when Pause stops it partway. Shown under the reply; never sent to the brain.
 export const PAUSED_LINE = 'Paused. It waits in Tasks; Resume carries on from the last finished step.';
@@ -333,7 +334,10 @@ export const queueParts = {
       if (job.after && !this.downloadReady(job)) continue; // 1.5.38: waits for the download it needs
       let lane = laneOf(this.cfg, job);
       let beside = false;
-      if (lane === 'talk' && this.turns.has('talk') && !seen.has(SIDE_LANE) && (sideOk(this, job) || (beside = besideBigOk(this, job)))) {
+      // team.js: a helper runs in a slot of its own on the loaded brain, side by side, while one is free.
+      const helperSlot = job.helper ? freeHelperSlot(this, seen) : 0;
+      if (helperSlot) { lane = `helper-${helperSlot}`; job.slot = helperSlot; } else if (job.helper) job.slot = undefined;
+      if (!helperSlot && lane === 'talk' && this.turns.has('talk') && !seen.has(SIDE_LANE) && (sideOk(this, job) || (beside = besideBigOk(this, job)))) {
         lane = SIDE_LANE;
         // 1.5.53: a talker already loaded beside the job answers there, even during a picture.
         if (!beside && this.engine?.besideLoaded?.() && isTalker(this, this.engine.beside?.current)) beside = true;
@@ -341,7 +345,7 @@ export const queueParts = {
       if (seen.has(lane)) continue;
       seen.add(lane);
       if (this.turns.has(lane)) continue;
-      if (!besideOk(this, job, lane)) continue; // 1.5.40: waits for the other lane, see besideOk
+      if (!helperSlot && !besideOk(this, job, lane)) continue; // 1.5.40: waits for the other lane, see besideOk (a helper's slot is on the same brain)
       job.side = lane === SIDE_LANE; job.beside = job.side && beside; job.state = 'working'; job.startedAt = Date.now(); job.steps = []; this.waitOver(job);
       this.saveQueue();
       this.startTurn(job.sessionId, job.text, job.refs, job, lane);

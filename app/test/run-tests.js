@@ -21,7 +21,7 @@ fs.mkdirSync(project);
 process.env.MOCK_PROJECT_FILE = path.join(project, 'Main.cpp');
 fs.writeFileSync(process.env.MOCK_PROJECT_FILE, 'int a = 1;\nint b = 2;\n');
 // Tests start from the shipped example settings (the real config.json is never published or read here).
-const cfg = { ...JSON.parse(fs.readFileSync(path.join(here, '..', 'config.example.json'), 'utf8')), userName: 'Sam', engine: 'ollama', models: { bob: 'gemma4:26b', tinker: 'qwen3-coder:30b', ledger: 'gemma4:26b', scout: 'gemma4:26b', painter: 'gemma4:26b', reviewer: 'gemma4:26b' }, stt: { provider: 'ollama', model: 'gemma4:e4b' } };
+const cfg = { ...JSON.parse(fs.readFileSync(path.join(here, '..', 'config.example.json'), 'utf8')), helperChats: false /* hats inside the chat here; helper chats: run-team-test.js */, userName: 'Sam', engine: 'ollama', models: { bob: 'gemma4:26b', tinker: 'qwen3-coder:30b', ledger: 'gemma4:26b', scout: 'gemma4:26b', painter: 'gemma4:26b', reviewer: 'gemma4:26b' }, stt: { provider: 'ollama', model: 'gemma4:e4b' } };
 cfg.readRoots = [outside, project];
 cfg.projects = { Game: project };
 cfg.readOnlyRoots = [];

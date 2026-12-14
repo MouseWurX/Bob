@@ -44,7 +44,7 @@ import { asQuery, embedModel } from './embed-prefix.js';
 import { NOW_IN_NOTE, realPcPrompt, callKey } from './brain-words.js';
 import { SIDE_LANE, sideOk, besideBigOk } from './brain-lanes.js';
 import { askableHeads } from './head-talk.js';
-import { teamOn } from './team.js';
+import { teamOn, hasTeams } from './team.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const promptParts = {
@@ -111,7 +111,7 @@ export const promptParts = {
     let can = {};
     try { can = capabilities(this.cfg); } catch {}
     // 1.5.91: make_image, make_video, make_music and make_sound stay listed when they aren't set up: calling one shows the Set it up card.
-    return new Set([!can.workshop && 'workshop_list', !can.workshop && 'workshop_run', !this.offerNeeded() && 'offer_setup', !knowledgeChatOn(this.cfg) && 'build_knowledge', !cloudHelpers(this.cfg).length && 'ask_cloud', !askableHeads(this.rentals?.env?.() || {}).length && 'ask_head', !teamOn(this.cfg) && 'team_board', !this.rentals?.current() && 'hire_brain', freeOn(this.cfg) && 'ask_together', !planOn(this.cfg) && 'show_plan', ...(webOn(this.cfg) ? [] : WEB_TOOLS), !autoSessionOn(this.cfg) && 'pick_session', !editOwnOn(this.cfg) && 'edit_my_message', ...(meanwhileOn(this.cfg) ? [] : WATCH_TOOLS), 'take_note', !receiptsOn(this.cfg) && 'spending_sheet', !modOn(this.cfg) && 'discord_mod', !docToolsOn(this.cfg) && 'find_in_documents', !sandboxOn(this.cfg) && 'run_in_sandbox', !parts3dOn(this.cfg) && 'make_3d_part', !model3dOn(this.cfg) && 'make_3d_model', ...(howtosOn(this.cfg) ? [] : ['save_howto', 'my_howtos']), !(selfWorkOn(this.cfg) && readyRepos(this.cfg).length) && 'work_on_repo', ...moreToolsOff(this.cfg), ...toolsOff(this.cfg)].filter(Boolean));
+    return new Set([!can.workshop && 'workshop_list', !can.workshop && 'workshop_run', !this.offerNeeded() && 'offer_setup', !knowledgeChatOn(this.cfg) && 'build_knowledge', !cloudHelpers(this.cfg).length && 'ask_cloud', !askableHeads(this.rentals?.env?.() || {}).length && 'ask_head', !(teamOn(this.cfg) && hasTeams(this.cfg)) && 'team_board', !this.rentals?.current() && 'hire_brain', freeOn(this.cfg) && 'ask_together', !planOn(this.cfg) && 'show_plan', ...(webOn(this.cfg) ? [] : WEB_TOOLS), !autoSessionOn(this.cfg) && 'pick_session', !editOwnOn(this.cfg) && 'edit_my_message', ...(meanwhileOn(this.cfg) ? [] : WATCH_TOOLS), 'take_note', !receiptsOn(this.cfg) && 'spending_sheet', !modOn(this.cfg) && 'discord_mod', !docToolsOn(this.cfg) && 'find_in_documents', !sandboxOn(this.cfg) && 'run_in_sandbox', !parts3dOn(this.cfg) && 'make_3d_part', !model3dOn(this.cfg) && 'make_3d_model', ...(howtosOn(this.cfg) ? [] : ['save_howto', 'my_howtos']), !(selfWorkOn(this.cfg) && readyRepos(this.cfg).length) && 'work_on_repo', ...moreToolsOff(this.cfg), ...toolsOff(this.cfg)].filter(Boolean));
   },
   usable(name, off = this.offTools()) { return Boolean(this.tools[name]) && !off.has(name); },
   // 1.5.41: whether OKs are asked on cards right now (so a job's OKs can go on one card). Not with "work without asking".

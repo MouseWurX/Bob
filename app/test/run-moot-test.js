@@ -15,7 +15,7 @@ const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${o
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-moot-'));
 const agentDir = path.join(tmp, 'Agent'), innDir = path.join(agentDir, 'inn'), dataDir = path.join(innDir, 'bob');
 fs.mkdirSync(dataDir, { recursive: true });
-const cfg = { agentDir, innDir, dataDir, settingsFile: path.join(dataDir, 'settings.json'), readRoots: [innDir], readOnlyRoots: [], recycleBin: false, userName: 'Sam',
+const cfg = { agentDir, innDir, dataDir, settingsFile: path.join(dataDir, 'settings.json'), readRoots: [innDir], readOnlyRoots: [], recycleBin: false, userName: 'Sam', helperChats: false, /* these test hats running inside the chat; helper chats: run-team-test.js */
   models: { bob: 'main:latest', tinker: 'coder:latest', reviewer: 'qwen3.8:27b' }, sessionBrains: { deep: 'deep:latest', small: 'quick:latest' }, quickOnCpu: true, engine: 'ollama', ollamaUrl: 'http://127.0.0.1:1' };
 const brain = new Brain(cfg, () => {});
 clearInterval(brain.reminderTimer);
