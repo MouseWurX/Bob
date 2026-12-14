@@ -69,7 +69,7 @@ const seen = [];
 brain.engine = { chat: async ({ model, think }) => { seen.push({ model, think }); return { role: 'assistant', content: 'ok' }; } };
 const ask = async (effort) => { seen.length = 0; await brain.runOn([], 'hi', () => {}, new AbortController().signal, [], { id: 'j', effort }, 's'); return seen[0]; };
 check('Low: the chat brain answers without thinking first', (await ask('low')).think === false);
-check('Medium: the big brain thinks', (await ask('medium')).think === 'medium');
+check('Medium: the big brain plans at low (Dec 14)', (await ask('medium')).think === 'low');
 cfg.session = 'light';
 check('Gaming session at Low: still no thinking first', (await ask('low')).think === false);
 fs.rmSync(tmp, { recursive: true, force: true });

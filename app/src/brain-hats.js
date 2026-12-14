@@ -239,7 +239,7 @@ export const hatParts = {
         }
       }
       reply ||= await this.chatSafe({
-        model, messages: hatView(step), tools: stepTools, signal: ctx.signal, cpu, think: hat === 'reviewer' ? think : stepThink(this.cfg, { think, doing: messages.some((m) => m?.role === 'tool'), lastRound: step === maxSteps - 1, job: ctx.job }), ctx: brainCtx, ...(beside ? { beside: true } : {}),
+        model, messages: hatView(step), tools: stepTools, signal: ctx.signal, cpu, think: stepThink(this.cfg, { think, doing: messages.some((m) => m?.role === 'tool'), lastRound: step === maxSteps - 1, job: ctx.job, phase: ctx.phase || (hat === 'reviewer' ? 'review' : null) }), ctx: brainCtx, ...(beside ? { beside: true } : {}),
         ...(CODING_HATS.has(hat) ? { task: 'coding' } : {}), // 1.5.148: Qwen's coding preset for code work
         onToken: (t) => ctx.emit({ type: 'token', text: t })
       }, { emit: ctx.emit, who: hat });

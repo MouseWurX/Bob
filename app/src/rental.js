@@ -208,7 +208,7 @@ export class Ledger {
 // sends its thinking back when asked (include_thoughts). Google says reasoning_effort and thinking_level can't go
 // together, so the level goes in the same thinking_config.
 export function googleThink(think) {
-  const level = think === false ? 'low' : (think === 'high' || think === 'extreme') ? 'high' : null;
+  const level = think === false || think === 'low' ? 'low' : (think === 'high' || think === 'xhigh' || think === 'extreme') ? 'high' : null;
   return { extra_body: { google: { thinking_config: { ...(level ? { thinking_level: level } : {}), include_thoughts: true } } } };
 }
 

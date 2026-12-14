@@ -36,12 +36,27 @@ export function soloLevel(cfg, job) {
 
 // Thinking for one brain call. think: the turn's own setting. doing: a tool has run this turn. job.soloPhase, when
 // Bob's loop set it, wins: 'plan', 'do' or 'answer'. Returns undefined when this isn't a one-brain effort job.
-export function soloThink(cfg, job, { think, doing = false, lastRound = false } = {}) {
+export function soloThink(cfg, job, { doing = false, lastRound = false, phase = null } = {}) {
   if (!soloJob(cfg, job)) return undefined;
-  const e = cleanEffort(job.effort);
-  if (e === 'low') return false;
-  const phase = job.soloPhase || (lastRound ? 'answer' : doing ? 'do' : 'plan');
-  return phase === 'plan' ? (think == null || think === false ? true : think) : false;
+  return effortThink(job.effort, phase || job.soloPhase || (lastRound ? 'answer' : doing ? 'do' : 'plan'));
+}
+
+// Dec 14 2026 (the owner): how hard the brain thinks at each step of each Effort level. false = off; 'low', 'high',
+// 'xhigh' = Qwen 4's reasoning levels (GPT-OSS: low/high; brains with only on/off just think). Replaces the Nov 30 rule
+// that the higher levels never raise thinking. The same table for one brain, helper brains and hand-offs.
+//   Minimus  off everywhere.
+//   Medius   plan low, do off.
+//   Magnus   plan high, do low (his review thinks like a plan).
+//   Maximus  research high, plan xhigh, do high, fix rounds high.
+export const EFFORT_THINK = {
+  low: { research: false, plan: false, do: false, review: false, fix: false, answer: false },
+  medium: { research: 'low', plan: 'low', do: false, review: 'low', fix: false, answer: false },
+  high: { research: 'high', plan: 'high', do: 'low', review: 'high', fix: 'low', answer: 'low' },
+  extreme: { research: 'high', plan: 'xhigh', do: 'high', review: 'high', fix: 'high', answer: 'high' }
+};
+export function effortThink(effort, phase = 'plan') {
+  const row = EFFORT_THINK[cleanEffort(effort)];
+  return phase in row ? row[phase] : row.plan;
 }
 
 // One short paragraph for the brain at Medium and up (Low adds nothing).

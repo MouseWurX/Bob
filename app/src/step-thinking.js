@@ -13,15 +13,22 @@
 // most twice a turn (plan -> steps -> answer), never back and forth.
 // Settings, How Bob works, "Think to plan and review, not on each step": on unless turned off (a reliability fix).
 
-import { soloThink } from './solo-effort.js';
+import { soloThink, effortThink } from './solo-effort.js';
 
 export const stepThinkingOn = (cfg) => cfg?.stepThinking !== false;
 
 // think: the turn's setting (undefined = the brain's own, false = off, true or 'high' = on).
 // job: with Effort on one brain on (solo-effort.js), the job's effort level decides instead.
-export function stepThink(cfg, { think, doing = false, lastRound = false, retryThinks = false, job = null } = {}) {
-  const solo = soloThink(cfg, job, { think, doing, lastRound });
+// Dec 14 2026: a job with an Effort level (the owner's own chats, helpers and hand-offs included) follows that level's
+// table (solo-effort.js EFFORT_THINK). phase, when the caller knows it ('research', 'plan', 'do', 'review', 'fix'),
+// wins over the guess from doing/lastRound. With step thinking off, the doing steps think at the plan's level.
+export function stepThink(cfg, { think, doing = false, lastRound = false, retryThinks = false, job = null, phase = null } = {}) {
+  const solo = soloThink(cfg, job, { doing, lastRound, phase });
   if (solo !== undefined) return solo;
+  if (job && !job.side && !job.guest && job.effort) {
+    const at = phase || job.soloPhase || (retryThinks ? 'plan' : lastRound ? 'answer' : doing ? 'do' : 'plan');
+    return !stepThinkingOn(cfg) && ['do', 'answer'].includes(at) ? effortThink(job.effort, 'plan') : effortThink(job.effort, at);
+  }
   if (!stepThinkingOn(cfg) || think === false || lastRound || retryThinks) return think;
   return doing ? false : think;
 }

@@ -135,17 +135,20 @@ export function replyTokens(ctx, max = 32768) {
 // read enable_thinking. GPT-OSS ignores it: its Harmony template has a reasoning level instead (Reasoning: low/medium/
 // high, medium when nothing is sent). So for GPT-OSS: off = low (the GPT-OSS tool test: low 63% right calls, high 54%),
 // 'high' (the Review brain, Deep thought) = high, anything else = its own medium. {} = send nothing.
-// Dec 14 2026 (the owner's rule, Nov 30): Magnus and Maximus change how Bob works, never how hard the brain thinks.
-// So a 'high' or 'extreme' think asks for nothing more than the brain's own level (Medius's); only off is sent.
+// Dec 14 2026 (the owner): each Effort step asks for its own level (solo-effort.js EFFORT_THINK): false, 'low', 'high'
+// or 'xhigh'. Anything else ('medium', true, undefined) leaves the brain's own level.
 export function thinkKwargs(fam, think) {
   if (fam === 'gpt-oss') {
-    if (think === false) return { chat_template_kwargs: { reasoning_effort: 'low' } };
+    if (think === false || think === 'low') return { chat_template_kwargs: { reasoning_effort: 'low' } };
+    if (think === 'high' || think === 'xhigh' || think === 'extreme') return { chat_template_kwargs: { reasoning_effort: 'high' } };
     return {};
   }
   // Dec 4 2026: Qwen 4 reads a top-level reasoning_effort (xhigh, high = its default, low, off). Sent inside
   // chat_template_kwargs alone, the engine answers HTTP 500, so it goes at the top of the request.
   if (fam === 'qwen4') {
     if (think === false) return { reasoning_effort: 'off' };
+    if (think === 'low' || think === 'high' || think === 'xhigh') return { reasoning_effort: think };
+    if (think === 'extreme') return { reasoning_effort: 'xhigh' };
     return {};
   }
   return think === false ? { chat_template_kwargs: { enable_thinking: false } } : {};

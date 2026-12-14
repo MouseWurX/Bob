@@ -168,8 +168,7 @@ check('core: "mention it and ask" is only about extras nobody asked for', /only 
   check('qwen4: no-thinking settings', off.temperature === 0.7 && off.top_p === 0.8 && off.top_k === 20 && off.presence_penalty === 1.5, JSON.stringify(off));
   check('qwen4: coding jobs use the thinking set', samplingFor({}, 'qwen4-35b-a3b', q4, { task: 'coding' }).temperature === 1);
   check('qwen4: thinking off is a top-level reasoning_effort', JSON.stringify(thinkKwargs('qwen4', false)) === '{"reasoning_effort":"off"}');
-  check('qwen4: Magnus and Maximus never raise thinking; only off is sent', ['high', 'extreme', 'medium', undefined, true].every((k) => !Object.keys(thinkKwargs('qwen4', k)).length));
-  check('gpt-oss: Magnus and Maximus never raise thinking either', ['high', 'extreme'].every((k) => !Object.keys(thinkKwargs('gpt-oss', k)).length) && thinkKwargs('gpt-oss', false).chat_template_kwargs.reasoning_effort === 'low');
+  check('qwen4: each step\'s level is sent as it is (Dec 14: low, high, xhigh); the brain\'s own otherwise', ['low', 'high', 'xhigh'].every((k) => thinkKwargs('qwen4', k).reasoning_effort === k) && thinkKwargs('qwen4', 'extreme').reasoning_effort === 'xhigh' && ['medium', undefined, true].every((k) => !Object.keys(thinkKwargs('qwen4', k)).length));
   check('qwen4: the GSQ-RCO abliterated file on npc is Qwen 4 by its name', familyOf('Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf') === 'qwen4' && familyOf('RVN-Qwen3.8-27B-Heretic-GSQ-RCO-IQ3_S-mtp.gguf') === 'qwen3.5');
   check('qwen4: other families unchanged', JSON.stringify(thinkKwargs('qwen3.5', false)) === '{"chat_template_kwargs":{"enable_thinking":false}}');
   check('table brains: qwen4exp has a lookup table', hasLookupTable(ggufInfo(q4)) && !hasLookupTable(ggufInfo(own)));

@@ -19,7 +19,7 @@ export const SOLO_HINTS = {
   low: 'Thinking off for everything. The quickest.',
   medium: 'Thinks to plan, then does the steps without thinking.',
   high: 'Like Medium, then checks his own work and improves it once, or says what he isn\'t happy with.',
-  extreme: 'Thinks to plan and check, not while doing. Plans small jobs, checks the plan, does each job on its own, then checks the whole. Slowest.'
+  extreme: 'Thinks hardest to plan, hard on every step. Plans small jobs, checks the plan, does each job on its own, then checks the whole. Slowest.'
 };
 export const NAMES = { low: 'Minimus', medium: 'Medius', high: 'Magnus', extreme: 'Maximus' };
 export const levelName = (v) => NAMES[v] || v;

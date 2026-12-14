@@ -20,7 +20,7 @@ export const careful = (job) => ['high', 'extreme'].includes(cleanEffort(job?.ef
 export const bigThinker = (job) => cleanEffort(job?.effort) !== 'low'; // drafts on the big brain
 
 // The brain that thinks at Medium, High and Extreme: Deep thinking if one is picked, otherwise the main Brain slot.
-// Always on the graphics card. Dec 14 2026: every level thinks the same amount (the brain's own); High and Extreme add steps, not thinking, and nothing cuts thinking short.
+// Always on the graphics card. Dec 14 2026: each step's thinking level comes from solo-effort.js EFFORT_THINK; nothing cuts thinking short.
 export function draftBrain(cfg, effort = 'high') {
   const model = (!oneBrainOn(cfg) && !soloOn(cfg) && cfg.sessionBrains?.deep) || cfg.models?.bob; // One brain (or Effort on one brain): the main brain thinks
   return model ? { model, cpu: false, think: cleanEffort(effort) === 'medium' ? 'medium' : 'high', ctx: null } : null;
@@ -89,20 +89,23 @@ export async function phasedWork(brain, hat, task, ctx) {
   const rev = copyName(brain.cfg, 'reviewer', 'second look');
   const force = reviewBrain(brain.cfg);
   const say = (text) => ctx.emit({ type: 'token', text });
+  // Dec 14 2026 (the owner): each phase thinks at its own level (solo-effort.js EFFORT_THINK: research high, plan xhigh,
+  // do high, checks high). ctx.phase tells the helper's steps which one this is.
+  const inPhase = async (phase, fn) => { const was = ctx.phase; ctx.phase = phase; try { return await fn(); } finally { ctx.phase = was; } };
   const gate = async (phase, work) => {
     say(`\n\n---\n**${rev}, checking the ${phase}:**\n\n`);
-    const text = await brain.runHat('reviewer', gateTask(phase, work), { ...ctx, hatNotes: '' }, force);
+    const text = await brain.runHat('reviewer', gateTask(phase, work), { ...ctx, hatNotes: '', phase: 'review' }, force);
     (ctx.mootRounds ||= []).push({ kind: 'gate', phase, verdict: verdict(text) === 'ok' ? 'ok' : 'fix' });
     return text;
   };
   say('**Research:**\n\n');
-  const research = await brain.runHat(hat, phaseTask('research', task), ctx);
+  const research = await inPhase('research', () => brain.runHat(hat, phaseTask('research', task), ctx));
   const n1 = await gate('research', research);
   say('\n\n---\n**Plan:**\n\n');
-  const plan = await brain.runHat(hat, phaseTask('plan', task, { research, notes: n1 }), ctx);
+  const plan = await inPhase('plan', () => brain.runHat(hat, phaseTask('plan', task, { research, notes: n1 }), ctx));
   const n2 = await gate('plan', plan);
   say('\n\n---\n**Doing it:**\n\n');
-  return brain.runHat(hat, phaseTask('do', task, { plan, notes: n2 }), ctx);
+  return inPhase('do', () => brain.runHat(hat, phaseTask('do', task, { plan, notes: n2 }), ctx));
 }
 
 const plain = (hat) => ({ tinker: 'workbench', scout: 'scouting', ledger: 'ledger', painter: 'painter', reviewer: 'reviewer' }[hat] || hat);
@@ -230,7 +233,8 @@ export async function runMoot(brain, { msgs, base, emit, signal, job, ctx, quick
   for (let i = 0; i < maxFix && res.v !== 'ok' && !res.offTopic && changedCode && !held && !signal?.aborted; i++) {
     const copy = copyName(brain.cfg, 'tinker', 'workbench');
     say(`\n\n---\n**${copy}, fixing:**\n\n`);
-    const fixed = await brain.runHat('tinker', fixTask(res.text), ctx);
+    const was = ctx.phase; ctx.phase = 'fix'; // Dec 14: fix rounds think at their own level (Maximus: high)
+    let fixed; try { fixed = await brain.runHat('tinker', fixTask(res.text), ctx); } finally { ctx.phase = was; }
     msgs.push({ role: 'assistant', content: fixed, moot: 'fix' });
     rounds.push({ kind: 'fix', copy });
     // High trusts one fix round (the report says what was fixed); Extreme checks the fix again.
