@@ -27,6 +27,7 @@
     "test/run-walk-test.js",
     "test/run-workspace-skill-test.js",
     "test/run-install-guides-test.js",
+    "test/run-model-find-test.js",
     "test/run-changed-tests-test.js",
     "test/run-step-fit-test.js",
     "test/run-hf-sign-in-test.js",
