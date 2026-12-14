@@ -7,11 +7,12 @@
 //           plainly what he isn't happy with.
 //   Max     (the Extreme button, shown as Max) thinking on to plan and review, off for the doing (the owner, Nov 20). A plan in small jobs, a gated review of the
 //           plan, each step run as its own full job (its own step budget), then a gated review of the whole.
-// A gate holds until his review says "Looks right." or SOLO_ROUNDS reviews have run; then he goes on and says plainly
+// A gate holds until his review says "Looks right." (Dec 14 2026: no round count; done-loop.js stops only when stuck); he says plainly
 // what still isn't right. Reviews say "Improve it:", not "fix it" (the owner's word).
 import { cleanEffort } from './moot.js';
+import { doneLoop, roundPrint, roundWork, stuckLine, TACTIC_NOTE } from './done-loop.js';
 
-export const SOLO_ROUNDS = 2; // reviews per gate at Max
+export const SOLO_ROUNDS = Infinity; // Dec 14 2026: no count of reviews; kept for old readers
 // The owner, 16 Nov: Maximus "doesnt need to be 4x longer or more, but it really probably should have the most checks,
 // and produce the best work". The Maximus rerun took about 5x Minimus and looped in 10 of 100. So a whole Max job gets
 // SOLO_CALLS brain replies (4x Minimus's 8 steps). The jobs stop early to leave ANSWER_RESERVE for the answer and its
@@ -19,10 +20,10 @@ export const SOLO_ROUNDS = 2; // reviews per gate at Max
 // Then the owner, later the same day: "on maximus time isn't a constraint, you just want the best possible outcome."
 // So SOLO_CALLS is only a backstop against a runaway job (12x Minimus), not a time limit, and each review may read and
 // look things up 6 times to check facts.
-export const SOLO_CALLS = 96;
+export const SOLO_CALLS = Infinity; // Dec 14 2026 (the owner): no counts; done-loop.js's stuck check is the only end besides done
 export const ANSWER_RESERVE = 8;
 export const REVIEW_STEPS = 6;
-export const MAX_JOBS = 6; // small jobs in a Max plan
+export const MAX_JOBS = Infinity; // Dec 14 2026 (the owner: "6 job cap is gone"): a Max plan has as many small jobs as it needs
 
 export const soloEffortOn = (cfg) => cfg?.soloEffort === true;
 // Which jobs it applies to: the owner's own jobs. Side jobs and guests (Discord, Telegram) keep their usual way.
@@ -106,16 +107,16 @@ ${WORDS_ONLY} Start with exactly "Looks right." or "Improve it:".`;
 // answer repeated the plan and the step reports (82 of 100). So the plan step keeps its tools for looking (it changes
 // nothing), steps with no tools say so in words, and the answer is told it is the only thing the user sees.
 export const WORDS_ONLY = 'There are no tools in this step: answer in plain words only, with no tool calls written out.';
-export const PLAN_NOTE = `Max effort, planning. In this step you can only look (read, list, search); the tools that change things come in the jobs after the plan. Then write a numbered plan for this ask: 1 to ${MAX_JOBS} steps (a small ask is one step; a big one splits into small jobs), each one you can finish and check on its own. One line each: what you'll do, and how you'll know it worked. Every step is something you do yourself (with your tools, or by writing); advice for the user goes in the answer later, not in the plan. Don't answer the ask yet. End with only the plan.`;
+export const PLAN_NOTE = `Max effort, planning. In this step you can only look (read, list, search); the tools that change things come in the jobs after the plan. Then write a numbered plan for this ask: one step or more (a small ask is one step; a big one splits into as many small jobs as it needs), each one you can finish and check on its own. One line each: what you'll do, and how you'll know it worked. Every step is something you do yourself (with your tools, or by writing); advice for the user goes in the answer later, not in the plan. Don't answer the ask yet. End with only the plan.`;
 // 16 Nov saved runs: 85 of 100 Max "plans" were the answer itself, so nothing split. A reply that isn't a numbered plan of
 // 1 or more steps gets one more go with an example; still none, and the job runs whole (DIRECT_NOTE), still reviewed twice.
-export const PLAN_AGAIN = `That isn't a plan yet. Don't answer the ask now. Write only a numbered list of 1 to ${MAX_JOBS} things you will do yourself, for example:
+export const PLAN_AGAIN = `That isn't a plan yet. Don't answer the ask now. Write only a numbered list of the things you will do yourself, for example:
 1. Read the settings file to find where the port is set. Worked if I can quote the line.
 2. Change the port to 8080 and save. Worked if reading the file back shows 8080.
 3. Write the answer: what changed and how to undo it. Worked if it names the file and both values.`;
 export const DIRECT_NOTE = 'Max effort: do the whole ask now, completely, with your tools where they help, and check that it worked. End with what you did and the real result (worked, failed, or not checked).';
-export const userChangeNote = (note, user = 'the user') => `${user} looked at your plan and wants a change: "${String(note || '').slice(0, 500)}". Nothing has been done yet. Write the whole new plan with that change, numbered, ${MAX_JOBS} steps at most. End with only the plan.`;
-export const replanNote = (review) => `Improve the plan. Your review said:\n${points(review)}\n\nWrite the whole improved plan, numbered, ${MAX_JOBS} steps at most. You may look things up, but don't change anything yet. End with only the plan.`;
+export const userChangeNote = (note, user = 'the user') => `${user} looked at your plan and wants a change: "${String(note || '').slice(0, 500)}". Nothing has been done yet. Write the whole new plan with that change, numbered. End with only the plan.`;
+export const replanNote = (review) => `Improve the plan. Your review said:\n${points(review)}\n\nWrite the whole improved plan, numbered. You may look things up, but don't change anything yet. End with only the plan.`;
 export const stepNote = (i, n, step, plan) => `Max effort, step ${i} of ${n}: ${step}\n\nThe whole plan, for context:\n${String(plan).slice(-3000)}\n\nSteps already done are above; don't redo them. Do only this step, completely, with your tools, and check that it worked. If a tool says no, or fails the same way twice, stop and report it; don't try it again in a later step. End with a short report: what you did and the real result (worked, failed, or not checked).`;
 export const improveNote = (review, last = true, ledger = '') => `Improve it. Your review of your own work found:\n${points(review)}\n\nMake the real improvements (use your tools if files need changing). Then write the whole improved answer for the user, fresh, as if it were your first: it is the only reply they see (the review and everything before it are folded away). Never mention the review, the checks, the plan or the steps; never thank or agree with the review ("You're right", "Good catch"); never point to "above". Give the result itself, complete.${last ? ' If something can\'t be improved, or you disagree with a point, end with "Not happy with:" and say what, plainly.' : ''}${doneNote(ledger)}`;
 export const ANSWER_NOTE = `Max effort, the answer. This is the only reply the user sees: the plan, the step reports and the reviews above are folded away, so never point to them ("above", "as shown"). Write the final answer once, complete: the result itself (the table, code, text, numbers or files made), then anything still not right, said plainly. This is the most careful level, so make it the fullest answer you would give: the details, the steps and an example where they help, and why, not just what. Don't end by asking the user to do something you could have done or looked up yourself. Don't repeat the plan or the reports. Never claim something a tool result doesn't show. ${WORDS_ONLY}`;
@@ -168,7 +169,7 @@ export function planSteps(plan) {
     const m = /^\s*(?:#{1,6}\s*)?(?:[-*•]\s+)?(?:\*\*)?(?:step\s*)?(\d{1,2})(?:[.):]|\s+[-–—:])\s*(?:\*\*)?\s*(.+)$/i.exec(line);
     if (m && m[2].replace(/\*\*/g, '').trim().length > 2) out.push(m[2].replace(/\*\*/g, '').replace(/^[-–—:]\s*/, '').trim().slice(0, 400));
   }
-  return out.slice(0, MAX_JOBS);
+  return out;
 }
 
 // What happened, in a few words, kept with the reply. Said plainly when something isn't right.
@@ -193,8 +194,9 @@ export function soloMinutes(level, rounds) {
   const unhappy = [...rounds].reverse().find((r) => r.unhappy)?.unhappy || '';
   const endsOnImprove = rounds.filter((r) => r.kind !== 'fallback').at(-1)?.kind === 'improve';
   let end = '';
-  if (lastCheck && !endsOnImprove) end = 'Result: checked, nothing open.';
-  else if (lastCheck) end = `Result: improved after ${level === 'high' ? 'one review' : `${SOLO_ROUNDS} reviews`}; not checked again.${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
+  if (rounds.some((r) => r.kind === 'stuck')) end = `Result: stuck, not finished (the open points are above).${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
+  else if (lastCheck && !endsOnImprove && lastCheck.verdict === 'ok') end = 'Result: checked, nothing open.';
+  else if (lastCheck) end = `Result: stopped before the last check.${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
   return `🛰 **${level === 'max' ? 'Maximus' : 'Magnus'}:** ${words.join(' · ') || 'nothing to check'}. ${end}`.trim();
 }
 
@@ -234,11 +236,24 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
     rounds.push({ kind: 'check', n, verdict: v });
     return { text, v };
   };
-  const improve = async (text, last) => {
-    say('\n\n---\n**Improving it:**\n\n');
-    const from = msgs.length;
-    await go(improveNote(text, last, soloLedger(msgs, start)), { phase: 'do' });
-    rounds.push({ kind: 'improve', unhappy: notHappy(lastSaid(from)) });
+  let fixFrom = msgs.length; // where the last fix round began: its tool calls and results are that round's work and tests
+  const improve = async (text, { tactic = false } = {}) => {
+    say(`\n\n---\n**Improving it${tactic ? ', a different way' : ''}:**\n\n`);
+    const from = msgs.length; fixFrom = from;
+    await go(`${tactic ? `${TACTIC_NOTE}\n\n` : ''}${improveNote(text, true, soloLedger(msgs, start))}`, { phase: 'fix' });
+    rounds.push({ kind: 'improve', unhappy: notHappy(lastSaid(from)), ...(tactic ? { tactic: true } : {}) });
+  };
+  // Dec 14 2026 (the owner): review -> fix -> test until it's done; no round count (done-loop.js has the stuck rule).
+  const untilDone = async (answer) => {
+    let n = 0;
+    const out = await doneLoop({
+      review: async () => check(++n, answer),
+      fix: (text, o) => improve(text, o),
+      print: (text) => roundPrint({ findings: text, ...roundWork(msgs, fixFrom, lastSaid(start)) }),
+      stopped, say
+    });
+    if (out.end === 'stuck') { rounds.push({ kind: 'stuck' }); keep(stuckLine(out.last?.text), 'check'); }
+    return out;
   };
   // The shown reply must hold the result: one more go if it doesn't, then the last full version (or the job reports).
   const finish = async (from) => {
@@ -262,8 +277,8 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
   if (level === 'high') {
     await run(null, {}); // the job itself: thinking to plan, not on the doing steps
     if (stopped() || !lastSaid(start)) return { rounds, minutes: '' };
-    const res = await check(1, true);
-    if (res.v !== 'ok' && !stopped()) await improve(res.text, true);
+    fixFrom = msgs.length;
+    await untilDone(true);
     await finish(start);
   } else {
     // 1. The plan (tools for looking only), made a real plan, then its gate.
@@ -292,20 +307,30 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
     } else {
       // A one-step plan is the ask itself: nothing to check in how it splits, so it goes straight on (the 16 Nov
       // rerun: 17 needless steps). The answer still gets its full review.
-      for (let n = 1; n <= SOLO_ROUNDS && !stopped() && list.length > 1; n++) {
-        say(`\n\n---\n**Checking the plan${n > 1 ? ' (again)' : ''}:**\n\n`);
-        reviews++;
-        const text = await review(planGateTask(plan), { noTools: true });
-        keep(`My own plan check: ${text}`, 'check');
-        const v = soloVerdict(text);
-        rounds.push({ kind: 'gate', n, verdict: v, ...(v !== 'ok' && n === SOLO_ROUNDS ? { planOpen: true } : {}) });
-        if (v === 'ok') break;
-        if (n === SOLO_ROUNDS) { say(`\n\n_The plan still has open points after ${SOLO_ROUNDS} checks (above). Going ahead with it._`); break; }
-        say('\n\n---\n**Improving the plan:**\n\n');
-        from = msgs.length;
-        await run(replanNote(text), { phase: 'plan' });
-        const better = lastSaid(from);
-        if (planSteps(better).length >= 1) plan = better;
+      // Dec 14 2026: the plan is checked and improved until the check says it's right (or it's stuck: done-loop.js).
+      if (list.length > 1) {
+        let g = 0, planFrom = msgs.length;
+        const out = await doneLoop({
+          review: async () => {
+            say(`\n\n---\n**Checking the plan${g ? ' (again)' : ''}:**\n\n`);
+            reviews++; g++;
+            const text = await review(planGateTask(plan), { noTools: true });
+            keep(`My own plan check: ${text}`, 'check');
+            const v = soloVerdict(text);
+            rounds.push({ kind: 'gate', n: g, verdict: v });
+            return { text, v };
+          },
+          fix: async (text, { tactic }) => {
+            say(`\n\n---\n**Improving the plan${tactic ? ', a different way' : ''}:**\n\n`);
+            from = msgs.length; planFrom = from;
+            await run(`${tactic ? `${TACTIC_NOTE}\n\n` : ''}${replanNote(text)}`, { phase: 'plan' });
+            const better = lastSaid(from);
+            if (planSteps(better).length >= 1) plan = better;
+          },
+          print: (text) => roundPrint({ findings: text, ...roundWork(msgs, planFrom, plan) }),
+          stopped, say
+        });
+        if (out.end === 'stuck') { rounds.push({ kind: 'gate', n: g, verdict: 'fix', planOpen: true }); say('\n\n_Going ahead with the plan as it stands; the open points are above._'); }
       }
       list = planSteps(plan);
       // "Plan before big jobs" on: the checked plan goes on the plan card, and nothing starts before Go ahead.
@@ -340,21 +365,15 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
       }
     }
     // 3. The answer, written for the user, then the gate on the whole: each review reads that answer, and each round of
-    // improving rewrites it, so the reply shown last is the reviewed, improved one. At most SOLO_ROUNDS reviews.
+    // improving rewrites it, so the reply shown last is the reviewed, improved one. Until it's right (done-loop.js).
     if (!stopped()) {
       say('\n\n---\n');
       const answerFrom = msgs.length;
       const did = () => doneNote(soloLedger(msgs, start));
       await run(ANSWER_NOTE + did(), { phase: 'answer', noTools: true });
       if (!stopped() && weakAnswer(lastSaid(answerFrom))) await run(ANSWER_AGAIN + did(), { phase: 'answer', noTools: true });
-      for (let n = 1; n <= SOLO_ROUNDS && !stopped(); n++) {
-        // The first review always runs; a second one only after the first found something and it was improved, and
-        // only while there's time for it.
-        if (n > 1 && left() < REVIEW_STEPS + 2) break;
-        const res = await check(n, true);
-        if (res.v === 'ok') break;
-        if (!stopped()) await improve(res.text, n === SOLO_ROUNDS || left() < REVIEW_STEPS + 4);
-      }
+      fixFrom = msgs.length;
+      await untilDone(true);
       await finish(answerFrom);
     }
   }

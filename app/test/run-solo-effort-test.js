@@ -38,8 +38,8 @@ check('the old moot doesn\'t also run', !careful(job('high', { solo: true })) &&
 // ---- words ----
 check('a review is "Looks right." or "Improve it:"', soloVerdict('Looks right. All good.') === 'ok' && soloVerdict('Improve it: 1. the sum is wrong') === 'improve' && soloVerdict('hmm') === 'improve');
 check('"Not happy with:" is read out of the improved answer', notHappy('Done.\nNot happy with: the test never ran.') === 'the test never ran.' && notHappy('All done.') === '');
-check('plan steps come from numbered lines, at most 6', planSteps('Plan:\n1. Read the file\n2) Change the loop\n**3.** Run the tests\nNot a step').length === 3 && planSteps(Array.from({ length: 9 }, (_, i) => `${i + 1}. step ${i}`).join('\n')).length === MAX_JOBS && planSteps('no numbers').length === 0);
-check('the result line says plainly when something is still open', /nothing open/.test(soloMinutes('high', [{ kind: 'check', n: 1, verdict: 'ok' }])) && /not checked again\. Not happy with: x/.test(soloMinutes('high', [{ kind: 'check', n: 1, verdict: 'improve' }, { kind: 'improve', unhappy: 'x' }])));
+check('plan steps come from numbered lines, as many as the plan has (Dec 14: the 6-job cap is gone)', planSteps('Plan:\n1. Read the file\n2) Change the loop\n**3.** Run the tests\nNot a step').length === 3 && planSteps(Array.from({ length: 9 }, (_, i) => `${i + 1}. step ${i}`).join('\n')).length === 9 && MAX_JOBS === Infinity && planSteps('no numbers').length === 0);
+check('the result line says plainly when something is still open', /nothing open/.test(soloMinutes('high', [{ kind: 'check', n: 1, verdict: 'ok' }])) && /stuck, not finished.*Not happy with: x/.test(soloMinutes('high', [{ kind: 'check', n: 1, verdict: 'improve' }, { kind: 'improve', unhappy: 'x' }, { kind: 'stuck' }])));
 
 // ---- the loop, with a fake brain ----
 async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Write it down', plan2 = null, repeatAt = false, cards = null, tools = false, bulky = 0, answer = 'Final answer: the list is written down and checked, both steps done.' } = {}) {
@@ -69,8 +69,7 @@ async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Wr
 {
   const { calls, res, msgs } = await fake('high', ['Improve it: the date is wrong']);
   const imp = calls[2];
-  check('High: one round to improve it, as a doing step, with "Improve it" wording', calls.length === 3 && imp.phase === 'do' && /^Improve it\./.test(imp.note) && /the date is wrong/.test(imp.note) && /Not happy with:/.test(imp.note));
-  check('High: no second review; the result says so and what he isn\'t happy with', !calls.slice(3).some((c) => c.review) && /not checked again\. Not happy with: one link is old/.test(res.minutes) && msgs.at(-1).moot === 'minutes');
+  check('High: review, fix (the fix step\'s level), review again until it looks right', calls.length === 4 && imp.phase === 'fix' && /^Improve it\./.test(imp.note) && /the date is wrong/.test(imp.note) && calls[3].review && /nothing open/.test(res.minutes) && msgs.at(-1).moot === 'minutes');
 }
 {
   const { calls, res } = await fake('max', ['Looks right.', 'Looks right.']);
@@ -86,13 +85,20 @@ async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Wr
   check('Max: when the repeat guard stops a job, the next jobs don\'t start; the review still runs', calls.filter((c) => c.phase === 'do').length === 1 && calls.some((c) => c.review && /Review your own work/.test(c.review)) && /stopped before job 2/.test(res.minutes));
 }
 {
+  // Dec 14 2026: no count. The same findings, the same work and the same checks twice: a different approach once,
+  // then a loud stop if that changes nothing either.
+  const { calls, res, said } = await fake('max', ['Improve it: x', 'Improve it: x', 'Improve it: x', 'Improve it: y', 'Improve it: y', 'Improve it: y', 'Improve it: y']);
+  const gates = calls.filter((c) => c.review && /Review your plan/.test(c.review)).length;
+  const replans = calls.filter((c) => /Improve the plan/.test(c.note || ''));
+  const reviews = calls.filter((c) => c.review && /Review your own work/.test(c.review)).length;
+  const improves = calls.filter((c) => /Improve it\./.test(c.note || ''));
+  check('Max: a plan that keeps coming back the same: a different approach once, then stuck', gates === 3 && replans.length === 2 && !/different approach/.test(replans[0].note) && /Try a different approach/.test(replans[1].note));
+  check('Max: an answer stuck the same way stops loudly, saying what is open', reviews === 4 && improves.length === 3 && !/different approach/.test(improves[1].note) && /Try a different approach/.test(improves[2].note) && said.some((e) => /Stopped: stuck\.[\s\S]*Still open:\s*y/.test(e.text || '')) && /stuck, not finished/.test(res.minutes));
+}
+{
   const { calls, res } = await fake('max', ['Improve it: step 2 is too big', 'Improve it: still too big', 'Improve it: a', 'Improve it: b']);
   const gates = calls.filter((c) => c.review && /Review your plan/.test(c.review)).length;
-  const reviews = calls.filter((c) => c.review && /Review your own work/.test(c.review)).length;
-  const improves = calls.filter((c) => /^Improve it\./.test(c.note || '')).length;
-  check(`Max: every gate stops after ${SOLO_ROUNDS} reviews`, gates === SOLO_ROUNDS && reviews === SOLO_ROUNDS && improves === SOLO_ROUNDS);
-  check('Max: only the last improve round is asked to say what he isn\'t happy with', calls.filter((c) => /^Improve it\./.test(c.note || '')).map((c) => /Not happy with:/.test(c.note)).join() === 'false,true');
-  check('Max: an unfinished result is said plainly', /points still open/.test(res.minutes) && /not checked again\. Not happy with: one link is old/.test(res.minutes));
+  check('Max: different findings each round never count as stuck; it goes on until the check says right', gates === 5 && /nothing open/.test(res.minutes));
 }
 {
   const { calls, res } = await fake('max', [], { stop: true });
@@ -141,7 +147,7 @@ async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Wr
 {
   const { leaks, weakAnswer, SOLO_CALLS, ANSWER_RESERVE, REVIEW_STEPS, soloBrain: sb, reviewTask: rt } = await import('../src/solo-effort.js');
   check('review talk in the answer is spotted, and makes it a weak answer', ['Thanks for the review — spot on. The zip is blocked.', "You're right on all six points. Here's the script: ...", 'I reviewed my own work and called the move tool first, as required.', 'Sorry about the plan_check confusion. The area is pi r squared.', 'Here is what the jobs did:\n\nPosted it.'].every((t) => leaks(t) && weakAnswer(t + ' '.repeat(10) + 'x'.repeat(250))) && !leaks('The script reads the file, checks each row, and writes the totals to totals.csv. You are right to keep a backup.'));
-  check('time is no limit at Maximus: a runaway backstop only, with room kept for the answer, and reviews may look things up 6 times', SOLO_CALLS === 96 && ANSWER_RESERVE === 8 && REVIEW_STEPS === 6 && sb(on).maxSteps === 6 && sb(on, { noTools: true }).maxSteps === 1);
+  check('time is no limit at Maximus: a runaway backstop only, with room kept for the answer, and reviews may look things up 6 times', SOLO_CALLS === Infinity && ANSWER_RESERVE === 8 && REVIEW_STEPS === 6 && sb(on).maxSteps === 6 && sb(on, { noTools: true }).maxSteps === 1);
   // Blind A/B (16 Nov): when both were right, Maximus lost 13-15 to Medius and 7-11 to Minimus: thinner answers, asking instead of acting.
   check('the answer and its review aim for the fullest answer, and doing over asking', /the fullest answer you would give/.test(ANSWER_NOTE) && /Don't end by asking the user to do something you could have done/.test(ANSWER_NOTE) && /Thin or vague counts as something to improve/.test(rt('x')) && /Then improve it by doing it/.test(rt('x')));
   check('the Maximus check asks how to make it better, not only whether it is right; High keeps the plain review', /find the ways to make this answer better/.test(rt('x', 'Sam', { better: true })) && !/find the ways/.test(rt('x')));
@@ -154,7 +160,7 @@ async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Wr
 {
   const { calls } = await fake('max', ['Looks right.'], { plan: Array.from({ length: 6 }, (_, i) => `${i + 1}. part ${i + 1}`).join('\n'), bulky: 18 });
   const jobs = calls.filter((c) => /step \d of 6/.test(c.note || '')).length;
-  check('the whole job keeps to its budget: later jobs wait once the time is used, and the answer and review still run', jobs < 6 && jobs >= 1 && calls.some((c) => c.phase === 'answer') && calls.some((c) => c.review && /Review your own work/.test(c.review)) && calls.filter((c) => c.phase === 'do').every((c) => c.left >= 2));
+  check('no budget ends the jobs (Dec 14): every job runs, then the answer and review', jobs === 6 && calls.some((c) => c.phase === 'answer') && calls.some((c) => c.review && /Review your own work/.test(c.review)) && calls.filter((c) => c.phase === 'do').every((c) => c.left >= 2));
 }
 {
   const { calls } = await fake('max', ['Looks right.', 'Improve it: b'], { repeatAt: true });
@@ -182,13 +188,13 @@ check('the plan gate asks whether each step is Bob\'s own, not advice for the us
   const kinds = calls.map((c) => (c.review ? (/Review your plan/.test(c.review) ? 'gate' : 'review') : c.phase));
   const last = [...msgs].reverse().find((m) => m.role === 'assistant' && !m.moot);
   check('Maximus reviews of the answer ask for ways to make it better', /find the ways to make this answer better/.test(calls[5].review));
-  check('Max: answer, review, improve the answer, review again; the shown reply is the improved answer', JSON.stringify(kinds.slice(4)) === JSON.stringify(['answer', 'review', 'do', 'review']) && /answer .* will see on its own/.test(calls[5].review) && /^Better answer\./.test(last.content));
+  check('Max: answer, review, improve the answer, review again; the shown reply is the improved answer', JSON.stringify(kinds.slice(4)) === JSON.stringify(['answer', 'review', 'fix', 'review']) && /answer .* will see on its own/.test(calls[5].review) && /^Better answer\./.test(last.content));
   check('an improve round is told its reply is the one shown, in full, written fresh with no word about the review', /the only reply they see/.test(calls[6].note) && /never point to "above"/.test(calls[6].note) && /never thank or agree with the review/.test(calls[6].note));
 }
 {
   const { calls, msgs, res } = await fake('high', ['Improve it: add the date'], { });
   const last = [...msgs].reverse().find((m) => m.role === 'assistant' && !m.moot);
-  check('High: the review reads the answer, and the improved answer is the one shown', /will see on its own/.test(calls[1].review) && /^Better answer\./.test(last.content) && /not checked again/.test(res.minutes));
+  check('High: the review reads the answer, and the improved answer is the one shown', /will see on its own/.test(calls[1].review) && /^Better answer\./.test(last.content) && /nothing open/.test(res.minutes));
 }
 // "Plan before big jobs" on: Max's checked plan goes on the plan card.
 {

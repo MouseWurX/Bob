@@ -106,10 +106,10 @@ async function turn(text, effort, s) {
   });
   check('the workbench prompt has the careful-engineer steps', /Look first/.test(r.calls.find((c) => c.w === 'tinker')?.sys || '') && /Report honestly/.test(HATS.tinker.prompt));
   const order = r.calls.map((c) => c.w).join(',');
-  check('High code: workbench, then reviewer, then one fix round, no second check', /tinker.*reviewer,tinker$/.test(order) && r.calls.filter((c) => c.w === 'reviewer').length === 1, order);
+  check('High code: workbench, reviewer, fix, then checked again until it looks right (Dec 14: no round count)', /tinker.*reviewer,tinker,reviewer$/.test(order) && r.calls.filter((c) => c.w === 'reviewer').length === 2, order);
   check('High code: no checkpoints (those are Extreme)', !/Checkpoint/.test(r.tokens));
-  check('High code: the fix round gets the reviewer\'s points', r.calls.at(-1).last.includes('empty-list case'));
-  check('High code: the minutes say the fixes weren\'t checked again', /fixes made; .* hasn't checked them again/.test(r.tokens), r.tokens.slice(-200));
+  check('High code: the fix round gets the reviewer\'s points', r.calls.at(-2).last.includes('empty-list case'));
+  check('High code: the minutes say it was checked and nothing is open', /Result: checked, nothing open/.test(r.tokens), r.tokens.slice(-200));
 }
 
 // ---------- Extreme, code: research -> check -> plan -> check -> do it -> check ----------

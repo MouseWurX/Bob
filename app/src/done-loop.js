@@ -1,0 +1,75 @@
+// Review -> fix -> test, until the work is done (the owner, Dec 14 2026: "a review fix test loop that only finishes when
+// it's complete"; "work stuck repeating itself needs to be a pretty careful check"). Like the "keep going until the
+// completion promise" loops in agent skills, but with no round count at all: the only ends are
+//   done     the review says "Looks right." (it runs the checks and tests there are, and only says so when they pass);
+//   stuck    nothing changed: see stuckStep below;
+//   stopped  the owner pressed Stop.
+//
+// The stuck rule, exactly:
+//   Each round leaves a print of three parts, each compared as exact text (spaces and line breaks collapsed, nothing else
+//   loosened, so similar wording is NOT the same):
+//     findings  what the review said;
+//     work      the answer as it stands plus every tool call made in the fix (name and arguments);
+//     tests     every tool result in the fix (test and command output included).
+//   A round is a repeat only when all three parts match a round before it, exactly (the one just before, or any earlier
+//   one, which is going round in circles).
+//   The first repeat doesn't stop anything: the next fix is told that the last round changed nothing and to try a
+//   different approach. Only a repeat after that change of tactic stops the loop, and the chat then says so loudly,
+//   with the review's open points.
+
+const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+// One round's print. work/tests may be strings or lists.
+export function roundPrint({ findings = '', work = '', tests = '' } = {}) {
+  const j = (v) => flat(Array.isArray(v) ? v.join('\n') : v);
+  return { findings: j(findings), work: j(work), tests: j(tests) };
+}
+export const samePrint = (a, b) => Boolean(a && b) && a.findings === b.findings && a.work === b.work && a.tests === b.tests;
+
+// prints: the rounds so far, oldest first, the newest last. tacticTried: a change of tactic was already asked for, at
+// round tacticAt (an index into prints). Returns 'go' (fix again), 'tactic' (fix again, differently) or 'stuck' (stop).
+export function stuckStep(prints, { tacticAt = -1 } = {}) {
+  const n = prints.length;
+  if (n < 2) return 'go';
+  const now = prints[n - 1];
+  const repeat = prints.slice(0, n - 1).some((p) => samePrint(p, now));
+  if (!repeat) return 'go';
+  if (tacticAt < 0) return 'tactic';
+  // Stuck only when the round after the change of tactic repeats too.
+  return n - 1 > tacticAt ? 'stuck' : 'go';
+}
+
+export const TACTIC_NOTE = 'Your last round changed nothing: the review found the same things, the work came out the same and the checks gave the same results. Don\'t repeat it. Try a different approach this time (another way to fix it, another tool, another order, or check your assumptions from the start).';
+
+// The loud line when it does stop stuck.
+export function stuckLine(open) {
+  const left = flat(open).replace(/^\W*(?:improve it:|needs fixes:?)\s*/i, '').slice(0, 1500);
+  return `⚠️ **Stopped: stuck.** Two rounds in a row changed nothing (the same review, the same work and the same check results), even after trying a different approach. It isn't finished. Still open:\n${left || '(the review gave no points)'}`;
+}
+
+// The tool calls and results in msgs from index `from`: the work and tests parts of a round's print.
+export function roundWork(msgs, from, answer = '') {
+  const added = (msgs || []).slice(from);
+  const calls = added.flatMap((m) => (m.tool_calls || []).map((c) => `${c.function?.name || c.name}(${typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments ?? c.arguments ?? {})})`));
+  const results = added.filter((m) => m.role === 'tool').map((m) => String(m.content ?? ''));
+  return { work: [String(answer || ''), ...calls], tests: results };
+}
+
+// The loop. review(): { text, v } ('ok' ends it). fix(text, { tactic }): one round of fixing. print(text): this round's
+// print (after the fix). stopped(): Stop was pressed. say(text): a line in the chat. Returns { end: 'done'|'stuck'|
+// 'stopped', rounds, last }.
+export async function doneLoop({ review, fix, print, stopped = () => false, say = () => {} }) {
+  const prints = [];
+  let tacticAt = -1, rounds = 0, res = null;
+  for (;;) {
+    if (stopped()) return { end: 'stopped', rounds, last: res };
+    res = await review(rounds);
+    if (res?.v === 'ok') return { end: 'done', rounds, last: res };
+    if (stopped()) return { end: 'stopped', rounds, last: res };
+    prints.push(await print(res?.text || '', rounds));
+    const step = stuckStep(prints, { tacticAt });
+    if (step === 'stuck') { say(`\n\n${stuckLine(res?.text)}`); return { end: 'stuck', rounds, last: res }; }
+    if (step === 'tactic') tacticAt = prints.length - 1;
+    await fix(res?.text || '', { tactic: step === 'tactic', round: ++rounds });
+  }
+}
