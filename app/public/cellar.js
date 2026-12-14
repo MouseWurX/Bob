@@ -263,7 +263,7 @@ export function createCellar({ popOut = null } = {}) {
     else if (tab === 'style') body = stylePage.html(settings);
     // 1.5.210 'roles' (the old Equip Bob page) never stays the tab: setTab sends it to Settings, Brains.
     else if (tab === 'catalogue') body = roles ? catalogueHtml({ ...eqCtx(), models: data?.models || [], removed: data?.removed || [], bobNet: data?.bobNet || [], naughtyOn: naughtyOn(), catView, filters: catFilters, find, addedRepos: addedRepos(), ownForm, addPage, action: catAction, focus: catFocus }) : '<p class="muted">Loading...</p>'; // 1.5.56; 1.5.132 the catalogue gets every entry and sorts the naughty ones itself
-    else if (tab === 'found') body = `<p class="muted">Scanned ${data.scannedAt ? new Date(data.scannedAt).toLocaleString() : 'never'}. <button data-scan>Look again</button></p>${extrasHtml() || '<p>Nothing extra found.</p>'}`;
+    else if (tab === 'found') body = `<p class="muted">Scanned ${data.scannedAt ? new Date(data.scannedAt).toLocaleString() : 'never'}. <button data-scan>Look again</button> <button data-find-drives title="Looks on every drive for models you already have and links them into my models folder. Nothing is copied.">Find on my drives</button></p>${data.drivesText ? `<p class="muted">${data.drivesText}</p>` : ''}${extrasHtml() || '<p>Nothing extra found.</p>'}`;
     else if (GROUPS.some((g) => g.id === tab)) body = groupHtml(GROUPS.find((g) => g.id === tab));
     else {
       const cat = data.categories.find((c) => c.id === tab);
@@ -1387,6 +1387,7 @@ export function createCellar({ popOut = null } = {}) {
         catch (err) { b.disabled = false; b.insertAdjacentHTML('afterend', `<span class="error">${esc(err.message)}</span>`); } }
       else if (b.dataset.switchengine) { await api('/api/settings', { engine: b.dataset.switchengine }); settings.engine = b.dataset.switchengine; b.closest('.confirm').outerHTML = '<span class="have">Switched. Restart Bob to use his own engine.</span>'; }
       else if ('scan' in b.dataset) { b.textContent = 'Looking...'; await api('/api/models/scan', {}); await load(); }
+      else if ('findDrives' in b.dataset) { b.textContent = 'Looking on every drive...'; b.disabled = true; const r = await api('/api/models/find-on-drives', {}); await load(); }
       else if ('welcome' in b.dataset) { mode = 'welcome'; wStep = 0; wStepMoved = true; wHarness = await api('/api/harness').catch(() => wHarness); draw(); }
       else if (b.dataset.wstep != null && mode === 'welcome') { wStep = clampStep(b.dataset.wstep); wStepMoved = true; jumpTo = ''; draw(); } // Nov 14: Back, Next and the dots
       else if ('getready' in b.dataset) { b.disabled = true; await getReady(); await load(); }

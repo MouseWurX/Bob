@@ -32,6 +32,7 @@ import { Brain, apuHoldbackGB } from './brain.js';
 import { redo, redoOn } from './redo.js';
 import { msgMenu } from './msg-menu.js';
 import { ModelShop, saveNameOf } from './models.js';
+import { findAndLink, readLinks, findSummary } from './model-find.js'; // Dec 14 2026 models already on the drives
 import { CatalogUpdates } from './catalog-update.js';
 import { readPage, makeEntry, cleanAdded, mergeAdded, sweepAdded, ADDED_MAX } from './catalog-added.js';
 import { findModels } from './catalog-find.js';
@@ -436,6 +437,11 @@ telegram = startTelegram(brain); // does nothing (no request at all) unless Bob 
 discord = startDiscord(brain); // does nothing (no connection at all) unless Bob on Discord is on and a bot token is set
 // Nov 18 2026: look for brains at every start, not only the first (a brain copied in by hand later was never seen).
 shop.scan().catch(() => {});
+// Dec 14 2026: the first time Bob starts (no found\links.json yet), he looks on every drive for models that are already
+// there and links them into his models folder (src/model-find.js), then looks again. Never in tests or a temp folder.
+let finding = null;
+const findOnDrives = () => finding || (finding = findAndLink(cfg).then(async (r) => { await shop.scan().catch(() => {}); brain.log?.('models', findSummary(r)); return r; }).finally(() => { finding = null; }));
+if (!IN_TEST && process.env.BOB_TEST !== '1' && cfg.findModelsAtStart !== false && !readLinks(cfg) && !path.resolve(cfg.agentDir || '').toLowerCase().startsWith(path.resolve(os.tmpdir()).toLowerCase())) setTimeout(() => findOnDrives().catch(() => {}), 20e3).unref?.();
 
 function workshopView() {
   return { enabled: cfg.workshop?.enabled === true, port: Number(cfg.workshop?.port) || 8188, folder: workshopDir(cfg), count: listWorkflows(cfg).filter((w) => w.ok).length };
@@ -1267,6 +1273,7 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       try {
         if (p === '/api/models/scan') return send(res, 200, { found: (await shop.scan()).files.length });
+        if (p === '/api/models/find-on-drives') { const r = await findOnDrives(); return send(res, 200, { found: r.found, text: findSummary(r) }); }
         if (p === '/api/models/download') {
           const ids = [].concat(b.ids || b.id || []).map(String);
           if (!ids.length) return send(res, 400, { error: 'Nothing to download.' });
