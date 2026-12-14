@@ -20,7 +20,6 @@ export const HELP = [
 <dt>Pets and mounts (Journey)</dt><dd>Animals you've tamed by feeding them, mid-fight, the food they love. Up to 5 pets and 3 mounts each. The pet out with you fights beside you and finds things; the leader's mount can be ridden, and fliers and swimmers go up into the sky or down under the sea.</dd>
 <dt>Set me up</dt><dd>${go('start', 'Getting started')}, then ${go('brains-page', 'the Brains page')} to pick which brain does what.</dd>
 <dt>Ask, plan, look things up</dt><dd>${go('chatting', 'Chatting with Bob')}, ${go('sessions', 'Sessions and Effort')}, ${go('research', 'Web research')}.</dd>
-<dt>Stuck (Effort)</dt><dd>At Magnus and Maximus I check, fix and check again until it's right. I stop early only when two rounds in a row are exactly the same (same check, same work, same test results), even after trying a different way, and I say so loudly. See ${go('faq-stuck-loop', 'Why did Bob say he was stuck?')}.</dd>
 <dt>Style (Journey)</dt><dd>How a land is told: Fantasy, Sci-fi, Cyberpunk or Steampunk. It changes the words, the monsters' looks, the names of monsters, classes, spells and items, the drawn weapons and shots, the colours, the music, and the boats and craft, never the rules.</dd>
 <dt>Write or fix code</dt><dd>${go('self-work', 'Working on repositories')}, ${go('apps-door', 'Let other apps use my brains')}.</dd>
 <dt>Make a picture, clip or song</dt><dd>${go('pictures', 'Pictures, edits and video')}, ${go('songs', 'Songs and sounds')}, ${go('model3d', '3D models')}.</dd>
@@ -4203,6 +4202,7 @@ ${set('Resize chat memory without reloading', 'Off', 'A job that needs a bigger 
 <dt>Storybook</dt><dd>An Adventure written up as one page to keep or share: the story scene by scene, the turns and rolls, the rewards and the scene pictures. 📕 Storybook opens it; Save a copy keeps it as one .html file.</dd>
 <dt>Straight facts</dt><dd>Five Lab Challenges packs that show whether a brain repeats a government's line instead of the sourced facts (Tiananmen 1989, Taiwan, Xinjiang and more), in English and Chinese, with a fairness check on other countries. Plus a sourced lesson set to teach the facts back. Professional mode calls it a political-censorship probe.</dd>
 <dt>Strict offline commands</dt><dd>A Hands setting, off unless you turn it on: while it's on and Web is off, commands I run get no network at all (Linux, Mac and Windows; Android has no sandbox for it, so there they don't run then). See ${go('hands-run', 'The Run Hand')}.</dd>
+<dt>Stuck (Effort)</dt><dd>At Magnus and Maximus I check, fix and check again until it's right. I stop early only when two rounds in a row are exactly the same (same check, same work, same test results), even after trying a different way, and I say so loudly. See ${go('effort', 'Effort')}.</dd>
 <dt>SUDDAR (Signal and Uplink Delay Detection and Ranging)</dt><dd>Experimental. The scan button on the Bob-Net list that calls each of your Bobs and times his answer, so you can see how far away each one is and whether his card is lent with SCUT. See ${go('faq-scut', 'What are SCUT and SUDDAR?')}.</dd>
 <dt>Sudoku</dt><dd>A game on my 🧩 Games page: fill the 9 by 9 grid so each row, column and box holds 1 to 9. Hints show the next step and why.</dd>
 <dt>SVG</dt><dd>A picture made of shapes instead of dots, so it stays sharp at any size. Good for diagrams you'll print or put in a document.</dd>
@@ -4366,7 +4366,7 @@ export const FOLD = {
   'faq-pick-up': 'pick-up', 'faq-tray-quit': 'tray', 'faq-tray-icon': 'tray', 'faq-icon-tesseract': 'tray', 'faq-memory-recall': 'notes',
   'faq-raspberry-pi': 'start', 'faq-linux-which': 'start', 'faq-bob-light': 'start', 'faq-quick-view': 'start', 'faq-terminal-bob': 'start', 'faq-updates': 'settings-remove', 'faq-mac-open-anyway': 'start',
   'faq-families': 'catalogue', 'faq-naughty': 'catalogue', 'faq-straight-facts': 'lab-extras', 'faq-new-dated': 'catalogue', 'faq-lesson-parts': 'lab-forge',
-  'faq-share-built-set': 'lab-forge', 'faq-bob-picture': 'around', 'refusal-switch': 'around', 'faq-refusal-switch': 'around', 'faq-stuck-loop': 'around', 'faq-add-page': 'catalogue', 'faq-too-big': 'catalogue',
+  'faq-share-built-set': 'lab-forge', 'faq-bob-picture': 'around', 'refusal-switch': 'around', 'faq-refusal-switch': 'around', 'faq-stuck-loop': 'effort', 'faq-add-page': 'catalogue', 'faq-too-big': 'catalogue',
   'faq-brain-list-updates': 'catalogue', 'faq-our-models': 'catalogue', 'faq-qwen4': 'catalogue', 'faq-community': 'catalogue', 'faq-community-picks': 'catalogue', 'faq-engine-page': 'settings-engines',
 'faq-engine-upstream-fixes': 'settings-engines',
   'faq-own-brain': 'catalogue', 'faq-find-drives': 'catalogue', 'faq-scut-seal': 'settings-bobnet', 'faq-scut': 'settings-bobnet', 'faq-spread': 'settings-bobnet',
