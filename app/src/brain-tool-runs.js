@@ -263,7 +263,7 @@ export const toolRunParts = {
         const items = paths.map((p) => { try { return this.made.add(p, { tool: name, chat: ctx.sessionId }); } catch { return null; } }).filter(Boolean);
         if (items.length) ctx.emit({ type: 'made', items });
       }
-      return { text, endsTurn: tool.endsTurn, ok, ...(hinted ? { hinted: true } : {}) }; // item 167: ok or failed in a field, not only in the words
+      return { text, endsTurn: typeof tool.endsTurn === 'function' ? Boolean(tool.endsTurn(args, ctx)) : tool.endsTurn, ok, ...(hinted ? { hinted: true } : {}) }; // item 167: ok or failed in a field, not only in the words
     } catch (e) {
       ctx.currentTool = null;
       if (ctx.signal.aborted) throw e;

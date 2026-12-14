@@ -100,6 +100,6 @@ export const waitingFor = (queue, job) => (queue || []).filter((j) => j.state ==
 // A message that may be answered mid-job: plain words, Bob's own (not a guest or another Bob), no pictures.
 export function midJobFits(cfg, main, extra = {}, attach = []) {
   if (!midJobOn(cfg) || !main || main.guest || main.side) return false;
-  if (extra.guest || extra.rent || extra.redo || [].concat(attach || []).length) return false;
+  if (extra.guest || extra.rent || extra.redo || extra.helper || extra.fromHelpers || [].concat(attach || []).length) return false; // team.js: a helper's job, or the answers coming back, is a job of its own
   return true;
 }

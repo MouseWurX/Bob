@@ -157,7 +157,7 @@ function endJob(brain, job) {
 
 // enqueue calls this first. Returns the same shape as steerNote ({ answered }) when the words were handled, else null.
 export function heedStopWord(brain, sessionId, text, attach = [], extra = {}, { now = Date.now } = {}) {
-  if (!stopWordsOn(brain.cfg) || extra.guest || extra.rent || [].concat(attach || []).length) return null;
+  if (!stopWordsOn(brain.cfg) || extra.guest || extra.rent || extra.helper || extra.fromHelpers || [].concat(attach || []).length) return null; // team.js: the app's own messages are never stop words
   const word = readStopWord(text, { asking: asking(brain) });
   if (!word) return null;
   const job = targetJob(brain.queue, sessionId, word.kind);

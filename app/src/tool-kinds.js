@@ -36,7 +36,7 @@ export const TOOL_KINDS = {
   edit_file: { risk: 'change', half: true }, office_edit: { risk: 'change', half: true, min: 30 }, file_hands: { risk: 'change', half: true, min: 60 },
   undo_files: { risk: 'change', half: true, min: 60 }, sort_files: { risk: 'change', half: true, min: 60 }, strip_metadata: { risk: 'change' },
   defender_scan: { risk: 'change', min: 120 }, forget_topic: { risk: 'change' }, remember: { risk: 'change' },
-  reminders: { risk: 'change' }, notice_board: { risk: 'change' }, take_note: { risk: 'change' },
+  reminders: { risk: 'change' }, notice_board: { risk: 'change' }, team_board: { risk: 'change', volatile: true }, take_note: { risk: 'change' },
   spending_sheet: { risk: 'change' }, edit_my_message: { risk: 'change' }, pick_session: { risk: 'change' },
   schedule_job: { risk: 'change', half: true }, routines: { risk: 'change', half: true }, change_schedule: { risk: 'change', half: true }, make_tool: { risk: 'change' },
   my_tools: { risk: 'change' }, use_my_tool: { risk: 'change', own: true }, use_pack_tool: { risk: 'change', own: true },

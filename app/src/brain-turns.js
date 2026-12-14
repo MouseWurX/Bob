@@ -24,6 +24,7 @@ import { decidedLine, leftLine } from './assume.js';
 import { unslop } from './plain-reply.js';
 import { NO_ANSWER_PARKED, MAX_TRACE, CLAIM_CORRECTION, OBSERVE_CORRECTION } from './brain-words.js';
 import { BESIDE_FAILED } from './brain-lanes.js';
+import { helperFinished } from './team.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const turnParts = {
@@ -93,6 +94,7 @@ export const turnParts = {
       })
       .finally(() => {
         this.liftCardPause?.(); // Nov 13: a test paused for this turn carries on
+        if (job?.helper) { try { helperFinished(this, job); } catch (e) { this.log('error', `team: ${e.message}`); } } // team.js: the answers go back to the main chat
         // Items 249 and 246: why the turn stopped, in the logbook (with the turn's id) and on the job; the numbers go in
         // loop-stats.json. Never chat words. A broken count never breaks the turn.
         try {

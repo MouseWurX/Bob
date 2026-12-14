@@ -40,7 +40,7 @@ export const DOOR_GROUPS = {
   notes: { label: 'Notes and memory', what: 'The notice board and quick notes, and what Bob remembers.', tools: ['notice_board', 'remember', 'recall_memory'] }
 };
 // Never offered, whatever is ticked: money, other Bobs, other MCP apps, Bob's own code and settings.
-export const NEVER = new Set(['ask_head', 'ask_cloud', 'hire_brain', 'ask_specialist', 'mcp_tools', 'mcp_use', 'make_tool', 'use_my_tool', 'work_on_repo', 'edit_my_message', 'schedule_job', 'change_schedule', 'osint_lookup']);
+export const NEVER = new Set(['ask_head', 'team_board', 'ask_cloud', 'hire_brain', 'ask_specialist', 'mcp_tools', 'mcp_use', 'make_tool', 'use_my_tool', 'work_on_repo', 'edit_my_message', 'schedule_job', 'change_schedule', 'osint_lookup']);
 
 // ---- Settings and keys (inn\bob\claude-door.json; keys only as fingerprints) ----
 const file = (cfg) => path.join(cfg.dataDir, 'claude-door.json');

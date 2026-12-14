@@ -91,7 +91,7 @@ export function awayPlan(brain, job, { can, webOn, waitsForGaming, laneBusy, now
   if (!need) return null;
   if (!canHere(brain, need, { can, webOn })) return { need, why: 'cant' };
   if (waitsForGaming) return { need, why: 'gaming' };
-  if (laneBusy && (b.when === 'busy' || b.when === 'always')) return { need, why: 'busy' };
+  if (laneBusy && (b.when === 'busy' || b.when === 'always' || job.helper)) return { need, why: 'busy' }; // team.js: a helper goes to a free Bob before it waits here
   if (b.when === 'always') return { need, why: 'always' };
   return null;
 }
