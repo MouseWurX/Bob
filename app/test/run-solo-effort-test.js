@@ -42,7 +42,7 @@ check('plan steps come from numbered lines, as many as the plan has (Dec 14: the
 check('the result line says plainly when something is still open', /nothing open/.test(soloMinutes('high', [{ kind: 'check', n: 1, verdict: 'ok' }])) && /stuck, not finished.*Not happy with: x/.test(soloMinutes('high', [{ kind: 'check', n: 1, verdict: 'improve' }, { kind: 'improve', unhappy: 'x' }, { kind: 'stuck' }])));
 
 // ---- the loop, with a fake brain ----
-async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Write it down', plan2 = null, repeatAt = false, cards = null, tools = false, bulky = 0, answer = 'Final answer: the list is written down and checked, both steps done.' } = {}) {
+async function fake(level, reviews, { judgeSays = 'Another round: yes\nThe date is still wrong.', stop = false, plan = '1. Look it up\n2. Write it down', plan2 = null, repeatAt = false, cards = null, tools = false, bulky = 0, answer = 'Final answer: the list is written down and checked, both steps done.' } = {}) {
   const msgs = [{ role: 'user', content: 'do the thing' }];
   const calls = [], said = [];
   const signal = { aborted: false };
@@ -55,7 +55,7 @@ async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Wr
     if (stop) signal.aborted = true;
     return { repeatStop: Boolean(repeatAt && /step 1 of/.test(note || '')) };
   };
-  const review = async (task, o = {}) => { calls.push({ review: task, ...o }); return reviews.shift() || 'Looks right.'; };
+  const review = async (task, o = {}) => { if (/Another round: yes/.test(task)) { calls.push({ judge: task, ...o }); return judgeSays; } calls.push({ review: task, ...o }); return reviews.shift() || 'Looks right.'; };
   const brain = { cfg: { userName: 'Sam' }, log: () => {} };
   let shownPlan = false;
   const card = cards ? async (steps) => { calls.push({ card: steps }); return cards.shift() || { no: true }; } : null;
@@ -94,6 +94,12 @@ async function fake(level, reviews, { stop = false, plan = '1. Look it up\n2. Wr
   const improves = calls.filter((c) => /Improve it\./.test(c.note || ''));
   check('Max: a plan that keeps coming back the same: a different approach once, then stuck', gates === 3 && replans.length === 2 && !/different approach/.test(replans[0].note) && /Try a different approach/.test(replans[1].note));
   check('Max: an answer stuck the same way stops loudly, saying what is open', reviews === 4 && improves.length === 3 && !/different approach/.test(improves[1].note) && /Try a different approach/.test(improves[2].note) && said.some((e) => /Stopped: stuck\.[\s\S]*Still open:\s*y/.test(e.text || '')) && /stuck, not finished/.test(res.minutes));
+}
+{
+  // Dec 15 2026 (the owner: "can he gauge how much another rework would help then decide on his own?")
+  const { calls, res, said } = await fake('high', ['Improve it: the date is wrong', 'Improve it: maybe a comma'], { judgeSays: 'Another round: no\nOnly a comma is left; the answer is right.' });
+  const judged = calls.filter((c) => c.judge);
+  check('Bob judges another round himself: after the first fix, a "no" settles it and says why, loudly', judged.length === 1 && judged[0].noTools === true && /maybe a comma/.test(judged[0].judge) && /the date is wrong/.test(judged[0].judge) && calls.filter((c) => /Improve it\./.test(c.note || '')).length === 1 && said.some((e) => /Stopped here: I judged another round wouldn't improve it\.\*\* Only a comma is left/.test(e.text || '')) && /another round wouldn't help/.test(res.minutes));
 }
 {
   const { calls, res } = await fake('max', ['Improve it: step 2 is too big', 'Improve it: still too big', 'Improve it: a', 'Improve it: b']);

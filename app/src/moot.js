@@ -7,7 +7,7 @@
 // Big brains load only for the job; settle() lets them go when it ends, as with any big job.
 // The moot is Bob and his copies meeting in The Idle Process to agree on an answer. All wording is original.
 import { copyName } from './clan.js';
-import { doneLoop, roundPrint, stuckLine, TACTIC_NOTE } from './done-loop.js';
+import { doneLoop, roundPrint, stuckLine, settledLine, TACTIC_NOTE } from './done-loop.js';
 import { oneBrainOn } from './sessions.js';
 import { catMoment } from '../public/patches.js';
 import { quarantineOn, QUARANTINE_LINE, flagFromReviewer, maybeAsk } from './quarantine.js';
@@ -160,12 +160,12 @@ export function weakFix(draft, review, toolText = '') {
 }
 export function mootMinutes(rounds, rev) {
   if (!rounds.length) return '';
-  const words = rounds.map((r) => r.kind === 'stuck' ? 'stuck: the same check and the same fix twice, even a different way' : r.kind === 'check' ? `${r.who || rev} checked: ${r.verdict === 'ok' ? 'looks right' : r.verdict === 'fix' ? 'needs fixes' : 'no clear verdict'}`
+  const words = rounds.map((r) => r.kind === 'settled' ? 'settled: another round wouldn\'t help' : r.kind === 'stuck' ? 'stuck: the same check and the same fix twice, even a different way' : r.kind === 'check' ? `${r.who || rev} checked: ${r.verdict === 'ok' ? 'looks right' : r.verdict === 'fix' ? 'needs fixes' : 'no clear verdict'}`
     : r.kind === 'fix' ? `${r.copy} fixed what was found`
     : r.kind === 'gate' ? `${rev} checked the ${r.phase}: ${r.verdict === 'ok' ? 'fine' : 'needs fixes'}` : '');
   const last = [...rounds].reverse().find((r) => r.kind === 'check');
   const fixedAfter = rounds.at(-1)?.kind === 'fix';
-  const end = !last ? '' : rounds.some((r) => r.kind === 'stuck') ? `Result: stuck, not finished. ${rev}'s points above are still open.` : fixedAfter ? `Result: fixes made; ${rev} hasn't checked them again (Extreme effort does).` : last.verdict === 'ok' ? 'Result: checked, nothing open.'
+  const end = !last ? '' : rounds.some((r) => r.kind === 'settled') ? `Result: improved until another round wouldn't help; ${rev}'s small points left are above.` : rounds.some((r) => r.kind === 'stuck') ? `Result: stuck, not finished. ${rev}'s points above are still open.` : fixedAfter ? `Result: fixes made; ${rev} hasn't checked them again (Extreme effort does).` : last.verdict === 'ok' ? 'Result: checked, nothing open.'
     : last.offTopic ? `Result: kept Bob's answer. ${rev}'s corrected answer was about something other than the question, so it was set aside.`
     : last.weak ? `Result: kept Bob's answer. ${last.who || rev}'s points are above as a note: the corrected answer ${last.weak === 'copy' ? 'was nearly the same as Bob\'s' : 'added nothing from what Bob looked up this turn'}.`
     : last.corrected ? `Result: use ${rev}'s corrected answer above.`
@@ -248,8 +248,10 @@ export async function runMoot(brain, { msgs, base, emit, signal, job, ctx, quick
       rounds.push({ kind: 'fix', copy, ...(tactic ? { tactic: true } : {}) });
     },
     print: (text) => roundPrint({ findings: text, work: lastFix }),
+    judge: (task) => brain.runHat('reviewer', task, { ...ctx, phase: 'review' }, { ...force, noTools: true }), // Dec 15: Bob's own call on another round
     stopped: () => Boolean(signal?.aborted), say
   });
+  if (out.end === 'settled') { rounds.push({ kind: 'settled' }); msgs.push({ role: 'assistant', content: settledLine(out.why, out.last?.text), moot: 'check' }); }
   if (out.end === 'stuck') { rounds.push({ kind: 'stuck' }); msgs.push({ role: 'assistant', content: stuckLine(out.last?.text), moot: 'check' }); }
   const minutes = mootMinutes(rounds, rev);
   if (minutes) { say(`\n\n${minutes}`); msgs.push({ role: 'assistant', content: minutes, moot: 'minutes' }); }

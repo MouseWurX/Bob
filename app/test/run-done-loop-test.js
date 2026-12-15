@@ -1,5 +1,5 @@
 // Review -> fix -> test until done (the owner, Dec 14 2026) and its careful stuck rule (src/done-loop.js).
-import { roundPrint, samePrint, stuckStep, doneLoop, stuckLine, roundWork, TACTIC_NOTE } from '../src/done-loop.js';
+import { roundPrint, samePrint, stuckStep, doneLoop, stuckLine, roundWork, TACTIC_NOTE, judgeSaysGo } from '../src/done-loop.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { if (ok) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name}${extra ? ` -> ${extra}` : ''}`); } };
@@ -31,6 +31,13 @@ check('the stuck line is loud and names what is open', /⚠️ \*\*Stopped: stuc
   const out = await doneLoop({ review: async () => ({ text: 'x', v: 'fix' }), fix: async () => { fixes.push(1); stop = true; }, print: (t) => p(t), stopped: () => stop });
   check('Stop ends it', out.end === 'stopped' && fixes.length === 1);
 }
+{
+  const fixes = [], asked = [], said = [];
+  const verdicts = ['fix', 'fix', 'fix'];
+  const out = await doneLoop({ review: async () => ({ text: `Improve it: point ${fixes.length}`, v: verdicts.shift() || 'fix' }), fix: async () => fixes.push(1), print: (t) => p(t), judge: async (task) => { asked.push(task); return asked.length < 2 ? 'Another round: yes\nA real error is left.' : 'Another round: no\nOnly wording is left.'; }, say: (x) => said.push(x) });
+  check('Bob judges from the second finding on; yes goes on, no settles with his reason and the open points', out.end === 'settled' && fixes.length === 2 && asked.length === 2 && /point 0/.test(asked[1]) && /point 2/.test(asked[1]) && said.some((x) => /Stopped here: I judged another round wouldn't improve it\.\*\* Only wording is left\.[\s\S]*point 2/.test(x)));
+}
+check('an unclear judgement means go on (the safety net still stands)', judgeSaysGo('Hmm, hard to say.') && judgeSaysGo('Another round: yes') && !judgeSaysGo('Another round: no\nfine') && !judgeSaysGo('another round: No.'));
 check('the change-of-tactic note says what changed nothing and asks for another way', /changed nothing/.test(TACTIC_NOTE) && /different approach/.test(TACTIC_NOTE));
 
 console.log(`\n${pass} passed, ${fail} failed`);

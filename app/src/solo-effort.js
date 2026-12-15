@@ -10,7 +10,7 @@
 // A gate holds until his review says "Looks right." (Dec 14 2026: no round count; done-loop.js stops only when stuck); he says plainly
 // what still isn't right. Reviews say "Improve it:", not "fix it" (the owner's word).
 import { cleanEffort } from './moot.js';
-import { doneLoop, roundPrint, roundWork, stuckLine, TACTIC_NOTE } from './done-loop.js';
+import { doneLoop, roundPrint, roundWork, stuckLine, settledLine, TACTIC_NOTE } from './done-loop.js';
 
 export const SOLO_ROUNDS = Infinity; // Dec 14 2026: no count of reviews; kept for old readers
 // The owner, 16 Nov: Maximus "doesnt need to be 4x longer or more, but it really probably should have the most checks,
@@ -194,7 +194,8 @@ export function soloMinutes(level, rounds) {
   const unhappy = [...rounds].reverse().find((r) => r.unhappy)?.unhappy || '';
   const endsOnImprove = rounds.filter((r) => r.kind !== 'fallback').at(-1)?.kind === 'improve';
   let end = '';
-  if (rounds.some((r) => r.kind === 'stuck')) end = `Result: stuck, not finished (the open points are above).${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
+  if (rounds.some((r) => r.kind === 'settled')) end = `Result: improved until another round wouldn't help; the small points left are above.${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
+  else if (rounds.some((r) => r.kind === 'stuck')) end = `Result: stuck, not finished (the open points are above).${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
   else if (lastCheck && !endsOnImprove && lastCheck.verdict === 'ok') end = 'Result: checked, nothing open.';
   else if (lastCheck) end = `Result: stopped before the last check.${unhappy ? ` Not happy with: ${unhappy}` : ''}`;
   return `🛰 **${level === 'max' ? 'Maximus' : 'Magnus'}:** ${words.join(' · ') || 'nothing to check'}. ${end}`.trim();
@@ -250,9 +251,11 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
       review: async () => check(++n, answer),
       fix: (text, o) => improve(text, o),
       print: (text) => roundPrint({ findings: text, ...roundWork(msgs, fixFrom, lastSaid(start)) }),
+      judge: async (task) => { reviews++; return review(task, { noTools: true }); }, // Dec 15: his own call on another round
       stopped, say
     });
     if (out.end === 'stuck') { rounds.push({ kind: 'stuck' }); keep(stuckLine(out.last?.text), 'check'); }
+    if (out.end === 'settled') { rounds.push({ kind: 'settled' }); keep(settledLine(out.why, out.last?.text), 'check'); }
     return out;
   };
   // The shown reply must hold the result: one more go if it doesn't, then the last full version (or the job reports).
@@ -328,9 +331,10 @@ export async function soloRun(brain, level, { run, review, emit, signal, msgs, t
             if (planSteps(better).length >= 1) plan = better;
           },
           print: (text) => roundPrint({ findings: text, ...roundWork(msgs, planFrom, plan) }),
+          judge: async (task) => { reviews++; return review(task, { noTools: true }); },
           stopped, say
         });
-        if (out.end === 'stuck') { rounds.push({ kind: 'gate', n: g, verdict: 'fix', planOpen: true }); say('\n\n_Going ahead with the plan as it stands; the open points are above._'); }
+        if (out.end === 'stuck' || out.end === 'settled') { rounds.push({ kind: 'gate', n: g, verdict: 'fix', planOpen: true }); say('\n\n_Going ahead with the plan as it stands; the open points are above._'); }
       }
       list = planSteps(plan);
       // "Plan before big jobs" on: the checked plan goes on the plan card, and nothing starts before Go ahead.
