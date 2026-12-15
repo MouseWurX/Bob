@@ -125,12 +125,73 @@ stall watchdog, live pack.
 
 Until those land, model 1 cannot run "through the Lab" as the project rules want.
 
-## Model 1b (parked): the freed rows for real
+## Model 1b: the freed rows, trained on the owner's own devices (handoffs #59, #60)
 
-#48's version: zero the rows only non-Latin text reads (count with Lamplight `LLAMA_TABLE_COUNT`, PR 83, on a Latin
-and a non-Latin text), then add a second hash head that sends Latin n-grams into those rows, mixed in by
-`gate_distill * proj(...)` starting at 0. Needs: Lamplight new tensors + lookup, the converter, and Lightsmith
-training for it. Lamplight-only file. Worth it only if model 1 shows the table can learn tool habits at all.
+Owner's ask (via Lightsmith #60): win back what experts lose when they drop bits. Student = an IQ1_S file, teacher = an
+IQ3 file of the same model, both on his own devices (the teacher may load over Bob Net). Recipe for the Lab:
+[word-table-1b.json](word-table-1b.json), `ready: false` until Lamplight's second hash head (ple2, #59) is built.
+Every number here is unproven in our lab, as we have yet to test.
 
-Lamplight PR 83 (row mask A11, read counts A11b, hot rows A13) is still a draft: card-tested for exact words with all
-rows kept, a re-run after the 4 GiB fix pending. Model 1 does not need it (no rows masked); 1b does.
+**Files.** Base = our uncensored Qwen 4 35B-A3B. Teacher = its GSQ-RCO IQ3_XXS (on npc). Student = an IQ1_S of the
+same base, made by our default quant path (GSQ-RCO) with the same imatrix. Same tokenizer, so per-token comparison is
+fine here (unlike Ergo or Kimi).
+
+### 1. Which rows are freed
+
+- Latin tokens: a token whose text uses only U+0000-U+024F (Latin and code), U+2000-U+27BF (punctuation, math and
+  symbols), U+2190-U+22FF (arrows, math operators) and whitespace. This is `ple2_token_mask` (1 = Latin).
+- Count rows with Lamplight `LLAMA_TABLE_COUNT` (PR 83, 0305) on **Latin counting text of at least 200 MB**: Bob
+  tuning jobs, wikitext-103 train, code (Python, C++, Rust, JS, PowerShell), Lean and math. Never the 65 held-out jobs.
+  Run 1 showed 10 MB is far too little (new Latin text kept reading unseen rows).
+- **Freed = rows the Latin counting text never read.** Everything it read stays as stock. Non-Latin use is ignored
+  (owner's rule).
+- Check before training: zero the freed rows (LLAMA_TABLE_KEEP = read rows) and measure drift against stock on
+  held-back Latin text (wikitext-2 test, held-back lessons). Bar: mean KLD at most 0.02. Over that, add counting
+  text and recount. The report prints rows freed, as a share and in GB.
+
+### 2. The loss: layer-local least squares (Lightsmith option b)
+
+We pick option (b). It needs no backward pass, so it fits a 16 GB card. (a), ggml backward passes, only if (b) falls
+short of the bar below. (c) doesn't fit.
+
+- Text: about 2M tokens, teacher-forced (no generation): the scored Ergo lessons in Bob's format (the model 1 set),
+  Bob tuning jobs and wikitext-103. 10% is held back for judging. Never the held-out jobs.
+- For each PLE layer l, with the same tokens through both files (`llama-act-dump --act-tensors --act-step`, 0327):
+  target `r_l = teacher's layer-l output - student's layer-l output`, both from the **student's** input to layer l.
+  This makes the fit layer-local.
+- Model: `r_l ~ gate_l * proj_l(sum over ple2 heads of row[slot(n-gram)])`, only on tokens whose whole n-gram
+  window is Latin. Other tokens add nothing.
+- Fit by alternating ridge solves, 3 rounds: (i) proj fixed, solve each freed row from its own normal equations (sparse:
+  a row sees only the tokens that hash to it; ridge 1e-2 toward 0); (ii) rows fixed, solve each `proj_l` (dense,
+  ridge 1e-3). Start proj at a random orthogonal matrix scaled 0.02, rows at 0.
+- Layers in 4 blocks of 12. After each block is fitted, dump the student again with that block's ple2 on, so later
+  blocks see the earlier fixes (errors don't stack up unseen).
+- Stream the dumps in chunks of 64K tokens and add them to the normal equations. Delete each chunk after use, so disk
+  stays small. Keeping a full 2M-token dump of both files would take hundreds of GB.
+- Anchor: there's no separate anchor loss. The gate sweep (below) and the plain-text bar do that job, and rows that
+  Latin text reads are never touched.
+
+### 3. The gate
+
+- `ple2_gate` starts at 0 everywhere, so the file is exactly the student.
+- During the fit the gate is 1 inside the model, so the rows and proj take the whole scale.
+- After the fit, one scalar `alpha` multiplies every layer's gate: sweep 0, 0.25, 0.5, 0.75 and 1.0 on held-back text and
+  keep the alpha with the lowest KLD to the teacher. Write `gate_l = alpha` (F32, never quantized). With alpha 0, the
+  file is the student, byte for byte.
+
+### 4. Judge
+
+1. Drift: KLD student-to-teacher on held-back text, gate at the picked alpha vs 0. Bar: at least 20% lower.
+2. Plain text: wikitext-2 KLD to the teacher must not rise.
+3. 65 held-out jobs, 3 rounds: student 1b vs student, and vs teacher. Pass on "no worse answers" (owner's rule). The
+   gain we want is closing part of the gap to the teacher.
+4. Speed on the owner's PC: writing at most 5% slower than the student (the second head adds lookups).
+5. Bad tool calls: once the Lab's runner fills `jobs[].calls` and `jobs[].retries`. Until then, "not measured".
+
+### 5. Cost and time
+
+$0: local devices. Estimated npc time: about 2M tokens through the teacher (IQ3_XXS spills into RAM, prompt reading
+only) and through the student 4 times, plus the fits. Several hours, so it goes through the npc job queue at night,
+in steps that each finish in under 2 hours.
+
+Model 1 (table-only training on a rental) and 1b don't depend on each other. Either can run first.
