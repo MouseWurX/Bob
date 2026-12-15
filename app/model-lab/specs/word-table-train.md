@@ -156,9 +156,13 @@ short of the bar below. (c) doesn't fit.
 
 - Text: about 2M tokens, teacher-forced (no generation): the scored Ergo lessons in Bob's format (the model 1 set),
   Bob tuning jobs and wikitext-103. 10% is held back for judging. Never the held-out jobs.
-- For each PLE layer l, with the same tokens through both files (`llama-act-dump --act-tensors --act-step`, 0327):
-  target `r_l = teacher's layer-l output - student's layer-l output`, both from the **student's** input to layer l.
-  This makes the fit layer-local.
+- Dump (`llama-act-dump`, stream mode): for every layer il, the **hc mean of the stream entering layer il**
+  (`t_layer_inp`, = hc mean of `l_last-<il-1>`; for the first layer, the stream after the token embedding), n_embd
+  wide, F16, from teacher and student on the same tokens. ple2 adds one vector to every hc stream, so the best
+  single vector for a gap across hc streams is their mean: n_embd wide is exact, and hc times less disk.
+- Gap `G_il = teacher - student` at that point. Target for layer il's ple2: the **new** gap since the last PLE layer,
+  `r_il = G_il - G_prev` (the first PLE layer takes `G_il` itself). The targets add up to the whole gap, so layers in
+  one block don't all chase the same gap. The block re-dump then measures what is really left.
 - Model: `r_l ~ gate_l * proj_l(sum over ple2 heads of row[slot(n-gram)])`, only on tokens whose whole n-gram
   window is Latin. Other tokens add nothing.
 - Fit by alternating ridge solves, 3 rounds: (i) proj fixed, solve each freed row from its own normal equations (sparse:
