@@ -232,7 +232,7 @@ export async function runMoot(brain, { msgs, base, emit, signal, job, ctx, quick
   // Dec 14 2026 (the owner): Magnus and Maximus review -> fix -> test until the check says it's right; no round count.
   // The only other end is done-loop.js's careful stuck rule (the same check, the same fix report, twice, even after a
   // different approach). A quick look over Bob-Net still has no fix rounds.
-  let n = 0, lastFix = '', res = null;
+  let n = 0, lastFix = '', lastDid = '', res = null;
   const loop = !(lender && quick);
   const out = await doneLoop({
     review: async () => {
@@ -244,10 +244,11 @@ export async function runMoot(brain, { msgs, base, emit, signal, job, ctx, quick
       say(`\n\n---\n**${copy}, fixing${tactic ? ', a different way' : ''}:**\n\n`);
       const was = ctx.phase; ctx.phase = 'fix'; // Dec 14: fix rounds think at their own level (Maximus: high)
       try { lastFix = await brain.runHat('tinker', `${tactic ? `${TACTIC_NOTE}\n\n` : ''}${fixTask(text)}`, ctx); } finally { ctx.phase = was; }
+      lastDid = ctx.hatNotes || ''; // the helper's tool calls and their results (tests included): this round's work and tests
       msgs.push({ role: 'assistant', content: lastFix, moot: 'fix' });
       rounds.push({ kind: 'fix', copy, ...(tactic ? { tactic: true } : {}) });
     },
-    print: (text) => roundPrint({ findings: text, work: lastFix }),
+    print: (text) => roundPrint({ findings: text, work: lastFix, tests: lastDid }),
     judge: (task) => brain.runHat('reviewer', task, { ...ctx, phase: 'review' }, { ...force, noTools: true }), // Dec 15: Bob's own call on another round
     stopped: () => Boolean(signal?.aborted), say
   });

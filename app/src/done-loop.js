@@ -15,8 +15,9 @@
 //   A round is a repeat only when all three parts match a round before it, exactly (the one just before, or any earlier
 //   one, which is going round in circles).
 //   The first repeat doesn't stop anything: the next fix is told that the last round changed nothing and to try a
-//   different approach. Only a repeat after that change of tactic stops the loop, and the chat then says so loudly,
-//   with the review's open points.
+//   different approach. Only a repeat in the very next round after that change of tactic stops the loop, and the chat
+//   then says so loudly, with the review's open points. Progress after the change of tactic resets it (Dec 15 npc
+//   check: one early repeat, 7 rounds of progress, then one repeat stopped him at once).
 
 const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -45,7 +46,7 @@ export const TACTIC_NOTE = 'Your last round changed nothing: the review found th
 // The loud line when it does stop stuck.
 export function stuckLine(open) {
   const left = flat(open).replace(/^\W*(?:improve it:|needs fixes:?)\s*/i, '').slice(0, 1500);
-  return `⚠️ **Stopped: stuck.** Two rounds in a row changed nothing (the same review, the same work and the same check results), even after trying a different approach. It isn't finished. Still open:\n${left || '(the review gave no points)'}`;
+  return `⚠️ **Stopped: stuck.** A round came back exactly the same as an earlier one (the same review, the same work and the same check results), and trying a different approach didn't get past it. It isn't finished. Still open:\n${left || '(the review gave no points)'}`;
 }
 
 // The tool calls and results in msgs from index `from`: the work and tests parts of a round's print.
@@ -67,9 +68,11 @@ The latest review found:
 ${flat(latest).slice(0, 1500)}
 
 Decide for yourself: would one more round of fixing make a real improvement the user would notice (something wrong made right, something missing added, a failing check passing), or are these points minor, matters of taste, things you can't fix, or the same points coming back? Don't fix anything now. Answer with exactly one first line, "Another round: yes" or "Another round: no", then one plain line saying why.`;
-export const judgeSaysGo = (text) => !/another round:\s*no\b/i.test(String(text || '')) || /another round:\s*yes\b/i.test(String(text || '').split('\n')[0]);
+// Markdown (**Another round:** no) and quotes are read through, so his "no" is never missed.
+const plainWords = (t) => String(t || '').replace(/[*_`"'#>]/g, '');
+export const judgeSaysGo = (text) => !/another round:\s*no\b/i.test(plainWords(text)) || /another round:\s*yes\b/i.test(plainWords(text).split('\n')[0]);
 export function settledLine(why, open) {
-  const reason = flat(String(why || '').replace(/^.*another round:\s*no\.?/i, '')).slice(0, 400);
+  const reason = flat(plainWords(why).replace(/^.*another round:\s*no\.?/i, '')).slice(0, 400);
   const left = flat(open).replace(/^\W*(?:improve it:|needs fixes:?)\s*/i, '').slice(0, 1200);
   return `⚠️ **Stopped here: I judged another round wouldn't improve it.**${reason ? ` ${reason}` : ''}${left ? `\nStill open (minor, or not mine to fix):\n${left}` : ''}`;
 }
@@ -96,6 +99,8 @@ export async function doneLoop({ review, fix, print, judge = null, stopped = () 
     }
     found.push(res?.text || '');
     if (step === 'tactic') tacticAt = prints.length - 1;
+    // Real progress after a change of tactic resets it: a later repeat gets its own different approach first.
+    else if (step === 'go' && tacticAt >= 0 && prints.length - 1 > tacticAt) tacticAt = -1;
     await fix(res?.text || '', { tactic: step === 'tactic', round: ++rounds });
   }
 }

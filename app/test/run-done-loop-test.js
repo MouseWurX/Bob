@@ -38,6 +38,14 @@ check('the stuck line is loud and names what is open', /⚠️ \*\*Stopped: stuc
   check('Bob judges from the second finding on; yes goes on, no settles with his reason and the open points', out.end === 'settled' && fixes.length === 2 && asked.length === 2 && /point 0/.test(asked[1]) && /point 2/.test(asked[1]) && said.some((x) => /Stopped here: I judged another round wouldn't improve it\.\*\* Only wording is left\.[\s\S]*point 2/.test(x)));
 }
 check('an unclear judgement means go on (the safety net still stands)', judgeSaysGo('Hmm, hard to say.') && judgeSaysGo('Another round: yes') && !judgeSaysGo('Another round: no\nfine') && !judgeSaysGo('another round: No.'));
+check('his "no" is read through bold and quotes', !judgeSaysGo('**Another round:** no\nfine') && !judgeSaysGo('"Another round: no"') && judgeSaysGo('**Another round:** yes'));
+{
+  // Dec 15 npc check: one early repeat, then real progress, then one later repeat must not stop him at once.
+  const seq = ['a', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'b', 'i', 'ok'];
+  const fixes = [];
+  const out = await doneLoop({ review: async () => { const t = seq.shift(); return { text: t, v: t === 'ok' ? 'ok' : 'fix' }; }, fix: async (t, o) => fixes.push(o.tactic), print: (t) => p(t) });
+  check('progress after a change of tactic resets it: a later repeat gets another different approach, not a stop', out.end === 'done' && fixes.filter(Boolean).length === 2);
+}
 check('the change-of-tactic note says what changed nothing and asks for another way', /changed nothing/.test(TACTIC_NOTE) && /different approach/.test(TACTIC_NOTE));
 
 console.log(`\n${pass} passed, ${fail} failed`);
