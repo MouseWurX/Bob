@@ -13,6 +13,9 @@ For builders. The steps a person follows are in [Digest into knowledge, step by 
     - **orphan fragment**: a line cut off just before a heading
     - **superscript soup**: two or more superscript digits in a row, except a power of ten
   - Without Docling, Bob's own PDF reader is used, and the job lists the file as possibly garbled.
+- **Formulas** are read by Docling's formula model, or, when **Formulas read by** gives a Python with PaddleOCR-VL set up,
+  by PaddleOCR-VL (`src/formula-paddle.py`, "Formula Recognition:" on each formula box cropped from a pypdfium2
+  picture of the page). Docling's reading is kept for any it can't read. Both readings go in the job's `formulas.jsonl`.
 - **Passages** are cut on the page layout:
   - They never cross a section heading, and they keep whole paragraphs and whole tables (as Markdown rows).
   - Each carries `head` ("Book > Chapter > Section"), `file` and `stamp`.

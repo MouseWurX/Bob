@@ -25,7 +25,7 @@ import { nodeCmd } from './selftools.js';
 import { alive } from './lab-forge.js';
 import { validPackId, writePack, progressOf, readLines, packFiles, makeTest, lookupFacts, passageQuality, passageDamage, goldenSample, goldenScore, goldenPassed, writeLinesSafe, GOLDEN_GATE, FINAL, SLOTS, MAX_SLOTS } from './knowledge-worker.js';
 
-export const ROUTES = ['/api/lab/knowledge', '/api/lab/knowledge/golden', '/api/lab/knowledge/goldenview', '/api/lab/knowledge/goldenmark', '/api/lab/knowledge/engine', '/api/lab/knowledge/check', '/api/lab/knowledge/start', '/api/lab/knowledge/stop', '/api/lab/knowledge/resume', '/api/lab/knowledge/queue', '/api/lab/knowledge/chat', '/api/lab/knowledge/clear', '/api/lab/knowledge/open', '/api/lab/knowledge/maketest', '/api/lab/knowledge/abtest', '/api/lab/knowledge/usebob'];
+export const ROUTES = ['/api/lab/knowledge', '/api/lab/knowledge/golden', '/api/lab/knowledge/goldenview', '/api/lab/knowledge/goldenmark', '/api/lab/knowledge/engine', '/api/lab/knowledge/formulas', '/api/lab/knowledge/check', '/api/lab/knowledge/start', '/api/lab/knowledge/stop', '/api/lab/knowledge/resume', '/api/lab/knowledge/queue', '/api/lab/knowledge/chat', '/api/lab/knowledge/clear', '/api/lab/knowledge/open', '/api/lab/knowledge/maketest', '/api/lab/knowledge/abtest', '/api/lab/knowledge/usebob'];
 export const SECONDS_PER_PASSAGE = 4.2; // the npc trial: 200 passages in 14 minutes with Qwen 4 35B (Lightsmith, Dec 8)
 export const MAX_ROOTS = 50;
 const JOB_RE = /^[a-z0-9-]{1,90}$/;
@@ -59,6 +59,17 @@ export function setEngine(cfg, file, { exists = fs.existsSync } = {}) {
   return f;
 }
 export const chosenEngine = (cfg) => String(readJson(stateFile(cfg), {})?.engine || '');
+// Dec 15 2026 (the owner's test of PaddleOCR-VL against Docling on maths): the Python that has PaddleOCR-VL set up.
+// Given, it reads every formula Docling finds in a PDF (src/formula-paddle.py), Docling's own reading kept beside it.
+// Empty = Docling's formula model, as before. Kept on the tool, like the engine.
+export function setFormulaPython(cfg, file, { exists = fs.existsSync } = {}) {
+  const f = String(file || '').trim().replace(/^"|"$/g, '');
+  if (f && !(path.isAbsolute(f) && /^python(?:3(?:\.\d+)?)?(?:\.exe)?$/i.test(path.basename(f)) && exists(f))) throw new Error('That isn\'t a Python on this computer. Give the full path to the python.exe that has PaddleOCR-VL set up, or leave it empty for Docling\'s own formula reader.');
+  fs.mkdirSync(labDir(cfg), { recursive: true });
+  writeJson(stateFile(cfg), { ...readJson(stateFile(cfg), {}), formulaPython: f });
+  return f;
+}
+export const formulaPython = (cfg) => String(readJson(stateFile(cfg), {})?.formulaPython || '');
 export function setQueueDir(cfg, dir, { exists = fs.existsSync } = {}) {
   const d = String(dir || '').trim().replace(/[\\/]+$/, '');
   if (d && !(path.isAbsolute(d) && exists(path.join(d, 'jobs')))) throw new Error('That folder has no "jobs" folder in it, so it isn\'t a job queue.');
@@ -86,7 +97,7 @@ export function testStale(factsDir, at) {
 function readByOf(cfg, pack) {
   let best = null;
   try { for (const d of fs.readdirSync(jobsDir(cfg))) { const j = readJson(path.join(jobsDir(cfg), d, 'job.json'), null); if (j?.pack === pack && j.kind !== 'abtest' && (!best || (j.createdAt || 0) > (best.createdAt || 0))) best = j; } } catch {}
-  return best?.brain?.name || '';
+  return best?.brain?.name ? `${best.brain.name}${best.formulaReader === 'paddleocr-vl' ? ', formulas by PaddleOCR-VL' : ''}` : '';
 }
 function goldenSummary(file) {
   const rows = readLines(file);
@@ -547,11 +558,11 @@ export function isGarbledText(text) {
 // Dec 10 2026: run without blocking (a textbook takes Docling 10 minutes and more; spawnSync froze all of Bob that long),
 // and with a long limit (10 minutes cut textbooks off, and they quietly fell back to the plain reader's garbled maths).
 // why(text): says why Docling gave nothing, so a fallback is never silent.
-export function doclingRead(file, { python = findPython(), visionUrl = '', timeout = 3 * 3600e3, spawnFn = spawn, why = () => {} } = {}) {
+export function doclingRead(file, { python = findPython(), visionUrl = '', formulaPython: fpy = '', timeout = 3 * 3600e3, spawnFn = spawn, why = () => {} } = {}) {
   if (!python) { why('Python isn\'t on this computer'); return Promise.resolve(null); }
   const script = pyScript('docling-read.py');
   if (!fs.existsSync(script)) return Promise.resolve(null);
-  const args = [script, file, ...(visionUrl ? ['--vision-url', visionUrl] : [])];
+  const args = [script, file, ...(visionUrl ? ['--vision-url', visionUrl] : []), ...(fpy ? ['--formula-python', fpy] : [])];
   return new Promise((resolve) => {
     let out = '', err = '', done = false, c;
     const end = (v, w = '') => { if (done) return; done = true; clearTimeout(timer); if (!v && w) why(w); resolve(v); };
@@ -646,9 +657,9 @@ export function cutPdf(text) {
 export const fileKey = (file) => hash(file);
 export const stampOf = (f) => `${f.bytes}:${Math.round(f.mtime || 0)}`;
 // quick: no Docling (Check only counts; Start reads properly). onFile(name, i): progress for the job's page.
-export async function readPassages(roots, { list = listFiles, text = fileText, layout = pdfLayoutOf, docling = doclingRead, skip = () => false, quick = false, onFile = () => {} } = {}) {
+export async function readPassages(roots, { list = listFiles, text = fileText, layout = pdfLayoutOf, docling = doclingRead, skip = () => false, quick = false, onFile = () => {}, formulaPython: fpy = '' } = {}) {
   if (quick) docling = null;
-  const passages = [], unreadable = [], seen = new Set();
+  const passages = [], unreadable = [], seen = new Set(), formulas = [];
   let files = 0, skipped = 0;
   for (const root of roots.slice(0, MAX_ROOTS)) {
     const base = path.basename(String(root).replace(/[\\/]+$/, '')) || String(root);
@@ -662,7 +673,11 @@ export async function readPassages(roots, { list = listFiles, text = fileText, l
       if (/\.pdf$/i.test(f.path) && docling) {
         let why = '';
         try {
-          const d = await docling(f.path, { why: (w) => { why = w; } });
+          const d = await docling(f.path, { why: (w) => { why = w; }, ...(fpy ? { formulaPython: fpy } : {}) });
+          if (d && fpy) {
+            for (const row of d.formulas || []) formulas.push({ file: key, name: f.name || path.basename(f.path), ...row });
+            for (const w of d.formulaProblems || []) unreadable.push({ file: f.path, why: `${w}. Docling's own formula reading was kept.` });
+          }
           if (d?.markdown) {
             const dp = doclingPassages(d, f.path);
             if (dp.passages.length) { book = dp.book; laid = dp.passages; t = laid.map((x) => x.text).join('\n\n'); }
@@ -699,7 +714,7 @@ export async function readPassages(roots, { list = listFiles, text = fileText, l
       await new Promise((r) => setImmediate(r)); // let Bob answer other things between files
     }
   }
-  return { passages, files, unreadable, skipped };
+  return { passages, files, unreadable, skipped, formulas };
 }
 // Adding to a pack: the files it already holds whole, unchanged. A file it read only partly (a stopped job) is left to
 // that job's Resume, so it isn't read twice either.
@@ -834,14 +849,18 @@ export async function start(lab, b, { read = readPassages, spawnFn = spawn, now 
   if (jobsView(lab).some((j) => j.active && j.pack === plan.pack)) throw new Error(`A job is already reading into ${plan.packName}. Wait for it, or stop it.`);
   const t = now(), id = `${plan.pack}-${stamp14(t).replace('-', '')}`.slice(0, 90);
   const dir = path.join(jobsDir(lab.cfg), id);
-  const head = { id, pack: plan.pack, packName: plan.packName, roots: plan.roots, brain: { id: plan.brain.id, name: plan.brain.name, gguf: plan.brain.gguf }, exe: plan.exe, exes: plan.exes || [plan.exe], slots: plan.slots, knowledgeDir: knowledgeDir(lab.cfg), createdAt: t, go: { by: 'owner', at: localIso(t), note: go || 'pressed Start on Digest into knowledge in Bob\'s Lab' } };
+  const fpy = formulaPython(lab.cfg);
+  const head = { id, pack: plan.pack, packName: plan.packName, formulaReader: fpy ? 'paddleocr-vl' : 'docling', roots: plan.roots, brain: { id: plan.brain.id, name: plan.brain.name, gguf: plan.brain.gguf }, exe: plan.exe, exes: plan.exes || [plan.exe], slots: plan.slots, knowledgeDir: knowledgeDir(lab.cfg), createdAt: t, go: { by: 'owner', at: localIso(t), note: go || 'pressed Start on Digest into knowledge in Bob\'s Lab' } };
   const readThen = async () => {
-    const r = await read(plan.roots, { skip: skipperFor(lab.cfg, plan.pack), onFile: (name, i) => { if (background) writeJson(path.join(dir, 'live.json'), { state: 'opening', step: `Reading the files: ${name}`, of: 0, done: i, facts: 0, failed: 0, at: Date.now(), pid: process.pid }); } });
+    const r = await read(plan.roots, { skip: skipperFor(lab.cfg, plan.pack), ...(fpy ? { formulaPython: fpy } : {}), onFile: (name, i) => { if (background) writeJson(path.join(dir, 'live.json'), { state: 'opening', step: `Reading the files: ${name}`, of: 0, done: i, facts: 0, failed: 0, at: Date.now(), pid: process.pid }); } });
     if (!r.passages.length) throw new Error(r.skipped ? 'Nothing new: the pack already holds those files.' : 'Nothing to read in those files.');
     fs.mkdirSync(dir, { recursive: true });
     const fd = fs.openSync(path.join(dir, 'passages.jsonl'), 'w'); // line by line: thousands of PDFs make a big file
     try { for (const p of r.passages) fs.writeSync(fd, JSON.stringify(p) + '\n'); } finally { fs.closeSync(fd); }
-    writeJson(path.join(dir, 'job.json'), { ...head, files: r.files, skipped: r.skipped || 0, unreadable: r.unreadable.slice(0, 50), books: Object.fromEntries(r.passages.filter((p) => p.book).map((p) => [p.file, p.book])) });
+    // Dec 15 2026: each formula as Docling and as PaddleOCR-VL read it, side by side, to compare by eye.
+    const fm = r.formulas || [];
+    if (fm.length) fs.writeFileSync(path.join(dir, 'formulas.jsonl'), fm.map((x) => JSON.stringify(x)).join('\n') + '\n');
+    writeJson(path.join(dir, 'job.json'), { ...head, files: r.files, skipped: r.skipped || 0, unreadable: r.unreadable.slice(0, 50), ...(fm.length ? { formulas: { read: fm.length, byPaddle: fm.filter((x) => x.used === 'paddle').length, differ: fm.filter((x) => x.paddle && x.paddle.replace(/\s+/g, '') !== String(x.docling || '').replace(/\s+/g, '')).length } } : {}), books: Object.fromEntries(r.passages.filter((p) => p.book).map((p) => [p.file, p.book])) });
     writeJson(path.join(dir, 'live.json'), { state: 'new', of: r.passages.length, done: 0, facts: 0, failed: 0, at: t });
     if (fs.existsSync(path.join(dir, 'stop'))) { writeJson(path.join(dir, 'live.json'), { state: 'stopped', step: '', of: r.passages.length, done: 0, facts: 0, failed: 0, at: Date.now() }); return; } // Stop pressed while the files were read
     if (!queueDir(lab.cfg)) await (unload || freeCard)(lab);
@@ -1066,9 +1085,9 @@ export function watchJobs(lab) { if (timer) return; timer = setInterval(() => { 
 
 export function knowledgeView(lab, { local = true } = {}) {
   const brains = lab.brains(), def = defaultBrain(brains, lab.cfg.models?.bob);
-  const jobs = jobsView(lab).slice(0, 12).map((j) => ({ id: j.id, pack: j.pack, packName: j.packName, brain: j.brain, state: j.state, active: j.active, queue: j.queue, live: j.live, files: j.job.files || 0, unreadable: (j.job.unreadable || []).length }));
+  const jobs = jobsView(lab).slice(0, 12).map((j) => ({ id: j.id, pack: j.pack, packName: j.packName, brain: j.brain, state: j.state, active: j.active, queue: j.queue, live: j.live, files: j.job.files || 0, unreadable: (j.job.unreadable || []).length, ...(j.job.formulas ? { formulas: j.job.formulas } : {}) }));
   const packs = listPacks(lab.cfg);
-  return { engine: chosenEngine(lab.cfg), on: labOn(lab.cfg), brains: brains.map((b) => ({ id: b.id, name: b.name })), defaultBrain: def?.id || '', slots: SLOTS, maxSlots: MAX_SLOTS, secondsPerPassage: SECONDS_PER_PASSAGE, jobs, packs: local ? packs : packs.map(({ folder: _f, ...p }) => p), queueDir: local ? queueDir(lab.cfg) : '', chat: chatOn(lab.cfg), folder: local ? knowledgeDir(lab.cfg) : '' };
+  return { engine: chosenEngine(lab.cfg), on: labOn(lab.cfg), brains: brains.map((b) => ({ id: b.id, name: b.name })), defaultBrain: def?.id || '', slots: SLOTS, maxSlots: MAX_SLOTS, secondsPerPassage: SECONDS_PER_PASSAGE, jobs, packs: local ? packs : packs.map(({ folder: _f, ...p }) => p), queueDir: local ? queueDir(lab.cfg) : '', formulaPython: local ? formulaPython(lab.cfg) : '', chat: chatOn(lab.cfg), folder: local ? knowledgeDir(lab.cfg) : '' };
 }
 
 export async function knowledgeRoute({ req, res, p, isLocal, lab, body, send, read, spawnFn, unload }) {
@@ -1092,6 +1111,7 @@ export async function knowledgeRoute({ req, res, p, isLocal, lab, body, send, re
     if (p === '/api/lab/knowledge/usebob') { send(res, 200, useInBob(lab, String(b.pack || ''), b.on !== false)); return true; }
     if (p === '/api/lab/knowledge/chat') { send(res, 200, { chat: setChat(lab.cfg, b.on) }); return true; }
     if (p === '/api/lab/knowledge/engine') { send(res, 200, { engine: setEngine(lab.cfg, b.engine) }); return true; }
+    if (p === '/api/lab/knowledge/formulas') { send(res, 200, { formulaPython: setFormulaPython(lab.cfg, b.python) }); return true; }
     if (p === '/api/lab/knowledge/queue') { send(res, 200, { queueDir: setQueueDir(lab.cfg, b.dir) }); return true; }
   } catch (e) { send(res, 400, { error: e.message }); return true; }
   return false;

@@ -7,7 +7,7 @@ export const KNOWLEDGE_TOOL = { id: 'knowledge', icon: '📚', label: 'Digest in
 const STATE_WORDS = { opening: 'reading the files', new: 'getting ready', queued: 'waiting in the job queue', loading: 'loading the brain', reading: 'reading', building: 'writing the pack', done: 'done', stopped: 'stopped', failed: 'failed' };
 
 export function createKnowledge({ api }) {
-  let kv = null, kcheck = null, msg = '', note = '', busy = false, gold = null, goldPack = '', timer = 0, typed = '', queueTyped = null, engineTyped = null;
+  let kv = null, kcheck = null, msg = '', note = '', busy = false, gold = null, goldPack = '', timer = 0, typed = '', queueTyped = null, engineTyped = null, formulaTyped = null;
   const f = { roots: [], pack: '', packName: '', brain: '', brainFile: '', answer: '', answerFile: '', slots: 0, from: {} };
   const active = () => (kv?.jobs || []).find((j) => j.active);
   async function load() { try { kv = await api('/api/lab/knowledge'); if (!f.brain) f.brain = kv.defaultBrain || ''; if (!f.answer) f.answer = kv.defaultBrain || ''; if (!f.slots) f.slots = kv.slots || 4; } catch (e) { kv = null; msg = e.message; } }
@@ -24,6 +24,7 @@ export function createKnowledge({ api }) {
     const where = j.state === 'queued' && j.queue?.ahead ? ` (${j.queue.ahead} ahead)` : '';
     return `<li class="kn-job"><strong>${esc(j.packName)}</strong> <span class="muted">${esc(STATE_WORDS[j.state] || j.state)}${where} · ${esc(j.brain)}</span>
       ${L.of ? `<progress max="${L.of}" value="${L.done || 0}" aria-label="Passages read">${pc}%</progress> <span>${L.done || 0} of ${L.of} passages, ${L.facts || 0} facts${L.failed ? `, ${L.failed} got no answer` : ''}</span>` : ''}
+      ${j.formulas ? `<br><span class="muted">Formulas: ${j.formulas.read} found, ${j.formulas.byPaddle} read by PaddleOCR-VL, ${j.formulas.differ} differ from Docling's (formulas.jsonl in the job's folder)</span>` : ''}
       ${L.error ? `<span class="error">${esc(L.error)}</span>` : ''}
       ${j.active ? `<button type="button" class="link" data-knstop="${esc(j.id)}">Stop</button>` : ['stopped', 'failed'].includes(j.state) || (j.state === 'done' && L.failed) ? `<button type="button" class="link" data-knresume="${esc(j.id)}">${j.state === 'done' ? 'Read the missed passages again' : 'Resume'}</button>` : ''}${!j.active ? ` <button type="button" class="link" data-knclear="${esc(j.id)}" title="Removes this job and its facts from Bob. Your own files aren't touched.">Clear job</button>` : ''}</li>`;
   }
@@ -63,6 +64,7 @@ export function createKnowledge({ api }) {
       <label class="forge-num">Passages at once <input data-kn="slots" type="number" min="1" max="${k.maxSlots || 8}" value="${esc(String(f.slots || k.slots || 4))}"></label>
       <fieldset><legend>Where it runs</legend>
         <label>Engine (leave empty for Bob's Brain Engine, the latest Lamplight) <input data-kn="engine" value="${esc(engineTyped ?? k.engine ?? '')}" maxlength="400" placeholder="(Bob's Brain Engine)"></label><button type="button" class="link" data-knengine>Save</button>
+        <label>Formulas read by (leave empty for Docling's own; or the python.exe that has PaddleOCR-VL set up) <input data-kn="formulas" value="${esc(formulaTyped ?? k.formulaPython ?? '')}" maxlength="400" placeholder="(Docling)"></label><button type="button" class="link" data-knformulas>Save</button>
         <label>Job queue folder (leave empty to run here) <input data-kn="queue" value="${esc(queueTyped ?? k.queueDir ?? '')}" maxlength="400" placeholder="(run here)"></label><button type="button" class="link" data-knqueue>Save</button>
         <p class="muted">${k.queueDir ? 'Jobs wait their turn in the queue, which starts each one when the graphics card is free.' : 'It starts here at once.'} Bob takes his own brain off the card while it reads. Chatting loads it again, which slows both.</p>
       </fieldset>
@@ -102,6 +104,7 @@ export function createKnowledge({ api }) {
     if (k === 'slots') { f.slots = el.value; kcheck = null; return true; }
     if (k === 'queue') { queueTyped = el.value; return true; }
     if (k === 'engine') { engineTyped = el.value; return true; }
+    if (k === 'formulas') { formulaTyped = el.value; return true; }
     return false;
   }
   async function change(el) {
@@ -123,12 +126,13 @@ export function createKnowledge({ api }) {
   async function click(b, draw) {
     const d = b.dataset;
     const has = (k) => k in d;
-    if (!['knpick', 'knaddtyped', 'kndel', 'knqueue', 'knengine', 'kncheck', 'knstart', 'knstop', 'knresume', 'knclear', 'knopen', 'knmaketest', 'kncopytest', 'knabtest', 'knusebob', 'kngolden', 'kngoldview', 'kngoldmark', 'kngoldclose'].some(has)) return false;
+    if (!['knpick', 'knaddtyped', 'kndel', 'knqueue', 'knengine', 'knformulas', 'kncheck', 'knstart', 'knstop', 'knresume', 'knclear', 'knopen', 'knmaketest', 'kncopytest', 'knabtest', 'knusebob', 'kngolden', 'kngoldview', 'kngoldmark', 'kngoldclose'].some(has)) return false;
     msg = ''; note = '';
     try {
       if (d.knpick) add(await pickPath(d.knpick));
       if (has('knaddtyped')) { add(typed); typed = ''; }
       if (has('kndel')) { f.roots.splice(Number(d.kndel), 1); kcheck = null; }
+      if (has('knformulas')) { await api('/api/lab/knowledge/formulas', { python: formulaTyped ?? kv?.formulaPython ?? '' }); formulaTyped = null; await load(); kcheck = null; note = kv?.formulaPython ? 'Saved. PaddleOCR-VL reads the formulas.' : 'Saved. Docling reads the formulas.'; }
       if (has('knengine')) { await api('/api/lab/knowledge/engine', { engine: engineTyped ?? kv?.engine ?? '' }); engineTyped = null; await load(); kcheck = null; note = kv?.engine ? 'Saved. Reading uses that engine.' : 'Saved. Reading uses Bob\'s Brain Engine.'; }
       if (has('knqueue')) { await api('/api/lab/knowledge/queue', { dir: queueTyped ?? kv?.queueDir ?? '' }); queueTyped = null; await load(); kcheck = null; note = kv?.queueDir ? 'Saved. Jobs go to the queue.' : 'Saved. Jobs run here.'; }
       if (has('kncheck')) { busy = true; draw(); try { kcheck = await api('/api/lab/knowledge/check', plan()); if (kcheck.pack && !f.pack) f.packName = kcheck.packName; } finally { busy = false; } }

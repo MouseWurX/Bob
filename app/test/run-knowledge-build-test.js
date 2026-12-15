@@ -507,6 +507,31 @@ ok('the suggested brain is picked', /value="q4-iq4" selected/.test(h));
   const dBad = await doclingRead(src, { python: 'py', spawnFn: fakePy(1, '', 'ModuleNotFoundError: No module named \'triton\'\n'), why: (w) => { why = w; } });
   ok('Docling\'s answer comes back without blocking', dGood?.markdown === '# A\n\ntext');
   ok('a Docling failure says why', dBad === null && /triton/.test(why), why);
+  // Dec 15 2026: PaddleOCR-VL reads the formulas when its Python is given; Docling's own reading stays beside it.
+  {
+    const { setFormulaPython, formulaPython: fpyOf } = await import('../src/knowledge-build.js');
+    let fargs = null;
+    const spy = (exe, args) => { fargs = args; return fakePy(0, JSON.stringify({ title: 'T', markdown: '# A\n\ntext' }))(); };
+    await doclingRead(src, { python: 'py', spawnFn: spy, formulaPython: '/x/python.exe' });
+    ok('Dec 15: the PaddleOCR-VL Python goes to the PDF reader', fargs?.includes('--formula-python') && fargs.at(-1) === '/x/python.exe', JSON.stringify(fargs));
+    await doclingRead(src, { python: 'py', spawnFn: spy });
+    ok('Dec 15: without it, Docling reads the formulas as before', !fargs.includes('--formula-python'));
+    let bad = ''; try { setFormulaPython(lab.cfg, '/x/notpython.txt', { exists: () => true }); } catch (e) { bad = e.message; }
+    ok('Dec 15: only a python is taken as the formula reader', /isn't a Python/.test(bad));
+    setFormulaPython(lab.cfg, path.join(tmp, 'pv', 'python.exe'), { exists: () => true });
+    ok('Dec 15: the formula reader is kept on the tool', fpyOf(lab.cfg) === path.join(tmp, 'pv', 'python.exe'));
+    const fdir = path.join(tmp, 'fpdf'); fs.mkdirSync(fdir, { recursive: true }); fs.writeFileSync(path.join(fdir, 'alg.pdf'), '%PDF-1.4\n');
+    let gotOpt = null;
+    const rf = await readPassages([fdir], { formulaPython: '/x/python.exe', docling: (file, o) => { gotOpt = o; return { title: 'Algebra', markdown: '# Groups\n\nA group of order $p$ is cyclic.', formulaReader: 'paddleocr-vl', formulas: [{ page: 3, docling: 'x^2', paddle: 'x^{2}', used: 'paddle' }, { page: 4, docling: 'G', paddle: '', used: 'docling', error: 'boom' }], formulaProblems: ['PaddleOCR-VL stopped: no CUDA'] }; } });
+    ok('Dec 15: readPassages asks Docling to use PaddleOCR-VL and keeps both readings', gotOpt?.formulaPython === '/x/python.exe' && rf.formulas.length === 2 && rf.formulas[0].paddle === 'x^{2}' && rf.formulas[0].name === 'alg.pdf');
+    ok('Dec 15: a PaddleOCR-VL problem is listed, never silent', rf.unreadable.some((u) => /no CUDA/.test(u.why) && /Docling's own/.test(u.why)));
+    const fr = async (roots, o) => { ok('Dec 15: Start reads with the saved formula reader', o.formulaPython === path.join(tmp, 'pv', 'python.exe')); return { passages: [{ id: 'f-0', title: 't', head: '', text: 'A group of order p is cyclic.', source: 's', file: 'f', stamp: 1, book: '' }], files: 1, unreadable: [], skipped: 0, formulas: rf.formulas }; };
+    const jf = await start(lab, { roots: [src], packName: 'Formulas' }, { read: fr, spawnFn: fakeSpawn, now: () => Date.UTC(2026, 11, 15, 12), unload: async () => {} });
+    const jfDir = path.join(jobsDir(lab.cfg), jf.id), jj = JSON.parse(fs.readFileSync(path.join(jfDir, 'job.json'), 'utf8'));
+    ok('Dec 15: the job keeps both readings of each formula, and counts them', fs.readFileSync(path.join(jfDir, 'formulas.jsonl'), 'utf8').trim().split('\n').length === 2 && jj.formulaReader === 'paddleocr-vl' && jj.formulas.read === 2 && jj.formulas.byPaddle === 1 && jj.formulas.differ === 1, JSON.stringify(jj.formulas));
+    setFormulaPython(lab.cfg, '');
+    ok('Dec 15: empty goes back to Docling', fpyOf(lab.cfg) === '');
+  }
   // Start answers at once and reads the files after (a textbook takes Docling minutes; Bob mustn't freeze that long).
   const slowRead = async (roots, o) => { o.onFile?.('a.pdf', 0); await new Promise((r) => setTimeout(r, 40)); return { passages: [{ id: 'bg-0', title: 't', head: '', text: 'Box 1 weighs 2 kg.', source: 's', file: 'bg', stamp: 1, book: '' }], files: 1, unreadable: [], skipped: 0 }; };
   const jb = await start(lab, { roots: [src], packName: 'Background' }, { read: slowRead, spawnFn: fakeSpawn, background: true, now: () => Date.UTC(2026, 11, 8, 21), unload: async () => {} });

@@ -103,6 +103,37 @@ together, a sentence cut off) is marked **low confidence** wherever Bob reads it
 These are the same files Lightsmith uses, so packs carry over. Copy both folders into Lightsmith's own `knowledge`
 folder; Lightsmith builds its search index for a pack when it imports that pack's `pieces.jsonl`.
 
+## Formulas: try PaddleOCR-VL
+
+Docling reads the formulas in a PDF with its own small model. **PaddleOCR-VL** (about 1B, Apache 2.0) scores higher on
+maths in the published tests. Bob can have it read every formula Docling finds, so you can see which keeps more facts.
+It runs on this computer. Your files never leave it; the model is downloaded once from Hugging Face (about 2 GB).
+
+**Set it up once** (Windows, in a command window; it gets its own Python folder, so Docling's stays as it is):
+
+1. `python -m venv C:\PaddleOCR-VL`
+2. `C:\PaddleOCR-VL\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cu128`
+   (the build for NVIDIA cards, 50-series included; leave out `--index-url ...` on a computer without one).
+3. `C:\PaddleOCR-VL\Scripts\python.exe -m pip install "transformers[torch,vision]==5.25.0"`
+
+On Mac or Linux it's the same with `python3` and that folder's `bin/python`.
+
+**Compare it with Docling on one book:**
+
+1. Leave **Formulas read by** empty. Read the book into a pack named, say, *Algebra Docling*.
+2. Type `C:\PaddleOCR-VL\Scripts\python.exe` in **Formulas read by** and press **Save**. Read the same book, with the
+   same brain, into a new pack, *Algebra PaddleOCR-VL*. Its job line says how many formulas it found, how many
+   PaddleOCR-VL read, and how many came out different from Docling's.
+3. To see them side by side, press **Open folder** on that job: `formulas.jsonl` has each formula's page, Docling's
+   reading and PaddleOCR-VL's.
+4. On each pack, press **Check facts against the pages**. Compare the books' % true and the passages that lost their
+   maths.
+5. Press **Make a test from this pack** on one, and on the other pick *or the questions of* that pack and **Use them**.
+   Run the A/B test on both with the same answering brain. The higher B keeps more facts.
+
+A formula PaddleOCR-VL can't read keeps Docling's reading, and the job's list of problem files says why. Empty the box
+and press **Save** to go back to Docling.
+
 ## Before Bob uses a pack
 
 A pack is only used in Bob's chat after two checks. You do both yourself, in the **Packs** list.

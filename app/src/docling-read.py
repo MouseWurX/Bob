@@ -205,10 +205,73 @@ def _render_page(pdf_path: str, page_no: int, scale: float = 2.0):
         return None
 
 
+# Dec 15 2026 (the owner's test): PaddleOCR-VL reads each formula box Docling found, in its own Python
+# (src/formula-paddle.py). Docling's own reading is kept beside it in "formulas", so the two can be compared, and is used
+# for any formula PaddleOCR-VL couldn't read.
+def _paddle_formulas(doc, pdf_path: str, python: str, model: str, why: list) -> list:
+    import subprocess
+    import tempfile
+    items = [it for it in (getattr(doc, "texts", None) or [])
+             if str(getattr(getattr(it, "label", ""), "value", getattr(it, "label", ""))) == "formula"]
+    if not items:
+        return []
+    scale, pad = 2.0, 4.0
+    rendered, boxes = {}, []
+    tmp = tempfile.mkdtemp(prefix="bob-formulas-")
+    try:
+        for n, it in enumerate(items):
+            prov = (getattr(it, "prov", None) or [None])[0]
+            pno = getattr(prov, "page_no", None)
+            page = (getattr(doc, "pages", None) or {}).get(pno)
+            if prov is None or page is None:
+                continue
+            if pno not in rendered:
+                rendered[pno] = _render_page(pdf_path, pno, scale)
+            img = rendered[pno]
+            if img is None:
+                continue
+            bb = prov.bbox.to_top_left_origin(page_height=page.size.height)
+            box = (max(0, int((bb.l - pad) * scale)), max(0, int((bb.t - pad) * scale)),
+                   min(img.width, int((bb.r + pad) * scale)), min(img.height, int((bb.b + pad) * scale)))
+            if box[2] - box[0] < 4 or box[3] - box[1] < 4:
+                continue
+            f = os.path.join(tmp, f"f{n:05d}.png")
+            img.crop(box).save(f)
+            boxes.append((it, pno, f))
+        if not boxes:
+            return []
+        req = json.dumps({"images": [b[2] for b in boxes], "model": model}).encode("utf-8")
+        try:
+            r = subprocess.run([python, os.path.join(os.path.dirname(os.path.abspath(__file__)), "formula-paddle.py")],
+                               input=req, capture_output=True)
+            got = json.loads(r.stdout.decode("utf-8") or "[]") if r.returncode == 0 else []
+            if r.returncode != 0:
+                why.append("PaddleOCR-VL stopped: " + (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["?"])[-1][:200])
+        except Exception as e:
+            got = []
+            why.append(f"PaddleOCR-VL couldn't start: {str(e)[:200]}")
+        rows = []
+        for (it, pno, _f), g in zip(boxes, got + [{}] * (len(boxes) - len(got))):
+            old = str(getattr(it, "text", "") or "")
+            new = str((g or {}).get("latex", "") or "").strip()
+            new = re.sub(r"^\$\$|\$\$$", "", re.sub(r"^\\\[|\\\]$", "", new)).strip()
+            used = bool(new) and not (g or {}).get("cut")
+            if used:
+                it.text = new
+            rows.append({"page": pno, "docling": old, "paddle": new, "used": "paddle" if used else "docling",
+                         **({"error": g["error"]} if (g or {}).get("error") else {}), **({"cut": True} if (g or {}).get("cut") else {})})
+        return rows
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pdf_path")
     ap.add_argument("--vision-url", default="", help="Optional local 127.0.0.1 vision server URL for figure descriptions")
+    ap.add_argument("--formula-python", default="", help="Python with PaddleOCR-VL set up; it reads the formulas")
+    ap.add_argument("--formula-model", default="", help="PaddleOCR-VL's Hugging Face name or folder")
     args = ap.parse_args()
 
     versions, pins = _versions(), _pinned()
@@ -233,6 +296,10 @@ def main() -> int:
     )
     result = converter.convert(args.pdf_path)
     doc = result.document
+    formula_why = []
+    formulas = _paddle_formulas(doc, args.pdf_path, args.formula_python, args.formula_model, formula_why) if args.formula_python else []
+    for w in formula_why:
+        print(w, file=sys.stderr)
     markdown = doc.export_to_markdown()
     pages = getattr(doc, "pages", None) or {}
     page_count = len(pages)
@@ -326,6 +393,9 @@ def main() -> int:
         "pageQuality": page_quality,
         "versions": versions,
         "unpinned": unpinned,
+        "formulaReader": "paddleocr-vl" if args.formula_python else "docling",
+        "formulas": formulas,
+        "formulaProblems": formula_why,
     }, ensure_ascii=False))
     return 0
 

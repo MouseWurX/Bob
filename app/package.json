@@ -527,6 +527,7 @@
       "src/docling-read.py",
       "src/golden-pages.py",
       "src/docling-requirements.txt",
+      "src/formula-paddle.py",
       "audio/**",
       "model3d/**",
       "engines/**",
