@@ -68,7 +68,9 @@ if (!/## Code signing policy/.test(fs.readFileSync(path.join(repo, 'README.md'),
 {
   const allowed = new Set(['.git', '.github', '.gitignore', 'app', 'CHANGELOG.md', 'CLAUDE.md', 'LICENSE', 'README.md',
     // left behind on a PC from before the app-folder move (all ignored by git): fine on disk, never committed
-    'node_modules', 'dist', 'engines', 'config.json', 'inn', 'models', 'legacy']);
+    'node_modules', 'dist', 'engines', 'config.json', 'inn', 'models', 'legacy',
+    // a coding assistant's own folder (its worktrees are ignored by git)
+    '.claude']);
   for (const e of fs.readdirSync(repo)) if (!allowed.has(e) && !/\.(log|part)$/.test(e)) problems.push(`${e} is at the top of the repository: Bob's files go in app/ (README, CHANGELOG, CLAUDE.md, LICENSE and .github stay at the top)`);
   if (!fs.existsSync(path.join(repo, 'LICENSE'))) problems.push('LICENSE must stay at the top of the repository (GitHub shows the licence from there)');
 }

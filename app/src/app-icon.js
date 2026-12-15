@@ -111,6 +111,8 @@ export function windowState(cfg = {}, { lampDir } = {}) {
   const dots = (sizes) => Object.fromEntries(sizes.map((s) => [s, lookIcon ? dotPng(id, s) : lampPng(lamp, `dot-${s}`, lampDir) || dotPng(id, s)]));
   return {
     tray: cfg.tray !== false, // on unless switched off (1.5.134)
+    quickView: cfg.quickView === true, // Dec 1 2026: Bob Light shows his chat in quick view (light/quick), no web engine; off unless switched on
+    lightWindow: cfg.lightWindow === true, // Nov 30 2026: rest the page while in the tray (electron/light-window.cjs); off unless switched on
     lookIcon,
     lookName: (getLook(id) || LOOKS[DEFAULT_LOOK]).name,
     lamp,

@@ -54,21 +54,15 @@ export function privateOpts(opts = {}) {
   return { ...opts, headers: { ...headers, ...PRIVATE_HEADERS }, referrerPolicy: 'no-referrer', credentials: 'omit' };
 }
 
-// The routed fetch: globalThis.bobRoute (electron/web-route.cjs) in the desktop app; elsewhere undici's ProxyAgent
-// for an http(s) proxy when undici is there. Neither: null, and the request stops (fails closed).
-let undiciTry = null;
-async function plainProxy(route) {
-  if (routeKind(route) !== 'http') return null;
-  undiciTry ??= import('undici').catch(() => null);
-  const u = await undiciTry;
-  if (!u?.ProxyAgent) return null;
-  const agent = new u.ProxyAgent(route);
-  return { fetch: (url, opts) => u.fetch(url, { ...opts, dispatcher: agent }) };
-}
+// The routed fetch: globalThis.bobRoute (electron/web-route.cjs) in the desktop app.
+// Nov 30 2026: no window route (Bob Light, a browser tab): Bob's own route code (src/route-fetch.js), which speaks
+// SOCKS5 (Tor) and http proxies itself. Before, a SOCKS route there stopped every request.
 export async function routedFetcher(route, { routed = globalThis.bobRoute } = {}) {
   if (!route) return null;
   if (routed?.fetch) return { fetch: (url, opts) => routed.fetch(String(url), opts, route) };
-  return plainProxy(route);
+  const { makeNodeRoute } = await import('./route-fetch.js');
+  const node = makeNodeRoute();
+  return { fetch: (url, opts) => node.fetch(String(url), opts, route) };
 }
 
 // Every web request from web_search and fetch_page comes through here.

@@ -31,5 +31,7 @@ const k3 = callKey('run_command', '{"cmd":"node","args":["x.js"]}');
 const k4 = callKey('run_command', { cmd: 'node', args: ['x.js'] });
 check('string args and parsed object args give one key', k3 === k4);
 
+// Dec 13 2026: whitespace inside a value is part of the call (indentation in an edit is real).
+check('two edits that differ only in indentation are two calls', callKey('edit_file', { path: 'a.py', find: '  x = 1', replace: '    x = 1' }) !== callKey('edit_file', { path: 'a.py', find: '    x = 1', replace: '  x = 1' }));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

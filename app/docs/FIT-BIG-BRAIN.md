@@ -47,6 +47,7 @@ The job runs these steps, in order, by itself:
 | **Reroute off** | Eight short jobs, each with one right answer (a sum, a fact, a bit of code, a list in order and so on), answered plainly. |
 | **Reroute on** | The same eight, but when an expert isn't loaded, the best loaded one stands in for it for that word. |
 | **Count** | The same jobs again, while the engine writes down which expert stood in for which. |
+| **Read what each expert sees** | The asks and the rerouted answers are read again a word at a time, with rerouting on, while the engine writes down what each expert really read. Only when Brain Engine's `llama-act-dump` with expert files (Lamplight 0327 or newer) is beside the engine; without it this step is skipped and the heal uses made-up inputs. |
 | **Heal** | On the processor, each busy stand-in is taught to answer more like the experts it stood in for, while its own work moves as little as possible. A change is kept only if it helps on fresh samples. Saved as an adapter file. |
 | **Reroute on + heal** | The eight jobs with rerouting and the adapter. |
 | **Heal alone** | The eight jobs with the adapter and no rerouting. |
@@ -74,7 +75,7 @@ The job runs these steps, in order, by itself:
   | **Writing (words/s)** and **Reading (words/s)** | Speed. |
   | **Stand-ins a word** | How often an expert was replaced, on average, for each word. |
 
-  Under the table a line says how many stand-ins the heal made better, in how many layers.
+  Under the table a line says how many stand-ins the heal made better, in how many layers, and whether it learned from what the experts really read or from made-up inputs.
 - **The adapter file**, in Bob's data folder under `lab/adapters`, named after the brain with `.heal-<date>.gguf` on the end.
   A `.json` beside it says how many experts it heals.
 - **The job's own files**, in Bob's data folder under `lab/moefit-jobs/<job>`: `report.md` (the table in words),
@@ -113,6 +114,7 @@ If the queue stops a job at its longest run time, press **Resume**.
 | **Nothing was rerouted, so there was nothing to heal.** | Every expert a word wanted was already loaded, so there was nothing to fix. That's good news; no adapter is made. |
 | **No expert was helped by the heal, so there's no adapter to save.** | The heal couldn't make any stand-in better without hurting its own work. Try **Rank** 16, or leave it. |
 | **Reroute on + heal** has the same words as **Reroute on** | The adapter made no difference in this engine. Don't keep it. |
+| **Reading what each expert sees: llama-act-dump didn't finish** | Your Brain Engine's act-dump is older than the expert files (Lamplight 0327). The job carries on and the heal uses made-up inputs. Update Brain Engine to get the better heal. |
 | **A fit job is already going.** | Wait for it, or Stop it, then Start again. |
 | **stopped** with no reason (Bob or the computer closed) | Press **Resume**. Nothing done is lost. |
 | **Bob doesn't know this PC's graphics card yet.** | Set it in **Settings, Brains**, then **Check** again. |

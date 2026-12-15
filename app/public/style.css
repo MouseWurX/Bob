@@ -2155,9 +2155,9 @@ button.learn-odd:hover, button.learn-odd:focus-visible { border-color: var(--acc
 @media (max-width: 600px) { .vslide { aspect-ratio: auto; } }
 
 /* Assistant presets (public/presets.js): the 🎭 Preset menu next to Effort, and the editor in Settings. */
-.preset-pick[hidden] { display: none; }
-.preset-pick select { font: inherit; font-size: 12px; max-width: 14em; min-height: 24px; color: var(--text); background: var(--bg, transparent); border: 1px solid var(--line); border-radius: var(--r); }
-.preset-pick.on { color: var(--text); border-color: var(--accent); }
+.preset-pick[hidden], .hat-pick[hidden] { display: none; }
+.preset-pick select, .hat-pick select { font: inherit; font-size: 12px; max-width: 14em; min-height: 24px; color: var(--text); background: var(--bg, transparent); border: 1px solid var(--line); border-radius: var(--r); }
+.preset-pick.on, .hat-pick.on { color: var(--text); border-color: var(--accent); }
 .preset-item { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 10px; margin: 6px 0; }
 .preset-item > summary { cursor: pointer; }
 .preset-fields { display: grid; gap: 8px; margin-top: 8px; }
@@ -2533,6 +2533,7 @@ body.now-mind-only #nowMind > .now-sec { display: none; }
 .net-row .nb[data-mood="none"] .dot, .net-row .nb[data-mood="idle"] .dot, .net-row .nb[data-mood="stopped"] .dot { background: var(--muted); }
 .net-row .nb[data-mood="needs-you"] .dot, .net-row .nb[data-mood="failed"] .dot { background: var(--bad, rgb(224 108 90)); }
 .net-row .nb .count { position: absolute; top: -5px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--bg); font: 600 10.5px/17px var(--font, system-ui); text-align: center; }
+.net-row .nb .hat { position: absolute; top: -7px; left: -6px; font-size: 13px; line-height: 1; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 60%)); pointer-events: none; } /* Dec 13 2026: a chat that wears one of Bob's hats */
 .net-row .sep { width: 1px; height: 22px; background: var(--line); flex: none; }
 @keyframes net-ebb { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.12); filter: brightness(1.18); } }
 .net-row .nb:is(:hover, :focus-visible) .nb-port, body.look-lamplight .bob-cube.porthole:hover .port { animation: net-ebb 2.4s ease-in-out infinite; }
@@ -3053,3 +3054,12 @@ body.still .phone-menu { animation: none; }
 .walk-card .row { flex-wrap: wrap; }
 .walk-card .walk-run pre { max-height: 220px; overflow: auto; margin: 0 0 6px; padding: 6px 8px; border-radius: 6px; background: var(--code-bg, rgba(0,0,0,.25)); }
 .walk-card .walk-run code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Dec 13 🔓 Answer without refusing (refusal-card.js) */
+.bob-menu-item .st { float: right; font-size: 12px; color: var(--muted); }
+.bob-menu-item[aria-checked="true"] .st { color: var(--accent); }
+.refusal-card .rf-body { padding: 0 16px 16px; max-width: 760px; }
+.refusal-card .rf-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.refusal-card .rf-pair p { white-space: pre-wrap; font-size: 13px; max-height: 260px; overflow: auto; }
+.refusal-card .rf-sample { margin: 8px 0; }
+.rf-note { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: var(--r); padding: 8px 14px; font-size: 13px; z-index: 50; }
+@media (max-width: 600px) { .refusal-card .rf-pair { grid-template-columns: 1fr; } }

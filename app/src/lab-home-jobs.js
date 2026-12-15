@@ -8,6 +8,7 @@ import { planRefusals, pickLayers, removeRefusals, writeTeachBack, TEACH_BACK_SE
 import { brainFacts, readGguf } from './lab-gguf.js';
 import { planExperts, expertsGguf, MOE_MAX } from './lab-moe.js'; // Dec 6: experts from several brains
 import { startServer } from './lab-test.js';
+import { writeShaped } from './refusal-switch.js'; // Dec 13: Try it first loads its direction the same way
 import { inspect, slugOf, madeBrains, labModelsDir, writeJson, round1, GB, measureRecord, sha256File } from './lab-measure.js';
 import { lessonSetsDir, run } from './lab-plan.js';
 
@@ -212,7 +213,12 @@ export const homeJobs = {
         set(0, 'done'); set(1, 'running');
         const before = await fx.checks({ gguf: p.a.brain.gguf, kept: false }, { signal, onProgress: (x) => { r.progress = Math.round(50 * x); } });
         set(1, 'done'); set(2, 'running');
-        const extra = ['--control-vector-scaled', `${path.join(dir, 'direction.gguf')}:${-p.refusals.strength / 100}`, '--control-vector-layer-range', String(Math.min(...blocks) + 1), String(Math.max(...blocks) + 1)];
+        // Dec 13: the strength and the chosen layers go into a file of their own (refusal-switch.js writeShaped), loaded
+        // with the plain --control-vector: --control-vector-scaled reads FNAME:SCALE split at every ':', which a Windows
+        // path (C:\...) breaks.
+        const held = path.join(dir, 'held-try.gguf');
+        if (fs.existsSync(path.join(dir, 'direction.gguf'))) await writeShaped(path.join(dir, 'direction.gguf'), held, Array.from({ length: Math.max(...dirs.keys()) + 1 }, (_, l) => (blocks.includes(l) ? 1 : 0)), p.refusals.strength / 100);
+        const extra = ['--control-vector', held];
         const after = await fx.checks({ gguf: p.a.brain.gguf, kept: p.refusals.check, extra }, { signal, onProgress: (x) => { r.progress = 50 + Math.round(50 * x); } });
         set(2, 'done');
         r.report = { tried: { before: before.reflex, after: after.reflex, kept: after.kept || null, strength: p.refusals.strength, layers: blocks } };

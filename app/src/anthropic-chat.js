@@ -15,7 +15,7 @@ export const MAX_OUT = 64000; // streamed, so a long answer never times out
 const FALLBACK_MODELS = /^claude-(opus-5-5|sonnet-5-5|fable-5-2)/;
 
 const parseJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
-export const effortFor = (think) => (think === false ? 'low' : think === 'high' || think === 'extreme' ? 'high' : 'medium');
+export const effortFor = (think) => (think === false || think === 'low' ? 'low' : think === 'high' || think === 'xhigh' || think === 'extreme' ? 'high' : 'medium');
 
 function imageBlock(b) {
   const media = b.startsWith('iVBOR') ? 'image/png' : b.startsWith('/9j') ? 'image/jpeg' : 'image/webp';

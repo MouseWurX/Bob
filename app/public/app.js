@@ -51,6 +51,7 @@ import { quarantineCard, quarantineResult, createQuarantineBanner } from './quar
 import { createLendPowersBadge } from './lend-powers.js'; // Nov 13: what a brain this card helps run has on
 import { createEffort } from './effort.js';
 import { createPresetPicker } from './presets.js'; // Assistant presets
+import { createHatPicker } from './chat-hat.js';
 import { createCatAntics } from './cat-antics.js';
 import { createBubbles } from './say-bubbles.js';
 import { createBobLife } from './bob-life.js';
@@ -62,6 +63,7 @@ import { songListHtml, wireSongs } from './song-player.js';
 import { moreBar } from './more-bar.js';
 import { createPromptMenu } from './prompts.js'; // saved prompts: the / menu in the message box
 import { createBobMenu } from './bob-menu.js'; // 1.5.207 the small menu on Bob's picture
+import { createRefusalCard } from './refusal-card.js'; // Dec 13 🔓 Answer without refusing, a row in the cube's menu
 import { createFind } from './find.js'; // 1.5.210 Lamplight: Find anything (Ctrl+K)
 import { CARDS } from './settings-map.js';
 import { HELP } from './help-content.js';
@@ -166,6 +168,7 @@ const store = {
 };
 let sessionId = store.get('bob-session', 'main');
 const presetPicker = createPresetPicker({ note: (t, k) => note(t, k), effort, session: () => sessionId });
+const hatPicker = createHatPicker({ note: (t, k) => note(t, k), session: () => sessionId }); // Dec 13 2026: who answers in this chat
 let speakOn = store.get('bob-speak', '0') === '1';
 let busy = false;
 const replies = new Map(); // turnId -> { el, text } of the reply being streamed (two can run at once in an Art session)
@@ -577,6 +580,7 @@ bobCanvas.setAttribute('aria-label', 'Bob. Open my menu');
 const lamp = () => document.body.classList.contains('look-lamplight');
 const LAMP_TOOLS = [['settingsBtn', '⚙', 'Settings'], ['dlBtn', '⬇', 'Downloads'], ['tidyBtn', '🧹', 'Tidy up'], ['shelfBtn', '🖼', 'References'], ['helpBtn', '❔', 'Help'], ['ear', '🎙', 'Listen for "Hey Bob"'], ['speak', '🔊', 'Read aloud'], ['notify', '🔔', 'Alerts'], ['mindCubeLive', '🧊', 'Real experts']]; // Nov 23: Real experts (the live map in the porthole) is a row here too
 const lampTools = () => (lamp() ? LAMP_TOOLS.filter(([id]) => $(id) && !$(id).hidden).map(([id, icon, label]) => ({ id, icon, label, st: $(id).querySelector('.st')?.textContent || '' })) : []);
+const refusalCard = createRefusalCard();
 const bobMenu = createBobMenu({
   anchor: bobCanvas,
   getTools: lampTools,
@@ -584,9 +588,10 @@ const bobMenu = createBobMenu({
   getSession: () => (lamp() && sessionSel.options.length ? { value: sessionSel.value, options: [...sessionSel.options].map((o) => ({ value: o.value, label: o.textContent })) } : null),
   pickSession: (v) => { sessionSel.value = v; sessionSel.dispatchEvent(new Event('change', { bubbles: true })); },
   getUsers: () => usersSwitch.state(), // 👥 Users: Switch user, under Get models
+  getRefusal: async () => (await fetch('/api/refusal')).json(), // 🔓 Answer without refusing: its own row, for the brain Bob chats with
   // 🔁 Routines (Nov 23): a row when the Routines Hand is on, on the PC itself (the editor only works there)
   getRoutines: async () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) && (await (await fetch('/api/routines?brief=1')).json()).on === true,
-  doors: { brains: () => cellar.open('settings', null, { jump: 'adv-brains' }), style: () => cellar.open('shop', 'style'), models: () => cellar.open('shop', 'catalogue'), users: () => usersSwitch.open(), signout: () => usersSwitch.signOut(), routines: () => { const w = window.open('/routines.html', 'bob-routines'); try { w?.focus(); } catch {} } },
+  doors: { brains: () => cellar.open('settings', null, { jump: 'adv-brains' }), style: () => cellar.open('shop', 'style'), models: () => cellar.open('shop', 'catalogue'), users: () => usersSwitch.open(), signout: () => usersSwitch.signOut(), refusal: () => refusalCard.pick(), routines: () => { const w = window.open('/routines.html', 'bob-routines'); try { w?.focus(); } catch {} } },
   getStatus: async () => (await fetch('/api/status')).json(),
   getNames: async () => Object.fromEntries((((await (await fetch('/api/roles')).json()).options || {}).llm || []).map((o) => [o.value, o.label])),
   saidNow: () => statusEl.title || statusEl.textContent
@@ -628,6 +633,7 @@ async function openChat(id, msgId) {
   log.innerHTML = ''; stick = true;
   drawFill(null); // item 13: the meter is for the chat it was measured in
   presetPicker.load();
+  hatPicker.load();
   await loadHistory(40);
   const el = msgId && log.querySelector(`[data-mid="${CSS.escape(msgId)}"]`);
   if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2500); }
@@ -702,6 +708,7 @@ $('newchat').onclick = () => {
   fadeChat?.moved();
   log.innerHTML = ''; stick = true;
   presetPicker.load({ apply: false });
+  hatPicker.load();
   fadeChat?.drawn();
   note('New conversation. Bob still remembers what\'s in his memory file and on your to-do list.');
 };
@@ -710,7 +717,7 @@ $('newchat').onclick = () => {
 const harnessChat = createHarnessChat({
   log, input, add, note, session: () => sessionId, open: (id) => openChat(id),
   openSettings: (jump) => cellar.open('settings', null, jump ? { jump } : {}),
-  start: (id, line) => { if (busy) return false; if ($('cellar').open) $('cellar').close(); sessionId = id; store.set('bob-session', sessionId); harnessChat.moved(sessionId); log.innerHTML = ''; stick = true; presetPicker.load({ apply: false }); note(line); input.focus(); return true; }
+  start: (id, line) => { if (busy) return false; if ($('cellar').open) $('cellar').close(); sessionId = id; store.set('bob-session', sessionId); harnessChat.moved(sessionId); log.innerHTML = ''; stick = true; presetPicker.load({ apply: false }); hatPicker.load(); note(line); input.focus(); return true; }
 });
 // Nov 13 Bob-Net icons (public/net-overlay.js), off unless turned on: other Bobs and coding agents on Bob-Net.
 // var, not const: openChat and onEvent may run before this line does.

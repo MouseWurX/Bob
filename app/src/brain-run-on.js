@@ -15,6 +15,7 @@ import { traced, traceNow, replyText } from './trace-log.js'; // Nov 16 Monitori
 import { Ledger, doneBefore, doneBeforeNote } from './handoff.js';
 import { expectFrom } from './verify.js';
 import { presetFor, presetGroups, LimitedGroups, presetBrain, presetPrompt } from './presets.js';
+import { hatFor } from './chat-hats.js';
 import { groupsFor, allToolsOn, saysCant, groupOf, quickFollowUpsOn } from './toolbox.js';
 import { bigThinker, draftBrain, effortPrompt, cleanEffort } from './moot.js';
 import { modelFor, currentSession, CTX_CHOICES, brainDefaults, quickOnCpu, LONG_CODER } from './sessions.js';
@@ -56,8 +57,6 @@ import { MAX_STEPS, GUEST_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, H
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const runOnParts = {
   async runOn(msgs, text, emit, signal, pics, job = null, sessionId = null, out = {}) {
-    // Milestone 13: concurrent threads queue/run cleanly without clobbering each other's ctx, active hat,
-    // or sidebar badges. Only sends id_slot: 0 when parallel === 1 and only one request is active.
     const user = { role: 'user', content: text, at: Date.now(), id: newMsgId() };
     // 1.5.94: a picture edit in plain English ("change this picture", "make her hair red", "now make the sky purple"):
     // the picture attached now, or else the newest one in this chat (attached or made a moment ago).
@@ -125,6 +124,19 @@ export const runOnParts = {
     if (presetOnly) { ctx.loaded = new LimitedGroups(ctx.loaded, presetOnly); if (!presetOnly.size) ctx.noTools = true; }
     if (wantsEdit && groupsFor(this).pictures) ctx.loaded.add('pictures'); // 1.5.94: an edit needs make_image at hand
     out.ctx = ctx;
+    // Dec 13 2026 (chat-hats.js): a chat wearing a hat goes straight to that copy of Bob, every message, with no
+    // front-desk turn first. Not for side jobs (Quick brain beside a job), guests or a chat head's own chat.
+    const chatHat = job?.side || job?.guest || job?.head ? '' : hatFor(this.cfg, sessionId);
+    if (chatHat) {
+      this.log('chat', `this chat wears the ${chatHat} hat: it answers`);
+      const answer = await this.runHat(chatHat, picNote ? `${text}\n\n${picNote}` : text, ctx);
+      const said = { role: 'assistant', content: String(answer || '(No answer.)') };
+      msgs.push(said);
+      this.checkTurn(ctx, said, false); // the hat answered: no second go, but never a silent miss
+      sideJob((k, t) => this.log(k, t), 'sources and receipt under the answer', () => afterAnswer(this, ctx, said));
+      if (ctx.hatNotes) { msgs.push({ role: 'system', content: ctx.hatNotes, hidden: true }); ctx.hatNotes = ''; }
+      return;
+    }
     const used = new Set();
     // High and Extreme effort draft on the big brain; Low is the usual chat brain.
     if (job?.side && !job.sidePick) job.sidePick = await sidePick(this, job);
@@ -907,7 +919,3 @@ export const runOnParts = {
     msgs.push({ role: 'assistant', content: ending });
   },
 };
-
-
-    // Milestone 14: per-thread persistent specialist hat assignment.
-    // The assigned hat runs every turn in that thread without manual re-invocation.

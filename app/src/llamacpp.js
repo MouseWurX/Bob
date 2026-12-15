@@ -35,6 +35,7 @@ import { buildMatches, brainEngineName, brainEngineBuild } from '../public/engin
 import { hotArgs, RANKING_ENV, parseCacheLog } from './hot-experts.js'; // Nov 16: hot experts on the card (opt-in)
 import { Embedder } from './embedder.js';
 import { ggufInfo } from './gguf.js';
+import { refusalArgsFor, refusalSync, DIAL_ENV } from './refusal-switch.js'; // Dec 13 Answer without refusing
 import { placeArgs } from './brain-place.js';
 import { selfWorkOn } from './self-work.js';
 import { stretchOn, stretchMax as stretchMost, stretchPlan, yarnArgs, needBytes, roomBytes, kvBytes } from './model-ctx.js';
@@ -188,9 +189,10 @@ export function repeating(text) {
   const m = t.trimEnd().match(/([\s\S]{8,400}?)\1{7,}$/);
   return Boolean(m && m[0].length >= 1500);
 }
-export function thinkBudget(model, think) {
-  if (think === false) return 0;
-  return THINK_BUDGET[think] || (LONG_CODER.test(String(model || '')) ? LONG_THINK_BUDGET : 0);
+// Dec 14 2026 (the owner: no thinking budgets, they break answers): no brain's thinking is cut off any more. A think
+// that goes round in circles is still stopped by repeating() and asked again (chatOnce).
+export function thinkBudget() {
+  return 0;
 }
 
 // How long a brain may sit unused in memory: the shared setting ollamaKeepAlive ("10m", "30m", "1h", or "-1" for never).
@@ -786,6 +788,9 @@ export class LlamaCpp {
     const handFlags = [...(lc.args || []), ...(modelArgs || lc.modelArgs?.[model] || [])];
     const tune = this.role === BESIDE ? tuningArgs({}, model) : tuningArgs(this.cfg, model, { handArgs: handFlags, cpu });
     this.tuneEnv = tune.env;
+    // Dec 14 Answer without refusing (Lamplight 0329): the live refusal dial, on for Bob's own engine; it does nothing
+    // until the switch sends it a direction, and an engine without it ignores the variable
+    if (this.role !== BESIDE) this.tuneEnv = { ...(this.tuneEnv || {}), ...DIAL_ENV };
     // Dec 6: Qwen 4's phrase table stays on the drive (conductor.js tableEnv), unless set by hand
     { const te = tableEnv(ggufInfo(gguf)?.arch); if (Object.keys(te).length && !(tune.env && 'LLAMA_TABLE_DIRECT' in tune.env)) { this.tuneEnv = { ...(this.tuneEnv || {}), ...te }; if (this.tableSaid !== model) { this.tableSaid = model; this.log?.('engine', `${model}: its phrase table is read from the drive through a 512 MiB window, so it stays out of RAM`); } } }
     const tunedStep = tune.taken.includes('-ub') || Number.isInteger(lc.batch) || Number.isInteger(lc.ubatch);
@@ -807,6 +812,9 @@ export class LlamaCpp {
       // 1.5.24 "Warm up while typing": on the processor, his reading of the instructions is kept on disk.
       ...(cpu && tuning(this.cfg).readyWhileTyping ? ['--slot-save-path', startDir(this.cfg)] : chatPlacesOn(this.cfg) && this.role !== BESIDE ? ['--slot-save-path', placesDir(this.cfg)] : []), // or each chat's place (chat-places.js)
       ...(modelArgs || lc.modelArgs?.[model] || []),
+      // Dec 13 Answer without refusing (the cube's menu, refusal-switch.js): this brain's shaped refusal direction held
+      // back, when it's on for this brain. A control vector set by hand wins.
+      ...(this.role === BESIDE || handFlags.some((a) => /^--control-vector/.test(a)) ? [] : refusalArgsFor(this.cfg, model, gguf)),
       ...tune.args,
       // Mixture-of-experts models: keep this many layers' experts in system RAM so the rest fits the card.
       ...(Number.isInteger(lc.nCpuMoe?.[model]) ? ['--n-cpu-moe', String(lc.nCpuMoe[model])]
@@ -2109,6 +2117,7 @@ export class LlamaCpp {
     if (this.noMidSystem.has(model)) messages = foldSystem(messages);
     await this.sendPerWord(model);
     await this.liveDials({ model, messages }).catch((e) => this.liveStop(model, e.message)); // off unless ticked
+    if (this.role !== BESIDE && this.active <= 1) await refusalSync(this, model).catch(() => {}); // Dec 14: the live refusal dial, as this brain's switch says
     await this.conduct({ model, messages, tools, think, task, temperature, signal }).catch((e) => this.condStop(model, e.message));
     // Item 14 (Nov 11): a reply that stops sending words is stopped, not waited on until someone presses Stop. Once
     // words are coming, a quiet spell longer than STALL_MS (twice that when the brain is spread over other Bobs' cards)

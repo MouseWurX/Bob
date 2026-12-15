@@ -263,7 +263,7 @@ export function createCellar({ popOut = null } = {}) {
     else if (tab === 'style') body = stylePage.html(settings);
     // 1.5.210 'roles' (the old Equip Bob page) never stays the tab: setTab sends it to Settings, Brains.
     else if (tab === 'catalogue') body = roles ? catalogueHtml({ ...eqCtx(), models: data?.models || [], removed: data?.removed || [], bobNet: data?.bobNet || [], naughtyOn: naughtyOn(), catView, filters: catFilters, find, addedRepos: addedRepos(), ownForm, addPage, action: catAction, focus: catFocus }) : '<p class="muted">Loading...</p>'; // 1.5.56; 1.5.132 the catalogue gets every entry and sorts the naughty ones itself
-    else if (tab === 'found') body = `<p class="muted">Scanned ${data.scannedAt ? new Date(data.scannedAt).toLocaleString() : 'never'}. <button data-scan>Look again</button></p>${extrasHtml() || '<p>Nothing extra found.</p>'}`;
+    else if (tab === 'found') body = `<p class="muted">Scanned ${data.scannedAt ? new Date(data.scannedAt).toLocaleString() : 'never'}. <button data-scan>Look again</button> <button data-find-drives title="Looks on every drive for models you already have and links them into my models folder. Nothing is copied.">Find on my drives</button></p>${data.drivesText ? `<p class="muted">${data.drivesText}</p>` : ''}${extrasHtml() || '<p>Nothing extra found.</p>'}`;
     else if (GROUPS.some((g) => g.id === tab)) body = groupHtml(GROUPS.find((g) => g.id === tab));
     else {
       const cat = data.categories.find((c) => c.id === tab);
@@ -1387,6 +1387,7 @@ export function createCellar({ popOut = null } = {}) {
         catch (err) { b.disabled = false; b.insertAdjacentHTML('afterend', `<span class="error">${esc(err.message)}</span>`); } }
       else if (b.dataset.switchengine) { await api('/api/settings', { engine: b.dataset.switchengine }); settings.engine = b.dataset.switchengine; b.closest('.confirm').outerHTML = '<span class="have">Switched. Restart Bob to use his own engine.</span>'; }
       else if ('scan' in b.dataset) { b.textContent = 'Looking...'; await api('/api/models/scan', {}); await load(); }
+      else if ('findDrives' in b.dataset) { b.textContent = 'Looking on every drive...'; b.disabled = true; const r = await api('/api/models/find-on-drives', {}); await load(); }
       else if ('welcome' in b.dataset) { mode = 'welcome'; wStep = 0; wStepMoved = true; wHarness = await api('/api/harness').catch(() => wHarness); draw(); }
       else if (b.dataset.wstep != null && mode === 'welcome') { wStep = clampStep(b.dataset.wstep); wStepMoved = true; jumpTo = ''; draw(); } // Nov 14: Back, Next and the dots
       else if ('getready' in b.dataset) { b.disabled = true; await getReady(); await load(); }
@@ -1587,6 +1588,8 @@ export function createCellar({ popOut = null } = {}) {
       }
       if (el.dataset.set === 'language') { const r = await api('/api/settings', { language: el.value }); settings.language = pickLang(r.language); try { localStorage.setItem(LANG_KEY, settings.language); } catch {} location.reload(); return; }
       if (el.dataset.set === 'ownBar') { const r = await api('/api/settings', { ownBar: el.checked }); settings.ownBar = r.ownBar; el.checked = r.ownBar; const n = el.closest('label')?.querySelector('.own-bar-next'); if (n) n.hidden = r.ownBar === Boolean(settings.ownBarNow); return; } // 1.5.228
+      if (el.dataset.set === 'quickView') { const r = await api('/api/settings', { quickView: el.checked }); settings.quickView = r.quickView === true; el.checked = settings.quickView; flash(el, settings.quickView ? 'On. Bob Light opens quick view the next time he starts.' : 'Off. Bob Light opens his full window the next time he starts.'); return; }
+      if (el.dataset.set === 'lightWindow') { const r = await api('/api/settings', { lightWindow: el.checked }); settings.lightWindow = r.lightWindow === true; el.checked = settings.lightWindow; flash(el, settings.lightWindow ? 'On. Sound moves inside Bob the next time he opens; resting starts now.' : 'Off. Sound goes back to its helper the next time Bob opens.'); return; }
       if (el.dataset.set === 'tray' || el.dataset.set === 'lookIcon') { const k = el.dataset.set; const r = await api('/api/settings', { [k]: el.checked }); settings[k] = r[k]; el.checked = r[k]; return; }
       if (el.dataset.set === 'selfWork') { const r = await api('/api/settings', { selfWork: { enabled: el.checked } }); settings.selfWork = r.selfWork; draw(); return; }
       if (el.dataset.selfwork) { const k = el.dataset.selfwork; const r = await api('/api/settings', { selfWork: { [k]: k === 'helpers' ? el.checked : k === 'ctx' ? Number(el.value) : el.value } }); settings.selfWork = r.selfWork; flash(el, 'Saved. Used on his next repository job.'); return; }

@@ -31,6 +31,9 @@ export const isNetChat = (id) => /^guest-net-[0-9a-f]{12}$/.test(String(id || ''
 export const isHeadChat = (id) => /^head-(claude|openai|gemini|carbon|neon|hydrogen)(?:-chat-\d+)?$/.test(String(id || '')); // Dec 10: and its Try-from-here copies // Dec 6 2026 (src/head-chat.js); Dec 10 Gemini's Carbon, Neon, Hydrogen
 const HEAD_NAMES = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', carbon: 'Carbon', neon: 'Neon', hydrogen: 'Hydrogen' };
 export const BUBBLE_HINT = { mouse: 'Click to open · right-click to dismiss', touch: 'Tap to open · swipe away to dismiss' };
+// Dec 13 2026 (src/chat-heads.js): one of your own chats with Bob.
+export const mineSub = (c) => [c.busy ? 'Bob is working here' : 'Your chat with Bob', c.hat ? `${c.hatLabel} answers here` : ''].filter(Boolean).join(' · ');
+export const mineWords = (c) => `${c.title || 'Chat'}: ${mineSub(c)}`;
 export const roomWords = (r) => (r.chat ? `${r.name}: your chat` : `${r.name} group chat${r.waiting ? `: ${r.waiting} waiting for your OK` : ''}`);
 export const MOOD_WORDS = { none: 'No brain loaded', loading: 'Loading a brain', thinking: 'Thinking', replying: 'Writing back', ready: 'Ready', lending: 'Lending his graphics card', helping: 'His card is helping write back' };
 export const AGENT_WORDS = { idle: 'Ready', working: 'Working', 'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
@@ -146,6 +149,7 @@ function makeIcon(kind, key, it, { still }) {
   }
   port.append(cube); btn.append(port);
   const dot = document.createElement('span'); dot.className = 'dot'; dot.setAttribute('aria-hidden', 'true'); btn.append(dot);
+  if (kind === 'mine') { const hat = document.createElement('span'); hat.className = 'hat'; hat.textContent = '🎩'; hat.hidden = true; hat.setAttribute('aria-hidden', 'true'); btn.append(hat); }
   const count = document.createElement('span'); count.className = 'count'; count.hidden = true; count.setAttribute('aria-hidden', 'true'); btn.append(count);
   const x = cube.getContext('2d');
   const s = { kind, it, btn, cube, x, fog, sparks: new Map(), fill: 0, t0: performance.now(), n: 0 };
@@ -178,7 +182,8 @@ function makeIcon(kind, key, it, { still }) {
 // deps: open(id) opens a chat; session() is the chat open now; showAgents() opens Now running at Coding agents;
 // note(text) says something in the chat; fetchImpl for tests.
 export function createNetOverlay({ open, session, showAgents, openRoom = () => {}, openSettings = () => {}, note = () => {}, still = () => false, fetchImpl = (u) => fetch(u).then((r) => r.json()), store = globalThis.localStorage, postAnswer = (sessionId, answer) => fetch('/api/net-chat/answer', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bob': '1' }, body: JSON.stringify({ sessionId, answer }) }).catch(() => {}) } = {}) {
-  let on = false, view = { bobs: [], agents: [], rooms: [], companies: [] }, timer = null, raf = 0, bubble = null;
+  let on = false, view = { bobs: [], agents: [], rooms: [], companies: [], mine: [] }, timer = null, raf = 0, bubble = null;
+  let soon = 0;
   const icons = new Map(); // key -> icon state
   const unseen = new Map(); // key -> count
   const replies = new Map(); // net chat id -> words coming in
@@ -195,14 +200,15 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   document.body.prepend(glow); document.body.append(tip, said);
 
   const sepEl = document.createElement('span'); sepEl.className = 'sep'; sepEl.setAttribute('aria-hidden', 'true');
-  const keyOfBob = (b) => `bob:${b.chat}`, keyOfAgent = (a) => `agent:${a.id}`, keyOfRoom = (r) => `room:${r.id}`, keyOfCompany = (c) => `company:${c.id}`;
+  const keyOfMine = (c) => `mine:${c.id}`, keyOfBob = (b) => `bob:${b.chat}`, keyOfAgent = (a) => `agent:${a.id}`, keyOfRoom = (r) => `room:${r.id}`, keyOfCompany = (c) => `company:${c.id}`;
   // Chat heads (Discord, Telegram, and each company switched on in Settings, Connectors) show whether or not Bob-Net icons is on.
-  const heads = () => [...(view.rooms || []).map((r) => ({ kind: 'room', key: keyOfRoom(r), it: r })), ...(view.companies || []).map((c) => ({ kind: 'company', key: keyOfCompany(c), it: c }))];
+  const heads = () => [...(view.mine || []).map((c) => ({ kind: 'mine', key: keyOfMine(c), it: { ...c, name: c.title, mood: c.busy ? 'thinking' : 'ready' } })), ...(view.rooms || []).map((r) => ({ kind: 'room', key: keyOfRoom(r), it: r })), ...(view.companies || []).map((c) => ({ kind: 'company', key: keyOfCompany(c), it: c }))];
   const all = () => [...view.bobs.map((b) => ({ kind: 'bob', key: keyOfBob(b), it: b })), ...heads(), ...view.agents.map((a) => ({ kind: 'agent', key: keyOfAgent(a), it: a }))];
   const returnTo = () => { try { return store?.getItem('bob-net-return') || 'main'; } catch { return 'main'; } };
 
   function label(kind, it) {
     if (kind === 'bob') return `${it.name}: ${MOOD_WORDS[it.mood] || 'Ready'}${it.canChat ? '' : ' (doesn\'t take chats yet)'}`;
+    if (kind === 'mine') return mineWords(it);
     if (kind === 'room') return roomWords(it);
     if (kind === 'company') return `${it.name}: ${companyWords(it)}`;
     return `${it.name}: ${AGENT_WORDS[it.state] || 'Ready'}`;
@@ -220,8 +226,9 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
       if (!s) { s = makeIcon(x.kind, x.key, x.it, { still }); icons.set(x.key, s); wire(s); }
       s.it = x.it;
       s.btn.setAttribute('aria-label', label(x.kind, x.it));
-      s.btn.dataset.mood = x.kind === 'bob' ? x.it.mood : x.kind === 'room' ? (x.it.waiting ? 'waiting' : 'ready') : x.it.state; // agent and company: its state
-      s.btn.classList.toggle('on', x.kind === 'bob' && session() === x.it.chat);
+      s.btn.dataset.mood = x.kind === 'bob' || x.kind === 'mine' ? x.it.mood : x.kind === 'room' ? (x.it.waiting ? 'waiting' : 'ready') : x.it.state; // agent and company: its state
+      s.btn.classList.toggle('on', (x.kind === 'bob' && session() === x.it.chat) || (x.kind === 'mine' && session() === x.it.id));
+      if (x.kind === 'mine') { const h = s.btn.querySelector('.hat'); h.hidden = !x.it.hat; h.title = x.it.hat ? `${x.it.hatLabel} answers here` : ''; }
       s.btn.classList.toggle('mono', (x.kind === 'agent' || x.kind === 'company') && x.it.look?.mono === true);
       const n = x.kind === 'room' ? x.it.waiting || 0 : x.kind === 'company' ? Math.max(x.it.needsYou || 0, unseen.get(x.key) || 0) : unseen.get(x.key) || 0; const c = s.btn.querySelector('.count'); c.hidden = !n; c.textContent = n > 9 ? '9+' : String(n);
       // One line between your other Bobs and everything else (chat heads and agents).
@@ -245,11 +252,11 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   function placeGlow() {
     const g = [];
     for (const s of icons.values()) {
-      const hue = s.kind === 'bob' ? s.it.hue : s.kind === 'room' ? roomLook(s.it.id).hue : s.it.look?.mono ? null : s.it.look?.hue; // agent and company: their look
+      const hue = s.kind === 'bob' || s.kind === 'mine' ? s.it.hue : s.kind === 'room' ? roomLook(s.it.id).hue : s.it.look?.mono ? null : s.it.look?.hue; // agent and company: their look
       if (hue == null || s.btn.isConnected === false) continue;
       const r = s.btn.getBoundingClientRect(); if (!r.width) continue;
       const strong = s.btn.classList.contains('on') || s.btn.matches(':hover');
-      g.push(`radial-gradient(circle 80px at ${Math.round(r.left + r.width / 2)}px ${Math.round(r.top + r.height / 2)}px, ${hsl(hue, s.kind === 'bob' ? 60 : s.kind === 'room' ? roomLook(s.it.id).sat : s.it.look.sat, 55, strong ? 0.08 : 0.045)}, transparent 70%)`);
+      g.push(`radial-gradient(circle 80px at ${Math.round(r.left + r.width / 2)}px ${Math.round(r.top + r.height / 2)}px, ${hsl(hue, s.kind === 'bob' || s.kind === 'mine' ? 60 : s.kind === 'room' ? roomLook(s.it.id).sat : s.it.look.sat, 55, strong ? 0.08 : 0.045)}, transparent 70%)`);
     }
     glow.style.background = g.join(',');
   }
@@ -263,7 +270,7 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   }
   function showTip(s) {
     if (bubble?.key === s.btn.dataset.key) return;
-    const sub = s.kind === 'company' ? companyWords(s.it) : s.kind === 'room' ? (s.it.chat ? 'Your chat' : s.it.waiting ? `${s.it.waiting} waiting for your OK` : 'Its own chat') : s.kind === 'bob' ? (MOOD_WORDS[s.it.mood] || 'Ready') + (s.it.brain && s.it.mood !== 'none' ? ` · ${s.it.brain}` : '') : (AGENT_WORDS[s.it.state] || 'Ready');
+    const sub = s.kind === 'mine' ? mineSub(s.it) : s.kind === 'company' ? companyWords(s.it) : s.kind === 'room' ? (s.it.chat ? 'Your chat' : s.it.waiting ? `${s.it.waiting} waiting for your OK` : 'Its own chat') : s.kind === 'bob' ? (MOOD_WORDS[s.it.mood] || 'Ready') + (s.it.brain && s.it.mood !== 'none' ? ` · ${s.it.brain}` : '') : (AGENT_WORDS[s.it.state] || 'Ready');
     tip.innerHTML = `${esc(s.it.name)}<small>${esc(sub)}</small>`;
     place(tip, s.btn); tip.hidden = false;
   }
@@ -276,6 +283,7 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
     closeBubble(s.btn.dataset.key);
     unseen.delete(s.btn.dataset.key); draw();
     if (s.kind === 'agent') { showAgents?.(); return; }
+    if (s.kind === 'mine') { if (session() !== s.it.id) open(s.it.id); return; } // Dec 13 2026: one of your own chats with Bob
     // Dec 6 2026: with its key saved, the head opens its own chat (that company's model answers); else its agents, or its Settings section.
     if (s.kind === 'company') {
       if (s.it.chat) { const now = session(); if (now === s.it.chat) return; if (!isNetChat(now) && !isHeadChat(now)) { try { store?.setItem('bob-net-return', now); } catch {} } open(s.it.chat); return; }
@@ -357,6 +365,8 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   // Events from Bob (app.js passes each one in). Display only.
   function event(ev) {
     if (!ev) return;
+    // Dec 13 2026: a message starting or finishing in one of your own chats lights or calms its head at once.
+    if ((ev.type === 'start' || ev.type === 'done') && ev.sessionId && !isNetChat(ev.sessionId) && !isHeadChat(ev.sessionId)) { clearTimeout(soon); soon = setTimeout(refresh, 300); }
     if (ev.type === 'coding-agents' && ev.agent && ['done', 'needs-you', 'failed'].includes(ev.agent.state)) {
       // 1.5.228: an agent whose company has a chat head speaks through that head.
       const c = (view.companies || []).find((x) => x.kind === ev.agent.kind);
@@ -383,7 +393,7 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   }
 
   async function refresh() {
-    try { const v = await fetchImpl('/api/net-overlay'); if (v?.on === false) { view = { bobs: [], agents: [], rooms: [].concat(v.rooms || []), companies: [].concat(v.companies || []) }; } else if (v) view = { bobs: [].concat(v.bobs || []), agents: [].concat(v.agents || []), rooms: [].concat(v.rooms || []), companies: [].concat(v.companies || []) }; } catch {}
+    try { const v = await fetchImpl(`/api/net-overlay?session=${encodeURIComponent(session() || '')}`); if (v?.on === false) { view = { bobs: [], agents: [], rooms: [].concat(v.rooms || []), companies: [].concat(v.companies || []), mine: [].concat(v.mine || []) }; } else if (v) view = { bobs: [].concat(v.bobs || []), agents: [].concat(v.agents || []), rooms: [].concat(v.rooms || []), companies: [].concat(v.companies || []), mine: [].concat(v.mine || []) }; } catch {}
     draw();
   }
   // 1.5.228: chat heads show with Bob-Net icons off too, so the window looks every 10 s then (every 2 s with it on).
@@ -396,6 +406,7 @@ export function createNetOverlay({ open, session, showAgents, openRoom = () => {
   }
   addEventListener('resize', () => { if (bubble) closeBubble(); placeGlow(); });
   addEventListener('bob-net-overlay', (e) => setOn(e.detail === true));
+  addEventListener('bob-chat-hat', () => refresh()); // Dec 13 2026: a chat's head shows its new hat at once
 
   return { setOn, event, moved: () => draw(), refresh, view: () => view, row };
 }
