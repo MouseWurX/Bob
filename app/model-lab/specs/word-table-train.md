@@ -129,7 +129,7 @@ Until those land, model 1 cannot run "through the Lab" as the project rules want
 
 Owner's ask (via Lightsmith #60): win back what experts lose when they drop bits. Student = an IQ1_S file, teacher = an
 IQ3 file of the same model, both on his own devices (the teacher may load over Bob Net). Recipe for the Lab:
-[word-table-1b.json](word-table-1b.json), `ready: false` until Lamplight's second hash head (ple2, #59) is built.
+[word-table-1b.json](word-table-1b.json), `ready: false` until the Lab program lands. Lamplight side done 15 Dec: 0305 row count merged (PR 127), ple2 as 0331 (PR 128, CPU tests only). The Lab writes the ple2 keys and tensors straight into the student GGUF (gate and mask F32/I8, never quantized); no HF checkpoint step.
 Every number here is unproven in our lab, as we have yet to test.
 
 **Files.** Base = our uncensored Qwen 4 35B-A3B. Teacher = its GSQ-RCO IQ3_XXS (on npc). Student = an IQ1_S of the

@@ -2,7 +2,7 @@
   "id": "word-table-1b",
   "ready": false,
   "version": "2026-12-15",
-  "waiting": "Needs Lamplight's second hash head for the word table (ple2, handoffs #59) and the row mask (PR 83, 0305). You can set up a run now; Start opens once both land.",
+  "waiting": "Lamplight's second hash head (0331, PR 128) and row count (0305) are in lamplight-next. Waiting on the Lab program that fits the freed rows and writes the ple2 tensors straight into the student GGUF. You can set up a run now; Start opens once it arrives.",
   "stepLabel": "Teach freed word-table rows",
   "lessons": "required",
   "card": false,
