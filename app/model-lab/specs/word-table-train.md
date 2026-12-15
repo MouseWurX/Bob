@@ -149,6 +149,15 @@ fine here (unlike Ergo or Kimi).
   held-back Latin text (wikitext-2 test, held-back lessons). Bar: mean KLD at most 0.02. Over that, add counting
   text and recount. The report prints rows freed, as a share and in GB.
 
+### 1b. Where ple2 adds (finding, 15 Dec)
+
+Lightsmith's npc smoke run found that Qwen 4 35B's file has `qwen4exp.ple.layers = [1]`: the word table feeds only
+layer 1. If ple2 followed it, the fit could only fix the gap left by the word lookup and layer 0, and expert losses in
+layers 2 to 39 would never reach it. So ple2 gets its own layer list, `qwen4exp.ple2.layers` (Lamplight ask), set
+to **every layer 1 to 39** (not the MTP layer). The rows are looked up once a token and shared; each layer has its own
+proj and gate. Extra work a token: about 40 small projections (128 x n_heads by n_embd), under 1% of the active
+weights; to be measured. Blocks: 4 blocks of about 10 layers.
+
 ### 2. The loss: layer-local least squares (Lightsmith option b)
 
 We pick option (b). It needs no backward pass, so it fits a 16 GB card. (a), ggml backward passes, only if (b) falls
@@ -168,7 +177,7 @@ short of the bar below. (c) doesn't fit.
 - Fit by alternating ridge solves, 3 rounds: (i) proj fixed, solve each freed row from its own normal equations (sparse:
   a row sees only the tokens that hash to it; ridge 1e-2 toward 0); (ii) rows fixed, solve each `proj_l` (dense,
   ridge 1e-3). Start proj at a random orthogonal matrix scaled 0.02, rows at 0.
-- Layers in 4 blocks of 12. After each block is fitted, dump the student again with that block's ple2 on, so later
+- Layers 1 to 39 in 4 blocks of about 10. After each block is fitted, dump the student again with that block's ple2 on, so later
   blocks see the earlier fixes (errors don't stack up unseen).
 - Stream the dumps in chunks of 64K tokens and add them to the normal equations. Delete each chunk after use, so disk
   stays small. Keeping a full 2M-token dump of both files would take hundreds of GB.
