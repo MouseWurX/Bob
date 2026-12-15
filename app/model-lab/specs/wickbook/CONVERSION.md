@@ -68,8 +68,29 @@ top-up, run only where the cheap pass stops paying. That ordering is where most 
 - CONV-GRAD1: tier 3.
 - Baseline: stock (gate 0), to confirm each arm only ever helps or rolls back.
 
-Gate for any arm, in order: identical-to-stock at gate 0 (token for token); then calib/held-out-job drift must fall;
-wiki drift measured last and reported, never used to choose.
+### Drift: where it is allowed, where it is not
+
+The conversion **will** drift the model - that is the point on code. The gate's job is to keep only the drift we want
+and reject the rest. Drift is two kinds:
+
+- **Wanted drift**: on code / tool / structure tokens, whose n-grams the second hash newly routes into filled free
+  rows. Here output *should* change, and we want it to improve.
+- **Unwanted drift**: on everything else (English prose, the 65 held-out jobs, general knowledge). Stock text keeps
+  hitting the live rows, which we never touch, and does not reach the filled free rows, so in principle its output is
+  unchanged. In practice a filled row changes the layer-2 hidden state and can ripple, so we never assume zero; we
+  measure it.
+
+Gate for any arm, applied in this order, all required:
+
+1. **Gate 0 is identical to stock**, token for token. (Structural guarantee, not a measurement.)
+2. **Unwanted drift must not rise.** Held-out stock-text drift and the 65 held-out jobs must be no worse than stock
+   (paired, within noise). An arm that improves code but drops the side tests is rejected - this is the guard against
+   the drift you are worried about.
+3. **Wanted drift must improve.** Calib / code-job drift must fall.
+4. **Wiki drift measured last**, reported, never used to choose.
+
+To bound the ripple in step 2, the fill magnitude per row is clamped (as the forward tune clamps its gains), and the
+gate itself is trained/annealed so the contribution turns on gradually rather than as a step.
 
 ## Open items
 
