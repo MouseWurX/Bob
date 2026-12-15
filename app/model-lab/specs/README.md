@@ -11,6 +11,7 @@ no Lab code here.
 | [wicktrim.md](wicktrim.md) and [wicktrim.json](wicktrim.json): WickTrim, expert cuts and bits per part under one byte budget, WQH files | 1 |
 | [squeeze.md](squeeze.md), [gptq.json](gptq.json), [trellis.json](trellis.json) and the programs in [squeeze/](squeeze/): GPTQ rounding into stock Q2_0 / Q4_0, and trellis codes (NariQ TRL) for Lamplight, each from a full-size GGUF or Hugging Face folder and a lesson set. Ready, tested end to end on a tiny model (Lightsmith's gaps 9 and 10) | 2 |
 | [wickbook.json](wickbook.json), [squeeze/lab_wickbook.py](squeeze/lab_wickbook.py) and [wickbook/FORMAT.md](wickbook/FORMAT.md): WickBook, our own code-book squeeze (1.5 to 4 bits, a width per 128-row tile). The Lab program writes the packed file and a full-size preview for the drift test; FORMAT.md is the handoff to Lamplight (format, reference decoder `squeeze/wb_format.py`, tiny test file). Not ready: nothing measured on a real model yet, and no Lamplight kernel | 2 |
+| [lesson-maker/RULES.md](lesson-maker/RULES.md): turns raw security/code records (CVE records, detection-rule sets, smart-contract vulns, incident write-ups) into checkable patch-and-test lessons by running the artifact's own checker in a sandbox; routes facts to the knowledge library. Sits in front of the lesson scorer | 7 (lesson supply) |
 | [heal.md](heal.md) and [heal.json](heal.json): our heal, tuning only a squeezed file's scales toward the full model's odds, offered right after a cut or a WickTrim job | 11, 12 |
 
 ## heal.json and wicktrim.json
