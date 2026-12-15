@@ -54,6 +54,26 @@ tokens, stand-in tokenizer) gave hundreds of thousands to a few million common c
 free rows - comfortable headroom. The real figure needs a pass with Qwen 4's own tokenizer and hash constants on the
 home PC; the sizing count is first-order, not a measured collision rate. Unproven in our lab, as we have yet to test.
 
+## Inference cost
+
+Near-stock, and this is the main reason to do the capacity gain as a table conversion rather than a codebook. At run
+time:
+
+- A row is **looked up and added**, not multiplied through. The filled free rows reuse Qwen 4's existing per-layer
+  table path (`h = h + row` at layer 2) - the same lookup the model already does - so there is no new hot-path kernel
+  and no decode-then-multiply. This is the opposite of the old codebook WickBook, whose custom kernel wrote at about
+  0.57x stock.
+- The only additions over stock are (a) a second hash to index the free rows (a few integer ops per token, host-side,
+  like the hash already there) and (b) a small learned projection `proj` and a scalar gate. If `proj` is identity or
+  diagonal it is a 128-wide add; if it is a small 128x128 matrix it is one tiny matmul per layer-2 token, negligible
+  against the ~3B active parameters.
+- **Memory is reused, not grown.** The non-Latin rows already exist in the file; we repurpose them. The table's bit
+  budget stays under WickTrim's plan (hot free rows at higher bits, cold at IQ2), so the file can be size-neutral or
+  smaller - no extra VRAM for the rows themselves.
+
+Predicted prompt and write speed within noise of stock; the second-hash host work and the `proj` cost must be measured
+on a real card before the claim stands. Unproven in our lab, as we have yet to test.
+
 ## The honest limit
 
 A conversion pass makes the model stop being surprised by code's number, symbol and structure n-grams and reuse what
