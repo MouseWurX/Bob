@@ -47,6 +47,6 @@
     "Preview: the coded parts are stored back at full precision, so the file is full size and runs at full-size speed on any llama.cpp. It is for the drift check. The report gives the size the real file will have once Lamplight has the WickBook kernel.",
     "Coding needs a graphics card for anything but small models.",
     "Mixture-of-experts experts keep the type for the rest in this version.",
-    "Nothing measured yet: unproven in our lab, as we have yet to test."
+    "Measured on one 4B model (7 December, real Lamplight kernel): byte-aligned widths beat stock up to about 2.9 bits; stock wins from 3 bits up. Speed not yet at its gate.", "Speed gate (owner, 8 December): prompt reading at least 0.95 times the same model at IQ2_XXS on the owner's PC; over 1.2 times is a stretch goal."
   ]
 }
