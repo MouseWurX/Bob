@@ -61,6 +61,7 @@
     "test/run-forge-store-key-test.js",
     "test/run-loop-test-real-test.js",
     "test/run-do-jobs-test.js",
+    "test/run-qwen4-effort-test.js",
     "test/run-jobs-selftest-test.js",
     "test/run-jobs-matrix-test.js",
     "test/run-jobs-extra-test.js",

@@ -10,7 +10,7 @@
 //      [--never <file>[,<file>]] [--parallel 2] [--count N] [--hours H] [--max 4096] [--job-minutes 10] [--want-shapes 4]
 //      [--preflight] [--slot-ctx N] [--scene make|reuse] [--scenes <scenes.jsonl>[,...]] [--office <soffice>]
 //      [--search-probe] [--search-gap 2] [--search tavily] [--search-month N] [--search-cap N [--search-group <name>]]
-//      [--family qwen|gpt-oss]
+//      [--family qwen|qwen4|gpt-oss] (qwen4 is picked by itself when the brain's name says qwen4)
 //      [--search-ledger <file>] [--effort low|medium|high|extreme] [--solo-effort] [--lora-scale N] [--scenes-only]
 //      [--no-selftest] [--world-stop off] [--search-stop off]
 //      [--search-cache <file>] [--cap-go-on] [--leave-out-kinds web,...]
@@ -199,11 +199,14 @@ let blenderN = 0;
 if (queue.some((j) => j.repo)) { Object.assign(process.env, gitEnv({})); say(`pre-flight: ${queue.filter((j) => j.repo).length} repository job(s): the Run hand is on for them, node and git only, inside each job's own project`); }
 // 22 Nov (deepseek-tools): DeepSeek V4.1 has no tool set of its own in Bob, so it gets Bob's own wording; its template takes
 // enable_thinking as Qwen's does, and DeepSeek's own sampling (temperature 1.0, top_p 1.0; the model card)
-const FAMILIES = { qwen: 'qwen3.6-35b-a3b', 'gpt-oss': 'gpt-oss-120b', deepseek: 'deepseek-v4.1-flash' }; // the brain name Bob's loop picks the family's tool set by
-const family = String(o.family || 'qwen').toLowerCase();
+const FAMILIES = { qwen: 'qwen3.6-35b-a3b', qwen4: 'qwen3.6-35b-a3b', 'gpt-oss': 'gpt-oss-120b', deepseek: 'deepseek-v4.1-flash' }; // the brain name Bob's loop picks the family's tool set by
+// Dec 16 2026 (handoffs #66): a Qwen 4 brain (its name says qwen4, as Bob's model-family.js reads it) is family qwen4 by
+// itself, so a run that leaves --family out still asks the way its template allows.
+const QWEN4_NAME = /qwen[-_ ]?4(?![\d.]|exp)/i;
+const family = String(o.family || (QWEN4_NAME.test(`${process.env.LAB_MODEL_NAME || ''} ${o.model || ''}`) ? 'qwen4' : 'qwen')).toLowerCase();
 if (!FAMILIES[family]) fail(`--family ${o.family}: use ${Object.keys(FAMILIES).join(' or ')}`);
 // Bob's loop works out the tool set from the brain's name (brain-prompting.js toolSetOf), so each job's Bob is told it
-const asFamily = (kit) => { if (family !== 'qwen') kit.cfg.models = { ...(kit.cfg.models || {}), bob: FAMILIES[family] }; return kit; };
+const asFamily = (kit) => { if (family !== 'qwen' && family !== 'qwen4') kit.cfg.models = { ...(kit.cfg.models || {}), bob: FAMILIES[family] }; return kit; };
 const searchWith = String(o.search || '').toLowerCase();
 let searchKey = '';
 const SEARCH_SPARE = 10; // left over in the month for the next pre-flight
@@ -276,7 +279,8 @@ say(`pre-flight: every job is asked at Effort ${effort}${solo ? ', with Effort o
 const probe = asFamily(await loadBob(L.bob, kitOpts));
 const probeUsed = keyedSearch(probe);
 say(`Bob's tools from ${L.bob}: ${probe.bobSrc?.version || '?'}${probe.bobSrc?.commit ? ` (${probe.bobSrc.commit})` : ''}; tool shape ${probe.toolShapes ?? '?'}`);
-if (family === 'deepseek') say("pre-flight: family deepseek: Bob's own tool wording (no DeepSeek tool set yet), thinking asked with enable_thinking, DeepSeek's sampling");
+if (family === 'qwen4') say("pre-flight: family qwen4: Qwen's tool set, reasoning_effort sent on every step (xhigh, high, low or off, by the job's Effort and the step), Qwen 4's sampling");
+else if (family === 'deepseek') say("pre-flight: family deepseek: Bob's own tool wording (no DeepSeek tool set yet), thinking asked with enable_thinking, DeepSeek's sampling");
 else if (family !== 'qwen') {
   const set = probe.brain.toolSetOf?.(FAMILIES[family]);
   if (set?.id !== family) fail(`this Bob copy has no ${family} tool set (src/tool-sets.js), so its jobs would run in another family's shape`);
@@ -375,15 +379,21 @@ function standInWindow(kit, text) {
 const { MID_SYSTEM_REFUSED, foldSystem } = await import(bobUrl('system-notes.js'));
 const { thinkKwargs, samplingFor } = await import(bobUrl('model-family.js'));
 // how a step asks for thinking, and its sampling: Qwen as before; another family by Bob's own model-family.js
-const thinkBody = (think) => (family === 'qwen' || family === 'deepseek' ? { chat_template_kwargs: { enable_thinking: think !== false } } : thinkKwargs(family, think));
-const sampling = (tools, think) => (family === 'deepseek' ? { temperature: 1.0, top_p: 1.0 } : family === 'qwen' ? { temperature: tools ? 0.6 : 0.7, top_p: 0.8, top_k: 20 } : samplingFor(null, FAMILIES[family], null, { tools, think }));
-const effortOf = (think) => (family === 'gpt-oss' ? (think === false ? 'low' : think === 'high' || think === 'extreme' ? 'high' : 'medium') : undefined);
+import { qwen4Effort } from './qwen4-effort.mjs';
+// Dec 16 2026 (handoffs #66): Qwen 4's template takes only reasoning_effort xhigh, high, low or off (anything else, such
+// as "medium", is an HTTP 500; nothing sent means high). So every Qwen 4 step sends one of those, explicitly, from the
+// owner's per-step table (Bob PR 500, solo-effort.js EFFORT_THINK): the job's Effort and whether this step plans or does.
+//   low: plan off, do off · medium: plan low, do off · high: plan high, do low · extreme: plan xhigh, do high. Never "max".
+const thinkBody = (think) => (family === 'qwen4' ? { reasoning_effort: think } : family === 'qwen' || family === 'deepseek' ? { chat_template_kwargs: { enable_thinking: think !== false } } : thinkKwargs(family, think));
+// Qwen 4's own sampling (its model card, as Bob's model-family.js has it): thinking 1.0/0.95/20, not thinking 0.7/0.8/20 with presence 1.5
+const sampling = (tools, think) => (family === 'deepseek' ? { temperature: 1.0, top_p: 1.0 } : family === 'qwen4' ? (think === 'off' ? { temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, presence_penalty: 1.5 } : { temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0 }) : family === 'qwen' ? { temperature: tools ? 0.6 : 0.7, top_p: 0.8, top_k: 20 } : samplingFor(null, FAMILIES[family], null, { tools, think }));
+const effortOf = (think) => (family === 'qwen4' ? think : family === 'gpt-oss' ? (think === false ? 'low' : think === 'high' || think === 'extreme' ? 'high' : 'medium') : undefined);
 const auth = process.env.LAB_API_KEY ? { authorization: `Bearer ${process.env.LAB_API_KEY}` } : {};
 const today = new Date().toISOString().slice(0, 10);
 // The scene writer: the served brain, thinking off, cool, JSON only (llama-server's json_object grammar when it has it)
 let jsonMode = true;
 async function sceneChat(messages) {
-  const body = { cache_prompt: true, messages, max_tokens: 6000, stream: false, ...thinkBody(false), temperature: 0.3, top_p: 0.8, top_k: 20, ...loraBody, ...(jsonMode ? { response_format: { type: 'json_object' } } : {}) };
+  const body = { cache_prompt: true, messages, max_tokens: 6000, stream: false, ...thinkBody(family === 'qwen4' ? 'off' : false), temperature: 0.3, top_p: 0.8, top_k: 20, ...loraBody, ...(jsonMode ? { response_format: { type: 'json_object' } } : {}) };
   const r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: wholeBody(body) });
   if (!r.ok) { const full = await r.text(); if (jsonMode && /response_format|json_object|grammar/i.test(full)) { jsonMode = false; return sceneChat(messages); } throw new Error(`llama-server ${r.status}: ${full.slice(0, 200)}`); }
   return String((await r.json()).choices?.[0]?.message?.content || '');
@@ -616,9 +626,10 @@ async function runJob(j) {
       // 22 Nov (the owner: "why are we limiting thinking at all?"): --think-every-step sends every request with thinking
       // on, the tool steps too (Bob's own rule thinks only to plan and to answer), to measure what that is worth
       const think = thinkAll ? true : asked === undefined ? true : asked === 'high' || asked === 'extreme' ? true : Boolean(asked);
+      const q4 = family === 'qwen4' ? qwen4Effort(effort, asked, { every: thinkAll }) : null; // Qwen 4: always an explicit level
       const body = { cache_prompt: true, messages: LlamaCpp.toOpenAI(msgs), ...(q.tools?.length ? { tools: deepNeutral(kit, q.tools) } : {}), max_tokens: replyMax, stream: false,
-        ...thinkBody(family === 'qwen' || family === 'deepseek' || thinkAll ? think : asked), ...sampling(Boolean(q.tools?.length), asked), ...loraBody, ...(seedOf !== null ? { seed: seedOf } : {}) };
-      const stepEffort = effortOf(asked); // GPT-OSS reasoning level of this step (the job's Effort is `effort`)
+        ...thinkBody(q4 || (family === 'qwen' || family === 'deepseek' || thinkAll ? think : asked)), ...sampling(Boolean(q.tools?.length), q4 || asked), ...loraBody, ...(seedOf !== null ? { seed: seedOf } : {}) };
+      const stepEffort = effortOf(q4 || asked); // the step's reasoning level (GPT-OSS, Qwen 4); the job's Effort is `effort`
       const t0 = Date.now();
       // 23 Nov (gq2-games: a 30-minute build died on one "fetch failed"): a dropped connection is asked again, twice,
       // after 15 and 45 s; the cause is kept on the step (net_retries) so a server that fell over shows in the record
