@@ -158,6 +158,17 @@ to **every layer 1 to 39** (not the MTP layer). The rows are looked up once a to
 proj and gate. Extra work a token: about 40 small projections (128 x n_heads by n_embd), under 1% of the active
 weights; to be measured. Blocks: 4 blocks of about 10 layers.
 
+### 1c. Freed rows aren't free (npc runs, 16 Dec): ple2 gets its own rows
+
+Lightsmith's runs (IQ1_S student, 260 MB count text): hiding the 86M rows the count text never read cost 0.179 KLD
+(3.75% of held lookups landed on them). Hiding a random 2M of them cost 0.050. Under the 0.02 bar only about 600K rows
+(0.4% of the table) could be taken. So reusing the table's rows costs quality for a size saving of under 0.1 GB.
+
+Change: ple2 reads its **own** small table (`ple2_table`, rows x 128, Q8_0), not freed rows of the word table. 2M
+slots (2 heads x 1M) = 256M weights, about 0.27 GB at Q8_0; gate 0 is then exactly the student, with no free bar.
+The freed-row mode (`ple2_rows` into `per_layer_token_embd`) stays as an option. The free bar, where used, is the worse
+of wikitext-2 test and held-back lessons. Owner's priorities: speed, then right answers; 0.27 GB is the cheaper loss.
+
 ### 2. The loss: layer-local least squares (Lightsmith option b)
 
 We pick option (b). It needs no backward pass, so it fits a 16 GB card. (a), ggml backward passes, only if (b) falls
