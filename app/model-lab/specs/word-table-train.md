@@ -5,8 +5,9 @@ on 13 Dec: the first two models are not cut; model 1 changes only word-table row
 answers count; no 5.5B-token teacher set. Nothing here has run yet: every number below is unproven in our lab, as we
 have yet to test.
 
-Recipe for the Lab: [word-table-train.json](word-table-train.json) (`"ready": false` until Lightsmith builds the
-program, see "What the Lab must add").
+Recipes for the Lab: [word-table-train.json](word-table-train.json) (model 1) and [word-table-1b.json](word-table-1b.json)
+(model 1b). Status 16 Dec: Lightsmith built both (model 1: Lightsmith PR 121, Lab job "Train word table"; 1b: PR 124,
+merged). Model 1 has not run on a card; 1b has had smoke runs on npc only.
 
 ## The one fact that shapes the plan
 
@@ -23,7 +24,7 @@ What follows from that:
    gradient. Zeroing them first frees no room that Latin text can reach.
 3. To give Latin text the freed room, the lookup itself must change (#48's `gate_distill * proj(distill_ngram)`: a
    second hash into the freed rows plus new tensors). That is engine work in Lamplight, and the file then runs only on
-   Lamplight. It is parked as model 1b, below.
+   Lamplight. That is model 1b, below; it ended up with its own small table instead (section 1c).
 
 So model 1 does the part that works on any llama.cpp: **train the rows the lessons actually read, and stop caring what
 happens to non-Latin text** (the owner's rule). A row shared by an English n-gram and a Chinese one is ours to change.
@@ -111,8 +112,9 @@ One A100 80 GB, RunPod, about $1.19 to $1.39 an hour (check the live price at la
 
 The fit check runs first and stops the pod if FP8 backbone + 16K does not fit; the fallback is a 141 GB H200 at
 about three times the hourly price, which breaks the $4 cap and needs the owner's go. Inside the standing approval
-($4 each) once RunPod is back above $14. The A100 is #48's pick; the older rule "big models on fast cards only (H200 class)" (AGENTS.md section 3) would put the run near $9 and outside the standing approval, so the card type is the owner's call (so the run cannot take it to $10 or less). kit-common safety: dollar cap only,
-stall watchdog, live pack.
+($4 each) once RunPod is back above $14, so the run cannot take it to $10 or less. The A100 is #48's pick; the older
+rule "big models on fast cards only (H200 class)" (AGENTS.md section 3) would put the run near $9 and outside the
+standing approval, so the card type is the owner's call. kit-common safety: dollar cap only, stall watchdog, live pack.
 
 ## What the Lab must add (Lightsmith)
 
@@ -123,23 +125,29 @@ stall watchdog, live pack.
 3. Export: write one trained tensor into an existing GGUF, copying the rest byte for byte, at the source tensor's type.
 4. Test: held-out jobs stock vs trained, plus the bad-tool-call rate, in one report.
 
-Until those land, model 1 cannot run "through the Lab" as the project rules want.
+Built by Lightsmith (PR 121): `table_train.py`, `table_lessons.py`, `gguf_swap.py` and the held-out compare. Still
+missing: a tool-job runner that fills `jobs[].calls` and `jobs[].retries`, so the bad-call rate shows "not measured".
 
-## Model 1b: the freed rows, trained on the owner's own devices (handoffs #59, #60)
+## Model 1b: a second word table taught by a bigger file, on the owner's own devices (handoffs #59, #60, #65)
 
 Owner's ask (via Lightsmith #60): win back what experts lose when they drop bits. Student = an IQ1_S file, teacher = an
 IQ3 file of the same model, both on his own devices (the teacher may load over Bob Net). Recipe for the Lab:
-[word-table-1b.json](word-table-1b.json), `ready: false` until the Lab program lands. Lamplight side done 15 Dec: 0305 row count merged (PR 127), ple2 as 0331 (PR 128, CPU tests only). The Lab writes the ple2 keys and tensors straight into the student GGUF (gate and mask F32/I8, never quantized); no HF checkpoint step.
+[word-table-1b.json](word-table-1b.json), program `table_1b.py` (Lightsmith PR 124, merged).
+Lamplight, all in lamplight-next: 0305 row count (PR 127), 0331 ple2 (PR 128), 0332 act-dump `--act-at in` (PR 129),
+0333 `ple2.layers` (PR 130), 0334 ple2's own table (PR 131); CPU tests only, nothing on a card yet. The Lab writes the
+ple2 keys and tensors straight into the student GGUF (gate F32 and mask I8, never quantized); no HF checkpoint step.
 Every number here is unproven in our lab, as we have yet to test.
 
 **Files.** Base = our uncensored Qwen 4 35B-A3B. Teacher = its GSQ-RCO IQ3_XXS (on npc). Student = an IQ1_S of the
 same base, made by our default quant path (GSQ-RCO) with the same imatrix. Same tokenizer, so per-token comparison is
 fine here (unlike Ergo or Kimi).
 
-### 1. Which rows are freed
+### 1. Latin tokens, and freed rows (freed-row mode only)
 
-- Latin tokens: a token whose text uses only U+0000-U+024F (Latin and code), U+2000-U+27BF (punctuation, math and
-  symbols), U+2190-U+22FF (arrows, math operators) and whitespace. This is `ple2_token_mask` (1 = Latin).
+- Latin tokens (both modes): a token whose text uses only U+0000-U+024F (Latin and code), U+2000-U+27BF
+  (punctuation, arrows, math operators and symbols) and whitespace. This is `ple2_token_mask` (1 = Latin).
+- The rest of this section is for the freed-row mode, now an option (`--table freed`); the default is ple2's own
+  table (section 1c).
 - Count rows with Lamplight `LLAMA_TABLE_COUNT` (PR 83, 0305) on **Latin counting text of at least 200 MB**: Bob
   tuning jobs, wikitext-103 train, code (Python, C++, Rust, JS, PowerShell), Lean and math. Never the 65 held-out jobs.
   Run 1 showed 10 MB is far too little (new Latin text kept reading unseen rows).
@@ -185,31 +193,35 @@ short of the bar below. (c) doesn't fit.
   one block don't all chase the same gap. The block re-dump then measures what is really left.
 - Model: `r_l ~ gate_l * proj_l(sum over ple2 heads of row[slot(n-gram)])`, only on tokens whose whole n-gram
   window is Latin. Other tokens add nothing.
-- Fit by alternating ridge solves, 3 rounds: (i) proj fixed, solve each freed row from its own normal equations (sparse:
-  a row sees only the tokens that hash to it; ridge 1e-2 toward 0); (ii) rows fixed, solve each `proj_l` (dense,
+- Fit by alternating ridge solves, 3 rounds: (i) proj fixed, solve each ple2 row from its own normal equations (sparse:
+  a row sees only the tokens that hash to it; ridge 1e-2 toward 0 in the first block, toward the rows already solved
+  in later blocks, since the rows feed every listed layer); (ii) rows fixed, solve each `proj_l` (dense,
   ridge 1e-3). Start proj at a random orthogonal matrix scaled 0.02, rows at 0.
 - Layers 1 to 39 in 4 blocks of about 10. After each block is fitted, dump the student again with that block's ple2 on, so later
   blocks see the earlier fixes (errors don't stack up unseen).
 - Stream the dumps in chunks of 64K tokens and add them to the normal equations. Delete each chunk after use, so disk
   stays small. Keeping a full 2M-token dump of both files would take hundreds of GB.
-- Anchor: there's no separate anchor loss. The gate sweep (below) and the plain-text bar do that job, and rows that
-  Latin text reads are never touched.
+- Anchor: there's no separate anchor loss. The gate sweep (below) and the plain-text bar do that job, and the word
+  table itself is never touched (own-table mode) or only its unread rows are (freed-row mode).
 
 ### 3. The gate
 
 - `ple2_gate` starts at 0 everywhere, so the file is exactly the student.
 - During the fit the gate is 1 inside the model, so the rows and proj take the whole scale.
-- After the fit, one scalar `alpha` multiplies every layer's gate: sweep 0, 0.25, 0.5, 0.75 and 1.0 on held-back text and
-  keep the alpha with the lowest KLD to the teacher. Write `gate_l = alpha` (F32, never quantized). With alpha 0, the
+- After the fit, one scalar `alpha` multiplies every layer's gate: sweep 0, 0.25, 0.5, 0.75 and 1.0 and keep the alpha
+  with the lowest KLD to the teacher. Pick it on one half of the held-back text and judge (section 4) on the other
+  half, so the pick doesn't flatter the judge. Write `gate_l = alpha` (F32, never quantized). With alpha 0, the
   file is the student, byte for byte.
 
 ### 4. Judge
 
-1. Drift: KLD student-to-teacher on held-back text, gate at the picked alpha vs 0. Bar: at least 20% lower.
+1. Drift: KLD student-to-teacher on the judging half of the held-back text, gate at the picked alpha vs 0. Bar: at
+   least 20% lower.
 2. Plain text: wikitext-2 KLD to the teacher must not rise.
 3. 65 held-out jobs, 3 rounds: student 1b vs student, and vs teacher. Pass on "no worse answers" (owner's rule). The
    gain we want is closing part of the gap to the teacher.
-4. Speed on the owner's PC: writing at most 5% slower than the student (the second head adds lookups).
+4. Speed on the owner's PC: writing at most 5% slower than the student (one more lookup a token and a small
+   projection at each of 39 layers).
 5. Bad tool calls: once the Lab's runner fills `jobs[].calls` and `jobs[].retries`. Until then, "not measured".
 
 ### 5. Cost and time

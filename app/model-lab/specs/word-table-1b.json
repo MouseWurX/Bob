@@ -1,13 +1,13 @@
 {
   "id": "word-table-1b",
-  "ready": false,
-  "version": "2026-12-15",
-  "waiting": "Lamplight's second hash head (0331, PR 128) and row count (0305) are in lamplight-next. Waiting on the Lab program that fits the freed rows and writes the ple2 tensors straight into the student GGUF. You can set up a run now; Start opens once it arrives.",
-  "stepLabel": "Teach freed word-table rows",
+  "ready": true,
+  "version": "2026-12-16",
+  "waiting": "Needs a Lamplight build with the second hash head (0331), the row count (0305) and act-dump's --act-at in (0332), with llama-act-dump and llama-perplexity in the Lab's engine folder.",
+  "stepLabel": "Teach the word-table add-on",
   "lessons": "required",
-  "card": false,
+  "card": true,
   "program": {
-    "path": "lab-table-1b.py",
+    "path": "table_1b.py",
     "with": "python"
   },
   "args": [
@@ -92,9 +92,10 @@
     }
   ],
   "notes": [
-    "Freed rows = rows that at least 200 MB of Latin, code and math text never reads. Zeroing them must cost at most 0.02 KLD on held-back Latin text, or the count text grows.",
+    "Needs a Lamplight build with the second hash head (0331), the row count (0305) and act-dump's --act-at in (0332), and its llama-act-dump and llama-perplexity in the Lab's engine folder.",
+    "ple2 reads its own small table by default (Lamplight 0334; 2 heads x 1M slots, about 0.27 GB at Q8_0), so the word table is untouched and gate 0 is exactly the student. The freed-row mode (rows 200 MB of Latin text never reads, at most 0.02 KLD to drop) stays as an option.",
     "Layer-local least squares from activation dumps of the student and the teacher (no backward pass), so it fits a 16 GB card.",
-    "The gate starts at 0 (the file is exactly the student). After fitting, one scale is picked from 0 to 1 by drift to the teacher on held-back text.",
+    "The gate starts at 0 (the file is exactly the student). After fitting, one scale is picked from 0 to 1 by drift to the teacher on one half of the held-back text; the judge uses the other half.",
     "Kept only if drift to the teacher falls at least 20%, plain-text drift doesn't rise, the 65 held-out jobs are no worse, and writing is at most 5% slower. Unproven in our lab, as we have yet to test.",
     "Spec: Bob app/model-lab/specs/word-table-train.md, section Model 1b."
   ]
