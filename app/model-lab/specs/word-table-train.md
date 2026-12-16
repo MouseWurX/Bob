@@ -224,6 +224,26 @@ short of the bar below. (c) doesn't fit.
    projection at each of 39 layers).
 5. Bad tool calls: once the Lab's runner fills `jobs[].calls` and `jobs[].retries`. Until then, "not measured".
 
+### 4b. Outside input (HF forum reply, 16 Dec) folded in
+
+A reply on the owner's HF forum post pointed at ENGRAFT (a removable overlay on Qwen3.8-Flash-Next's hashed n-gram
+table, backbone frozen, tested in llama.cpp) and ngram-knowledge-injector (C++ checks, reversible GGUF patch). It also
+found repurposed rows still read on fresh text, as our npc runs did, and suggested a small independent table, which
+is our own-table default (1c). Added to the plan:
+
+- **Judge, more counts** (model 1 and 1b): held-out jobs fixed vs stock, jobs stock solved but now lost, tool calls
+  attempted, and time per solved job, beside the pass score. Fewer bad calls can just mean fewer calls.
+- **Did the key arrive in time?** On stock's failed jobs, find the first wrong token and check whether a ple2 key
+  (an all-Latin pair or triple) was read at that position or earlier. Report fixes and losses split by that. A key
+  that only appears after the mistake can't prevent it.
+- **Pairs vs triples**: the reply's address count (Qwen 4 tokenizer, 186K positions) found the top 8K pairs from
+  training text reappear at 28% of held-out code and tool positions, triples at 11%; pairs also hit English at 20%.
+  Our ple2 uses both (ngram 3). If plain-text drift rises, try triples only.
+- **Later arm, not now: keys by membership.** Only selected keys (frequent pairs and triples at assistant decisions)
+  read ple2; a miss adds nothing. Needs an exact-key check in Lamplight. Worth it only if the hashed version shows a
+  gain but also drifts on plain text.
+- **Rights**: check the Ergo traces dataset's licence and the teacher endpoint's terms before counting fixes.
+
 ### 5. Cost and time
 
 $0: local devices. Estimated npc time: about 2M tokens through the teacher (IQ3_XXS spills into RAM, prompt reading
