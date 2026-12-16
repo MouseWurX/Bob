@@ -78,7 +78,7 @@
   "notes": [
     "Trains only the word-pair table (per_layer_token_embd) rows the lessons read. Every other weight stays byte for byte the same, so the stock file is the exact way back.",
     "Writes the new table into the stock GGUF at the same type, so the file runs on any llama.cpp at the same speed.",
-    "Kept only if plain-text drift stays under 0.05 KLD and the 65 held-out jobs score at least stock's. Unproven in our lab, as we have yet to test.",
+    "Kept only if the 65 held-out jobs score at least stock's. Drift (KLD) is logged, never a pass or fail: drift is expected. Unproven in our lab, as we have yet to test.",
     "Qwen 4 (qwen4exp) only. Spec: Bob app/model-lab/specs/word-table-train.md."
   ]
 }

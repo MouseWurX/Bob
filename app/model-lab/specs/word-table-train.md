@@ -85,8 +85,8 @@ type. Report: rows touched, tokens, train and validation loss, anchor KL, rows c
 Judged against the stock file, same settings, same seed.
 
 1. **Same file elsewhere.** Every tensor but the table byte-identical to stock (sha256 per tensor).
-2. **Drift on plain text** (quick check, kld.md): KLD vs stock on wikitext-2 test and held-back lessons. A screen,
-   not a verdict: drift is changed words, not worse answers. Over 0.05 on wiki, look before spending on the jobs.
+2. **Drift on plain text** (quick check, kld.md): KLD vs stock on wikitext-2 test and held-back lessons. Logged
+   only: drift is expected and is never used to call a result good or bad (owner, 16 Dec).
 3. **Held-out jobs**: all 65, three rounds (heldout-jobs-pack.md), Effort medium, reasoning set by the Effort level,
    checked before the jobs start. Pass if the score is at least stock's, within the 5-a-round swing.
 4. **Bad tool calls**: share of calls that fail the format check, or need a retry turn, over the same runs. Reported
@@ -154,7 +154,7 @@ fine here (unlike Ergo or Kimi).
 - **Freed = rows the Latin counting text never read.** Everything it read stays as stock. Non-Latin use is ignored
   (owner's rule).
 - Check before training: zero the freed rows (LLAMA_TABLE_KEEP = read rows) and measure drift against stock on
-  held-back Latin text (wikitext-2 test, held-back lessons). Quick screen: mean KLD (drift, not answers). The pass or fail is the held-out jobs test in 1c. The report prints rows freed, as a share and in GB.
+  held-back Latin text (wikitext-2 test, held-back lessons). Logged only (drift is expected). The pass or fail is the held-out jobs test in 1c. The report prints rows freed, as a share and in GB.
 
 ### 1b. Where ple2 adds (finding, 15 Dec)
 
@@ -171,7 +171,7 @@ Lightsmith's runs (IQ1_S student, 260 MB count text): hiding the 86M rows the co
 (KLD vs the same file) by 0.179, with 3.75% of held lookups landing on them. Hiding a random 2M of them: 0.050. Under
 a 0.02 drift bar only about 600K rows (0.4% of the table) could be taken.
 
-**Drift is not answer quality.** The owner's rule for this work is that changed words are fine and only worse answers
+**Drift is not answer quality.** KLD is measured and reported, never used to judge a result: drift is expected (owner, 16 Dec). The owner's rule for this work is that changed words are fine and only worse answers
 count. No answers have been measured yet. So the free bar is now the jobs, not KLD:
 
 - Test (queued with Lightsmith, npc, $0): the 65 held-out jobs, 3 rounds, IQ1_S stock vs IQ1_S with all 86M
@@ -179,7 +179,7 @@ count. No answers have been measured yet. So the free bar is now the jobs, not K
 - If hidden is no worse (inside the 5-a-round swing), the freed-row mode is fine at full size and becomes the default
   again (#48's plan, no extra file size). If it is worse, the own table (Lamplight 0334, 2 heads x 1M slots, about
   0.27 GB at Q8_0, gate 0 = exactly the student) stays the default.
-- Until then both modes stay in the Lab; the 0.02 KLD bar is only a quick screen, not a pass or fail.
+- Until then both modes stay in the Lab. KLD is measured and logged, never a bar (owner, 16 Dec: drift is expected).
 
 ### 2. The loss: layer-local least squares (Lightsmith option b)
 
@@ -213,15 +213,15 @@ short of the bar below. (c) doesn't fit.
 - `ple2_gate` starts at 0 everywhere, so the file is exactly the student.
 - During the fit the gate is 1 inside the model, so the rows and proj take the whole scale.
 - After the fit, one scalar `alpha` multiplies every layer's gate: sweep 0, 0.25, 0.5, 0.75 and 1.0 and keep the alpha
-  with the lowest KLD to the teacher. Pick it on one half of the held-back text and judge (section 4) on the other
+  with the lowest KLD to the teacher (a tuning guide only, like a learning rate pick; it never judges the result). Pick it on one half of the held-back text and judge (section 4) on the other
   half, so the pick doesn't flatter the judge. Write `gate_l = alpha` (F32, never quantized). With alpha 0, the
   file is the student, byte for byte.
 
 ### 4. Judge
 
-1. Fit check (screen): KLD student-to-teacher on the judging half of the held-back text, gate at the picked alpha vs
-   0. Under 20% lower means the fit barely moved the student; look before running the jobs.
-2. Plain text (screen): wikitext-2 KLD to the teacher; a rise is a warning, not a fail.
+1. Logged: KLD student-to-teacher on the judging half of the held-back text, gate at the picked alpha vs
+   0. A guide to how far the fit moved the student, not a pass or fail.
+2. Logged: wikitext-2 KLD to the teacher.
 3. **The verdict**: 65 held-out jobs, 3 rounds: student 1b vs student, and vs teacher. Pass on "no worse answers"
    (owner's rule). The
    gain we want is closing part of the gap to the teacher.
@@ -243,10 +243,10 @@ is our own-table default (1c). Added to the plan:
   that only appears after the mistake can't prevent it.
 - **Pairs vs triples**: the reply's address count (Qwen 4 tokenizer, 186K positions) found the top 8K pairs from
   training text reappear at 28% of held-out code and tool positions, triples at 11%; pairs also hit English at 20%.
-  Our ple2 uses both (ngram 3). If plain-text drift rises, try triples only.
+  Our ple2 uses both (ngram 3). If jobs get worse, try triples only.
 - **Later arm, not now: keys by membership.** Only selected keys (frequent pairs and triples at assistant decisions)
   read ple2; a miss adds nothing. Needs an exact-key check in Lamplight. Worth it only if the hashed version shows a
-  gain but also drifts on plain text.
+  gain on some jobs and losses on others.
 - **Rights**: check the Ergo traces dataset's licence and the teacher endpoint's terms before counting fixes.
 
 ### 5. Cost and time
