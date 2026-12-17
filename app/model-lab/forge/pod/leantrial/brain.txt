@@ -1,0 +1,6 @@
+# Bob's brain for the Lean trial: the uncensored Qwen 4 35B-A3B IQ4_XS (one file), the same bytes npc used 7 Dec.
+# name | hf repo | revision | file | bytes | sha256 | server flags | family | note
+# npc downloaded it from main without recording a commit, so the sha256 is the pin (checked after download; a
+# mismatch stops the pod). Flags as on npc minus its RAM-offload ones; thinking is set per call (reasoning_effort).
+# -c 65536: the longest Lean ask (prefix up to 30,000 characters) with 3 tries of 6,000 tokens fits.
+qwen4-iq4xs | MouseWurX/Qwen4-35B-A3B-Uncensored-GGUF | main | Qwen4-35B-A3B-Uncensored-IQ4_XS.gguf | 30969957088 | 57b1455a9ba12d828fcb4f55c7627d1b43635650dd7874790b70ea4059bbe10e | -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c 65536 -np 1 | qwen | Bob brain, Lean trial

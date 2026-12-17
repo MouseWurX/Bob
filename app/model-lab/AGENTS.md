@@ -176,6 +176,10 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
     - Safety: older kits (coremix, loopfn, wicktrim) not yet on `safety.sh`; the no-saved-run stop (KC_NORUN_SECS)
       stays off until the owner approves; the device leftover guard is not copied to each device.
 
+11. Next model's lessons (owner, 7 Dec): sciences, Lean proofs and Lean coding, more Python/Java/JS coding, and
+    model-making knowledge. Plan and first tools: `science/PLAN.md`. Shared page with Lightsmith and Lamplight:
+    Lightsmith `docs/handoffs/between-projects.md`.
+
 ## 7. Where things are
 
 - Code: this folder (`app/model-lab/`), mostly `forge/pod/` (Python run on rented cards) and `forge/plans/`.
