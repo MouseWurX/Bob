@@ -34,10 +34,14 @@ write_files:
       echo done > /work/out/DONE
       tar -C /work/out -cf /dev/sdb .
       sync
+disable_root: true
+ssh_pwauth: false
 users:
-  - default
   - {name: runner, shell: /bin/bash, lock_passwd: true}
 runcmd:
+  # Lamplight's #74 terms: package downloads only, no telemetry or phone-home, no host files or keys on the disk.
+  - [bash, -c, 'apt-get purge -y popularity-contest unattended-upgrades 2>/dev/null; systemctl disable --now apt-daily.timer apt-daily-upgrade.timer 2>/dev/null; true']
+  - [bash, -c, 'npm config set --global update-notifier false; npm config set --global fund false; npm config set --global audit false']
   - [bash, -c, 'cd /opt && mkdir -p gj && cd gj && npm init -y >/dev/null && npm install --no-audit --no-fund jsdom@26']
   - [bash, -c, 'mkdir -p /opt/lean-check && cp /mnt/seed/lean-check/* /opt/lean-check/ 2>/dev/null || (mkdir -p /mnt/seed && mount -o ro /dev/sr0 /mnt/seed && cp /mnt/seed/lean-check/* /opt/lean-check/)']
   - [bash, -c, 'export HOME=/opt/elan-home && mkdir -p $HOME && curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh && sh /tmp/elan-init.sh -y --default-toolchain none && cd /opt/lean-check && $HOME/.elan/bin/lake exe cache get && $HOME/.elan/bin/lake build']
