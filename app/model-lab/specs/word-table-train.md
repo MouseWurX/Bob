@@ -159,7 +159,8 @@ Lamplight, all in lamplight-next: 0305 row count (PR 127), 0331 ple2 (PR 128), 0
 ple2 keys and tensors straight into the student GGUF (gate F32 and mask I8, never quantized); no HF checkpoint step.
 Every number here is unproven in our lab, as we have yet to test.
 
-**Files.** Base = our uncensored Qwen 4 35B-A3B. Teacher = its GSQ-RCO IQ3_XXS (on npc). Student = an **IQ2_XXS** of
+**Files.** Base = an uncensored Qwen 4 35B-A3B. Teacher = the abliterated GSQ-RCO IQ3_XXS on npc (the file the 17 Dec
+jobs check used). The student must be made from the same abliterated base, so teacher and student differ only in bits. Student = an **IQ2_XXS** of
 the same base (17 Dec: IQ1_S gives almost no answers, so it can't show a gain; IQ1_S stays as a side arm), made by our default quant path (GSQ-RCO) with the same imatrix. Same tokenizer, so per-token comparison is
 fine here (unlike Ergo or Kimi).
 
