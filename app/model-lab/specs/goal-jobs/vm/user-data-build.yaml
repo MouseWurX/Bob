@@ -1,0 +1,47 @@
+#cloud-config
+# Goal-jobs sandbox VM, BUILD step only (vote handoffs #74, A2-build): network on for this step only; installs from
+# official Debian and vendor sources; no model code or job files are present. Writes a build log to the output disk.
+hostname: gjbox
+growpart: {mode: auto, devices: ['/']}
+package_update: true
+packages: [build-essential, gcc, g++, libasan8, libubsan1, python3, python3-numpy, python3-yaml, python3-yara,
+           nodejs, npm, default-jdk-headless, rustc, git, curl, ca-certificates, tar, xz-utils, findutils, gawk, sed]
+write_files:
+  - path: /etc/systemd/system/goaljob.service
+    content: |
+      [Unit]
+      Description=Goal jobs sandbox batch
+      After=local-fs.target
+      ConditionPathExists=/dev/sr0
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/goaljob-batch
+      ExecStopPost=/usr/bin/systemctl poweroff
+      [Install]
+      WantedBy=multi-user.target
+  - path: /usr/local/bin/goaljob-batch
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # One batch: read jobs from the CD, check pending replies as an unprivileged user, write results to the raw disk.
+      set -u
+      mkdir -p /mnt/in && mount -o ro /dev/sr0 /mnt/in || exit 0
+      [ -f /mnt/in/BATCH ] || exit 0
+      rm -rf /work && mkdir -p /work/out && cp -r /mnt/in/. /work/in && chown -R runner:runner /work
+      cd /work/in
+      timeout "$(cat /mnt/in/MAX_SECONDS 2>/dev/null || echo 14400)" su runner -s /bin/bash -c \
+        'cd /work/in && python3 -I goal_jobs.py verify --jobs jobs.jsonl --runs runs --out /work/out/results.jsonl --toolchain toolchain.json > /work/out/verify.log 2>&1'
+      echo done > /work/out/DONE
+      tar -C /work/out -cf /dev/sdb .
+      sync
+users:
+  - default
+  - {name: runner, shell: /bin/bash, lock_passwd: true}
+runcmd:
+  - [bash, -c, 'cd /opt && mkdir -p gj && cd gj && npm init -y >/dev/null && npm install --no-audit --no-fund jsdom@26']
+  - [bash, -c, 'mkdir -p /opt/lean-check && cp /mnt/seed/lean-check/* /opt/lean-check/ 2>/dev/null || (mkdir -p /mnt/seed && mount -o ro /dev/sr0 /mnt/seed && cp /mnt/seed/lean-check/* /opt/lean-check/)']
+  - [bash, -c, 'export HOME=/opt/elan-home && mkdir -p $HOME && curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh && sh /tmp/elan-init.sh -y --default-toolchain none && cd /opt/lean-check && $HOME/.elan/bin/lake exe cache get && $HOME/.elan/bin/lake build']
+  - [bash, -c, 'chmod -R a+rX /opt/elan-home /opt/lean-check /opt/gj && ln -sf /opt/elan-home/.elan/bin/lake /usr/local/bin/lake && ln -sf /opt/elan-home/.elan/bin/lean /usr/local/bin/lean']
+  - [bash, -c, 'systemctl enable goaljob.service']
+  - [bash, -c, '(echo BUILD-LOG; date -u; uname -a; dpkg-query -W; node --version; npm ls --prefix /opt/gj; java -version 2>&1; rustc --version; gcc --version | head -1; python3 --version; cat /opt/lean-check/lean-toolchain; ls /opt/lean-check) > /tmp/build.log 2>&1; tar -C /tmp -cf /dev/sdb build.log; sync']
+  - [systemctl, poweroff]

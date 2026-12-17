@@ -525,6 +525,8 @@ def check_files(job, reply, work):
     return (True, '') if c == 0 else (False, 'tests fail: ' + o[-300:])
 
 
+EXEC_TYPES = {'code', 'cve-fix', 'cve-test', 'lean', 'shell', 'files'}  # these run model-written code
+
 CHECKERS = {'code': check_code, 'cve-fix': check_cve_fix, 'cve-test': check_cve_test, 'facts': check_facts,
             'number': check_number, 'lean': check_lean, 'yara': check_yara, 'sigma': check_sigma,
             'shell': check_shell, 'pycheck': check_pycheck, 'files': check_files}
@@ -602,7 +604,7 @@ def cmd_run(a):
         rows = []
         t_round = time.time()
         for j in jobs:
-            if j['id'] in done and not done[j['id']].get('fault'):
+            if j['id'] in done and not done[j['id']].get('fault') and not (done[j['id']].get('pending') and not a.defer_exec):
                 rows.append(done[j['id']]); continue
             t0 = time.time()
             user = j['prompt']
@@ -622,9 +624,14 @@ def cmd_run(a):
                 row['tokens'] = (raw.get('usage') or {}).get('completion_tokens')
                 row['thinking_words'] = len(think.split())
                 row['finish'] = raw['choices'][0].get('finish_reason')
-                ok, why = check(j, reply)
-                row.update(pass_=ok, why=why[:300])
-                row['reply'] = reply[-6000:]
+                if a.defer_exec and j['check']['type'] in EXEC_TYPES:
+                    # model-written code is never run here: the reply is kept whole for `verify` inside the sandbox VM
+                    row.update(pass_=False, pending=True, why='waiting for the sandbox check')
+                    row['reply'] = reply
+                else:
+                    ok, why = check(j, reply)
+                    row.update(pass_=ok, why=why[:300])
+                    row['reply'] = reply[-6000:]
             except Fault as e:
                 row.update(pass_=False, fault=True, why=str(e))
             except Exception as e:
@@ -666,6 +673,9 @@ def summarize(dirs):
         print(f"\n== {rs[0]['label']} ({d}); effort {rs[0]['settings']['effort']} (took: {rs[0]['settings']['effort_check']['took']})")
         tot = [sum(r['pass'] for r in x['jobs']) for x in rs]; n = len(rs[0]['jobs'])
         faults = sum(1 for x in rs for r in x['jobs'] if r.get('fault'))
+        pend = sum(1 for x in rs for r in x['jobs'] if r.get('pending'))
+        if pend:
+            print(f'NOTE: {pend} replies still wait for the sandbox check (counted as not passed)')
         print(f"all: {tot} of {n}; average {sum(tot)/len(tot):.1f}, swing {min(tot)} to {max(tot)}; faults {faults}")
         for k in kinds:
             per = [sum(r['pass'] for r in x['jobs'] if r['kind'] == k) for x in rs]
@@ -717,6 +727,53 @@ def cmd_check(a):
     sys.exit(1 if bad else 0)
 
 
+def cmd_verify(a):
+    """Inside the sandbox: check every pending reply in the round files under --runs; write one JSON line each."""
+    jobs = {j['id']: j for j in map(json.loads, open(a.jobs, encoding='utf-8'))}
+    with open(a.out, 'w', encoding='utf-8') as out:
+        for root, _, files in os.walk(a.runs):
+            for n in sorted(files):
+                if not re.match(r'round\d+\.json$', n):
+                    continue
+                doc = json.load(open(os.path.join(root, n), encoding='utf-8'))
+                for r in doc['jobs']:
+                    if not r.get('pending'):
+                        continue
+                    try:
+                        ok, why = check(jobs[r['id']], r['reply'])
+                        fault = False
+                    except Fault as e:
+                        ok, why, fault = False, str(e), True
+                    except Exception as e:
+                        ok, why, fault = False, f'check error: {e}', True
+                    rel = os.path.relpath(os.path.join(root, n), a.runs).replace(os.sep, '/')
+                    out.write(json.dumps({'file': rel, 'id': r['id'], 'pass': ok, 'why': why[:300], 'fault': fault}) + '\n'); out.flush()
+                    print(f"{rel} {r['id']:32} {'PASS' if ok else 'FAULT' if fault else 'fail'} {why[:80]}", flush=True)
+
+
+def cmd_apply(a):
+    """On the host: read the verify results as data (ids and booleans only) and fill them into the round files."""
+    res = {}
+    for line in open(a.results, encoding='utf-8'):
+        x = json.loads(line)
+        if not isinstance(x.get('pass'), bool) or not re.match(r'^[\w./-]+$', str(x.get('file', ''))) or '..' in x['file']:
+            continue
+        res[(x['file'], str(x['id']))] = x
+    n = 0
+    for (rel, jid), x in res.items():
+        p = os.path.join(a.runs, *rel.split('/'))
+        if not os.path.exists(p):
+            continue
+        doc = json.load(open(p, encoding='utf-8'))
+        for r in doc['jobs']:
+            if r['id'] == jid and r.get('pending'):
+                r['pass'] = x['pass']; r['why'] = str(x.get('why', ''))[:300]; r.pop('pending')
+                if x.get('fault'): r['fault'] = True
+                r['reply'] = r['reply'][-6000:]; n += 1
+        json.dump(doc, open(p, 'w', encoding='utf-8'), indent=1)
+    print(f'applied {n} sandbox results')
+
+
 def main():
     global TC
     ap = argparse.ArgumentParser()
@@ -729,16 +786,21 @@ def main():
     r.add_argument('--max-tokens', type=int, default=6000); r.add_argument('--model-file', default='')
     r.add_argument('--hash-model', action='store_true'); r.add_argument('--server-note', default='')
     r.add_argument('--allow-effort-fail', action='store_true')
+    r.add_argument('--defer-exec', action='store_true', help='do not run model-written code here; keep replies for verify in the sandbox VM')
+    v = sp.add_parser('verify'); v.add_argument('--jobs', required=True); v.add_argument('--runs', required=True); v.add_argument('--out', required=True)
+    ap_ = sp.add_parser('apply'); ap_.add_argument('--runs', required=True); ap_.add_argument('--results', required=True)
     c = sp.add_parser('check'); c.add_argument('--jobs', required=True); c.add_argument('--answers', required=True)
     s = sp.add_parser('sum'); s.add_argument('dirs', nargs='+')
-    for p in (r, c):
+    for p in (r, c, v):
         p.add_argument('--toolchain', default=os.path.join(HERE, 'toolchain.json'))
     a = ap.parse_args()
     if a.cmd == 'sum':
         return summarize(a.dirs)
+    if a.cmd == 'apply':
+        return cmd_apply(a)
     if os.path.exists(a.toolchain):
         TC = json.load(open(a.toolchain, encoding='utf-8'))
-    return cmd_run(a) if a.cmd == 'run' else cmd_check(a)
+    return {'run': cmd_run, 'check': cmd_check, 'verify': cmd_verify}[a.cmd](a)
 
 
 if __name__ == '__main__':

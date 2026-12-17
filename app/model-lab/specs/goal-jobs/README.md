@@ -50,3 +50,14 @@ others), written for this set, not copied code. Defensive only: fix the bug, or 
 - KLD is logged elsewhere and never judges; only jobs judge (owner, 16 Dec).
 - Checked here (Linux): 274 known right and wrong answers give 0 unexpected results. CUDA, Lean and the Windows tool
   paths are proved on npc before the baselines.
+
+## Sandbox VM for code jobs (vote handoffs #74, A2-build)
+
+Jobs that run model-written code (code, cve-fix, cve-test, lean, shell, files) are not run on the host. The host
+runs the model with `goal_jobs.py run --defer-exec`, which keeps those replies as pending. `vm/gjvm.py build` makes
+a VirtualBox Debian 13 VM once (network on for the build only, official checksummed image, build log kept beside
+the snapshot), removes its network adapter, checks it is gone, and snapshots it. `vm/gjvm.py batch` restores the
+snapshot, hands the pending replies in on a CD image, runs `goal_jobs.py verify` inside as an unprivileged user,
+reads the results back from a blank disk as data, applies them with `goal_jobs.py apply`, and restores the snapshot
+again. No shared folders, clipboard or drag-and-drop. CUDA jobs stay held (no graphics card in the VM).
+Not yet run: waits on the vote. Not yet checked in the app.
