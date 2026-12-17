@@ -314,6 +314,13 @@ export function sameExceptCtx(a, b) {
   return Array.isArray(a) && Array.isArray(b) && drop(a) === drop(b);
 }
 
+// The build number in llama-server's --version text (0 when it isn't there).
+export function buildFromVersion(text) {
+  const m = /\bversion:[^\n]*\(build (\d+)\b/i.exec(text) || /\bversion:\s*b?(\d+)\s*\(/i.exec(text);
+  return m ? Number(m[1]) : 0;
+}
+const askVersion = (exe) => { const r = spawnSync(exe, ['--version'], { timeout: 5000, encoding: 'utf8', windowsHide: true, env: libDirEnv(exe) }); return `${r.stdout || ''}\n${r.stderr || ''}`; };
+
 export class LlamaCpp {
   // Read fresh each time, so speed settings changed in the app apply to the next brain load.
   get lc() { return this.cfg?.llamacpp || {}; }
@@ -674,7 +681,23 @@ export class LlamaCpp {
       try { const n = Number(String(JSON.parse(fs.readFileSync(path.join(dir, 'bob-brainengine.json'), 'utf8').replace(/^\uFEFF/, '')).base).replace(/^b/, '')); if (n) return n; } catch {}
     }
     { const sb = sideBuild(this.lc.exe); if (sb?.base) return sb.base; } // Dec 6: a Lamplight side build's lamplight/BASE
-    return 0;
+    return this.askBuild();
+  }
+  // Dec 17: an engine folder put in by hand with no marker read as build 0, so --fit was left out, every layer was sent
+  // to the card and Qwen 4 was refused with "not enough free memory". With no marker, ask the engine itself once (its
+  // --version). It prints "version: 12359 (b1b770d)", or Lamplight's "version: 1.0.0-dev (build 12710, commit a7bd1ce)".
+  // Only a real llama-server is asked; anything else, or no answer within 5 s, is unknown (0), as before.
+  askBuild() {
+    const exe = this.exePath();
+    let st; try { st = fs.statSync(exe); } catch { return 0; }
+    if (!/llama-server/i.test(path.basename(exe)) || !st.size) return 0;
+    const key = `${exe}|${st.size}|${st.mtimeMs}`; // asked once per file: an engine swapped in under the same name is asked again
+    if (this._askedBuild?.key === key) return this._askedBuild.n;
+    let n = 0;
+    try { n = buildFromVersion((this.askVersion || askVersion)(exe)); } catch {}
+    this._askedBuild = { key, n };
+    if (n) this.log?.('engine', `no marker beside the engine, so I asked it: llama.cpp build ${n}`);
+    return n;
   }
   // 1.5.91: with no marker, ask the engine itself once (its --help) which load flag it knows. Only a real
   // llama-server is asked; anything else, or no answer within 5 s, counts as unknown.

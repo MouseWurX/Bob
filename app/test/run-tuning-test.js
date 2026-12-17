@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tuning, cpuPlan, paintFlags, pictureFitFailed, pictureFitReset, SAFE_PAINT, startFile, promptHash } from '../src/tuning.js';
 import { tipsFrom, ratedSpeed, gatherFacts } from '../src/pc-check.js';
-import { LlamaCpp } from '../src/llamacpp.js';
+import { LlamaCpp, buildFromVersion } from '../src/llamacpp.js';
 import { publicText } from './source-text.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -114,6 +114,21 @@ fs.mkdirSync(path.join(tmp, 'data'), { recursive: true });
   const keepExe = lc.cfg.llamacpp.exe; lc.cfg.llamacpp.exe = path.join(exeDir, 'llama-server.exe'); lc._loadFlag = null;
   check(lc.loadFlag() === 'load-mode', 'the marker next to the exe is read');
   lc.cfg.llamacpp.exe = keepExe; lc._loadFlag = null; fs.rmSync(exeDir, { recursive: true, force: true });
+  // Dec 17: no marker beside an engine put in by hand: Bob asks the engine itself, so --fit stays and nothing is refused.
+  check(buildFromVersion('version: 1.0.0-dev (build 12710, commit a7bd1ceb1)\nbuilt with MSVC') === 12710 && buildFromVersion('version: 12359 (b1b770d)') === 12359 && buildFromVersion('error: unknown argument') === 0 && buildFromVersion('') === 0, 'the build number is read from --version, Lamplight\'s way and llama.cpp\'s');
+  {
+    const bare = path.join(tmp, 'bare-engine'); fs.mkdirSync(bare, { recursive: true }); fs.writeFileSync(path.join(bare, 'llama-server.exe'), 'x');
+    const fitWas = lc.cfg.llamacpp.fit; delete lc.cfg.llamacpp.fit; lc.cfg.llamacpp.exe = path.join(bare, 'llama-server.exe');
+    let asked = 0; lc.askVersion = () => { asked++; return 'version: 1.0.0-dev (build 12710, commit a7bd1ceb1)'; };
+    const a1 = lc.buildArgs('qwen3:4b', {}); lc.buildArgs('qwen3:4b', {});
+    check(lc.buildNo() === 12710 && a1.includes('--fit') && !a1.includes('999'), 'no marker: the engine is asked, and --fit places the brain (not every layer on the card)');
+    check(asked === 1, 'it is asked once, not at every load');
+    fs.writeFileSync(path.join(bare, 'llama-server.exe'), 'another'); lc.askVersion = () => { asked++; return 'nothing useful'; };
+    check(lc.buildNo() === 0 && asked === 2, 'an engine swapped in under the same name is asked again; no number means unknown, as before');
+    fs.writeFileSync(path.join(bare, 'bob-llamacpp.json'), JSON.stringify({ version: 'b12032' }));
+    check(lc.buildNo() === 12032 && asked === 2, 'a marker still wins, and then the engine isn\'t asked');
+    delete lc.askVersion; lc.cfg.llamacpp.exe = keepExe; if (fitWas !== undefined) lc.cfg.llamacpp.fit = fitWas; fs.rmSync(bare, { recursive: true, force: true });
+  }
   lc.cfg.llamacpp.fit = false;
   clearInterval(lc.idleTimer);
 }
