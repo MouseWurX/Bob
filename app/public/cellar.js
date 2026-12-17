@@ -433,6 +433,10 @@ export function createCellar({ popOut = null } = {}) {
     ['brains', '🧠 Brains', 'model roles session brains context thinking making reviewer beside moot keep chatting busy answer messages between steps mid-job interrupt stop and wait words pause hold cancel belay delay no go on resume quick brain see big job meanwhile note all tools at once', () => brainsPanelHtml() + `
       ${sswitch('mootBeside', settings.mootBeside === true, 'Reviewer beside main brain', keep('At High and Extreme effort the reviewer loads beside the main brain when there\'s room (on CPU if the GPU is full) instead of swapping in. With no room, a paired Bob can check if Borrow a brain is on. Not in Gaming.'))}
       ${sswitch('netReview', settings.netReview === true, 'Review by my other Bobs', keep('At Low and Medium effort, a free Bob on Bob-Net with a big enough Review brain checks longer replies once. Needs Borrow a brain. Chit-chat is never checked.'))}
+      <div class="field review-server"><strong>Review on another computer</strong> ${keep('Any brain behind an OpenAI-style address (llama-server, LM Studio) does my reviews at High and Max effort and the moot\'s checks. My main brain stays loaded here and the files are still read here. If it can\'t be reached, I check the work myself. Leave the address empty to review here.')}
+        <label>Address <input type="text" data-rs="url" maxlength="200" value="${esc(settings.reviewServer?.url || '')}" placeholder="http://laptop:8091" aria-label="Address of the review computer" autocomplete="off"></label>
+        <label>Brain <input type="text" data-rs="model" maxlength="120" value="${esc(settings.reviewServer?.model || '')}" placeholder="inkling-reviewer" aria-label="Brain name on the review computer" autocomplete="off"></label>
+        <label>Name <input type="text" data-rs="name" maxlength="40" value="${esc(settings.reviewServer?.name || '')}" placeholder="the laptop" aria-label="What Bob calls the review computer" autocomplete="off"></label></div>
       ${sswitch('chatWhileBusy', settings.chatWhileBusy !== false, 'Chat while busy', keep('While Bob makes a picture, clip, song or sound (or runs a long job, with Reply between steps off), his small brain (Qwen3 4B) answers plain chat if memory allows. On CPU, replies take up to 30 s to start. Pictures and Medium effort and up still wait.'))}
       ${sswitch('answerMidJob', settings.answerMidJob !== false, 'Reply between steps', keep('A message sent during a long job is answered by the loaded brain between two steps. A question gets a short reply; new work goes to Tasks. In the job\'s own chat, "also…" adds to the job and "stop" stops it. Off: messages wait, or go to the small brain.'))}
       ${sswitch('stopWords', settings.stopWords !== false, 'Stop and wait words', keep('During a job, a short message on its own is a command: "stop" or "cancel" stops it, "wait" or "pause" pauses it, "wait 10 minutes" pauses it for later, "go on" resumes. Inside a sentence the word is a normal message. Off: only a bare "stop" counts, after the current step.'))}
@@ -1497,6 +1501,14 @@ export function createCellar({ popOut = null } = {}) {
       }
       if (el.dataset.dial) { const p = dialValues(); const r = await api('/api/settings', { personality: p }); settings.personality = r.personality; showDials(r.personality); return; }
       if ('preset' in el.dataset) { const ps = PRESETS.find((x) => x.id === el.value); if (!ps) return; const r = await api('/api/settings', { personality: ps.set }); settings.personality = r.personality; draw(); return; }
+      if (el.dataset.rs) { // Dec 17 2026 Review on another computer: the three boxes are saved together; an empty address clears it
+        const v = {}; for (const i of dlg.querySelectorAll('[data-rs]')) v[i.dataset.rs] = i.value;
+        const r = await api('/api/settings', { reviewServer: v.url.trim() ? v : null });
+        settings.reviewServer = r.reviewServer;
+        if (v.url.trim() && !r.reviewServer) { flash(el, 'That address doesn\'t look right. Try something like http://laptop:8091'); return; }
+        if (r.reviewServer) for (const i of dlg.querySelectorAll('[data-rs]')) i.value = r.reviewServer[i.dataset.rs] || '';
+        flash(el, r.reviewServer ? `Saved. ${r.reviewServer.name} does my reviews now.` : 'Saved. I review here.'); return;
+      }
       if ('callme' in el.dataset) { const r = await api('/api/settings', { callMe: el.value }); settings.userName = r.userName; settings.callMe = r.callMe; el.value = r.callMe; showDials(dialValues()); flash(el, `Saved. Bob calls you ${r.userName}.`); return; }
       if ('starterpack' in el.dataset) { starterPack = el.value; starterPicks = null; draw(); return; }
       if (el.dataset.starterpick) { const p = new Set(currentPicks()); el.checked ? p.add(el.dataset.starterpick) : p.delete(el.dataset.starterpick); starterPicks = p; draw(); return; }

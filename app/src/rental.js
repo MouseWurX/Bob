@@ -212,10 +212,10 @@ export function googleThink(think) {
   return { extra_body: { google: { thinking_config: { ...(level ? { thinking_level: level } : {}), include_thoughts: true } } } };
 }
 
-export async function chatOpenAI({ url, key, model, messages, tools, signal, onToken, onThink, think, google = false, fetchImpl = fetch, log = () => {} }) {
+export async function chatOpenAI({ url, key, model, messages, tools, signal, onToken, onThink, think, google = false, maxTokens = MAX_REPLY_TOKENS, fetchImpl = fetch, log = () => {} }) {
   const headers = { 'content-type': 'application/json' };
   if (key) headers.authorization = `Bearer ${key}`;
-  const body = { model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? tidySchema(tools) : undefined, stream: true, stream_options: { include_usage: true }, max_tokens: MAX_REPLY_TOKENS };
+  const body = { model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? tidySchema(tools) : undefined, stream: true, stream_options: { include_usage: true }, ...(maxTokens ? { max_tokens: maxTokens } : {}) }; // maxTokens null: no reply size (review-server.js)
   // Dec 10 2026 (Hydrogen: 400 "Function call is missing a thought_signature"): Gemini wants its signature back on every
   // tool call in the history. A call Gemini didn't make itself (Bob's own steps, an older brain's, a saved chat) has none,
   // so it gets Google's documented stand-in. Calls Gemini made keep their real signature.

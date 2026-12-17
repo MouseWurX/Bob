@@ -241,6 +241,7 @@
     "test/run-adventure-test.js",
     "test/run-adventure-table-test.js",
     "test/run-review-fixes-test.js",
+    "test/run-review-server-test.js",
     "test/run-games-test.js",
     "test/run-games-2-test.js",
     "test/run-games-plus-test.js",
