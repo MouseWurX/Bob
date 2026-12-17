@@ -92,6 +92,7 @@ export function settingsNow(cfg) {
     `Chat while busy: ${onOff(cfg.chatWhileBusy !== false)}`,
     `Reviewer beside main brain: ${onOff(cfg.mootBeside === true)}`,
     `Review by my other Bobs: ${onOff(cfg.netReview === true)}`,
+    `Review on another computer: ${cfg.reviewServer?.url ? `${cfg.reviewServer.name || 'on'} (${cfg.reviewServer.url})` : 'off (reviews here)'}`,
     `Gaming session: graphics card: ${{ auto: 'Automatic', never: 'Never use the card', always: 'Always borrow a little' }[gamingCard(cfg)]}`,
     `House style (Settings): ${houseStylePrompt(cfg.houseStyle).replace(/^\s+/, '').replace(/^.*?: /, '') || 'none set (Bob picks)'}`,
     `Projects (Settings): ${Object.keys(cfg.projects || {}).join(', ') || 'none'}${cfg.defaultProject ? `; main project ${cfg.defaultProject}` : ''}`,

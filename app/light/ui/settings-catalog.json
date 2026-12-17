@@ -3951,6 +3951,16 @@
       "was": "Review by my other Bobs"
     },
     {
+      "key": "reviewServer",
+      "section": "devices",
+      "advanced": true,
+      "label": "Review on another computer",
+      "description": "An OpenAI-style address whose model does every review; empty reviews here.",
+      "type": "text",
+      "default": null,
+      "was": "Review on another computer"
+    },
+    {
       "key": "share.lend",
       "section": "devices",
       "advanced": false,

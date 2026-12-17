@@ -7,6 +7,7 @@ import { webOn, WEB_OFF } from './web.js';
 import { cleanEffort, phasedWork, bigThinker, hatBrain, reviewBrain, careful, effortPrompt } from './moot.js';
 import { copyName } from './clan.js';
 import { wantsBorrowedCheck, pickChecker, brainBillions, checkingOnLine, checkDown, checkBackLine } from './bob-net-check.js';
+import { reviewServerFor, serverCheckingLine, serverCheck } from './review-server.js';
 import { sameModel } from './brain-mode.js';
 import { isGuestId } from './guest-chat.js';
 import { personalityPrompt } from '../public/personality.js';
@@ -107,17 +108,21 @@ export const hatParts = {
     // 1.5.51 (opt-in): the reviewer sits beside the main brain on the processor instead of swapping it out.
     // #30: a quick second look at Low or Medium effort comes with its Bob already picked (runMoot), and never runs here.
     const quick = hat === 'reviewer' ? ctx.reviewLender || null : null;
-    if (!quick && hat === 'reviewer' && force && !force.solo && !ctx.job?.side && mootBesideOk(this, model, brainCtx)) { beside = true; cpu = true; }
+    // Dec 17 2026 (review-server.js): with a reviewer on another computer set in Settings, every review goes there
+    // first, so nothing loads beside or swaps in here.
+    const server = !quick && hat === 'reviewer' && force ? reviewServerFor(this.cfg, ctx.job) : null;
+    if (!quick && !server && hat === 'reviewer' && force && !force.solo && !ctx.job?.side && mootBesideOk(this, model, brainCtx)) { beside = true; cpu = true; }
     // #30: no room beside it here, so a paired Bob with a good enough Review brain checks the work over Bob-Net. Failing that,
     // the reviewer swaps in as before, and the chat says why.
-    const lender = quick || (hat === 'reviewer' && force && !force.solo && !beside ? await this.reviewAway(model, ctx) : null);
+    const lender = quick || (hat === 'reviewer' && force && !force.solo && !beside && !server ? await this.reviewAway(model, ctx) : null);
     const copy = copyName(this.cfg, hat, HATS[hat].label);
     // Settings sign-off (1.5.49): one moot line per review. If the review brain still has to load, the load line
     // ("🛰 Moot: ... checks the answer ...") says it all, so the chat skips the reviewer's own line.
     // 1.5.185 (opt-in) Review by a bigger Bob: a moot's check goes to one of your other Bobs whose
     // Review brain is bigger than this one (src/bob-net-check.js). The file reading still runs here.
-    const via = !lender && hat === 'reviewer' && force && wantsBorrowedCheck(this.cfg, ctx.job) ? await pickChecker(this.lenders, { effort: ctx.job.effort, mine: brainBillions(model) }).catch(() => null) : null;
-    if (via) { ctx.emit({ type: 'announce', text: checkingOnLine(copy, via) }); this.log('moot', `check goes to ${via.name} (${via.check.params}B over ${brainBillions(model)}B here)`); }
+    const via = server || (!lender && hat === 'reviewer' && force && wantsBorrowedCheck(this.cfg, ctx.job) ? await pickChecker(this.lenders, { effort: ctx.job.effort, mine: brainBillions(model) }).catch(() => null) : null);
+    if (server) { ctx.emit({ type: 'announce', text: serverCheckingLine(copy, server) }); this.log('moot', `check goes to ${server.name} (${server.model || 'its brain'} at ${server.url})`); }
+    else if (via) { ctx.emit({ type: 'announce', text: checkingOnLine(copy, via) }); this.log('moot', `check goes to ${via.name} (${via.check.params}B over ${brainBillions(model)}B here)`); }
     const loadsFirst = hat === 'reviewer' && !lender && !via && !(await Promise.resolve(this.engine.isLoaded?.(model, { cpu, ctx: brainCtx, beside }) ?? true).catch(() => true));
     ctx.emit({ type: 'hat', hat, label: PLAIN_HATS[hat] || HATS[hat].label, copy, ...(loadsFirst ? { quiet: true } : {}) });
     // The Tasks panel: this job is now delegated to a copy (in progress) until the copy hands back.
@@ -130,7 +135,7 @@ export const hatParts = {
         try { return await this.wearHat(hat, task, ctx, { model, cpu, think, brainCtx, copy, beside, maxSteps: force?.maxSteps, via }); }
         catch (e) {
           if (ctx.signal?.aborted) throw e;
-          checkDown(this.lenders, via);
+          if (!via.server) checkDown(this.lenders, via);
           this.log('moot', `${via.name} couldn't check (${e.message}); checking here`);
           ctx.emit({ type: 'announce', text: checkBackLine(via, e.why || e.message) });
         }
@@ -216,7 +221,8 @@ export const hatParts = {
       const last = (step === maxSteps - 1 && step > 0 && !this.helpOff('last')) || late;
       const stepTools = last || noTools ? [] : this.toolSchemas(hatTools); // noTools: Max's plan check (solo-effort.js)
       if (!ctx.job?.side) this.readNotes(ctx, messages); // notes passed along by the Quick brain (meanwhile.js)
-      if (via) reply = await this.lenders.chat(via, { messages: hatView(step), tools: stepTools, signal: ctx.signal, from: this.cfg.windowsName || 'Bob', kind: 'check', onToken: (t) => ctx.emit({ type: 'token', text: t }) });
+      if (via?.server) reply = await serverCheck(via, { messages: hatView(step), tools: stepTools, signal: ctx.signal, onToken: (t) => ctx.emit({ type: 'token', text: t }), log: (k, x) => this.log(k, x) });
+      else if (via) reply = await this.lenders.chat(via, { messages: hatView(step), tools: stepTools, signal: ctx.signal, from: this.cfg.windowsName || 'Bob', kind: 'check', onToken: (t) => ctx.emit({ type: 'token', text: t }) });
       else if (lender) {
         // Tools still run here (and ask here); only the thinking happens on the other Bob.
         // 1.5.181 (two-Bob trial): the chat names the Bob doing the check, not only the logbook.
