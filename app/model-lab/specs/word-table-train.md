@@ -128,6 +128,27 @@ standing approval, so the card type is the owner's call. kit-common safety: doll
 Built by Lightsmith (PR 121): `table_train.py`, `table_lessons.py`, `gguf_swap.py` and the held-out compare. Still
 missing: a tool-job runner that fills `jobs[].calls` and `jobs[].retries`, so the bad-call rate shows "not measured".
 
+## Test method for model 1 and 1b (owner, 17 Dec)
+
+Fixes for six weak points found after the 17 Dec jobs check. They apply to every arm from now on.
+
+1. **Effort is set, never left to default.** Bob's do-jobs now sends an explicit Qwen 4 effort on every step (Bob PR
+   503: Minimus off/off, Medius low/off, Magnus high/low, Maximus xhigh/high; never max). Every run logs the effort its
+   first request got, and a run without that line doesn't count. Past runs: the 17 Dec IQ3_XXS arms ran at low
+   (set by hand); the first IQ1_S arm A and any do-jobs run before Bob PR 503 ran at high (the template's default).
+2. **All 65 jobs run.** LibreOffice is installed for the 6 office jobs before any verdict run. A run with jobs missing
+   is reported, but it is not a verdict.
+3. **Paired, per job.** Each arm runs the same 65 jobs with the same seeds. The report shows each job's passes out of 3
+   for both arms, the jobs fixed and lost, and a sign test on the jobs that differ. If that test is unclear (p over
+   0.2), run 2 more rounds of both arms before calling it.
+4. **A top baseline.** UD-Q4_K_XL of the same model runs all 65 jobs once, at the same settings, so we know how much
+   IQ3_XXS and IQ1_S/IQ2 already lose.
+5. **Tuning jobs apart from the verdict jobs.** Choices between arms (gate scale, slots, pairs vs triples) use a
+   separate dev set: 20 jobs from the same seeded writers (mail, office, repo, web) with new seeds, checked against the
+   65's hashes. The 65 are used only for final verdicts.
+6. **Pick by jobs, not KLD.** The 1b gate scale is picked by dev-set passes (alphas 0, 0.5, 1; ties go to the smaller
+   one). KLD stays logged only.
+
 ## Model 1b: a second word table taught by a bigger file, on the owner's own devices (handoffs #59, #60, #65)
 
 Owner's ask (via Lightsmith #60): win back what experts lose when they drop bits. Student = an IQ1_S file, teacher = an
@@ -138,8 +159,8 @@ Lamplight, all in lamplight-next: 0305 row count (PR 127), 0331 ple2 (PR 128), 0
 ple2 keys and tensors straight into the student GGUF (gate F32 and mask I8, never quantized); no HF checkpoint step.
 Every number here is unproven in our lab, as we have yet to test.
 
-**Files.** Base = our uncensored Qwen 4 35B-A3B. Teacher = its GSQ-RCO IQ3_XXS (on npc). Student = an IQ1_S of the
-same base, made by our default quant path (GSQ-RCO) with the same imatrix. Same tokenizer, so per-token comparison is
+**Files.** Base = our uncensored Qwen 4 35B-A3B. Teacher = its GSQ-RCO IQ3_XXS (on npc). Student = an **IQ2_XXS** of
+the same base (17 Dec: IQ1_S gives almost no answers, so it can't show a gain; IQ1_S stays as a side arm), made by our default quant path (GSQ-RCO) with the same imatrix. Same tokenizer, so per-token comparison is
 fine here (unlike Ergo or Kimi).
 
 ### 1. Latin tokens, and freed rows (freed-row mode only)
@@ -194,9 +215,8 @@ No worse (inside the swing), despite the 0.179 KLD. So **freed-row mode is the 1
 takes all the rows the 260 MB count text never read (about 86M rows, 54% of the table), no extra file size, as #48
 planned. ple2's own table (0334) stays as an option. The recipe now passes `--table freed --slots 0`.
 
-IQ1_S stock mostly gave no answer (web 0/11, mail 0/25; thinking ran on). That is the floor 1b starts from, so the 1b
-jobs verdict on IQ1_S is "answers where it gave none". If IQ1_S stays at the floor after 1b, the next arm is an IQ2
-student; unproven in our lab, as we have yet to test.
+IQ1_S stock mostly gave no answer (web 0/11, mail 0/25; thinking ran on, and that arm ran at high effort). So the 1b
+student is now IQ2_XXS, with IQ1_S as a side arm ("answers where it gave none").
 
 ### 2. The loss: layer-local least squares (Lightsmith option b)
 
@@ -229,9 +249,9 @@ short of the bar below. (c) doesn't fit.
 
 - `ple2_gate` starts at 0 everywhere, so the file is exactly the student.
 - During the fit the gate is 1 inside the model, so the rows and proj take the whole scale.
-- After the fit, one scalar `alpha` multiplies every layer's gate: sweep 0, 0.25, 0.5, 0.75 and 1.0 and keep the alpha
-  with the lowest KLD to the teacher (a tuning guide only, like a learning rate pick; it never judges the result). Pick it on one half of the held-back text and judge (section 4) on the other
-  half, so the pick doesn't flatter the judge. Write `gate_l = alpha` (F32, never quantized). With alpha 0, the
+- After the fit, one scalar `alpha` multiplies every layer's gate: try 0, 0.5 and 1 and keep the alpha with the most
+  passes on the dev job set (test method 5 and 6; ties go to the smaller alpha). KLD to the teacher at each alpha is
+  logged only. Write `gate_l = alpha` (F32, never quantized). With alpha 0, the
   file is the student, byte for byte.
 
 ### 4. Judge
