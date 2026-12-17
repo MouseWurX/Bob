@@ -165,7 +165,7 @@ to **every layer 1 to 39** (not the MTP layer). The rows are looked up once a to
 proj and gate. Extra work a token: about 40 small projections (128 x n_heads by n_embd), under 1% of the active
 weights; to be measured. Blocks: 4 blocks of about 10 layers.
 
-### 1c. Freed rows: drift measured, answers not yet (npc runs, 16 Dec)
+### 1c. Freed rows: drift measured (npc runs, 16 Dec)
 
 Lightsmith's runs (IQ1_S student, 260 MB count text): hiding the 86M rows the count text never read raised drift
 (KLD vs the same file) by 0.179, with 3.75% of held lookups landing on them. Hiding a random 2M of them: 0.050. Under
@@ -180,6 +180,23 @@ count. No answers have been measured yet. So the free bar is now the jobs, not K
   again (#48's plan, no extra file size). If it is worse, the own table (Lamplight 0334, 2 heads x 1M slots, about
   0.27 GB at Q8_0, gate 0 = exactly the student) stays the default.
 - Until then both modes stay in the Lab. KLD is measured and logged, never a bar (owner, 16 Dec: drift is expected).
+
+### 1d. Answer check result (Lightsmith, npc, 17 Dec): freed rows are the default again
+
+65 held-out jobs (59 runnable; 6 LibreOffice jobs not set up), 3 rounds, reasoning effort low, 128K a job:
+
+| File | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| IQ3_XXS stock | 46 | 46 | 49 |
+| IQ3_XXS, all 86M never-read rows hidden | 46 | 47 | 50 |
+
+No worse (inside the swing), despite the 0.179 KLD. So **freed-row mode is the 1b default again, at full size**: ple2
+takes all the rows the 260 MB count text never read (about 86M rows, 54% of the table), no extra file size, as #48
+planned. ple2's own table (0334) stays as an option. The recipe now passes `--table freed --slots 0`.
+
+IQ1_S stock mostly gave no answer (web 0/11, mail 0/25; thinking ran on). That is the floor 1b starts from, so the 1b
+jobs verdict on IQ1_S is "answers where it gave none". If IQ1_S stays at the floor after 1b, the next arm is an IQ2
+student; unproven in our lab, as we have yet to test.
 
 ### 2. The loss: layer-local least squares (Lightsmith option b)
 
