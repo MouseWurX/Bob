@@ -160,7 +160,10 @@ ple2 keys and tensors straight into the student GGUF (gate F32 and mask I8, neve
 Every number here is unproven in our lab, as we have yet to test.
 
 **Files.** Base = an uncensored Qwen 4 35B-A3B. Teacher = the abliterated GSQ-RCO IQ3_XXS on npc (the file the 17 Dec
-jobs check used). The student must be made from the same abliterated base, so teacher and student differ only in bits. Student = an **IQ2_XXS** of
+jobs check used). The student must be made from the same abliterated base, so teacher and student differ only in bits.
+Student (18 Dec): SC117's abliterated GSQ-RCO IQ2_S shard 1 with the same ISTA ngram shard 2 the teacher uses (the
+teacher is exactly SC117's intended pair, checked on HF). The IQ2_XXS requant is a side arm; its stock floor was
+5/64, 5/65, 6/63 (3 jobs not run). MTP patch off for all held-out and 1b runs. Student = an **IQ2_XXS** of
 the same base (17 Dec: IQ1_S gives almost no answers, so it can't show a gain; IQ1_S stays as a side arm), made by our default quant path (GSQ-RCO) with the same imatrix. Same tokenizer, so per-token comparison is
 fine here (unlike Ergo or Kimi).
 
