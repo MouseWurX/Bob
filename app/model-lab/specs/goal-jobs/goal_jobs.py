@@ -581,7 +581,7 @@ def cmd_run(a):
     jobs = [json.loads(l) for l in open(a.jobs, encoding='utf-8') if l.strip()]
     jobs = [j for j in jobs if a.split == 'all' or j['split'] == a.split]
     if a.only:
-        keep = set(a.only.split(',')); jobs = [j for j in jobs if j['id'] in keep or j['kind'] in keep]
+        keep = set(a.only.split(',')); jobs = [j for j in jobs if j['id'] in keep or j['kind'] in keep or j.get('field') in keep]
     os.makedirs(a.out, exist_ok=True)
     if not health(a.url):
         sys.exit('model server is not healthy')
@@ -602,6 +602,8 @@ def cmd_run(a):
         if os.path.exists(path):
             done = {r['id']: r for r in json.load(open(path, encoding='utf-8'))['jobs']}
         rows = []
+        # keep saved rows of jobs outside this run's --only, so a code run does not erase answer-only results
+        keep_rows = lambda: rows + [r for i, r in done.items() if i not in {x['id'] for x in rows}]
         t_round = time.time()
         for j in jobs:
             if j['id'] in done and not done[j['id']].get('fault') and not (done[j['id']].get('pending') and not a.defer_exec):
@@ -640,8 +642,8 @@ def cmd_run(a):
             row['pass'] = row.pop('pass_')
             rows.append(row)
             print(f"r{rnd} {j['id']:32} {'PASS' if row['pass'] else 'FAULT' if row.get('fault') else 'fail'} {row['seconds']}s {row.get('why','')[:90]}", flush=True)
-            json.dump(result_doc(a, rnd, rows, words, took, msha, t_round), open(path, 'w', encoding='utf-8'), indent=1)
-        json.dump(result_doc(a, rnd, rows, words, took, msha, t_round), open(path, 'w', encoding='utf-8'), indent=1)
+            json.dump(result_doc(a, rnd, keep_rows(), words, took, msha, t_round), open(path, 'w', encoding='utf-8'), indent=1)
+        json.dump(result_doc(a, rnd, keep_rows(), words, took, msha, t_round), open(path, 'w', encoding='utf-8'), indent=1)
     summarize([a.out])
 
 

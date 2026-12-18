@@ -111,7 +111,7 @@ def cmd_build(a):
     vbm('convertfromraw', raw, base, '--format', 'VDI'); os.remove(raw)
     vbm('modifymedium', 'disk', base, '--resize', 40960)
     vbm('createvm', '--name', VM, '--ostype', 'Debian_64', '--register', '--basefolder', a.vm_dir)
-    vbm('modifyvm', VM, '--cpus', 4, '--memory', 8192, '--nic1', 'nat', '--clipboard-mode', 'disabled',
+    vbm('modifyvm', VM, '--cpus', 4, '--memory', 8192, '--nic1', 'nat', '--nictype1', 'virtio', '--clipboard-mode', 'disabled',
         '--drag-and-drop', 'disabled', '--audio-enabled', 'off', '--usb-ohci', 'off', '--vrde', 'off')
     vbm('storagectl', VM, '--name', 'SATA', '--add', 'sata', '--portcount', 4)
     vbm('storageattach', VM, '--storagectl', 'SATA', '--port', 0, '--type', 'hdd', '--medium', base)
@@ -126,7 +126,7 @@ def cmd_build(a):
     out = new_out_disk(a.vm_dir)
     vbm('storageattach', VM, '--storagectl', 'SATA', '--port', 1, '--type', 'hdd', '--medium', out)
     vbm('startvm', VM, '--type', 'headless')
-    wait_off(3 * 3600)
+    wait_off(150 * 60)  # under the queue job's 180-minute stop, so this script powers the VM off itself
     log = read_out_disk(out, a.vm_dir).get('build.log', b'NO BUILD LOG').decode('utf-8', 'replace')
     open(os.path.join(a.vm_dir, 'build.log'), 'w', encoding='utf-8').write(log)
     vbm('storageattach', VM, '--storagectl', 'SATA', '--port', 2, '--type', 'dvddrive', '--medium', 'emptydrive')
@@ -135,8 +135,8 @@ def cmd_build(a):
     vbm('modifyvm', VM, '--nic1', 'none')
     info = vbm('showvminfo', VM, '--machinereadable')
     nics = [l for l in info.splitlines() if l.startswith('nic') and '=' in l and not l.split('=', 1)[1].strip('"') in ('none', '')]
-    if nics or 'lean-toolchain' not in log:
-        sys.exit(f'build not clean (NIC left: {nics}; build log ok: {"lean-toolchain" in log}); no snapshot taken')
+    if nics or 'SELFTEST-ALL-OK' not in log:
+        sys.exit(f'build not clean (NIC left: {nics}; self-test ok: {"SELFTEST-ALL-OK" in log}); no snapshot taken')
     vbm('snapshot', VM, 'take', 'clean')
     print('built; NIC removed; snapshot "clean" taken; build log in', os.path.join(a.vm_dir, 'build.log'))
 
