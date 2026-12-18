@@ -222,6 +222,17 @@ planned. ple2's own table (0334) stays as an option. The recipe now passes `--ta
 IQ1_S stock mostly gave no answer (web 0/11, mail 0/25; thinking ran on, and that arm ran at high effort). So the 1b
 student is now IQ2_XXS, with IQ1_S as a side arm ("answers where it gave none").
 
+### 1e. Baselines on all 65 jobs (npc, 18 Dec, effort low, MTP off)
+
+| File | Passes (of 65) | Notes |
+|---|---|---|
+| Q: UD-Q4_K_XL, SC117 abliterated | 58 (1 round) | 1 slot at 43K context (RAM), C/D/F used 131K |
+| C: abliterated IQ3_XXS, stock table | 52 / 52 / 55 | |
+| D: C with 86M never-read rows hidden | 52 / 53 / 56 | no worse than C |
+| F: IQ2_XXS requant, stock | 5-6 a round | side arm; main student is now IQ2_S |
+
+IQ3_XXS sits about 3 to 6 jobs a round under Q4 (context differs, Q4 is one round).
+
 ### 2. The loss: layer-local least squares (Lightsmith option b)
 
 We pick option (b). It needs no backward pass, so it fits a 16 GB card. (a), ggml backward passes, only if (b) falls
