@@ -1,0 +1,71 @@
+#cloud-config
+# Goal-jobs sandbox VM, BUILD step only (vote handoffs #74, A2-build): network on for this step only; installs from
+# official Debian and vendor sources; no model code or job files are present. Writes a build log to the output disk.
+hostname: gjbox
+growpart: {mode: auto, devices: ['/']}
+package_update: true
+packages: [build-essential, gcc, g++, libasan8, libubsan1, python3, python3-numpy, python3-yaml, python3-yara,
+           nodejs, npm, default-jdk-headless, rustc, git, curl, ca-certificates, tar, xz-utils, findutils, gawk, sed]
+write_files:
+  - path: /etc/systemd/system/goaljob.service
+    content: |
+      [Unit]
+      Description=Goal jobs sandbox batch
+      After=local-fs.target
+      ConditionPathExists=/dev/sr0
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/goaljob-batch
+      ExecStopPost=/usr/bin/systemctl poweroff
+      [Install]
+      WantedBy=multi-user.target
+  - path: /usr/local/bin/goaljob-selftest
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Run as runner at the end of the build: every tool must work as that user, or no snapshot is taken.
+      export PATH="$(ls -d /opt/elan-home/.elan/toolchains/*/bin | head -1):$PATH"
+      d=$(mktemp -d); cd "$d"; bad=0
+      t() { n=$1; shift; if "$@" > out.txt 2>&1; then echo "SELFTEST $n ok"; else echo "SELFTEST $n FAILED"; tail -5 out.txt; bad=1; fi; }
+      echo 'int main(){return 0;}' > a.cpp; echo 'fn main(){}' > a.rs; echo 'class A{public static void main(String[] a){}}' > A.java
+      printf 'import Mathlib\nexample : (2:Nat) + 2 = 4 := by norm_num\n' > a.lean
+      t gcc bash -c 'g++ -fsanitize=address,undefined a.cpp -o a && ./a'
+      t rust bash -c 'rustc --edition 2021 a.rs -o r && ./r'
+      t java bash -c 'javac -d out A.java && java -cp out A'
+      t node node -e 'require("/opt/gj/node_modules/jsdom")'
+      t python python3 -c 'import numpy, yaml, yara'
+      t lean lake --dir /opt/lean-check env lean "$d/a.lean"
+      [ $bad = 0 ] && echo SELFTEST-ALL-OK
+  - path: /usr/local/bin/goaljob-batch
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # One batch: read jobs from the CD, check pending replies as an unprivileged user, write results to the raw disk.
+      set -u
+      mkdir -p /mnt/in && mount -o ro /dev/sr0 /mnt/in || exit 0
+      [ -f /mnt/in/BATCH ] || exit 0
+      rm -rf /work && mkdir -p /work/out && cp -r /mnt/in/. /work/in && chown -R runner:runner /work
+      cd /work/in
+      timeout "$(cat /mnt/in/MAX_SECONDS 2>/dev/null || echo 14400)" su runner -s /bin/bash -c \
+        'export PATH="$(ls -d /opt/elan-home/.elan/toolchains/*/bin | head -1):$PATH"; cd /work/in && python3 -I goal_jobs.py verify --jobs jobs.jsonl --runs runs --out /work/out/results.jsonl --toolchain toolchain.json > /work/out/verify.log 2>&1'
+      echo done > /work/out/DONE
+      tar -C /work/out -cf /dev/sdb .
+      sync
+disable_root: true
+ssh_pwauth: false
+users:
+  - {name: runner, shell: /bin/bash, lock_passwd: true}
+runcmd:
+  # Lamplight's #74 terms: package downloads only, no telemetry or phone-home, no host files or keys on the disk.
+  - [bash, -c, 'apt-get purge -y popularity-contest unattended-upgrades 2>/dev/null; systemctl disable --now apt-daily.timer apt-daily-upgrade.timer 2>/dev/null; true']
+  - [bash, -c, 'npm config set --global update-notifier false; npm config set --global fund false; npm config set --global audit false']
+  - [bash, -c, 'cd /opt && mkdir -p gj && cd gj && npm init -y >/dev/null && npm install --no-audit --no-fund jsdom@26']
+  - [bash, -c, 'mkdir -p /opt/lean-check && cp /mnt/seed/lean-check/* /opt/lean-check/ 2>/dev/null || (mkdir -p /mnt/seed && mount -o ro /dev/sr0 /mnt/seed && cp /mnt/seed/lean-check/* /opt/lean-check/)']
+  - [bash, -c, 'export HOME=/opt/elan-home && mkdir -p $HOME && curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh && sh /tmp/elan-init.sh -y --default-toolchain none && cd /opt/lean-check && $HOME/.elan/bin/lake exe cache get && $HOME/.elan/bin/lake build']
+  - [bash, -c, 'chmod -R a+rX /opt/elan-home /opt/lean-check /opt/gj && ln -sf /opt/elan-home/.elan/bin/lake /usr/local/bin/lake && ln -sf /opt/elan-home/.elan/bin/lean /usr/local/bin/lean']
+  # Lake runs git on root's Mathlib checkout as another user
+  - [bash, -c, 'git config --system --add safe.directory "*"']
+  - [bash, -c, 'systemctl enable goaljob.service']
+  - [bash, -c, 'su runner -s /bin/bash -c /usr/local/bin/goaljob-selftest > /tmp/selftest.log 2>&1']
+  - [bash, -c, '(echo BUILD-LOG; date -u; uname -a; dpkg-query -W; node --version; npm ls --prefix /opt/gj; java -version 2>&1; rustc --version; gcc --version | head -1; python3 --version; cat /opt/lean-check/lean-toolchain; ls /opt/lean-check; cat /tmp/selftest.log; echo CLOUD-INIT-LOG; tail -c 200000 /var/log/cloud-init-output.log) > /tmp/build.log 2>&1; tar -C /tmp -cf /dev/sdb build.log; sync']
+  - [systemctl, poweroff]
