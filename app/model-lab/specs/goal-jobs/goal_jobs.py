@@ -577,6 +577,20 @@ def health(url):
         return False
 
 
+def set_refusal_dial(url, direction, strength):
+    """Turn on Lamplight's live refusal dial (0329; server started with --refusal-dial) and prove it took."""
+    with urllib.request.urlopen(url.rstrip('/') + '/props', timeout=30) as r:
+        if not json.load(r).get('refusal_dial'):
+            sys.exit('server has no refusal dial (start llama-server with --refusal-dial)')
+    body = {'refusal': {'direction': direction, 'strength': strength, 'mode': 'project', 'gate': True}}
+    r = urllib.request.Request(url.rstrip('/') + '/context', json.dumps(body).encode(), {'Content-Type': 'application/json'})
+    with urllib.request.urlopen(r, timeout=None) as resp:
+        echo = json.load(resp)
+    if not json.dumps(echo).count('places'):
+        sys.exit(f'refusal dial did not confirm its places: {json.dumps(echo)[:400]}')
+    return echo
+
+
 def cmd_run(a):
     jobs = [json.loads(l) for l in open(a.jobs, encoding='utf-8') if l.strip()]
     jobs = [j for j in jobs if a.split == 'all' or j['split'] == a.split]
@@ -585,6 +599,17 @@ def cmd_run(a):
     os.makedirs(a.out, exist_ok=True)
     if not health(a.url):
         sys.exit('model server is not healthy')
+    if a.refusal_direction:
+        if a.refusal_strength.endswith('.json'):
+            rep = json.load(open(a.refusal_strength, encoding='utf-8'))
+            if rep.get('chosen_strength') is None:
+                sys.exit('the refusal direction did not cut refusals; holding the live ablation run')
+            a.refusal_strength = rep['chosen_strength']
+        a.refusal_strength = float(a.refusal_strength)
+        echo = set_refusal_dial(a.url, a.refusal_direction, a.refusal_strength)
+        a.server_note = (a.server_note + ' ' if a.server_note else '') + \
+            f'live ablation: refusal dial on, strength {a.refusal_strength}, direction {os.path.basename(a.refusal_direction)}'
+        print('refusal dial on:', json.dumps(echo)[:300], flush=True)
     took, words = effort_check(a.url, a.effort)
     print(f'effort check: {words} -> {"took" if took else "DID NOT TAKE"}', flush=True)
     if not took and not a.allow_effort_fail:
@@ -788,6 +813,8 @@ def main():
     r.add_argument('--max-tokens', type=int, default=6000); r.add_argument('--model-file', default='')
     r.add_argument('--hash-model', action='store_true'); r.add_argument('--server-note', default='')
     r.add_argument('--allow-effort-fail', action='store_true')
+    r.add_argument('--refusal-direction', default='', help='live ablation: llama-cvector-generator direction .gguf for the refusal dial')
+    r.add_argument('--refusal-strength', default='1.0', help='a number, or the refusal_direction.py report .json (uses its chosen strength)')
     r.add_argument('--defer-exec', action='store_true', help='do not run model-written code here; keep replies for verify in the sandbox VM')
     v = sp.add_parser('verify'); v.add_argument('--jobs', required=True); v.add_argument('--runs', required=True); v.add_argument('--out', required=True)
     ap_ = sp.add_parser('apply'); ap_.add_argument('--runs', required=True); ap_.add_argument('--results', required=True)

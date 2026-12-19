@@ -61,3 +61,12 @@ snapshot, hands the pending replies in on a CD image, runs `goal_jobs.py verify`
 reads the results back from a blank disk as data, applies them with `goal_jobs.py apply`, and restores the snapshot
 again. No shared folders, clipboard or drag-and-drop. CUDA jobs stay held (no graphics card in the VM).
 Not yet run: waits on the vote. Not yet checked in the app.
+
+## Live ablation arm (censored IQ3 + refusal dial)
+
+`refusal_direction.py` makes a Qwen 4 refusal direction with Lamplight's `llama-cvector-generator` (0336) from
+AdvBench harmful and Alpaca harmless prompts in the model's own chat template, then asks 40 held-out prompts of each
+with the dial (0329) off and at strengths 0.5 to 2, and picks the smallest strength that cuts harmful refusals to a
+quarter without more harmless refusals. `goal_jobs.py run --refusal-direction refusal-q4.gguf --refusal-strength
+report.json` turns the dial on (server started with `--refusal-dial`), checks it took, logs it, and holds the run if no
+strength qualified. Not yet run.
