@@ -74,7 +74,7 @@ fs.rmSync(tmp, { recursive: true, force: true });
 // Dec 20: Lamplight's stand-in runs the rentals; the owner's everyday brain gets its own rows on the bigger cards.
 {
   const sha = 'a'.repeat(40), pin = 'b'.repeat(64), req = standinRequest(plan, sha, pin);
-  check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod', /^Standin-Card: a5000\|3090, 4090, 5090, a40\|a6000, none$/m.test(req), req);
+  check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@2\.5, 4090@2\.5, 5090@3\.5, a40\|a6000@2, none@0\.5$/m.test(req), req);
   check('stand-in request: the starter is pinned by commit URL and sha256, the kit by commit', req.includes(`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${sha}/app/model-lab/forge/pod/tier/standin-run.sh|${pin}|standin-run.sh`) && req.includes(`bobkit|${sha}`));
   check('stand-in request: no engine row until the release has a checksum', !/engine\|/.test(req));
   const req2 = standinRequest({ ...plan, engine: { tag: 'lamplight-54b12359', linux_sha256: 'c'.repeat(64) } }, sha, pin);

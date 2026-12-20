@@ -62,13 +62,14 @@ export function extraTiers(plan, pod) {
 
 // Lamplight's stand-in request (Dec 20: rentals run on Lamplight's dispatcher). One pod per Standin-Card comma group
 // (0360); each pod fetches standin-run.sh by its pinned URL and sha256 (0358), which fetches the kit by commit and runs
-// the plan pod whose card it got. Standin-Cap is the largest pod cap (the stand-in caps each pod).
+// the plan pod whose card it got. Each group carries its pod's own cap (@USD); Standin-Cap, the fallback for a group
+// without one, is the smallest pod cap.
 const SHORT = { 'NVIDIA RTX A5000': 'a5000', 'NVIDIA GeForce RTX 3090': '3090', 'NVIDIA GeForce RTX 4090': '4090', 'NVIDIA GeForce RTX 5090': '5090', 'NVIDIA A40': 'a40', 'NVIDIA RTX A6000': 'a6000' };
 export function standinRequest(plan, kitSha, pinSha) {
-  const cards = (plan.pods || []).map((p) => p.cpu_pod ? 'none' : (p.gpus || []).map((g) => SHORT[g] || g).join('|'));
+  const cards = (plan.pods || []).map((p) => `${p.cpu_pod ? 'none' : (p.gpus || []).map((g) => SHORT[g] || g).join('|')}@${p.dollars}`); // @ = that pod's own cap (0360)
   const rows = [`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${kitSha}/app/model-lab/forge/pod/tier/standin-run.sh|${pinSha}|standin-run.sh`, `bobkit|${kitSha}`];
   if (plan.engine?.tag && /^[0-9a-f]{64}$/.test(plan.engine?.linux_sha256 || '')) rows.push(`engine|${plan.engine.tag}|${plan.engine.linux_sha256}`);
-  return ['Standin: go', 'Standin-Runs: kit:pinned', `Standin-Card: ${cards.join(', ')}`, `Standin-Rows: ${rows.join(';')}`, `Standin-Cap: ${Math.max(...(plan.pods || []).map((p) => Number(p.dollars) || 0))}`].join('\n');
+  return ['Standin: go', 'Standin-Runs: kit:pinned', `Standin-Card: ${cards.join(', ')}`, `Standin-Rows: ${rows.join(';')}`, `Standin-Cap: ${Math.min(...(plan.pods || []).map((p) => Number(p.dollars) || 0))}`].join('\n');
 }
 
 // The pod's whole start command: fetch the kit at its commit, check it, run the pod script in the background.
