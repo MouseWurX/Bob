@@ -93,6 +93,16 @@ def new_out_disk(vm_dir):
 
 def cmd_build(a):
     os.makedirs(a.vm_dir, exist_ok=True)
+    if VM in vbm('list', 'vms'):
+        if not a.rebuild:
+            sys.exit(f'{VM} already exists; pass --rebuild to delete it and build again')
+        vbm('controlvm', VM, 'poweroff', check=False); time.sleep(3)
+        vbm('unregistervm', VM, '--delete')
+    for f in ('base.vdi', 'out.vdi', 'seed.iso'):
+        p = os.path.join(a.vm_dir, f)
+        if os.path.exists(p):
+            vbm('closemedium', 'disk' if f.endswith('.vdi') else 'dvd', p, check=False)
+            if os.path.exists(p): os.remove(p)
     sums = urllib.request.urlopen(IMG + 'SHA512SUMS').read().decode()
     want = [l.split()[0] for l in sums.splitlines() if l.endswith(TAR)][0]
     tx = os.path.join(a.vm_dir, TAR)
@@ -186,7 +196,7 @@ def cmd_batch(a):
 
 def main():
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest='cmd', required=True)
-    b = sp.add_parser('build'); b.add_argument('--vm-dir', required=True); b.add_argument('--lean-check', required=True)
+    b = sp.add_parser('build'); b.add_argument('--vm-dir', required=True); b.add_argument('--lean-check', required=True); b.add_argument('--rebuild', action='store_true')
     c = sp.add_parser('batch'); c.add_argument('--vm-dir', required=True); c.add_argument('--kit', required=True)
     c.add_argument('--runs', required=True); c.add_argument('--lean-trial', required=True); c.add_argument('--max-minutes', type=float, default=240)
     a = ap.parse_args()

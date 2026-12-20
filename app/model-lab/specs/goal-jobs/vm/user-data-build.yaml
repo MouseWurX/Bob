@@ -11,10 +11,10 @@ write_files:
     content: |
       [Unit]
       Description=Goal jobs sandbox batch
-      After=local-fs.target
-      ConditionPathExists=/dev/sr0
+      After=local-fs.target systemd-udev-settle.service
       [Service]
       Type=oneshot
+      TimeoutStartSec=infinity
       ExecStart=/usr/local/bin/goaljob-batch
       ExecStopPost=/usr/bin/systemctl poweroff
       [Install]
@@ -42,8 +42,14 @@ write_files:
       #!/bin/bash
       # One batch: read jobs from the CD, check pending replies as an unprivileged user, write results to the raw disk.
       set -u
-      mkdir -p /mnt/in && mount -o ro /dev/sr0 /mnt/in || exit 0
-      [ -f /mnt/in/BATCH ] || exit 0
+      # The CD can appear after this service starts: wait for it (up to 3 minutes) instead of skipping the batch.
+      for i in $(seq 1 90); do [ -b /dev/sr0 ] && [ -b /dev/sdb ] && break; sleep 2; done
+      mkdir -p /mnt/in
+      for i in $(seq 1 30); do mount -t iso9660 -o ro /dev/sr0 /mnt/in 2>/dev/null && break; sleep 2; done
+      if [ ! -f /mnt/in/BATCH ]; then
+        mkdir -p /tmp/o && { echo "no batch CD at boot"; ls -l /dev/sr0 /dev/sdb; lsblk; } > /tmp/o/verify.log 2>&1
+        tar -C /tmp/o -cf /dev/sdb . 2>/dev/null; sync; exit 0
+      fi
       rm -rf /work && mkdir -p /work/out && cp -r /mnt/in/. /work/in && chown -R runner:runner /work
       cd /work/in
       timeout "$(cat /mnt/in/MAX_SECONDS 2>/dev/null || echo 14400)" su runner -s /bin/bash -c \
