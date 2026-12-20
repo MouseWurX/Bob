@@ -187,15 +187,27 @@ vk_engine() { # vulkan|cuda log
   fi
 }
 # one engine run through drive.mjs; a failed check (exit 2, or 3 for a crawling download) stops the whole run
+# The engine's own output for each row (Bob keeps it only when a load fails): a wrapper beside Bob's llama-server
+# that execs the real program under the same name (same pid, same arguments) with its output also copied to
+# $W/engine-now.log. patches.mjs reads it for the new engine parts (Lamplight 0339, 0344, 0359).
+log_engine() {
+  local D=$W/home/brain-engine
+  [ -f "$D/llama-server" ] || return 0
+  [ -f "$D/llama-server.logged" ] && return 0
+  mv "$D/llama-server" "$D/llama-server.logged"
+  printf '#!/bin/bash\nexec -a "$0" "$(dirname "$0")/llama-server.logged" "$@" > >(exec tee -a %q) 2>&1\n' "$W/engine-now.log" > "$D/llama-server"
+  chmod +x "$D/llama-server"
+}
 drive() { # tier arm label out [more drive args]
   local T=$1 ARM=$2 LBL=$3 TO=$4; shift 4
-  mkdir -p "$TO"; sampler "$TO/card.csv" & SAMPLER=$!
+  mkdir -p "$TO"; log_engine; : > "$W/engine-now.log"; sampler "$TO/card.csv" & SAMPLER=$!
   start_bob "$TO/bob.log"
   node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" \
     --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
   local rc=$?
   find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
   stop_bob; kill "$SAMPLER" 2>/dev/null; SAMPLER=""
+  cp "$W/engine-now.log" "$TO/engine.log" 2>/dev/null; say "$(node "$HERE/patches.mjs" "$TO" 2>&1 | tail -1)"
   local res; res=$(node -e "try{const r=require('$TO/row.json');console.log((r.result||'?').toUpperCase()+(r.failed_at?' at '+r.failed_at+': '+(r.why||''):''))}catch{console.log('NO ROW (drive exit $rc)')}")
   say "$(basename "$TO") ($LBL): $res"
   kc_job_saved "$OUT" "$(basename "$TO")"

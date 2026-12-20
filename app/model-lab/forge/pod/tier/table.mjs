@@ -26,4 +26,12 @@ for (const r of rows) {
 }
 const fails = rows.filter((r) => r.result !== 'pass');
 if (fails.length) { out.push('', '## Not passed', ''); for (const r of fails) out.push(`- ${r.label || r.tier} (${r.arm || 'cuda'}): ${r.failed_at ? `stopped at ${r.failed_at}: ${r.why || ''}` : Object.entries(r.checks || {}).filter(([, v]) => !v).map(([k]) => k).join(', ')}`); }
+// Dec 20: the engine parts Lightsmith counts on this run to cover (patches.mjs, from each row's engine output)
+const parts = { '0339': 'Vulkan long reads through pinned memory', '0344': 'word-table rows read ahead', '0359': 'Linux CUDA build Bob can install' };
+out.push('', '## New engine parts', '', '| Part | What | Used in | Not used / not working in |', '|---|---|---|---|');
+for (const [k, what] of Object.entries(parts)) {
+  const seen = rows.filter((r) => r.patches?.[k]), name = (r) => `${r.label || r.tier} ${r.arm || ''}${r.brain?.own ? ` (${r.brain.name})` : ''}`;
+  const used = seen.filter((r) => r.patches[k].state === 'used').map(name), other = seen.filter((r) => r.patches[k].state !== 'used').map((r) => `${name(r)}: ${r.patches[k].state}`);
+  out.push(`| ${k} | ${what} | ${used.join('; ') || 'none'} | ${other.join('; ') || (seen.length ? '-' : 'no row reported it')} |`);
+}
 console.log(out.join('\n'));

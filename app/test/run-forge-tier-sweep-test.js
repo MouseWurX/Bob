@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { patchesOf } from '../model-lab/forge/pod/tier/patches.mjs';
 import { planProblems, podCost, startLine, podRequest, tierPreflight, KIT, START_MAX, standinRequest, extraTiers } from '../model-lab/forge/tier-preflight.mjs';
 
 let pass = 0, fail = 0;
@@ -29,7 +30,7 @@ check('a simulated tier on a CPU pod is caught', planProblems({ ...plan, pods: p
 const a = plan.pods.find((p) => p.id === 'A');
 const SHA = 'a'.repeat(40), sl = startLine(plan, a, SHA);
 check('the start line fetches the kit by its commit and checks it', sl.includes(`git fetch -q --depth 1 origin ${SHA}`) && sl.includes(`test "$(git rev-parse HEAD)" = ${SHA}`));
-check('the start line names the pod\'s tiers, cap, engines and pins, and no time limit', sl.includes('CAP_USD=2.5 TIERS=t08-sim,t12-sim,t24-ampere ARMS=vulkan,cuda') && sl.includes(`BOB_SHA=${plan.bob_sha}`) && !/HOURS_MAX|MAX_HOURS|timeout /.test(sl));
+check('the start line names the pod\'s tiers, cap, engines and pins, and no time limit', sl.includes('CAP_USD=3 TIERS=t08-sim,t12-sim,t16-sim,t24-ampere ARMS=vulkan,cuda') && sl.includes(`BOB_SHA=${plan.bob_sha}`) && !/HOURS_MAX|MAX_HOURS|timeout /.test(sl));
 const reqBytes = Math.max(...plan.pods.map((p) => Buffer.byteLength(JSON.stringify(podRequest(plan, p, SHA)))));
 check('every pod request is small (the kit never rides in it: the old 413)', reqBytes < 4096 && reqBytes < START_MAX, `${reqBytes} bytes`);
 const big = { ...plan, pod_env: { KIT: 'x'.repeat(200000) } }, lb = [];
@@ -74,16 +75,27 @@ fs.rmSync(tmp, { recursive: true, force: true });
 // Dec 20: Lamplight's stand-in runs the rentals; the owner's everyday brain gets its own rows on the bigger cards.
 {
   const sha = 'a'.repeat(40), pin = 'b'.repeat(64), req = standinRequest(plan, sha, pin);
-  check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@2\.5, 4090@2\.5, 5090@3\.5, a40\|a6000@2, none@0\.5$/m.test(req), req);
+  check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@3, 4090@2\.25, 5090@3\.5, a40\|a6000@1\.75, none@0\.5$/m.test(req), req);
   check('stand-in request: the starter is pinned by commit URL and sha256, the kit by commit', req.includes(`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${sha}/app/model-lab/forge/pod/tier/standin-run.sh|${pin}|standin-run.sh`) && req.includes(`bobkit|${sha}`));
   check('stand-in request: no engine row until the release has a checksum', !/engine\|/.test(req));
   const req2 = standinRequest({ ...plan, engine: { tag: 'lamplight-54b12359', linux_sha256: 'c'.repeat(64) } }, sha, pin);
   check('stand-in request: the engine row once it has one', req2.includes(`engine|lamplight-54b12359|${'c'.repeat(64)}`));
   check('stand-in request is small', Buffer.byteLength(req2) < 1024);
   const ex = plan.pods.map((p) => extraTiers(plan, p).join(','));
-  check('extra brain: on the real 24 GB+ cards, not on the simulated 8/12 GB or the processor-only tier', JSON.stringify(ex) === '["t24-ampere","t24-ada","t32","t48",""]', JSON.stringify(ex));
+  check('extra brain: on the real 24 GB+ cards, not on the simulated 8/12 GB or the processor-only tier', JSON.stringify(ex) === '["t16-sim,t24-ampere","t24-ada","t32","t48",""]', JSON.stringify(ex));
   check('extra brain: the owner\'s Qwen 4 GSQ-RCO file', /GSQ-RCO/.test(plan.extra_brain?.repo) && /IQ3_XXS/.test(plan.extra_brain?.files?.[0]));
   check('the pod caps still add up to the $11 most', plan.pods.reduce((n, p) => n + p.dollars, 0) <= plan.dollars_max);
+}
+
+// Dec 20: the summary says which new engine parts each row used (Lamplight 0339, 0344, 0359), from the engine's own lines.
+{
+  const vk = patchesOf({ arm: 'vulkan' }, 'guppi: Vulkan: long reads upload through pinned memory too (LLAMA_MOE_PINNED_UPLOAD_VK=1)\nllama_moe_pinned: 812.00 MiB in 40 pieces through the pinned ring (3 small copies direct)\nllama_prompt_prefetch: 9000 word-table rows (180.0 MiB) for 9000 prompt tokens are read in the background by 16 threads (LLAMA_PROMPT_PREFETCH, Lamplight 0344)\n');
+  check('engine parts: pinned Vulkan reads and word-table read-ahead seen as used', vk['0339'].state === 'used' && vk['0344'].state === 'used' && !vk['0359']);
+  const no = patchesOf({ arm: 'vulkan' }, 'llama_context: !!! pinned upload NOT USED: Vulkan0 has no pinned memory\n');
+  check('engine parts: a refused pinned upload is reported as NOT USED', no['0339'].state === 'NOT USED' && /no pinned memory/.test(no['0339'].seen));
+  const cu = patchesOf({ arm: 'cuda', card: { real_mib: 24564 }, engine: { backend: 'cuda', marker: { version: 'lamplight-54b12359' } }, steps: { warmup: { ok: true } } }, 'x');
+  const cuBad = patchesOf({ arm: 'cuda', card: { real_mib: 24564 }, engine: null, steps: {} }, 'x');
+  check('engine parts: the Linux CUDA build is used when Bob installed it and it ran, else NOT WORKING', cu['0359'].state === 'used' && /lamplight-54b12359/.test(cu['0359'].seen) && /^NOT WORKING/.test(cuBad['0359'].state));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

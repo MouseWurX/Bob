@@ -65,6 +65,17 @@
    "why": "RunPod rents no 12 GB card. Same shim and ballast; checks which set Bob gives a 12 GB card and that it fits."
   },
   {
+   "id": "t16-sim",
+   "label": "16 GB card (simulated, the owner's size)",
+   "gpus": [
+    "NVIDIA RTX A5000",
+    "NVIDIA GeForce RTX 3090"
+   ],
+   "card_gb": 16,
+   "simulated": true,
+   "why": "Dec 20: the owner's card size (RunPod rents no 16 GB card). Same shim and ballast. Bob's pick for 16 GB, and the owner's Qwen 4 brain, which only just fits here, so its experts and word table spill to RAM: the case Lamplight 0339 (Vulkan pinned reads) and 0344 (word table read ahead) were made for. Speed is the A5000's, not a 16 GB card's."
+  },
+  {
    "id": "t24-ampere",
    "label": "24 GB card, older (RTX A5000)",
    "gpus": [
@@ -153,14 +164,15 @@
    "tiers": [
     "t08-sim",
     "t12-sim",
+    "t16-sim",
     "t24-ampere"
    ],
    "gpus": [
     "NVIDIA RTX A5000",
     "NVIDIA GeForce RTX 3090"
    ],
-   "dollars": 2.5,
-   "why": "three tiers on one 24 GB card, each with Vulkan then CUDA, plus the extra brain on the 24 GB tier: about 8 engine runs"
+   "dollars": 3.0,
+   "why": "four tiers on one 24 GB card (8, 12 and 16 GB simulated, then the real 24 GB), each with Vulkan then CUDA, plus the owner's Qwen 4 brain on 16 and 24 GB: about 12 engine runs"
   },
   {
    "id": "B",
@@ -170,7 +182,7 @@
    "gpus": [
     "NVIDIA GeForce RTX 4090"
    ],
-   "dollars": 2.5
+   "dollars": 2.25
   },
   {
    "id": "C",
@@ -191,7 +203,7 @@
     "NVIDIA A40",
     "NVIDIA RTX A6000"
    ],
-   "dollars": 2.0
+   "dollars": 1.75
   },
   {
    "id": "E",
