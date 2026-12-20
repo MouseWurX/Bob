@@ -36,9 +36,17 @@ def state():
 
 
 def wait_off(limit_s):
-    t = time.time()
-    while state() not in ('poweroff', 'aborted'):
-        if time.time() - t > limit_s:
+    """Wait for the VM to power off. Time while it is saved (game hook pause) does not count against the limit."""
+    used, last = 0.0, time.time()
+    while True:
+        st = state()
+        if st in ('poweroff', 'aborted'):
+            return
+        now = time.time()
+        if st != 'saved':
+            used += now - last
+        last = now
+        if used > limit_s:
             vbm('controlvm', VM, 'poweroff', check=False)
             raise SystemExit('VM did not finish in time; powered off')
         hb = os.environ.get('NPC_QUEUE_HEARTBEAT')
