@@ -49,12 +49,13 @@ PY
 status "card size test: pod $POD, card ${CARD:-none}, tiers $TIERS, cap \$$CAP, kit $KIT_SHA${ENGINE_TAG:+, engine $ENGINE_TAG}"
 
 # the run, in the foreground; summary lines go to STATUS as they come
-( while sleep 20; do [ -f "$SUB/summary.txt" ] || continue; n=$(wc -l < "$SUB/summary.txt"); [ "$n" -gt "${seen:-0}" ] && { tail -n +$(( ${seen:-0} + 1 )) "$SUB/summary.txt" | head -n $(( n - ${seen:-0} )) >> "$OUT/STATUS"; seen=$n; }; done ) & TICK=$!
+tick() { [ -f "$SUB/summary.txt" ] || return 0; local n s; n=$(wc -l < "$SUB/summary.txt"); s=$(cat "$OUT/.status-seen" 2>/dev/null || echo 0)
+  [ "$n" -gt "$s" ] && { sed -n "$((s + 1)),${n}p" "$SUB/summary.txt" >> "$OUT/STATUS"; echo "$n" > "$OUT/.status-seen"; }; return 0; }
+( while sleep 20; do tick; done ) & TICK=$!
 OUT=$SUB W=${W:-/workspace/tier-work} CAP_USD=$CAP TIERS=$TIERS ENGINE_TAG=$ENGINE_TAG ENGINE_SHA256=$ENGINE_SHA256 \
   bash "$T/tier-sweep-pod.sh" > "$OUT/tier-run.log" 2>&1
-rc=$?; kill "$TICK" 2>/dev/null
-# the pod script's live pack sits beside its OUT; the stand-in pulls $OUT, so the final pack goes inside it
-cp -f "$SUB.live.tgz" "$SUB.live.sha" "$SUB.done" "$OUT/" 2>/dev/null
+rc=$?; kill "$TICK" 2>/dev/null; tick
+# the pod script's live pack ($SUB.live/, $SUB.done) sits inside $OUT, which the stand-in pulls
 if [ "$rc" = 0 ] && grep -q '^TIER SWEEP DONE' "$SUB/summary.txt" 2>/dev/null; then
   { echo "PASS - card size test, pod $POD (${CARD:-no card}): every row ran (rows marked FAIL are results, see tier-sweep.md)"; cat "$SUB/summary.txt"; } > "$OUT/summary.txt"
   status "PASS pod $POD"
