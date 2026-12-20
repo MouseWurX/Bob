@@ -39,11 +39,11 @@ check('every Real result names a dissertation chapter that exists', reals.every(
 check('every Real result says how strong it is', reals.every((l) => typeof l.real.status === 'string' && l.real.status.length > 10));
 check('the coding panels carry the cut caveat', reals.filter((l) => /Coding race/.test(l.real.text)).length === 2 && reals.filter((l) => /Coding race/.test(l.real.text)).every((l) => /208 experts against/.test(l.real.text)));
 check('the cut panel names which column is general knowledge', /longtext column/.test(LESSONS.find((l) => l.id === 'cut').real.text));
-const leak = LESSONS.find((l) => l.id === 'splitleak'), rev = LESSONS.find((l) => l.id === 'reviewer'), ch7 = read('docs/dissertation/ch07-study3-test-leaks.md'), ch6 = read('docs/dissertation/ch06-study2-full-read.md');
+const leak = LESSONS.find((l) => l.id === 'splitleak'), rev = LESSONS.find((l) => l.id === 'reviewer'), ch9 = read('docs/dissertation/ch09-study3-test-leaks.md'), ch8 = read('docs/dissertation/ch08-study2-full-read.md');
 check('the held-out leak is a lesson in Testing that tells the truth, before the leak check', leak?.unit === 'truth' && LESSONS.indexOf(leak) === LESSONS.findIndex((l) => l.id === 'leakcheck') - 1);
-check('its numbers are the ones in Chapter 7', leak.real.ch === 7 && ['519', '534', '526', '7 more', 'first 60 characters'].every((x) => leak.real.text.includes(x)) && /519 of 534/.test(ch7) && /526 of 534/.test(ch7) && /first 60 characters/.test(ch7));
+check('its numbers are the ones in Chapter 9', leak.real.ch === 9 && ['519', '534', '526', '7 more', 'first 60 characters'].every((x) => leak.real.text.includes(x)) && /519 of 534/.test(ch9) && /526 of 534/.test(ch9) && /first 60 characters/.test(ch9));
 check('Auditing your reviewer is an Engineering lesson', rev && UNITS.find((u) => u.id === rev.unit)?.level === 'engineering' && /reviewer/i.test(rev.title));
-check('its numbers are the ones in Chapter 6, and it cites the judge-bias paper', rev.real.ch === 6 && ['5,788', '1,922', '71%', '533', '23'].every((x) => rev.real.text.includes(x) && ch6.includes(x)) && /2306\.05685/.test(rev.cite.url));
+check('its numbers are the ones in Chapter 8, and it cites the judge-bias paper', rev.real.ch === 8 && ['5,788', '1,922', '71%', '533', '23'].every((x) => rev.real.text.includes(x) && ch8.includes(x)) && /2306\.05685/.test(rev.cite.url));
 check('the course is 45 lessons with 13 Real results', LESSONS.length === 45 && reals.length === 13, `${LESSONS.length}/${reals.length}`);
 check('lesson words carry no folders', !/[A-Z]:\\|\/home\/|\/Users\//.test(JSON.stringify(LESSONS)));
 
