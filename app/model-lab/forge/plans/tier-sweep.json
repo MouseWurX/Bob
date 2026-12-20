@@ -160,7 +160,7 @@
     "NVIDIA GeForce RTX 3090"
    ],
    "dollars": 2.5,
-   "why": "three tiers on one 24 GB card, each with Vulkan then CUDA: about 6 engine runs"
+   "why": "three tiers on one 24 GB card, each with Vulkan then CUDA, plus the extra brain on the 24 GB tier: about 8 engine runs"
   },
   {
    "id": "B",
@@ -170,7 +170,7 @@
    "gpus": [
     "NVIDIA GeForce RTX 4090"
    ],
-   "dollars": 2.0
+   "dollars": 2.5
   },
   {
    "id": "C",
@@ -180,7 +180,7 @@
    "gpus": [
     "NVIDIA GeForce RTX 5090"
    ],
-   "dollars": 3.0
+   "dollars": 3.5
   },
   {
    "id": "D",
@@ -202,7 +202,7 @@
     "vcpus": 8,
     "ram_gb": 32
    },
-   "dollars": 1.0,
+   "dollars": 0.5,
    "or_gpus": [
     "NVIDIA RTX A5000",
     "NVIDIA GeForce RTX 3090"
@@ -215,8 +215,9 @@
  "harness_sha": "dae0fb408f9ce7d22696b4e5a1cb0891c70955c1",
  "engine": {
   "repo": "MouseWurX/Lamplight",
-  "tag": "lamplight-51b12359",
-  "note": "what Bob at bob_sha pins; to be confirmed (or replaced by a newer release with the Vulkan speed work) by the Lamplight project before renting"
+  "tag": "lamplight-54b12359",
+  "linux_sha256": null,
+  "note": "Dec 20, Lamplight: release 54 carries everything (0335, 0338, 0340-0342, PR 136 Vulkan work, 0359, and the Linux CUDA runtime fix #92). Not cut yet. When it is, put its linux-x64 sha256 here: the kit then pins it in the pod's copy of Bob (ENGINE_TAG/ENGINE_SHA256), and Bob's installer downloads and checks it as usual. Until then the request uses Bob's own pin (51), which can't run CUDA on Linux."
  },
  "arms": [
   "vulkan",
@@ -233,5 +234,22 @@
   "failed_check": "a failed check (Bob start, hardware, simulation, download, load, engine backend, Vulkan device) stops the run; a wrong answer on the tool job is a result, not a failed check",
   "self_delete": "never; the launcher deletes after its pull matches .done",
   "first": "the Vulkan device check and Bob's Vulkan engine run first on each pod (new, unproven)"
+ },
+ "extra_brain": {
+  "on": true,
+  "name": "Qwen 4 35B-A3B GSQ-RCO IQ3_XXS",
+  "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+  "revision": "main (the pod records the commit it got)",
+  "files": [
+   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"
+  ],
+  "min_gb": 16,
+  "download_minutes": 15,
+  "why": "Dec 20: the owner's everyday brain, asked for by the coordinator (Models #90: GSQ-RCO IQ3_XXS, word table as the second shard, GUPPI's own fit). After Bob's default rows, on each engine, on every card of 16 GB or more: added as a brain of his own, Bob picks its settings and fit himself. Fetched once per pod, first."
+ },
+ "launcher": {
+  "how": "Lamplight's stand-in dispatcher (rentals run on Lamplight): one Lamplight commit with the lines tier-preflight prints. Standin-Card (0360) asks one pod per plan pod, at most 3 at once; Standin-Runs kit:pinned (0358) runs pod/tier/standin-run.sh, fetched by pinned URL and sha256. Results land in <run>c1, c2 and so on, in plan pod order.",
+  "budget": "Lamplight arranges it; the plan's pod caps add up to dollars_max."
  }
 }

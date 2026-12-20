@@ -6,11 +6,12 @@
 // and every request failed with "413 request too large" (RunPod takes about 100 KB). Now the request carries only a
 // short start line: the pod fetches this kit by its commit from GitHub, checks the commit, and runs
 // pod/tier/tier-sweep-pod.sh. Pre-flight refuses a whole pod request over START_MAX bytes.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-export const KIT = ['pod/tier/tier-sweep-pod.sh', 'pod/tier/drive.mjs', 'pod/tier/vk-engine.mjs', 'pod/tier/table.mjs', 'pod/tier/nvsmi-shim.py', 'pod/tier/ballast.py', 'pod/tier/fake-engine.py', 'pod/tier/fake-nvsmi.py', 'pod/tier/long-text.md', '../kit-common/safety.sh', '../kit-common/safety_check.py'];
+export const KIT = ['pod/tier/tier-sweep-pod.sh', 'pod/tier/standin-run.sh', 'pod/tier/drive.mjs', 'pod/tier/vk-engine.mjs', 'pod/tier/table.mjs', 'pod/tier/nvsmi-shim.py', 'pod/tier/ballast.py', 'pod/tier/fake-engine.py', 'pod/tier/fake-nvsmi.py', 'pod/tier/long-text.md', '../kit-common/safety.sh', '../kit-common/safety_check.py'];
 export const START_MAX = 16 * 1024; // the whole pod request body, with room to spare under RunPod's limit
 export const ARMS = ['vulkan', 'cuda'];
 
@@ -47,8 +48,27 @@ export function podCost(plan, pod) {
   const prices = [...(pod.gpus || []), ...(pod.or_gpus || [])].map((g) => plan.prices_seen?.[g]?.price).filter((x) => Number.isFinite(x));
   if (!prices.length) return null;
   const runs = (pod.tiers || []).reduce((n, t) => n + (plan.tiers?.find((x) => x.id === t)?.cpu_pod ? 1 : (plan.arms || ['cuda']).length), 0);
-  const hours = 0.25 + runs * 25 / 60;
+  // the extra brain (plan.extra_brain): one more run per engine on each tier it covers, and its download once per pod
+  const ex = extraTiers(plan, pod), exRuns = ex.length * (plan.arms || ['cuda']).length;
+  const hours = 0.25 + (runs + exRuns) * 25 / 60 + (ex.length ? (plan.extra_brain.download_minutes || 15) / 60 : 0);
   return [Math.min(...prices) * hours, Math.max(...prices) * hours, hours];
+}
+
+// The tiers of a pod the extra brain runs on: real rented cards (24 GB and up) and simulated ones of min_gb or more.
+export function extraTiers(plan, pod) {
+  const x = plan.extra_brain; if (!x || x.on === false) return [];
+  return (pod.tiers || []).map((id) => plan.tiers?.find((t) => t.id === id)).filter((t) => t && !t.cpu_pod && (t.card_gb ? t.card_gb >= (x.min_gb || 16) : (t.gpus || []).length)).map((t) => t.id);
+}
+
+// Lamplight's stand-in request (Dec 20: rentals run on Lamplight's dispatcher). One pod per Standin-Card comma group
+// (0360); each pod fetches standin-run.sh by its pinned URL and sha256 (0358), which fetches the kit by commit and runs
+// the plan pod whose card it got. Standin-Cap is the largest pod cap (the stand-in caps each pod).
+const SHORT = { 'NVIDIA RTX A5000': 'a5000', 'NVIDIA GeForce RTX 3090': '3090', 'NVIDIA GeForce RTX 4090': '4090', 'NVIDIA GeForce RTX 5090': '5090', 'NVIDIA A40': 'a40', 'NVIDIA RTX A6000': 'a6000' };
+export function standinRequest(plan, kitSha, pinSha) {
+  const cards = (plan.pods || []).map((p) => p.cpu_pod ? 'none' : (p.gpus || []).map((g) => SHORT[g] || g).join('|'));
+  const rows = [`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${kitSha}/app/model-lab/forge/pod/tier/standin-run.sh|${pinSha}|standin-run.sh`, `bobkit|${kitSha}`];
+  if (plan.engine?.tag && /^[0-9a-f]{64}$/.test(plan.engine?.linux_sha256 || '')) rows.push(`engine|${plan.engine.tag}|${plan.engine.linux_sha256}`);
+  return ['Standin: go', 'Standin-Runs: kit:pinned', `Standin-Card: ${cards.join(', ')}`, `Standin-Rows: ${rows.join(';')}`, `Standin-Cap: ${Math.max(...(plan.pods || []).map((p) => Number(p.dollars) || 0))}`].join('\n');
 }
 
 // The pod's whole start command: fetch the kit at its commit, check it, run the pod script in the background.
@@ -105,6 +125,15 @@ export function tierPreflight(plan, { here, preflight = false, print = console.l
       print(`    ${startLine(plan, p, sha)}`);
       const syn = run('bash', ['-n', '-c', startLine(plan, p, sha)], { encoding: 'utf8' });
       if (!syn.error && syn.status !== 0) bad.push(`pod ${p.id}: the start line is not valid shell: ${String(syn.stderr || '').trim().slice(0, 200)}`);
+    }
+  }
+  if (sha) {
+    const g = run('git', ['-C', here, 'show', `${sha}:app/model-lab/forge/pod/tier/standin-run.sh`], { encoding: 'buffer' });
+    const pin = g.status === 0 ? crypto.createHash('sha256').update(g.stdout).digest('hex') : null;
+    if (!pin) bad.push('standin-run.sh is not in the kit commit');
+    else {
+      if (plan.engine?.tag && !/^[0-9a-f]{64}$/.test(plan.engine?.linux_sha256 || '')) print(`note: engine ${plan.engine.tag} has no linux_sha256 yet, so the request uses Bob's own pin`);
+      print('  Lamplight stand-in request (commit message lines):'); for (const l of standinRequest(plan, sha, pin).split('\n')) print(`    ${l}`);
     }
   }
   if (bad.length) { for (const b of bad) print(`PROBLEM: ${b}`); print('pre-flight FAILED: nothing rented'); return false; }

@@ -28,6 +28,11 @@
 #   MOCK=1              cloud dry run: no card, no brain download (a stand-in engine and a made-up card); engines
 #                       still install for real with Bob's installer (VK_REAL=1, needs GitHub)
 #   FAKE_CARD           MOCK only: "name,MiB" of the made-up card ("none" = processor-only pod)
+#   EXTRA=1             (default on) also run the owner's everyday brain on every NVIDIA tier of EXTRA_MIN_GB (16) GB or
+#                       more, after Bob's default rows, on each engine: added as a brain of his own, Bob's own settings
+#                       and fit. EXTRA_REPO, EXTRA_REV, EXTRA_FILES (comma list, first = the file Bob is given; the
+#                       other shards sit beside it), EXTRA_NAME. Downloaded once per pod, first, under the speed floor.
+#   ENGINE_TAG, ENGINE_SHA256  a Lamplight release to pin in this pod's Bob in place of Bob's own pin (linux-x64 sha256)
 #   GH_API_STANDIN=1    MOCK only: release look-ups answered by tier/gh-api-standin.mjs (real files, real checksums)
 # Output: /workspace/tier-sweep/<tier>-<arm>/row.md + row.json, summary.txt ending "TIER SWEEP DONE" or
 # "TIER SWEEP FAILED <step>", tier-sweep.md (the table). The launcher pulls $OUT.live/ and deletes on $OUT.done.
@@ -37,6 +42,9 @@ KIT=$(cd "$HERE/../../../../.." && pwd)        # the kit's own Bob checkout (app
 KC=$KIT/app/model-lab/kit-common
 W=${W:-/workspace/tier-work}; OUT=${OUT:-/workspace/tier-sweep}; MOCK=${MOCK:-0}
 PLAN=${PLAN:-$HERE/../../plans/tier-sweep.json}; TIERS=${TIERS:?set TIERS, e.g. TIERS=t24-ada}; ARMS=${ARMS:-vulkan,cuda}
+EXTRA=${EXTRA:-1}; EXTRA_MIN_GB=${EXTRA_MIN_GB:-16}; EXTRA_REPO=${EXTRA_REPO:-ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF}; EXTRA_REV=${EXTRA_REV:-main}
+EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf}
+EXTRA_NAME=${EXTRA_NAME:-Qwen 4 35B-A3B GSQ-RCO IQ3_XXS}; EXTRA_TAG=${EXTRA_TAG:-qwen4}
 BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
 HARNESS_SHA=${HARNESS_SHA:-dae0fb408f9ce7d22696b4e5a1cb0891c70955c1}  # Lab harness with Qwen 4 effort (handoffs #66)
 NODE_V=${NODE_V:-v22.23.5}; BOB_PORT=${BOB_PORT:-7811}
@@ -127,6 +135,18 @@ getsha() { # dir sha (git fetch of one commit; a small, checked transfer)
     git -C "$1" fetch -q --depth 1 origin "$2" && git -C "$1" checkout -q FETCH_HEAD && [ "$(git -C "$1" rev-parse HEAD)" = "$2" ]
 }
 getsha "$W/rel" "$BOB_SHA" || fail "bob ($BOB_SHA)"
+# ENGINE_TAG + ENGINE_SHA256 (linux-x64): test a Lamplight release Bob's pin doesn't name yet (Dec 20: release 54). Bob's
+# own installer still downloads it and checks the checksum; only the pin in this pod's copy of Bob changes, and every
+# row says so.
+if [ -n "${ENGINE_TAG:-}" ]; then
+  [[ "${ENGINE_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || fail "ENGINE_TAG $ENGINE_TAG needs ENGINE_SHA256 (64 hex digits)"
+  node -e '
+const fs = require("fs"), f = process.argv[1], j = JSON.parse(fs.readFileSync(f, "utf8")), b = j.bob.brainEngine;
+const n = Number((process.argv[2].match(/^lamplight-(\d+)b/) || [])[1]); if (!n) { console.error("not a lamplight-<n>b<base> tag"); process.exit(2); }
+b.tag = process.argv[2]; b["linux-x64"] = "sha256:" + process.argv[3]; j.bob.brainEngineVersion = n;
+fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");' "$W/rel/app/package.json" "$ENGINE_TAG" "$ENGINE_SHA256" || fail "engine pin $ENGINE_TAG"
+  say "engine: the kit pins $ENGINE_TAG in this pod's Bob (Bob $BOB_SHA pins $(git -C "$W/rel" show HEAD:app/package.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).bob.brainEngine.tag))'))"
+fi
 REL_V=$(node -p "require('$W/rel/app/package.json').version"); REL_E=$(node -p "const b=require('$W/rel/app/package.json').bob.brainEngine||{}; b.repo+' '+b.tag")
 say "Bob $REL_V at $BOB_SHA, engine pin $REL_E"
 getsha "$W/harness" "$HARNESS_SHA" || fail "harness ($HARNESS_SHA)"
@@ -177,10 +197,67 @@ drive() { # tier arm label out [more drive args]
   find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
   stop_bob; kill "$SAMPLER" 2>/dev/null; SAMPLER=""
   local res; res=$(node -e "try{const r=require('$TO/row.json');console.log((r.result||'?').toUpperCase()+(r.failed_at?' at '+r.failed_at+': '+(r.why||''):''))}catch{console.log('NO ROW (drive exit $rc)')}")
-  say "$T $ARM ($LBL): $res"
-  kc_job_saved "$OUT" "$T-$ARM"
+  say "$(basename "$TO") ($LBL): $res"
+  kc_job_saved "$OUT" "$(basename "$TO")"
   [ "$rc" = 0 ] || fail "$T $ARM: $res"
 }
+
+use_engine() { # arm tierdir: put that arm's engine in Bob's engine folder (the other one waits beside it)
+  local ARM=$1 TA=$2
+  [ "$ENG_ARM" = "$ARM" ] && return 0
+  ENG_ARM=$ARM
+  if [ "$ARM" = vulkan ]; then
+    [ -d "$W/home/brain-engine" ] && { rm -rf "$W/home/brain-engine.cuda"; mv "$W/home/brain-engine" "$W/home/brain-engine.cuda"; }
+    if [ -d "$W/home/brain-engine.vulkan" ]; then mv "$W/home/brain-engine.vulkan" "$W/home/brain-engine"
+    else
+      vk_engine vulkan "$TA/vk-engine.log" || { cat "$TA/vk-engine.log" >> "$S"; fail "$T: Bob's installer did not make a Vulkan-only engine (vk-engine.log)"; }
+    fi
+    say "$T: $(grep 'backend' "$TA/vk-engine.log" | tail -1)"
+  elif [ "$ARM" = cuda ]; then
+    if [ -d "$W/home/brain-engine.cuda" ]; then rm -rf "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine" "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine.cuda" "$W/home/brain-engine"
+    elif [ "$MOCK" = 1 ]; then
+      # MOCK: Bob found the stand-in on PATH, so nothing installed his NVIDIA engine; install it here with his installer
+      [ -d "$W/home/brain-engine" ] && { rm -rf "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine" "$W/home/brain-engine.vulkan"; }
+      vk_engine cuda "$TA/cuda-engine.log" || { cat "$TA/cuda-engine.log" >> "$S"; fail "$T: Bob's installer did not make a CUDA engine (cuda-engine.log)"; }
+    fi
+  fi
+}
+
+# The extra brain: fetched once, FIRST (new step), each file checked by its size on Hugging Face, under the speed floor.
+EX_TIERS=""
+if [ "$EXTRA" = 1 ]; then
+  EX_TIERS=$(python3 - "$PLAN" "$TIERS" "$EXTRA_MIN_GB" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1])); want = sys.argv[2].split(','); mn = float(sys.argv[3])
+# a real card (rented: 24 GB and up) counts by its plan size when it has one; a simulated one by its simulated size
+print(' '.join(t['id'] for t in p['tiers'] if t['id'] in want and not t.get('cpu_pod') and (float(t['card_gb']) >= mn if t.get('card_gb') else bool(t.get('gpus')))))
+PY
+)
+fi
+EX_GGUF=""
+if [ -n "$EX_TIERS" ]; then
+  step "extra brain: $EXTRA_NAME for $EX_TIERS"
+  EXD=$W/extra/$EXTRA_TAG; mkdir -p "$EXD"
+  for f in $(echo "$EXTRA_FILES" | tr ',' ' '); do
+    if [ "$MOCK" = 1 ]; then # a real (empty) GGUF header, so Bob reads it as a brain the way he reads the real file
+      python3 - "$EXD/$f" "$EXTRA_NAME" <<'PY'
+import struct, sys
+def s(x): b = x.encode(); return struct.pack('<Q', len(b)) + b
+kv = [('general.architecture', 'qwen35moe'), ('general.name', sys.argv[2])]
+open(sys.argv[1], 'wb').write(b'GGUF' + struct.pack('<IQQ', 3, 0, len(kv)) + b''.join(s(k) + struct.pack('<I', 8) + s(v) for k, v in kv))
+PY
+      continue
+    fi
+    U="https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$f"
+    WANT=$(curl -fsSIL "$U" | tr -d '\r' | awk 'tolower($1)=="x-linked-size:"{print $2}' | tail -1)
+    [ -n "$WANT" ] || fail "extra brain: $f is not on $EXTRA_REPO ($EXTRA_REV)"
+    kc_download "$EXD" curl -fL --retry 3 -C - -o "$EXD/$f" "$U" > "$OUT/extra-download.log" 2>&1 || fail "extra brain: download of $f"
+    [ "$(stat -c %s "$EXD/$f")" = "$WANT" ] || fail "extra brain: $f is $(stat -c %s "$EXD/$f") bytes, Hugging Face says $WANT"
+  done
+  REV=$(curl -fsSI "https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$(echo "$EXTRA_FILES" | cut -d, -f1)" | tr -d '\r' | awk 'tolower($1)=="x-repo-commit:"{print $2}' | tail -1)
+  EX_GGUF="$EXD/$(echo "$EXTRA_FILES" | cut -d, -f1)"
+  say "extra brain: $EXTRA_NAME, $EXTRA_REPO ${REV:-$EXTRA_REV}, $(du -sh "$EXD" | cut -f1) ($EXTRA_FILES)"
+fi
 
 for T in $(echo "$TIERS" | tr ',' ' '); do
   read -r LABEL CARD_GB SIM CPUT < <(python3 - "$PLAN" "$T" <<'PY'
@@ -223,7 +300,7 @@ PY
       say "$T: card hidden from Bob and his engine (processor only on a GPU pod), ${PIN:+cores 0-$((NC - 1)) of }$(nproc) cores"
     fi
   fi
-  FIRST=1
+  FIRST=1; ENG_ARM=""
   for ARM in $(echo "$TARMS" | tr ',' ' '); do
     TO="$OUT/$T-$ARM"
     if [ "$FIRST" = 1 ]; then
@@ -236,24 +313,17 @@ PY
         stop_bob; say "$T: Bob got ready ($(node -e "const r=require('$TO/get-ready/row.json');console.log(r.brain?.name+', set '+r.hardware?.suggestedPack)" 2>/dev/null))"
       fi
     fi
-    if [ "$ARM" = vulkan ]; then
-      [ -d "$W/home/brain-engine" ] && { rm -rf "$W/home/brain-engine.cuda"; mv "$W/home/brain-engine" "$W/home/brain-engine.cuda"; }
-      if [ -d "$W/home/brain-engine.vulkan" ]; then mv "$W/home/brain-engine.vulkan" "$W/home/brain-engine"
-      else
-        vk_engine vulkan "$TA/vk-engine.log" || { cat "$TA/vk-engine.log" >> "$S"; fail "$T: Bob's installer did not make a Vulkan-only engine (vk-engine.log)"; }
-      fi
-      say "$T: $(grep 'backend' "$TA/vk-engine.log" | tail -1)"
-    elif [ "$ARM" = cuda ]; then
-      if [ -d "$W/home/brain-engine.cuda" ]; then rm -rf "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine" "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine.cuda" "$W/home/brain-engine"
-      elif [ "$MOCK" = 1 ]; then
-        # MOCK: Bob found the stand-in on PATH, so nothing installed his NVIDIA engine; install it here with his installer
-        [ -d "$W/home/brain-engine" ] && { rm -rf "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine" "$W/home/brain-engine.vulkan"; }
-        vk_engine cuda "$TA/cuda-engine.log" || { cat "$TA/cuda-engine.log" >> "$S"; fail "$T: Bob's installer did not make a CUDA engine (cuda-engine.log)"; }
-      fi
-    fi
+    use_engine "$ARM" "$TA"
     drive "$T" "$ARM" "$LABEL" "$TO"
     FIRST=0
   done
+  if [ -n "$EX_GGUF" ] && [[ " $EX_TIERS " == *" $T "* ]]; then
+    # the last arm's engine is still in place, so the extra rows go in reverse order (one engine swap fewer)
+    for ARM in $(echo "$TARMS" | tr ',' ' ' | awk '{for(i=NF;i>0;i--) printf "%s ", $i}'); do
+      use_engine "$ARM" "$TA"
+      drive "$T" "$ARM" "$LABEL" "$OUT/$T-$ARM-$EXTRA_TAG" --own-brain "$EX_GGUF" --own-name "$EXTRA_NAME"
+    done
+  fi
   stop_tier
   [ "$MOCK" = 1 ] || rm -rf "$W/home"   # disk: the next tier starts from an empty home and downloads again
 done

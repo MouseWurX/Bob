@@ -183,9 +183,25 @@ const hw = await bob('/api/hardware').catch((e) => fail('hardware', e.message));
 row.hardware = hw; say(`Bob ${row.bob_release}: card ${hw.gpu?.name || 'none'} ${hw.vramGB ?? '-'} GB, RAM ${hw.ramGB} GB, set ${hw.suggestedPack}`);
 if (row.simulated && hw.vramGB !== row.card_gb_sim) fail('simulation', `Bob saw a ${hw.vramGB} GB card, not the simulated ${row.card_gb_sim} GB (shim not on Bob's PATH?)`);
 
+// 2b. An extra row (--own-brain <gguf>, --own-name): a brain that isn't in Bob's catalog, added the way a person adds one
+// (Settings, Brains, a brain of your own) and set as Bob's brain. Bob then picks its settings and fit (GUPPI) himself.
+// The engine is the one this tier's default rows already got ready; nothing else is downloaded.
+let ownBrain = null;
+if (A['own-brain'] && A['own-brain'] !== true) {
+  const gguf = path.resolve(A['own-brain']);
+  if (!fs.existsSync(gguf)) fail('own-brain', `no file ${gguf}`);
+  const add = await bob('/api/own-models', { gguf, name: A['own-name'] && A['own-name'] !== true ? A['own-name'] : '' }).catch((e) => fail('own-brain', `Bob would not add it: ${e.message}`));
+  const id = add?.added?.id || fail('own-brain', `Bob did not add it: ${JSON.stringify(add).slice(0, 200)}`);
+  const role = await bob('/api/models/role', { job: 'bob', value: id }).catch((e) => fail('own-brain', `Bob would not use it: ${e.message}`));
+  const parts = fs.readdirSync(path.dirname(gguf)).filter((f) => f.endsWith('.gguf'));
+  ownBrain = { id, name: add.added.name, file: path.basename(gguf), files: parts, sizeGB: +(parts.reduce((n, f) => n + fs.statSync(path.join(path.dirname(gguf), f)).size, 0) / 1e9).toFixed(1), slots: ['bob'], own: true, needsEngine: role?.needsEngine || null };
+  say(`own brain: ${ownBrain.name} (${id}, ${ownBrain.sizeGB} GB, ${parts.join(' + ')})${ownBrain.needsEngine ? `; Bob says it needs the ${ownBrain.needsEngine} engine` : ''}`);
+}
+
 // 2. Get Bob ready, cut to the bob-slot brain and its programs
 const eq = await import(pathToFileURL(path.join(path.resolve(A.rel), 'public', 'equip.js')).href);
 let models = await bob('/api/models', null, 60000);
+if (!ownBrain) {
 const pack = models.packs.find((p) => p.id === hw.suggestedPack) || fail('pack', `no set ${hw.suggestedPack} in the catalog`);
 const brainId = Object.entries(pack.slots || {}).find(([, s]) => s.includes('bob'))?.[0] || fail('pack', `set ${pack.id} has no bob slot`);
 const rows = eq.readyList({ pack, models: models.models, engines: models.engines || [], hw: { ...hw, nvidia: Boolean(hw.gpu && !hw.gpu.integrated && !hw.gpu.unified) } });
@@ -234,12 +250,14 @@ if (ids.length && A['skip-get-ready'] !== true) {
   row.steps.download = { minutes: +((Date.now() - dl0) / 60000).toFixed(1) };
   say(`downloads done in ${row.steps.download.minutes} min`);
 }
+} else { row.brain = ownBrain; row.downloads = { ids: [], note: 'own brain: fetched by the pod script, checked by size' }; save(); }
+const brainId = row.brain.id;
 models = await bob('/api/models', null, 60000);
 if (A['ready-only'] === true) { // the pod script swaps the engine next and runs again: this row only records the get-ready
   row.engines_here = (models.engines || []).filter((e) => e.installed).map((e) => `${e.id}${e.version ? ' ' + e.version : ''}`);
   row.result = 'ready'; save(); say(`ready: ${row.engines_here.join(', ')}`); process.exit(0);
 }
-row.active = models.active; row.brain.file = path.basename(Object.values(models.models.find((x) => x.id === brainId)?.status?.located || {})[0] || '');
+row.active = models.active; if (!ownBrain) row.brain.file = path.basename(Object.values(models.models.find((x) => x.id === brainId)?.status?.located || {})[0] || '');
 const be = (models.engines || []).find((e) => e.id === 'brainengine'), lc = (models.engines || []).find((e) => e.id === 'llamacpp');
 row.engines_here = (models.engines || []).filter((e) => e.installed).map((e) => `${e.id}${e.version ? ' ' + e.version : ''}`);
 

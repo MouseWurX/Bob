@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { planProblems, podCost, startLine, podRequest, tierPreflight, KIT, START_MAX } from '../model-lab/forge/tier-preflight.mjs';
+import { planProblems, podCost, startLine, podRequest, tierPreflight, KIT, START_MAX, standinRequest, extraTiers } from '../model-lab/forge/tier-preflight.mjs';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
@@ -70,6 +70,21 @@ check('a simulated row shows no speed', /\(as 8 GB\)[^\n]*\| \(sim\) \| \(sim\) 
 check('a failed row says where it stopped', /32 GB card \(cuda\): stopped at download: no answer/.test(md));
 check('the Vulkan row is its own line, marked Vulkan', /\| 32 GB card \| Vulkan \|[^\n]*123\.4/.test(md));
 fs.rmSync(tmp, { recursive: true, force: true });
+
+// Dec 20: Lamplight's stand-in runs the rentals; the owner's everyday brain gets its own rows on the bigger cards.
+{
+  const sha = 'a'.repeat(40), pin = 'b'.repeat(64), req = standinRequest(plan, sha, pin);
+  check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod', /^Standin-Card: a5000\|3090, 4090, 5090, a40\|a6000, none$/m.test(req), req);
+  check('stand-in request: the starter is pinned by commit URL and sha256, the kit by commit', req.includes(`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${sha}/app/model-lab/forge/pod/tier/standin-run.sh|${pin}|standin-run.sh`) && req.includes(`bobkit|${sha}`));
+  check('stand-in request: no engine row until the release has a checksum', !/engine\|/.test(req));
+  const req2 = standinRequest({ ...plan, engine: { tag: 'lamplight-54b12359', linux_sha256: 'c'.repeat(64) } }, sha, pin);
+  check('stand-in request: the engine row once it has one', req2.includes(`engine|lamplight-54b12359|${'c'.repeat(64)}`));
+  check('stand-in request is small', Buffer.byteLength(req2) < 1024);
+  const ex = plan.pods.map((p) => extraTiers(plan, p).join(','));
+  check('extra brain: on the real 24 GB+ cards, not on the simulated 8/12 GB or the processor-only tier', JSON.stringify(ex) === '["t24-ampere","t24-ada","t32","t48",""]', JSON.stringify(ex));
+  check('extra brain: the owner\'s Qwen 4 GSQ-RCO file', /GSQ-RCO/.test(plan.extra_brain?.repo) && /IQ3_XXS/.test(plan.extra_brain?.files?.[0]));
+  check('the pod caps still add up to the $11 most', plan.pods.reduce((n, p) => n + p.dollars, 0) <= plan.dollars_max);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
