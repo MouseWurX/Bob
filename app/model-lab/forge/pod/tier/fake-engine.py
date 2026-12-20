@@ -48,7 +48,12 @@ class H(BaseHTTPRequestHandler):
         if tools and not had_tool and pick:
             msg = {'role': 'assistant', 'content': '', 'tool_calls': [{'id': 'c1', 'type': 'function', 'function': {'name': pick, 'arguments': json.dumps({'path': '.'})}}]}
         else:
-            msg = {'role': 'assistant', 'content': ('Done. (mock answer) ' + 'word ' * max(0, n_out - 4)).strip()}
+            # varied words (a repeated word would look like a loop); MOCK_LOOP=1 answers the everyday ask with a loop, so a
+            # dry run shows the loop guard stopping it
+            import os
+            if os.environ.get('MOCK_LOOP') == '1' and 'lighthouse' in json.dumps(msgs): body = 'the lens turns and ' * 200
+            else: body = ' '.join(f'word{i}' for i in range(max(0, n_out - 4)))
+            msg = {'role': 'assistant', 'content': ('Done. (mock answer) ' + body).strip()}
         if not q.get('stream'):
             return self._send({'choices': [{'index': 0, 'message': msg, 'finish_reason': 'tool_calls' if msg.get('tool_calls') else 'stop'}], 'usage': {'prompt_tokens': n_in, 'completion_tokens': n_out}, 'timings': timings(n_in, n_out)})
         self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.send_header('connection', 'close'); self.end_headers()

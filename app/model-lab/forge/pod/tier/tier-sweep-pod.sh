@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+# Card size test (the GPU tier sweep), pod side. Dec 20 2026 rework of Forge build 23's tier-run.sh for Bob main and
+# Lamplight, with a Vulkan run on every NVIDIA card, on kit-common's safety rules.
+#
+# What one pod does, for each tier in TIERS (plans/tier-sweep.json), one after another, each on a fresh Bob home:
+#   Bob at BOB_SHA, started headless (node src/server.js), his own hardware check and set, his own downloads (brain +
+#   Lamplight engine), his own engine settings. Nothing is set by hand. Then, for each engine in ARMS:
+#     vulkan: Bob's own installer puts the Vulkan engine in his engine folder (llama.cpp's Ubuntu Vulkan download with
+#             Lamplight's own libggml-vulkan.so on top, no CUDA file: what an AMD or Intel PC gets) and the card runs
+#             through NVIDIA's Vulkan driver;
+#     cuda:   Bob's own pick for an NVIDIA card (the CUDA download with Lamplight on top).
+#   Each engine run: warm-up through Bob's chat, one held-out repo tool job at Effort medium, a 32K long read, an
+#   everyday turn x3 (tier/drive.mjs). The card is logged every second.
+# A simulated tier (8 or 12 GB on a 24 GB card) holds the rest of the card with tier/ballast.py and puts a stand-in
+# nvidia-smi (tier/nvsmi-shim.py) on Bob's PATH. Fit, pick, spill and crashes are real; the speed is the big card's.
+# The processor-only tier (tcpu) hides the card from Bob and his engine and holds them to CPU_CORES cores.
+#
+# Safety (kit-common/safety.sh, from the kit's own checkout): CAP_USD is the only limit (no time limit on any step,
+# no token caps), every output is live-packed every 90 s for the launcher's pull, any download under the floor or
+# 15 minutes with no real progress stops the run, a failed check stops the run, and the pod never deletes itself.
+#
+# Env:
+#   CAP_USD (required)  the pod's dollar cap; the launcher holds it, the pod records it
+#   TIERS               tier ids from the plan, run in order (one card type per pod)
+#   ARMS                engines per NVIDIA tier, in order (default vulkan,cuda: the new one first, so a failure costs
+#                       minutes); the processor-only tier always runs once
+#   BOB_SHA, HARNESS_SHA, NODE_V   the pinned Bob, Lab harness (do-jobs, repo-score, tool-faults) and Node
+#   MOCK=1              cloud dry run: no card, no brain download (a stand-in engine and a made-up card); engines
+#                       still install for real with Bob's installer (VK_REAL=1, needs GitHub)
+#   FAKE_CARD           MOCK only: "name,MiB" of the made-up card ("none" = processor-only pod)
+#   GH_API_STANDIN=1    MOCK only: release look-ups answered by tier/gh-api-standin.mjs (real files, real checksums)
+# Output: /workspace/tier-sweep/<tier>-<arm>/row.md + row.json, summary.txt ending "TIER SWEEP DONE" or
+# "TIER SWEEP FAILED <step>", tier-sweep.md (the table). The launcher pulls $OUT.live/ and deletes on $OUT.done.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+KIT=$(cd "$HERE/../../../../.." && pwd)        # the kit's own Bob checkout (app/model-lab/forge/pod/tier -> repo root)
+KC=$KIT/app/model-lab/kit-common
+W=${W:-/workspace/tier-work}; OUT=${OUT:-/workspace/tier-sweep}; MOCK=${MOCK:-0}
+PLAN=${PLAN:-$HERE/../../plans/tier-sweep.json}; TIERS=${TIERS:?set TIERS, e.g. TIERS=t24-ada}; ARMS=${ARMS:-vulkan,cuda}
+BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
+HARNESS_SHA=${HARNESS_SHA:-dae0fb408f9ce7d22696b4e5a1cb0891c70955c1}  # Lab harness with Qwen 4 effort (handoffs #66)
+NODE_V=${NODE_V:-v22.23.5}; BOB_PORT=${BOB_PORT:-7811}
+# progress, not heartbeats: the 1-second card log and Bob's idle chatter don't count as progress for the quiet stop
+export KC_STALL_IGNORE="safety.log:stray-files.txt*:*beat*:*heartbeat*:card.csv:bob.log:download-rate.log"
+export KC_WORK_DIRS="$W"
+mkdir -p "$OUT" "$W"; S="$OUT/summary.txt"; : > "$S"
+say() { echo "$*" | tee -a "$S"; }
+step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
+source "$KC/safety.sh"
+kc_safety_start "$OUT" || { echo "TIER SWEEP FAILED safety start" >> "$S"; exit 1; }
+BOBPID=""; SAMPLER=""; BALLAST=""
+stop_bob() {
+  [ -n "$BOBPID" ] && { kill "$BOBPID" 2>/dev/null; sleep 3; kill -9 "$BOBPID" 2>/dev/null; }
+  pkill -f "$W/home" 2>/dev/null; pkill -f llama-server 2>/dev/null; pkill -f fake-engine.py 2>/dev/null
+  BOBPID=""; sleep 2
+}
+stop_tier() {
+  stop_bob
+  [ -n "$SAMPLER" ] && kill "$SAMPLER" 2>/dev/null; [ -n "$BALLAST" ] && kill "$BALLAST" 2>/dev/null
+  SAMPLER=""; BALLAST=""; sleep 1
+}
+# a failed check stops the run (owner's rule): say where, clean up, and let kit-common pack and stop
+fail() { say "TIER SWEEP FAILED $1"; stop_tier; kc_stop "FAILED CHECK: $1"; }
+# stop Bob, his engine, the card log and the ballast on any exit, before kit-common's own exit trap packs and writes .done
+eval "$(trap -p EXIT | sed "s/^trap -- '/trap -- 'stop_tier; /")"
+
+# 1. Prove the result path first: this file is in the first live delta within 90 s; the launcher pulls it and checks
+#    it before it lets the pod run on (the run is cheap until the first brain download).
+{ echo "tier sweep upload check $(date -u +%FT%TZ)"; echo "pod ${RUNPOD_POD_ID:-unknown} cap \$${CAP_USD} tiers $TIERS arms $ARMS"; echo "kit $(git -C "$KIT" rev-parse HEAD 2>/dev/null || echo unknown) bob $BOB_SHA harness $HARNESS_SHA"; } > "$OUT/UPLOAD-CHECK.txt"
+kc_live_pack; say "result path: first live delta written ($(cat "$OUT.live.sha" 2>/dev/null | cut -c1-12)); the launcher pulls $OUT.live/"
+python3 "$KC/safety_check.py" "$HERE/tier-sweep-pod.sh" > "$OUT/safety-check.txt" 2>&1 || { cat "$OUT/safety-check.txt" >> "$S"; fail "kit safety check"; }
+
+step tools
+if [ "$MOCK" != 1 ]; then
+  need=(); for c in git zip curl python3 xz; do command -v $c >/dev/null || need+=($c); done
+  [ ${#need[@]} = 0 ] || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git zip curl python3 xz-utils >"$OUT/apt.log" 2>&1; } || fail tools
+fi
+if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then   # always the pinned Node (22.11 crashes in the repo jobs' boxed runs)
+  if [ ! -x "$W/node-$NODE_V-linux-x64/bin/node" ]; then
+    kc_download "$W/node-dl" curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node-dl/node.tar.xz" || fail node
+    tar -xJf "$W/node-dl/node.tar.xz" -C "$W" || fail node
+  fi
+  export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
+fi
+NVSMI_REAL=$(command -v nvidia-smi || true)
+if [ "$MOCK" = 1 ]; then
+  mkdir -p "$W/fakebin"; FAKE_CARD=${FAKE_CARD:-NVIDIA RTX A5000,24564}; export FAKE_CARD FAKE_USED_FILE="$W/fake-used"; echo 0 > "$FAKE_USED_FILE"
+  NVSMI_REAL=""; if [ "$FAKE_CARD" != none ]; then cp "$HERE/fake-nvsmi.py" "$W/fakebin/nvidia-smi"; chmod +x "$W/fakebin/nvidia-smi"; NVSMI_REAL="$W/fakebin/nvidia-smi"; fi
+  printf '#!/bin/sh\nexec python3 %s "$@"\n' "$HERE/fake-engine.py" > "$W/fakebin/llama-server"; chmod +x "$W/fakebin/llama-server"
+  export PATH="$W/fakebin:$PATH"
+fi
+export NVSMI_REAL
+say "node $(node --version), python $(python3 --version | awk '{print $2}'), card: $([ -n "$NVSMI_REAL" ] && "$NVSMI_REAL" --query-gpu=name,memory.total,driver_version,compute_cap --format=csv,noheader || echo none)"
+say "pod: $(nproc) vCPU, $(free -g | awk '/Mem:/{print $2}') GB RAM, disk free $(df -h "$W" | awk 'NR==2{print $4}'), rate \$${RUNPOD_COST_PER_HR:-?}/h, cap \$${CAP_USD}"
+
+# 2. Vulkan on the real card, first (new and unproven, so a failure costs minutes): the loader, NVIDIA's Vulkan
+#    driver (installed to match the host driver if the image lacks it), and the card listed as a discrete GPU.
+#    No Mesa drivers on purpose: the only Vulkan device must be the real card.
+WANT_VK=0; [[ ",$ARMS," == *,vulkan,* ]] && [ "$TIERS" != tcpu ] && WANT_VK=1
+if [ "$WANT_VK" = 1 ]; then
+  step vulkan
+  if [ "$MOCK" = 1 ]; then
+    say "vulkan: MOCK, no card (the real check runs on the pod: vulkaninfo must list the card as a discrete GPU)"
+  else
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvulkan1 vulkan-tools >>"$OUT/apt.log" 2>&1 || fail "vulkan loader (apt)"
+    vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
+    if ! grep -q PHYSICAL_DEVICE_TYPE_DISCRETE_GPU "$OUT/vulkaninfo.log"; then
+      DRV=$("$NVSMI_REAL" --query-gpu=driver_version --format=csv,noheader | head -1 | tr -d ' '); MAJ=${DRV%%.*}
+      say "vulkan: no NVIDIA Vulkan driver in the image; installing libnvidia-gl-$MAJ for driver $DRV"
+      { apt-get install -y -qq "libnvidia-gl-$MAJ=$DRV-*" || apt-get install -y -qq "libnvidia-gl-$MAJ"; } >>"$OUT/apt.log" 2>&1
+      if [ ! -e /usr/share/vulkan/icd.d/nvidia_icd.json ] && [ ! -e /etc/vulkan/icd.d/nvidia_icd.json ]; then
+        mkdir -p /etc/vulkan/icd.d; echo '{"file_format_version":"1.0.1","ICD":{"library_path":"libGLX_nvidia.so.0","api_version":"1.4"}}' > /etc/vulkan/icd.d/nvidia_icd.json
+      fi
+      vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
+    fi
+    grep -q PHYSICAL_DEVICE_TYPE_DISCRETE_GPU "$OUT/vulkaninfo.log" || fail "vulkan: the card is not a Vulkan device (vulkaninfo.log; the pod needs NVIDIA_DRIVER_CAPABILITIES=all)"
+    NVK=$(grep -c PHYSICAL_DEVICE_TYPE "$OUT/vulkaninfo.log")
+    say "vulkan: $(awk '/deviceName/{sub(/.*= /,""); print; exit}' "$OUT/vulkaninfo.log"), driver $(awk '/driverInfo/{sub(/.*= /,""); print; exit}' "$OUT/vulkaninfo.log"), $NVK Vulkan device(s)"
+    [ "$NVK" = 1 ] || say "vulkan: NOTE more than one Vulkan device; the engine uses the first, which must be the card (checked in each row)"
+  fi
+fi
+
+step "Bob + harness"
+getsha() { # dir sha (git fetch of one commit; a small, checked transfer)
+  [ "$(git -C "$1" rev-parse HEAD 2>/dev/null)" = "$2" ] && return 0
+  rm -rf "$1"; git init -q "$1" && git -C "$1" remote add origin https://github.com/MouseWurX/Bob.git &&
+    git -C "$1" fetch -q --depth 1 origin "$2" && git -C "$1" checkout -q FETCH_HEAD && [ "$(git -C "$1" rev-parse HEAD)" = "$2" ]
+}
+getsha "$W/rel" "$BOB_SHA" || fail "bob ($BOB_SHA)"
+REL_V=$(node -p "require('$W/rel/app/package.json').version"); REL_E=$(node -p "const b=require('$W/rel/app/package.json').bob.brainEngine||{}; b.repo+' '+b.tag")
+say "Bob $REL_V at $BOB_SHA, engine pin $REL_E"
+getsha "$W/harness" "$HARNESS_SHA" || fail "harness ($HARNESS_SHA)"
+LAB=$W/harness/app/model-lab; JD=$W/jobs; mkdir -p "$JD"
+( cd "$LAB" && node repo-jobs.mjs --held --check --out "$JD/repo.jsonl" ) >"$OUT/jobs-make.log" 2>&1 || { tail -20 "$OUT/jobs-make.log" >> "$S"; fail "job-set (repo --held)"; }
+head -1 "$JD/repo.jsonl" > "$JD/repo-first.jsonl"
+say "tool job: $(node -e "console.log(JSON.parse(require('fs').readFileSync('$JD/repo-first.jsonl','utf8')).id)") (first of $(wc -l < "$JD/repo.jsonl") held-out repo jobs)"
+
+# The driver's throttle reasons (the owner, Nov 26: "to all of our runs"): newer drivers call the field
+# clocks_event_reasons.active, older ones clocks_throttle_reasons.active; whichever this driver answers is logged.
+RFIELD=""
+if [ -n "$NVSMI_REAL" ]; then
+  for f in clocks_event_reasons.active clocks_throttle_reasons.active; do
+    v=$("$NVSMI_REAL" --query-gpu=$f --format=csv,noheader 2>/dev/null | head -1); [[ "$v" =~ 0x ]] && { RFIELD=$f; break; }
+  done
+  say "throttle reasons field: ${RFIELD:-none answered (not logged)}"
+fi
+sampler() { # out.csv: the REAL card every second, free RAM, and the throttle reasons (hex mask)
+  echo "time,used_mib,total_mib,temp_c,sm_mhz,mem_mhz,power_w,util_pct,ram_free_mib,throttle_mask" > "$1"
+  while :; do
+    g=$([ -n "$NVSMI_REAL" ] && "$NVSMI_REAL" --query-gpu=memory.used,memory.total,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ' || echo ",,,,,,")
+    r=$([ -n "$RFIELD" ] && "$NVSMI_REAL" --query-gpu=$RFIELD --format=csv,noheader 2>/dev/null | head -1 | tr -d ' ')
+    echo "$(date -u +%H:%M:%S),$g,$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo),$r" >> "$1"; sleep 1
+  done
+}
+start_bob() { # log file
+  ( cd "$W/rel/app" && exec "${PIN[@]}" env "${BENV[@]}" PATH="$BPATH" BOB_AGENT_DIR="$W/home" BOB_CONFIG="$W/home/config.json" BOB_PORT=$BOB_PORT node src/server.js ) >> "$1" 2>&1 & BOBPID=$!
+}
+# Bob's own installer for his engine folder (tier/vk-engine.mjs); MOCK keeps the real files (so the backend check is
+# real) but puts the stand-in in place of llama-server, as no brain can run in the cloud
+vk_engine() { # vulkan|cuda log
+  local pre=()   # MOCK + GH_API_STANDIN=1: the cloud may not call api.github.com, so release look-ups get a stand-in
+  [ "$MOCK" = 1 ] && [ "${GH_API_STANDIN:-0}" = 1 ] && pre=(--import "$HERE/gh-api-standin.mjs")
+  ( cd "$W/rel/app" && BOB_AGENT_DIR="$W/home" BOB_CONFIG="$W/home/config.json" node "${pre[@]}" "$HERE/vk-engine.mjs" --rel "$W/rel/app" --backend "$1" ) > "$2" 2>&1 || return 1
+  if [ "$MOCK" = 1 ]; then
+    mv "$W/home/brain-engine/llama-server" "$W/home/brain-engine/llama-server.real"
+    printf '#!/bin/sh\nexec python3 %s "$@"\n' "$HERE/fake-engine.py" > "$W/home/brain-engine/llama-server"; chmod +x "$W/home/brain-engine/llama-server"
+  fi
+}
+# one engine run through drive.mjs; a failed check (exit 2, or 3 for a crawling download) stops the whole run
+drive() { # tier arm label out [more drive args]
+  local T=$1 ARM=$2 LBL=$3 TO=$4; shift 4
+  mkdir -p "$TO"; sampler "$TO/card.csv" & SAMPLER=$!
+  start_bob "$TO/bob.log"
+  node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" \
+    --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
+  local rc=$?
+  find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
+  stop_bob; kill "$SAMPLER" 2>/dev/null; SAMPLER=""
+  local res; res=$(node -e "try{const r=require('$TO/row.json');console.log((r.result||'?').toUpperCase()+(r.failed_at?' at '+r.failed_at+': '+(r.why||''):''))}catch{console.log('NO ROW (drive exit $rc)')}")
+  say "$T $ARM ($LBL): $res"
+  kc_job_saved "$OUT" "$T-$ARM"
+  [ "$rc" = 0 ] || fail "$T $ARM: $res"
+}
+
+for T in $(echo "$TIERS" | tr ',' ' '); do
+  read -r LABEL CARD_GB SIM CPUT < <(python3 - "$PLAN" "$T" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1])); t = next((x for x in p['tiers'] if x['id'] == sys.argv[2]), None)
+print('MISSING 0 0 0' if not t else f"{t['label'].replace(' ', '_')} {t.get('card_gb', 0)} {1 if t.get('simulated') else 0} {1 if t.get('cpu_pod') else 0}")
+PY
+)
+  [ "$LABEL" = MISSING ] && fail "$T is not a tier of $(basename "$PLAN")"
+  LABEL=${LABEL//_/ }; TA="$OUT/$T"; rm -rf "$TA" "$W/home"; mkdir -p "$TA" "$W/home"
+  step "tier $T ($LABEL)"
+  cp "$W/rel/app/config.example.json" "$W/home/config.json"
+  BPATH=$PATH; DRV=(); BENV=(); PIN=(); [ "$MOCK" = 1 ] && echo 0 > "$FAKE_USED_FILE"
+  if [ "$SIM" = 1 ]; then
+    [ -n "$NVSMI_REAL" ] || fail "$T: a simulated tier needs a card"
+    SIM_MIB=$((CARD_GB * 1024)); export SIM_MIB BALLAST_FILE="$TA/ballast.json" SHIM_LOG="$TA/shim.log"
+    OTHER=$("$NVSMI_REAL" --query-gpu=memory.used --format=csv,noheader,nounits | head -1 | tr -d ' ')
+    if [ "$MOCK" = 1 ]; then
+      REALT=${FAKE_CARD##*,}; ( sleep 100000 ) & BALLAST=$!; export FAKE_BALLAST_PID=$BALLAST
+      echo "{\"pid\": $BALLAST, \"held_mib\": $((REALT - SIM_MIB)), \"sim_mib\": $SIM_MIB}" > "$BALLAST_FILE"; echo $((REALT - SIM_MIB)) > "$FAKE_USED_FILE"
+    else
+      OTHER_USED_MIB=$OTHER python3 "$HERE/ballast.py" "$SIM_MIB" "$BALLAST_FILE" > "$TA/ballast.log" 2>&1 & BALLAST=$!
+      for i in $(seq 1 60); do [ -f "$BALLAST_FILE" ] && break; kill -0 $BALLAST 2>/dev/null || break; sleep 2; done
+      [ -f "$BALLAST_FILE" ] || fail "$T: ballast did not start: $(tail -2 "$TA/ballast.log")"
+    fi
+    mkdir -p "$W/shim"; printf '#!/bin/sh\nexec python3 %s "$@"\n' "$HERE/nvsmi-shim.py" > "$W/shim/nvidia-smi"; chmod +x "$W/shim/nvidia-smi"
+    BPATH="$W/shim:$PATH"; DRV=(--card-gb "$CARD_GB" --simulated --ballast-file "$BALLAST_FILE")
+    say "$T: simulated $CARD_GB GB: $(cat "$BALLAST_FILE"); Bob's nvidia-smi says: $(PATH=$BPATH nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits)"
+  fi
+  TARMS=$ARMS
+  if [ "$CPUT" = 1 ]; then
+    TARMS=cpu
+    if [ -n "$NVSMI_REAL" ]; then
+      # processor only on a pod that has a card: Bob's nvidia-smi fails as on a PC without an NVIDIA card, the engine
+      # gets no card (CUDA_VISIBLE_DEVICES=-1, and no Vulkan file is installed for it), Bob and the engine are held to
+      # CPU_CORES cores (default 8, the plan's CPU pod). Pod RAM is still the pod's: the row records it.
+      mkdir -p "$W/nocard"; printf '#!/bin/sh\necho "NVIDIA-SMI has failed (hidden for a processor-only tier)" >&2\nexit 9\n' > "$W/nocard/nvidia-smi"; chmod +x "$W/nocard/nvidia-smi"
+      BPATH="$W/nocard:$PATH"; BENV=(CUDA_VISIBLE_DEVICES=-1 GGML_VK_VISIBLE_DEVICES=); DRV=(--no-card); NC=${CPU_CORES:-8}
+      [ "$(nproc)" -gt "$NC" ] && command -v taskset >/dev/null && PIN=(taskset -c "0-$((NC - 1))")
+      say "$T: card hidden from Bob and his engine (processor only on a GPU pod), ${PIN:+cores 0-$((NC - 1)) of }$(nproc) cores"
+    fi
+  fi
+  FIRST=1
+  for ARM in $(echo "$TARMS" | tr ',' ' '); do
+    TO="$OUT/$T-$ARM"
+    if [ "$FIRST" = 1 ]; then
+      # Bob's own Get Bob ready (brain + his engine for this card) runs inside drive.mjs on the first engine run. For a
+      # Vulkan first run, Bob gets ready, stops, the engine is swapped below, and the run starts again on Vulkan.
+      if [ "$ARM" = vulkan ]; then
+        mkdir -p "$TO"; start_bob "$TO/bob.log"
+        node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --out "$TO/get-ready" --tier "$T" --arm "$ARM" --label "$LABEL" --data "$W/home/inn" "${DRV[@]}" --ready-only $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/get-ready.out" 2>&1 \
+          || { stop_bob; kc_job_saved "$OUT" "$T-ready"; fail "$T get ready: $(tail -1 "$TO/get-ready.out")"; }
+        stop_bob; say "$T: Bob got ready ($(node -e "const r=require('$TO/get-ready/row.json');console.log(r.brain?.name+', set '+r.hardware?.suggestedPack)" 2>/dev/null))"
+      fi
+    fi
+    if [ "$ARM" = vulkan ]; then
+      [ -d "$W/home/brain-engine" ] && { rm -rf "$W/home/brain-engine.cuda"; mv "$W/home/brain-engine" "$W/home/brain-engine.cuda"; }
+      if [ -d "$W/home/brain-engine.vulkan" ]; then mv "$W/home/brain-engine.vulkan" "$W/home/brain-engine"
+      else
+        vk_engine vulkan "$TA/vk-engine.log" || { cat "$TA/vk-engine.log" >> "$S"; fail "$T: Bob's installer did not make a Vulkan-only engine (vk-engine.log)"; }
+      fi
+      say "$T: $(grep 'backend' "$TA/vk-engine.log" | tail -1)"
+    elif [ "$ARM" = cuda ]; then
+      if [ -d "$W/home/brain-engine.cuda" ]; then rm -rf "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine" "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine.cuda" "$W/home/brain-engine"
+      elif [ "$MOCK" = 1 ]; then
+        # MOCK: Bob found the stand-in on PATH, so nothing installed his NVIDIA engine; install it here with his installer
+        [ -d "$W/home/brain-engine" ] && { rm -rf "$W/home/brain-engine.vulkan"; mv "$W/home/brain-engine" "$W/home/brain-engine.vulkan"; }
+        vk_engine cuda "$TA/cuda-engine.log" || { cat "$TA/cuda-engine.log" >> "$S"; fail "$T: Bob's installer did not make a CUDA engine (cuda-engine.log)"; }
+      fi
+    fi
+    drive "$T" "$ARM" "$LABEL" "$TO"
+    FIRST=0
+  done
+  stop_tier
+  [ "$MOCK" = 1 ] || rm -rf "$W/home"   # disk: the next tier starts from an empty home and downloads again
+done
+node "$HERE/table.mjs" "$OUT" > "$OUT/tier-sweep.md" 2>>"$OUT/steps.log" && say "table: tier-sweep.md"
+say "TIER SWEEP DONE"

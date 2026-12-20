@@ -4,7 +4,7 @@ import { deadline as withDeadline, quietGuard } from './hang-guard.js'; // item 
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { hostAllowed } from './models.js';
 import { setupWorkshop, setupVoice, audioReady, voicesReady } from './audio.js';
 import { findOffice, findFfmpeg } from './office.js';
@@ -486,7 +486,7 @@ export function liftLibraries(folder) {
 // files (ggml*.dll on Windows, libggml*.so on Linux, libggml*.dylib on a Mac), and for a CUDA build the CUDA runtime
 // (cudart64_*.dll / libcudart.so*). The parts missing from a folder, [] = complete. Other engines aren't checked.
 export const ENGINE_PARTS = { exe: 'the engine program (llama-server)', llama: 'the llama.cpp library files (ggml)', runtime: 'the CUDA runtime files' };
-export function missingParts(folder, e, os_ = OS) {
+export function missingParts(folder, e, os_ = OS, { systemLibs = linuxSystemLibs, read = fs.readFileSync } = {}) {
   if (!/^llama-server(\.exe)?$/.test(e?.exe || '')) return [];
   let names = [];
   try { names = fs.readdirSync(folder); } catch {}
@@ -497,8 +497,28 @@ export function missingParts(folder, e, os_ = OS) {
   const out = [];
   if (!names.includes(e.exe)) out.push('exe');
   if (!has(lib)) out.push('llama');
-  if (os_ !== 'mac' && has(cudaLib) && !has(cudart)) out.push('runtime');
+  if (os_ === 'linux' && has(cudaLib)) {
+    // Dec 20 (card size test): on Linux the CUDA part names the exact runtime files it was built for (Lamplight 51 and
+    // 52: libcudart.so.13, libcublas.so.13, libcublasLt.so.13; llama.cpp's own: .12). Each one counts as there when it
+    // is in the engine folder (shipped with the download) or the system already has it (a CUDA install, ldconfig).
+    // A CUDA part that names none (an old or unreadable file) falls back to "some libcudart in the folder".
+    const want = cudaRuntimeNeeds(path.join(folder, names.find((n) => cudaLib.test(n))), read);
+    if (want.length) { const sys = want.some((w) => !names.includes(w)) ? String(systemLibs() || '') : ''; if (want.some((w) => !names.includes(w) && !sys.includes(w))) out.push('runtime'); }
+    else if (!has(cudart)) out.push('runtime');
+  } else if (os_ !== 'mac' && has(cudaLib) && !has(cudart)) out.push('runtime');
   return out;
+}
+// The CUDA runtime files a Linux libggml-cuda.so was linked against (its DT_NEEDED names sit in the file as plain text).
+export function cudaRuntimeNeeds(file, read = fs.readFileSync) {
+  let t = ''; try { t = Buffer.from(read(file)).toString('latin1'); } catch { return []; }
+  return [...new Set(t.match(/\blib(?:cudart|cublasLt|cublas)\.so\.\d+(?=\0)/g) || [])].sort();
+}
+// The libraries this Linux system can load (ldconfig's cache), read only when a CUDA part asks for one the folder lacks.
+// Tests never read the real system: they pass systemLibs.
+export function linuxSystemLibs() {
+  if (process.env.BOB_TEST === '1' || /[\\/]test[\\/]run-[\w-]+\.m?js$/.test(process.argv[1] || '')) return '';
+  for (const exe of ['ldconfig', '/sbin/ldconfig', '/usr/sbin/ldconfig']) { try { return execFileSync(exe, ['-p'], { encoding: 'utf8', timeout: 5000, maxBuffer: 8 << 20 }); } catch {} }
+  return '';
 }
 export const partsText = (parts) => parts.map((p) => ENGINE_PARTS[p] || p).join(' and ');
 // The kept, incomplete update: <folder>.incomplete, with bob-incomplete.json saying what's missing.

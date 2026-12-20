@@ -1,11 +1,18 @@
-// Forge build 23 (26 Nov 2026): the GPU tier sweep's pre-flight. Checks the plan (plans/tier-sweep.json) and the pod kit
-// (pod/tier-run.sh and pod/tier/) on this PC, rents nothing, and prints each pod's run line, card choice and cap.
-//   node forge.mjs --plan plans/tier-sweep.json --preflight   ->  ends "pre-flight OK: nothing rented"
+// Card size test (the GPU tier sweep) pre-flight. Forge build 23 (26 Nov 2026), reworked Dec 20 2026.
+// Checks the plan (plans/tier-sweep.json) and the pod kit (pod/tier/), rents nothing, and prints each pod's start line,
+// card choice and cap.   node forge.mjs --plan plans/tier-sweep.json --preflight   ->  ends "pre-flight OK: nothing rented"
+//
+// Why the start line (Dec 20): the Nov 26 kit was sent inside the pod request (about 200 KB with the long-read text),
+// and every request failed with "413 request too large" (RunPod takes about 100 KB). Now the request carries only a
+// short start line: the pod fetches this kit by its commit from GitHub, checks the commit, and runs
+// pod/tier/tier-sweep-pod.sh. Pre-flight refuses a whole pod request over START_MAX bytes.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-export const KIT = ['pod/tier-run.sh', 'pod/tier/drive.mjs', 'pod/tier/table.mjs', 'pod/tier/nvsmi-shim.py', 'pod/tier/ballast.py', 'pod/tier/fake-engine.py', 'pod/tier/fake-nvsmi.py', 'pod/tier/long-text.md'];
+export const KIT = ['pod/tier/tier-sweep-pod.sh', 'pod/tier/drive.mjs', 'pod/tier/vk-engine.mjs', 'pod/tier/table.mjs', 'pod/tier/nvsmi-shim.py', 'pod/tier/ballast.py', 'pod/tier/fake-engine.py', 'pod/tier/fake-nvsmi.py', 'pod/tier/long-text.md', '../kit-common/safety.sh', '../kit-common/safety_check.py'];
+export const START_MAX = 16 * 1024; // the whole pod request body, with room to spare under RunPod's limit
+export const ARMS = ['vulkan', 'cuda'];
 
 // The problems with a plan, as plain lines ([] = fine). Pure: no files, no programs.
 export function planProblems(plan) {
@@ -15,13 +22,16 @@ export function planProblems(plan) {
   const never = new Set(plan.never_cards || []);
   if (!tiers.length) out.push('the plan has no tiers');
   if (!pods.length) out.push('the plan has no pods (which tiers run on which card)');
-  if (!/^[0-9a-f]{40}$/.test(String(plan.bob_sha || ''))) out.push('bob_sha must be the release\'s full 40-character commit');
+  if (!/^[0-9a-f]{40}$/.test(String(plan.bob_sha || ''))) out.push('bob_sha must be a full 40-character commit');
+  if (!/^[0-9a-f]{40}$/.test(String(plan.harness_sha || ''))) out.push('harness_sha must be a full 40-character commit');
+  for (const a of plan.arms || []) if (!ARMS.includes(a)) out.push(`arm ${a} is not one of ${ARMS.join(', ')}`);
+  if (plan.hours_max || plan.run_caps?.hours || pods.some((p) => p.hours)) out.push('the plan sets an hours limit: only dollar caps are allowed (kit-common rule)');
   const seen = new Map();
   for (const p of pods) {
     for (const t of p.tiers || []) { if (!ids.has(t)) out.push(`pod ${p.id}: ${t} is not a tier`); if (seen.has(t)) out.push(`${t} is on pods ${seen.get(t)} and ${p.id}`); seen.set(t, p.id); }
     if (!p.cpu_pod && !(p.gpus || []).length) out.push(`pod ${p.id}: no card listed`);
-    for (const g of p.gpus || []) if (never.has(g)) out.push(`pod ${p.id}: ${g} is on the never list`);
-    if (!(p.hours > 0) || !(p.dollars > 0)) out.push(`pod ${p.id}: needs hours and dollars caps`);
+    for (const g of [...(p.gpus || []), ...(p.or_gpus || [])]) if (never.has(g)) out.push(`pod ${p.id}: ${g} is on the never list`);
+    if (!(p.dollars > 0)) out.push(`pod ${p.id}: needs a dollar cap`);
     for (const t of p.tiers || []) { const tt = tiers.find((x) => x.id === t); if (tt?.simulated && !(tt.card_gb > 0)) out.push(`${t}: a simulated tier needs card_gb`); if (tt?.simulated && p.cpu_pod) out.push(`${t}: a simulated tier needs a card`); }
   }
   for (const t of ids) if (!seen.has(t)) out.push(`${t} is on no pod`);
@@ -31,38 +41,71 @@ export function planProblems(plan) {
 }
 
 // Expected cost of a pod at the plan's seen prices: [low, high] dollars, or null when a price isn't known.
+// About 25 minutes an engine run (get ready, warm-up, tool job, long read, everyday, cool-downs), from the Nov 26 dry
+// run's steps; a projection until the first pod measures it.
 export function podCost(plan, pod) {
-  const prices = (pod.gpus || []).map((g) => plan.prices_seen?.[g]?.price).filter((x) => Number.isFinite(x));
+  const prices = [...(pod.gpus || []), ...(pod.or_gpus || [])].map((g) => plan.prices_seen?.[g]?.price).filter((x) => Number.isFinite(x));
   if (!prices.length) return null;
-  const hoursLikely = Math.max(0.5, (pod.tiers || []).length * 1 + 0.25);
-  return [Math.min(...prices) * hoursLikely, Math.max(...prices) * Math.min(pod.hours, hoursLikely)];
+  const runs = (pod.tiers || []).reduce((n, t) => n + (plan.tiers?.find((x) => x.id === t)?.cpu_pod ? 1 : (plan.arms || ['cuda']).length), 0);
+  const hours = 0.25 + runs * 25 / 60;
+  return [Math.min(...prices) * hours, Math.max(...prices) * hours, hours];
 }
 
-export function runLine(pod) {
-  return `TIERS=${(pod.tiers || []).join(',')} HOURS_MAX=${pod.hours} nohup bash tier-run.sh > /workspace/tier-run.log 2>&1 &`;
+// The pod's whole start command: fetch the kit at its commit, check it, run the pod script in the background.
+export function startLine(plan, pod, kitSha) {
+  const tiers = (pod.tiers || []).join(',');
+  // The pod stays up after the script ends (sleep infinity) until the launcher has pulled and deletes it. If the kit
+  // can't be fetched, tier-start-failed.txt says so and no live delta ever appears: the launcher deletes at once.
+  const fetch = ['(command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)) >/dev/null 2>&1',
+    'mkdir -p /workspace/tier-kit && cd /workspace/tier-kit && git init -q . && (git remote add origin https://github.com/MouseWurX/Bob.git || true)',
+    `git fetch -q --depth 1 origin ${kitSha} && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = ${kitSha}`].join(' && ');
+  const runIt = `CAP_USD=${pod.dollars} TIERS=${tiers} ARMS=${(plan.arms || ['cuda']).join(',')} BOB_SHA=${plan.bob_sha} HARNESS_SHA=${plan.harness_sha} nohup bash app/model-lab/forge/pod/tier/tier-sweep-pod.sh > /workspace/tier-run.log 2>&1 &`;
+  return `if ${fetch}; then ${runIt} else echo "kit ${kitSha} could not be fetched" > /workspace/tier-start-failed.txt; fi; sleep infinity`;
+}
+// The pod request a launcher sends (RunPod v2 shape, as runpod-v2.mjs builds it), to measure its size.
+export function podRequest(plan, pod, kitSha) {
+  return { name: `bob-tier-${pod.id}`, image: plan.image, cloud: 'SECURE', gpu: { id: (pod.gpus || pod.or_gpus || [])[0] || null, count: 1 }, disk: plan.disk_gb || 60,
+    env: { ...(plan.pod_env || {}) }, ports: [], entrypoint: ['bash', '-c'], cmd: [startLine(plan, pod, kitSha)], mounts: { persistent: { size: 20, path: '/workspace' } } };
 }
 
-export function tierPreflight(plan, { here, preflight = false, print = console.log, run = spawnSync, exists = fs.existsSync } = {}) {
+export function tierPreflight(plan, { here, preflight = false, print = console.log, run = spawnSync, exists = fs.existsSync, kitSha = null } = {}) {
   if (!preflight) {
-    print('This is a GPU tier sweep plan: Forge does not rent for it. Each pod gets the kit (pod/tier-run.sh and pod/tier/) and runs its own tiers.');
+    print('This is a card size test plan: Forge does not rent for it. Each pod gets the short start line from --preflight and fetches the kit itself.');
     print('Check the kit first: node forge.mjs --plan plans/tier-sweep.json --preflight');
     return false;
   }
   const bad = planProblems(plan);
   for (const f of KIT) if (!exists(path.join(here, f))) bad.push(`missing ${f}`);
-  if (!exists(path.join(here, 'pod', 'tier-sweep.json'))) bad.push('missing pod/tier-sweep.json (a copy of the plan for the pod)');
-  for (const f of ['pod/tier/drive.mjs', 'pod/tier/table.mjs']) {
+  for (const f of ['pod/tier/drive.mjs', 'pod/tier/table.mjs', 'pod/tier/vk-engine.mjs']) {
     const r = run(process.execPath, ['--check', path.join(here, f)], { encoding: 'utf8' });
     if (r.status !== 0) bad.push(`${f} does not parse: ${String(r.stderr || '').split('\n').slice(0, 2).join(' ')}`);
   }
-  const sh = run('bash', ['-n', path.join(here, 'pod', 'tier-run.sh')], { encoding: 'utf8' });
-  if (sh.error) print('note: no bash on this PC, so tier-run.sh was not syntax-checked here (the pod has bash)');
-  else if (sh.status !== 0) bad.push(`tier-run.sh does not parse: ${String(sh.stderr || '').trim().slice(0, 200)}`);
-  print(`Tier sweep ${plan.run}: Bob ${plan.bob_release} (${plan.bob_sha}), ${plan.tiers?.length || 0} tiers on ${plan.pods?.length || 0} pods, one pod at a time, cap $${plan.dollars_max} / ${plan.hours_max} h`);
+  const pod = path.join(here, 'pod', 'tier', 'tier-sweep-pod.sh');
+  const sh = run('bash', ['-n', pod], { encoding: 'utf8' });
+  if (sh.error) print('note: no bash on this PC, so the pod script was not syntax-checked here (the pod has bash)');
+  else {
+    if (sh.status !== 0) bad.push(`tier-sweep-pod.sh does not parse: ${String(sh.stderr || '').trim().slice(0, 200)}`);
+    const sc = run('python3', [path.join(here, '..', 'kit-common', 'safety_check.py'), pod], { encoding: 'utf8' });
+    if (sc.error) print('note: no python3 on this PC, so the kit safety check runs on the pod first');
+    else if (sc.status !== 0) bad.push(`kit-common safety check refused the pod script: ${String(sc.stdout || '').trim().replace(/\s+/g, ' ').slice(0, 300)}`);
+  }
+  // the kit's commit: what the pod will fetch. It must be on GitHub (pushed) for the pod to find it.
+  let sha = kitSha;
+  if (!sha) { const g = run('git', ['-C', here, 'rev-parse', 'HEAD'], { encoding: 'utf8' }); sha = g.status === 0 ? String(g.stdout).trim() : null; }
+  if (!/^[0-9a-f]{40}$/.test(String(sha || ''))) bad.push('the kit\'s commit could not be read (run from a git checkout, or pass the commit)');
+  print(`Card size test ${plan.run}: Bob ${plan.bob_sha}, engine ${plan.engine?.repo || '?'} ${plan.engine?.tag || '?'}, harness ${plan.harness_sha}, kit ${sha || '?'}`);
+  print(`  ${plan.tiers?.length || 0} tiers on ${plan.pods?.length || 0} pods, one pod at a time; engines per NVIDIA tier: ${(plan.arms || ['cuda']).join(' then ')}; caps add up to $${(plan.pods || []).reduce((n, p) => n + (Number(p.dollars) || 0), 0)} of $${plan.dollars_max}`);
   for (const p of plan.pods || []) {
     const c = podCost(plan, p);
-    print(`  pod ${p.id}: ${p.cpu_pod ? `CPU pod ${p.cpu_pod.vcpus} vCPU / ${p.cpu_pod.ram_gb} GB` : (p.gpus || []).join(' or ')}; ${p.tiers.join(', ')}; cap ${p.hours} h / $${p.dollars}${c ? `; expected $${c[0].toFixed(2)}-${c[1].toFixed(2)}` : ''}`);
-    print(`    ${runLine(p)}`);
+    print(`  pod ${p.id}: ${p.cpu_pod ? `CPU pod ${p.cpu_pod.vcpus} vCPU / ${p.cpu_pod.ram_gb} GB${p.or_gpus ? ` (or ${p.or_gpus.join(' or ')} with the card hidden)` : ''}` : (p.gpus || []).join(' or ')}; ${p.tiers.join(', ')}; cap $${p.dollars}${c ? `; projected $${c[0].toFixed(2)}-${c[1].toFixed(2)} (~${c[2].toFixed(1)} h, not yet measured)` : ''}`);
+    if (sha) {
+      const body = JSON.stringify(podRequest(plan, p, sha)), n = Buffer.byteLength(body);
+      if (n > START_MAX) bad.push(`pod ${p.id}: the pod request is ${n} bytes, over ${START_MAX} (the kit must not ride in the request)`);
+      print(`    request ${n} bytes; env ${Object.entries(plan.pod_env || {}).map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}; start line:`);
+      print(`    ${startLine(plan, p, sha)}`);
+      const syn = run('bash', ['-n', '-c', startLine(plan, p, sha)], { encoding: 'utf8' });
+      if (!syn.error && syn.status !== 0) bad.push(`pod ${p.id}: the start line is not valid shell: ${String(syn.stderr || '').trim().slice(0, 200)}`);
+    }
   }
   if (bad.length) { for (const b of bad) print(`PROBLEM: ${b}`); print('pre-flight FAILED: nothing rented'); return false; }
   print('pre-flight OK: nothing rented');

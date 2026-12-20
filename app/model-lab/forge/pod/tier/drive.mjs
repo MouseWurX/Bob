@@ -9,11 +9,16 @@
 //      (do-jobs.mjs) against Bob's running engine.
 //   6. One long read (the 32K cut of long-text.md plus one question; 16K when Bob's context is smaller).
 //   7. One everyday turn, 3 rounds, for writing speed.
+// Dec 20 (card size test, Bob main + Lamplight): no time or token limits anywhere (the owner's rules: a cap ruins the
+// result). A stuck step is caught instead: a download under the floor (--dl-min-mbs, 20 MB/s over 5 minutes, from
+// 3 minutes in) exits 3 and the pod script stops the whole run; everything else is caught by kit-common's quiet stop.
+// --arm cuda|vulkan names which engine Bob runs (tier-sweep-pod.sh swaps it with Bob's own installer).
 // Before each timed step the card cools under 50 C and idles 60 s (the owner's speed-test rule; max 5 min waiting).
 // Bob's idle clock is kept running (/api/wake every 60 s, what typing does), so he doesn't let go of his brain mid-step.
 // Writes <out>/row.json and <out>/row.md. Nothing here is uploaded or taught.
 //   node drive.mjs --bob-url http://127.0.0.1:7811 --rel <release app> --harness <harness app> --out <dir> --tier <id>
-//        --label <text> [--card-gb N --simulated] [--ballast-file f] [--mock] [--dl-minutes 60]
+//        --label <text> [--arm cuda|vulkan] [--card-gb N --simulated] [--ballast-file f] [--mock] [--dl-min-mbs 20]
+//        [--skip-get-ready] (a later arm on the same home: the brain is already here)
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,7 +29,8 @@ const A = Object.fromEntries(argv.map((a, i) => a.startsWith('--') ? [a.slice(2)
 const BOB = A['bob-url'] || 'http://127.0.0.1:7811';
 const OUT = path.resolve(A.out || 'tier-out'); fs.mkdirSync(OUT, { recursive: true });
 const MOCK = A.mock === true;
-const row = { tier: A.tier || '', label: A.label || '', simulated: A.simulated === true, card_gb_sim: A['card-gb'] ? Number(A['card-gb']) : null, started: new Date().toISOString(), steps: {}, notes: [] };
+const ARM = A.arm && A.arm !== true ? String(A.arm) : 'cuda';
+const row = { tier: A.tier || '', arm: ARM, label: A.label || '', simulated: A.simulated === true, card_gb_sim: A['card-gb'] ? Number(A['card-gb']) : null, started: new Date().toISOString(), steps: {}, notes: [] };
 const logf = path.join(OUT, 'drive.log');
 const say = (...m) => { const l = `${new Date().toISOString().slice(11, 19)} ${m.join(' ')}`; console.log(l); fs.appendFileSync(logf, l + '\n'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +45,9 @@ async function bob(p, body, ms = 30000) {
 function smi(q) { // the REAL card (never the shim), or null
   try { return execFileSync(process.env.NVSMI_REAL || 'nvidia-smi', [`--query-gpu=${q}`, '--format=csv,noheader,nounits'], { encoding: 'utf8', timeout: 5000 }).split('\n')[0].split(',').map((s) => s.trim()); } catch { return null; }
 }
-function fail(step, why) { row.result = 'fail'; row.failed_at = step; row.why = String(why).slice(0, 400); say(`FAILED ${step}: ${row.why}`); finish(); process.exit(2); }
+// A failed check: the row says where and why, and the exit code tells the pod script to stop the whole run (rule: a
+// failed check stops the run). 3 = a download under the floor (the progress watchdog), 2 = any other failed check.
+function fail(step, why, code = 2) { row.result = 'fail'; row.failed_at = step; row.why = String(why).slice(0, 400); row.stop_run = true; say(`FAILED ${step}: ${row.why}`); finish(); process.exit(code); }
 
 // The engine Bob started: the llama-server process, its command line and port
 function engineProc() {
@@ -70,11 +78,39 @@ async function coolDown(what) {
   row.steps[what] = { ...(row.steps[what] || {}), start_temp_c: Number(g?.[0]), start_sm_mhz: Number(g?.[1]), start_throttle: rs, waited_s: Math.round((Date.now() - t0) / 1000) };
   say(`${what}: card ${g?.[0]} C, ${g?.[1]} MHz after ${Math.round((Date.now() - t0) / 1000)} s cool-down`);
 }
-async function engine(port, body, ms = 900000) {
-  const r = await fetch(`http://127.0.0.1:${port}${body.__path || '/v1/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, __path: undefined }), signal: AbortSignal.timeout(ms) });
+async function engine(port, body) { // no time limit (see the top)
+  const r = await fetch(`http://127.0.0.1:${port}${body.__path || '/v1/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, __path: undefined }) });
   const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
   if (!r.ok) throw new Error(`engine ${r.status} ${t.slice(0, 200)}`);
   return j;
+}
+
+// A streamed answer with a loop guard in place of a token cap: the answer runs until the brain ends it, unless its last
+// part is one short piece repeated 4 times or more (then it is stopped and marked "looped", never counted as a speed).
+export function looped(text) {
+  const t = text.slice(-1600);
+  for (let n = 8; n <= 400; n++) { if (t.length < n * 4) break; const u = t.slice(-n); if (t.slice(-n * 4) === u.repeat(4)) return true; }
+  return false;
+}
+async function engineStream(port, body) {
+  const ac = new AbortController();
+  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, stream: true, timings_per_token: false }), signal: ac.signal });
+  if (!r.ok) throw new Error(`engine ${r.status} ${(await r.text()).slice(0, 200)}`);
+  let text = '', timings = null, buf = '', loop = false, lastCheck = 0;
+  try {
+    for await (const c of r.body) {
+      buf += Buffer.from(c).toString('utf8');
+      let i; while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:') || line === 'data: [DONE]') continue;
+        let j; try { j = JSON.parse(line.slice(5)); } catch { continue; }
+        text += j.choices?.[0]?.delta?.content || j.choices?.[0]?.delta?.reasoning_content || '';
+        if (j.timings) timings = j.timings;
+      }
+      if (text.length - lastCheck > 200) { lastCheck = text.length; if (looped(text)) { loop = true; ac.abort(); break; } }
+    }
+  } catch (e) { if (!loop) throw e; }
+  return { text, timings, looped: loop };
 }
 
 function finish() {
@@ -116,10 +152,10 @@ function ballastInfo() { try { return JSON.parse(fs.readFileSync(A['ballast-file
 function rowMd(r) {
   const c = r.card_log || {}, s = r.steps, e = r.engine || {};
   const t = (x) => (x === undefined || x === null ? '-' : x);
-  return `# ${r.label || r.tier}: ${String(r.result || '').toUpperCase()}${r.failed_at ? ` at ${r.failed_at}` : ''}\n\n` +
+  return `# ${r.label || r.tier} (${r.arm === 'vulkan' ? 'Vulkan' : r.card?.real_mib ? 'CUDA' : 'processor'}): ${String(r.result || '').toUpperCase()}${r.failed_at ? ` at ${r.failed_at}` : ''}\n\n` +
     `| | |\n|---|---|\n` +
     [['Card', `${t(r.card?.name)}${r.simulated ? ` (simulated ${r.card_gb_sim} GB on a ${Math.round((r.card?.real_mib || 0) / 1024)} GB card)` : ''}`],
-      ['Pod RAM', `${t(r.pod_ram_gb)} GB`], ['Bob release', t(r.bob_release)], ['Engine', `${t(e.engine_id)} ${t(e.build)} (${t(e.build_info)})`],
+      ['Pod RAM', `${t(r.pod_ram_gb)} GB`], ['Bob release', t(r.bob_release)], ['Engine', `${t(e.engine_id)} ${t(e.build)} (${t(e.build_info)}), backend ${t(e.backend)}`],
       ['Set Bob picked', `${t(r.hardware?.suggestedPack)} (Bob saw ${t(r.hardware?.vramGB)} GB card, ${t(r.hardware?.ramGB)} GB RAM)`],
       ['Brain', `${t(r.brain?.name)} (${t(r.brain?.file)})`], ['Context Bob set', t(e.ctx)],
       ['Reading t/s', `${t(s.long_read?.read_tps)} over ${t(s.long_read?.tokens)} tokens`], ['Writing t/s', t(s.everyday?.write_tps_median)],
@@ -173,9 +209,11 @@ if (MOCK && !br.here) { // dry run: huggingface.co is not reachable from the clo
   await bob('/api/models/role', { job: 'bob', value: brainId }).catch((e) => row.notes.push(`mock role: ${e.message}`));
   row.notes.push('MOCK: the brain is a stand-in file (no download)');
 }
-if (ids.length) {
+if (ids.length && A['skip-get-ready'] !== true) {
   await bob('/api/models/download', { ids, equip }).catch((e) => fail('download', e.message));
-  const dl0 = Date.now(), lim = Number(A['dl-minutes'] || 60) * 60000;
+  // Progress watchdog, not a clock: Bob's own byte counts every 10 s; from 3 minutes in, the last 5 minutes must average
+  // at least --dl-min-mbs MB/s (kit-common's KC_DL_MIN_MBS floor, 20 MB/s by default), or the run stops.
+  const dl0 = Date.now(), floor = Number(A['dl-min-mbs'] || process.env.KC_DL_MIN_MBS || 20), seen = [];
   for (;;) {
     await sleep(MOCK ? 1000 : 10000);
     const list = await bob('/api/downloads').catch(() => null);
@@ -184,19 +222,30 @@ if (ids.length) {
     if (bad) fail('download', `${bad.id}: ${bad.error || 'failed'}`);
     if (mine.length && mine.every((d) => d.state === 'done')) break;
     if (!mine.length) { models = await bob('/api/models', null, 60000); if (ids.every((id) => id.startsWith('engine:') ? (models.engines || []).find((e) => 'engine:' + e.id === id)?.installed : models.models.find((x) => x.id === id)?.status?.state === 'installed')) break; }
-    if (Date.now() - dl0 > lim) fail('download', `not done after ${A['dl-minutes'] || 60} min: ${JSON.stringify(mine.map((d) => [d.id, d.state, d.done, d.total]))}`);
+    const now = Date.now(), got = mine.reduce((n, d) => n + (Number(d.done) || 0), 0) + (seen.length ? 0 : 0);
+    seen.push([now, got]); while (seen.length > 1 && now - seen[0][0] > 300000) seen.shift();
+    const span = (now - seen[0][0]) / 1000, mbs = span > 0 ? (got - seen[0][1]) / span / 1048576 : 0;
+    if (!MOCK && seen.length % 6 === 0) fs.appendFileSync(path.join(OUT, 'download-rate.log'), `${new Date().toISOString()} ${mbs.toFixed(1)} MB/s over ${Math.round(span)} s, ${(got / 1073741824).toFixed(2)} GB\n`);
+    if (!MOCK && now - dl0 >= 180000 && span >= 60 && mbs < floor) {
+      fs.writeFileSync(path.join(OUT, 'DOWNLOAD-SLOW.txt'), `${new Date().toISOString()} ${mbs.toFixed(1)} MB/s over ${Math.round(span)} s (floor ${floor} MB/s): ${JSON.stringify(mine.map((d) => [d.id, d.state, d.done, d.total]))}\n`);
+      fail('download', `too slow: ${mbs.toFixed(1)} MB/s over the last ${Math.round(span)} s (floor ${floor} MB/s)`, 3);
+    }
   }
   row.steps.download = { minutes: +((Date.now() - dl0) / 60000).toFixed(1) };
   say(`downloads done in ${row.steps.download.minutes} min`);
 }
 models = await bob('/api/models', null, 60000);
+if (A['ready-only'] === true) { // the pod script swaps the engine next and runs again: this row only records the get-ready
+  row.engines_here = (models.engines || []).filter((e) => e.installed).map((e) => `${e.id}${e.version ? ' ' + e.version : ''}`);
+  row.result = 'ready'; save(); say(`ready: ${row.engines_here.join(', ')}`); process.exit(0);
+}
 row.active = models.active; row.brain.file = path.basename(Object.values(models.models.find((x) => x.id === brainId)?.status?.located || {})[0] || '');
 const be = (models.engines || []).find((e) => e.id === 'brainengine'), lc = (models.engines || []).find((e) => e.id === 'llamacpp');
 row.engines_here = (models.engines || []).filter((e) => e.installed).map((e) => `${e.id}${e.version ? ' ' + e.version : ''}`);
 
 // 3. warm-up through Bob's own chat: loads the brain with his own settings
 awake(true);
-async function chat(text, ms = 1200000) {
+async function chat(text) { // no time limit: a stuck load is caught by the pod's quiet stop
   const sid = `tier-${row.tier}`;
   const before = ((await bob(`/api/history?session=${sid}`).catch(() => [])) || []).length;
   await bob('/api/chat', { sessionId: sid, text, effort: 'low' });
@@ -206,7 +255,6 @@ async function chat(text, ms = 1200000) {
     const h = (await bob(`/api/history?session=${sid}`).catch(() => [])) || [];
     const last = h.slice(before).reverse().find((x) => x.role === 'assistant' || x.from === 'bob' || x.who === 'bob');
     if (last && (last.done !== false)) return { ms: Date.now() - c0, text: String(last.content ?? last.text ?? '').slice(0, 400) };
-    if (Date.now() - c0 > ms) throw new Error(`no answer after ${Math.round(ms / 60000)} min`);
   }
 }
 let eng = null;
@@ -231,7 +279,22 @@ row.engine = { pid: eng.pid, exe: eng.args[0], args: eng.args.slice(1).join(' ')
   engine_id: /brain-engine/.test(eng.args[0]) ? 'brainengine' : 'llamacpp', build: (be?.installed ? be.version : lc?.version) || null, servers: eng.all,
   ngl, n_cpu_moe: cpuMoe, override_tensors: has('-ot', '--override-tensor') ? 'yes' : 'no',
   spill: row.card.real_mib ? (cpuMoe && cpuMoe !== '0' ? `yes (${cpuMoe} expert layers on the processor)` : has('-ot', '--override-tensor', '--cpu-moe', '-cmoe') ? 'yes (tensors on the processor)' : ngl !== null && ngl !== '99' && ngl !== '999' && ngl !== '-1' && ngl !== 'all' ? `yes (-ngl ${ngl})` : 'no') : 'n/a (processor only)' };
-say(`engine: pid ${eng.pid} port ${eng.port} ctx ${row.engine.ctx} ${row.engine.build_info || ''} spill ${row.engine.spill}`);
+// which backend the engine folder carries: the Vulkan arm must run a Vulkan-only engine (the files an AMD or Intel PC
+// gets), the CUDA arm Bob's own NVIDIA pick
+{
+  // Bob's engine folder (<home>/brain-engine; the dry run's stand-in runs from there too), else where the program is
+  const edir = A.data && fs.existsSync(path.join(path.dirname(path.resolve(A.data)), 'brain-engine')) ? path.join(path.dirname(path.resolve(A.data)), 'brain-engine') : path.dirname(eng.args[0]);
+  let files = []; try { files = fs.readdirSync(edir); } catch {}
+  row.engine.dir = edir;
+  if (path.basename(edir) === 'brain-engine') row.engine.engine_id = 'brainengine';
+  const vk = files.some((f) => /^libggml-vulkan\.so/.test(f)), cu = files.some((f) => /^libggml-cuda\.so/.test(f));
+  row.engine.backend = cu && vk ? 'cuda+vulkan' : cu ? 'cuda' : vk ? 'vulkan' : 'cpu';
+  row.engine.lamplight_vulkan_json = files.includes('lamplight-vulkan.json');
+  try { row.engine.marker = JSON.parse(fs.readFileSync(path.join(edir, 'bob-brainengine.json'), 'utf8')); } catch {}
+  if (ARM === 'vulkan' && row.engine.backend !== 'vulkan') fail('arm', `the Vulkan arm's engine folder is ${row.engine.backend}, not Vulkan only`);
+  if (ARM === 'cuda' && (row.card.real_mib || MOCK) && row.engine.backend !== 'cuda') fail('arm', `the CUDA arm's engine folder is ${row.engine.backend}`);
+}
+say(`engine: pid ${eng.pid} port ${eng.port} ctx ${row.engine.ctx} ${row.engine.build_info || ''} backend ${row.engine.backend} spill ${row.engine.spill}`);
 save();
 const pidNow = () => engineProc()?.pid || null;
 const checkEngine = (what) => { const p = pidNow(); if (p !== eng.pid) { if (p) { row.engine_reloads = (row.engine_reloads || 0) + 1; row.notes.push(`${what}: the engine was started again (pid ${eng.pid} -> ${p})`); eng = engineProc(); } else { row.engine_crashes = (row.engine_crashes || 0) + 1; row.notes.push(`${what}: the engine was not running afterwards`); } } };
@@ -244,16 +307,15 @@ await coolDown('tool_job');
   const dir = `tier-${row.tier}`;
   const j0 = Date.now();
   const r = await new Promise((res) => {
-    const c = spawn(process.execPath, ['do-jobs.mjs', '--url', `http://127.0.0.1:${eng.port}`, '--bob', '..', '--jobs', jobs, '--dir', dir, '--out', OUT, '--count', '1', '--effort', 'medium', '--solo-effort', '--parallel', '1', '--want-shapes', '4', '--max', 'bob', '--job-minutes', '15', '--hours', '0.4'], { cwd: lab, stdio: ['ignore', fs.openSync(path.join(OUT, 'tool-job.log'), 'a'), fs.openSync(path.join(OUT, 'tool-job.log'), 'a')] });
-    const kill = setTimeout(() => c.kill('SIGTERM'), 30 * 60000);
-    c.on('exit', (code) => { clearTimeout(kill); res(code); });
+    const c = spawn(process.execPath, ['do-jobs.mjs', '--url', `http://127.0.0.1:${eng.port}`, '--bob', '..', '--jobs', jobs, '--dir', dir, '--out', OUT, '--count', '1', '--effort', 'medium', '--solo-effort', '--parallel', '1', '--want-shapes', '4', '--max', 'bob', '--job-minutes', '0', '--hours', '0', '--world-stop', 'off', '--search-stop', 'off'], { cwd: lab, stdio: ['ignore', fs.openSync(path.join(OUT, 'tool-job.log'), 'a'), fs.openSync(path.join(OUT, 'tool-job.log'), 'a')] });
+    c.on('exit', (code) => res(code));
   });
   const runs = path.join(OUT, dir, 'runs.jsonl');
   const lines = fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
   const calls = lines.reduce((n, x) => n + (x.steps || []).reduce((k, s) => k + (s.calls || []).length, 0), 0);
   const tj = { exit: r, runs: lines.length, calls, seconds: Math.round((Date.now() - j0) / 1000), job: lines[0]?.id || null };
   try {
-    execFileSync(process.execPath, ['repo-score.mjs', '--runs', runs, '--out', path.join(OUT, 'repo-score')], { cwd: lab, stdio: 'ignore', timeout: 600000 });
+    execFileSync(process.execPath, ['repo-score.mjs', '--runs', runs, '--out', path.join(OUT, 'repo-score')], { cwd: lab, stdio: 'ignore' });
     const sc = JSON.parse(fs.readFileSync(path.join(OUT, 'repo-score', 'repo-score.json'), 'utf8'));
     const one = (sc[dir]?.scores || Object.values(sc)[0]?.scores || [])[0] || {};
     tj.pass = one.verdict === 'pass';
@@ -261,7 +323,7 @@ await coolDown('tool_job');
     if (one.verdict === 'world') row.notes.push('tool job: the test world decided the run (not the brain): rerun it');
   } catch (e) { tj.score_error = String(e.message).slice(0, 200); }
   try {
-    execFileSync(process.execPath, ['tool-faults.mjs', '--runs', `tier=${runs}`, '--out', path.join(OUT, 'tool-faults')], { cwd: lab, stdio: 'ignore', timeout: 300000 });
+    execFileSync(process.execPath, ['tool-faults.mjs', '--runs', `tier=${runs}`, '--out', path.join(OUT, 'tool-faults')], { cwd: lab, stdio: 'ignore' });
     const tf = JSON.parse(fs.readFileSync(path.join(OUT, 'tool-faults', 'tool-faults.json'), 'utf8'));
     const k = tf.sets?.[0]?.kinds || {};
     // broken calls: a call the brain wrote wrong (form, JSON, name, inputs). A tool that answered "Error" to a sensible
@@ -285,8 +347,8 @@ try {
   const toks = (await engine(eng.port, { __path: '/tokenize', content: text })).tokens || [];
   const cut = toks.length > want ? (await engine(eng.port, { __path: '/detokenize', tokens: toks.slice(0, want) })).content : text;
   const q = '\n\nIn one sentence: what is the text above mostly about?';
-  const r = await engine(eng.port, { messages: [{ role: 'user', content: cut + q }], max_tokens: 64, temperature: 0, cache_prompt: false, chat_template_kwargs: { enable_thinking: false } }, 1800000);
-  row.steps.long_read = { ...(row.steps.long_read || {}), tokens: r.timings?.prompt_n ?? null, asked_tokens: want, read_tps: r.timings?.prompt_per_second ? +r.timings.prompt_per_second.toFixed(1) : null, seconds: r.timings?.prompt_ms ? +(r.timings.prompt_ms / 1000).toFixed(1) : null, answer: String(r.choices?.[0]?.message?.content || '').slice(0, 300) };
+  const r = await engineStream(eng.port, { messages: [{ role: 'user', content: cut + q }], cache_prompt: false, chat_template_kwargs: { enable_thinking: false } });
+  row.steps.long_read = { ...(row.steps.long_read || {}), tokens: r.timings?.prompt_n ?? null, asked_tokens: want, read_tps: r.timings?.prompt_per_second ? +r.timings.prompt_per_second.toFixed(1) : null, seconds: r.timings?.prompt_ms ? +(r.timings.prompt_ms / 1000).toFixed(1) : null, answer: r.text.slice(0, 300), looped: r.looped || undefined };
   say(`long read: ${row.steps.long_read.tokens} tokens at ${row.steps.long_read.read_tps} t/s`);
 } catch (e) { row.steps.long_read = { ...(row.steps.long_read || {}), error: e.message.slice(0, 200) }; say(`long read failed: ${e.message}`); }
 checkEngine('long read'); save();
@@ -294,14 +356,15 @@ checkEngine('long read'); save();
 // 7. one everyday turn, 3 rounds
 await coolDown('everyday');
 try {
-  const w = [];
+  const w = [], words = [];
   for (let i = 0; i < 3; i++) {
-    const r = await engine(eng.port, { messages: [{ role: 'user', content: 'Write about 300 words on how a lighthouse lens works, in plain words.' }], max_tokens: 400, ignore_eos: true, temperature: 0, cache_prompt: false, chat_template_kwargs: { enable_thinking: false } });
-    w.push(+(r.timings?.predicted_per_second || 0).toFixed(1));
+    const r = await engineStream(eng.port, { messages: [{ role: 'user', content: 'Write about 300 words on how a lighthouse lens works, in plain words.' }], cache_prompt: false, chat_template_kwargs: { enable_thinking: false } });
+    if (r.looped) { row.notes.push(`everyday round ${i + 1}: the answer looped, stopped by the loop guard (not counted)`); continue; }
+    w.push(+(r.timings?.predicted_per_second || 0).toFixed(1)); words.push(r.timings?.predicted_n ?? null);
   }
   const s = [...w].sort((a, b) => a - b);
-  row.steps.everyday = { ...(row.steps.everyday || {}), rounds: w, write_tps_median: s[1] };
-  say(`everyday: ${w.join(', ')} t/s (median ${s[1]})`);
+  row.steps.everyday = { ...(row.steps.everyday || {}), rounds: w, tokens: words, write_tps_median: s.length ? s[Math.floor((s.length - 1) / 2)] : null };
+  say(`everyday: ${w.join(', ')} t/s (median ${row.steps.everyday.write_tps_median})`);
 } catch (e) { row.steps.everyday = { ...(row.steps.everyday || {}), error: e.message.slice(0, 200) }; say(`everyday failed: ${e.message}`); }
 checkEngine('everyday');
 row.minutes = Math.round((Date.now() - t0) / 60000);
