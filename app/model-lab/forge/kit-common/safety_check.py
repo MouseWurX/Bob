@@ -38,6 +38,18 @@ for var, val in assign.items():
         bad.append(f'output folder {var}={val} is not passed to kc_safety_start/kc_add_output (and not inside one that is)')
 if re.search(r'["\']?fetch["\']?\s*[:=]', code) and 'kc_safety_start' in code and not re.search(r'kc_safety_start\s+\S', code):
     bad.append('kc_safety_start is called without output folders')
+# Dec 20 (owner: HF couldn't tell the quant variants of WICK-2.gguf and friends): a kit script that uploads to Hugging
+# Face must check each GGUF name first with kc_hf_name_ok (or hf_names.py check), so every name carries a standard
+# quant type (Q4_K_M, IQ2_XXS ...) beside our own tags.
+import os
+kit_dir = os.path.dirname(os.path.abspath(sys.argv[1]))
+scripts = [os.path.abspath(sys.argv[1])] + [os.path.join(kit_dir, f) for f in sorted(os.listdir(kit_dir)) if f.endswith('.sh') and os.path.join(kit_dir, f) != os.path.abspath(sys.argv[1])]
+UP = re.compile(r'\bhf\s+upload\b|huggingface-cli\s+upload\b|\bupload_file\s*\(|\bupload_folder\s*\(|\bcreate_commit\s*\(')
+for path in scripts:
+    text = open(path, encoding='utf-8', errors='replace').read()
+    live = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith(('#', 'def ')))  # a dry run's fake HF defines upload_file
+    if UP.search(live) and not re.search(r'kc_hf_name_ok|hf_names\.py\s+check', live):
+        bad.append(f'{os.path.relpath(path, kit_dir)} uploads to Hugging Face without kc_hf_name_ok (standard quant type in each GGUF name)')
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
     if not re.search(r'^\s*cap_usd\s*=\s*[0-9.]+', intent, re.M):

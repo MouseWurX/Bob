@@ -394,6 +394,7 @@
     "test/run-quick-check-test.js",
     "test/run-lesson-scorer-test.js",
     "test/run-kit-common-watchdog-test.js",
+    "test/run-hf-names-test.js",
     "test/run-model-list-test.js",
     "test/run-prefix-stability-test.js",
     "test/run-output-cap-test.js",

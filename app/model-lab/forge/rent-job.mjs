@@ -247,7 +247,7 @@ async function checkChat(job, { env, fetchFn, now, ok, bad, problems, notes, ste
 // ---- the pod's command: the kit (pod script + safety.sh) and the job, gzipped and base64'd into the environment ----
 export function kitBlob(dir = here) {
   const read = (...p) => fs.readFileSync(path.join(dir, ...p), 'utf8').replace(/\r\n/g, '\n');
-  const files = { 'quants-pod.sh': read('jobs', 'quants-pod.sh'), 'chat-pod.sh': read('jobs', 'chat-pod.sh'), 'cut-pod.mjs': read('jobs', 'cut-pod.mjs'), 'lab-gguf.js': read('..', '..', 'src', 'lab-gguf.js'), 'kit-common/safety.sh': read('kit-common', 'safety.sh') };
+  const files = { 'quants-pod.sh': read('jobs', 'quants-pod.sh'), 'chat-pod.sh': read('jobs', 'chat-pod.sh'), 'cut-pod.mjs': read('jobs', 'cut-pod.mjs'), 'lab-gguf.js': read('..', '..', 'src', 'lab-gguf.js'), 'kit-common/safety.sh': read('kit-common', 'safety.sh'), 'kit-common/hf_names.py': read('kit-common', 'hf_names.py') };
   return zlib.gzipSync(Buffer.from(JSON.stringify(files))).toString('base64');
 }
 export const podCmd = (script) => `mkdir -p /workspace/kit && python3 -c "import os,json,gzip,base64; f=json.loads(gzip.decompress(base64.b64decode(os.environ['JOB_KIT']))); [ (os.makedirs(os.path.dirname('/workspace/kit/'+k), exist_ok=True), open('/workspace/kit/'+k,'w').write(v)) for k,v in f.items() ]" && bash /workspace/kit/${script}; sleep infinity`;
