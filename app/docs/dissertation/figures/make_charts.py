@@ -1,4 +1,4 @@
-"""Charts added to the dissertation on 6 December 2026 (figures 5.6, 5.7, 6.1 and 6.2). The numbers are the
+"""Charts added to the dissertation on 6 December 2026 (figures 5.6, 5.7, 6.1 and 6.2) and 20 December 2026 (5.8, 6.3). The numbers are the
 chapters' own tables, typed in here with the section each came from. The figures made before this script are
 hand-drawn SVGs and are not rebuilt by it. Run: python3 app/docs/dissertation/figures/make_charts.py"""
 import os, sys
@@ -62,4 +62,29 @@ write('trellis-vs-format-rule.svg', c.xy(
     xticks=[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7], yticks=[230, 240, 250, 260, 270, 280, 290], height=260,
     note='The two 3.5-bit rule files are bigger than the rest, so they are closer but not comparable on size. '
          'Source: section 6.11.'))
+
+
+# 6.13.2: merge-bits, Qwen3.6 35B-A3B, mean KLD against BF16 on wikitext, three runs on one L40S (8 December).
+mb = [('Half cut, Q8_0 (20.2 GB)', 0.506), ('Half folded, Q8_0 (20.2 GB)', 0.782), ('Half cut, IQ4_XS (11.45 GB)', 0.511),
+      ('Half folded, IQ4_XS (11.45 GB)', 0.788), ('All 256 experts, IQ2_XXS (11.29 GB)', 0.181),
+      ('All 256 experts, IQ4_XS (20.26 GB)', 0.017)]
+write('merge-bits.svg', c.hbar(
+    'Keeping every expert at 2 bits drifted far less than cutting half of them',
+    'Qwen3.6 35B-A3B. Mean KLD against BF16 on wikitext; shorter is closer to the full brain.',
+    [(k, [v]) for k, v in mb], series=['Mean KLD'], bar_h=14, label_w=250,
+    panels=[{'title': None, 'cols': [0], 'max': 0.9, 'ticks': [0, 0.3, 0.6, 0.9], 'label_room': 40}],
+    note='At about 11.3 GB the 2-bit file drifts about a third as much as the 4-bit cut. Folding lost at both widths. '
+         'One brain, one run per arm. Source: section 6.13.2.'))
+
+# 5.12.4: GUPPI placing experts around a hand-set override, abliterated Qwen 4 35B UD-Q4_K_XL, home PC (18 December).
+gp = [('Hand-set --n-cpu-moe 22, MTP off (45K chat)', 57.8, 54.7), ('0340: every expert in RAM, MTP on', 40.2, 29.5),
+      ('0341: 6 layers on the card, MTP on', 32.4, 39.9), ('0341: 7 layers on the card, MTP off', 47.2, 55.4),
+      ('0342: 6 layers, MTP off by itself', 45.2, 50.7)]
+write('guppi-expert-placement.svg', c.hbar(
+    "GUPPI's own expert placement came close to the hand-set one with 45% more chat",
+    'Abliterated Qwen 4 35B UD-Q4_K_XL on the home PC, 2,233 words in, 200 out, two slots. Tokens a second; longer is faster.',
+    [(k, [a, b]) for k, a, b in gp], series=['Prompt', 'Writing'], bar_h=12, label_w=280,
+    panels=[{'title': None, 'cols': [0, 1], 'max': 60, 'ticks': [0, 20, 40, 60], 'label_room': 34}],
+    note='Every GUPPI row holds 65,536 words of chat a slot against the hand-set 45,056. The 0342 row is the mean of '
+         'two runs; the others are single runs. Source: section 5.12.4.'))
 print('wrote', HERE)

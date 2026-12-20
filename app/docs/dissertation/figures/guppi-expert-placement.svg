@@ -1,0 +1,46 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='432' viewBox='0 0 760 432' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='GUPPI&#39;s own expert placement came close to the hand-set one with 45% more chat'>
+<rect width='760' height='432' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>GUPPI&#39;s own expert placement came close to the hand-set one with</text>
+<text x='24.0' y='58.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>45% more chat</text>
+<text x='24.0' y='82.0' font-size='14' fill='#52514e' text-anchor='start'>Abliterated Qwen 4 35B UD-Q4_K_XL on the home PC, 2,233 words in, 200 out, two slots.</text>
+<text x='24.0' y='101.0' font-size='14' fill='#52514e' text-anchor='start'>Tokens a second; longer is faster.</text>
+<rect x='24.0' y='116.0' width='12.0' height='12.0' rx='2' fill='#257de0'/>
+<text x='42.0' y='126.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Prompt</text>
+<rect x='111.7' y='116.0' width='12.0' height='12.0' rx='2' fill='#f47230'/>
+<text x='129.7' y='126.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Writing</text>
+<line x1='304.0' y1='148.0' x2='304.0' y2='352.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='304.0' y='370.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='436.7' y1='148.0' x2='436.7' y2='352.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='436.7' y='370.0' font-size='12' fill='#52514e' text-anchor='middle'>20</text>
+<line x1='569.3' y1='148.0' x2='569.3' y2='352.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='569.3' y='370.0' font-size='12' fill='#52514e' text-anchor='middle'>40</text>
+<line x1='702.0' y1='148.0' x2='702.0' y2='352.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='702.0' y='370.0' font-size='12' fill='#52514e' text-anchor='middle'>60</text>
+<text x='292.0' y='177.0' font-size='13' fill='#0b0b0b' text-anchor='end'>Hand-set --n-cpu-moe 22, MTP off (45K chat)</text>
+<rect x='304.0' y='159.0' width='383.4' height='12.0' rx='3' fill='#257de0'/>
+<text x='693.4' y='167.0' font-size='12' fill='#52514e' text-anchor='start'>57.8</text>
+<rect x='304.0' y='173.0' width='362.8' height='12.0' rx='3' fill='#f47230'/>
+<text x='672.8' y='181.0' font-size='12' fill='#52514e' text-anchor='start'>54.7</text>
+<text x='292.0' y='217.0' font-size='13' fill='#0b0b0b' text-anchor='end'>0340: every expert in RAM, MTP on</text>
+<rect x='304.0' y='199.0' width='266.7' height='12.0' rx='3' fill='#257de0'/>
+<text x='576.7' y='207.0' font-size='12' fill='#52514e' text-anchor='start'>40.2</text>
+<rect x='304.0' y='213.0' width='195.7' height='12.0' rx='3' fill='#f47230'/>
+<text x='505.7' y='221.0' font-size='12' fill='#52514e' text-anchor='start'>29.5</text>
+<text x='292.0' y='257.0' font-size='13' fill='#0b0b0b' text-anchor='end'>0341: 6 layers on the card, MTP on</text>
+<rect x='304.0' y='239.0' width='214.9' height='12.0' rx='3' fill='#257de0'/>
+<text x='524.9' y='247.0' font-size='12' fill='#52514e' text-anchor='start'>32.4</text>
+<rect x='304.0' y='253.0' width='264.7' height='12.0' rx='3' fill='#f47230'/>
+<text x='574.7' y='261.0' font-size='12' fill='#52514e' text-anchor='start'>39.9</text>
+<text x='292.0' y='297.0' font-size='13' fill='#0b0b0b' text-anchor='end'>0341: 7 layers on the card, MTP off</text>
+<rect x='304.0' y='279.0' width='313.1' height='12.0' rx='3' fill='#257de0'/>
+<text x='623.1' y='287.0' font-size='12' fill='#52514e' text-anchor='start'>47.2</text>
+<rect x='304.0' y='293.0' width='367.5' height='12.0' rx='3' fill='#f47230'/>
+<text x='677.5' y='301.0' font-size='12' fill='#52514e' text-anchor='start'>55.4</text>
+<text x='292.0' y='337.0' font-size='13' fill='#0b0b0b' text-anchor='end'>0342: 6 layers, MTP off by itself</text>
+<rect x='304.0' y='319.0' width='299.8' height='12.0' rx='3' fill='#257de0'/>
+<text x='609.8' y='327.0' font-size='12' fill='#52514e' text-anchor='start'>45.2</text>
+<rect x='304.0' y='333.0' width='336.3' height='12.0' rx='3' fill='#f47230'/>
+<text x='646.3' y='341.0' font-size='12' fill='#52514e' text-anchor='start'>50.7</text>
+<text x='24.0' y='390.0' font-size='12' fill='#52514e' text-anchor='start'>Every GUPPI row holds 65,536 words of chat a slot against the hand-set 45,056. The 0342 row is the mean</text>
+<text x='24.0' y='407.0' font-size='12' fill='#52514e' text-anchor='start'>of two runs; the others are single runs. Source: section 5.12.4.</text>
+</svg>

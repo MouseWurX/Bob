@@ -17,7 +17,7 @@ Every method below was invented by others. We built our own tools from their pap
 - **QuIP#** (Tseng, Chee, Sun, Kuleshov and De Sa, 2024). Replaces QuIP's rotations with the faster randomized Hadamard transform and rounds groups of weights to points of the E8 lattice, which made 2-bit models usable. [arXiv:2402.04396](https://arxiv.org/abs/2402.04396)
 - **QTIP** (Tseng, Sun, Hou and De Sa, 2024). Codes long runs of weights with a trellis, a path through a small state machine, so a code can be much longer than a lattice point at the same bits and decode fast. These are the "trellis" codes of this chapter. [arXiv:2406.11235](https://arxiv.org/abs/2406.11235)
 - **YAQA** (Tseng et al., 2025), "Model-Preserving Adaptive Rounding". Rounds each layer to keep the whole model's output close, not only the layer's own output, using an estimate of the second-order effect on the model's final odds from both the input and the output side. [arXiv:2505.22988](https://arxiv.org/abs/2505.22988)
-- **NariQ** (Nari Labs, 2026). A recent system that combines trellis codes, Hadamard rotations and YAQA rounding with a different bit width per part, picked by measured loss, plus a "banded" output head. It publishes packed files and a llama.cpp fork, but not its quantizer. Its claim that 3 bits a weight matches the full brain on agent tasks is unproven in our lab, as we have yet to test. [arXiv:2611.26157](https://arxiv.org/abs/2611.26157)
+- **NariQ** (Kim, 2026). A recent system that combines trellis codes, Hadamard rotations and YAQA rounding with a different bit width per part, picked by measured loss, plus a "banded" output head. It publishes packed files and a llama.cpp fork, but not its quantizer. Its claim that 3 bits a weight matches the full brain on agent tasks is unproven in our lab, as we have yet to test. [arXiv:2611.26157](https://arxiv.org/abs/2611.26157)
 
 llama.cpp's own types (Q2_K to Q8_0, the IQ types, and Q2_0) are the baseline everything here is measured against, and Bob's published files use them.
 
@@ -111,10 +111,12 @@ Our trellis maker (draft PR #365) codes every linear layer with a QTIP-style tre
 
 Sources: `trellis-pilot__yaqa-sweep2-summary.txt` and `trellis-pilot__yaqa-sweep2-kld.tsv`; 128 chunks of 512 tokens for the second-order statistics.
 
-- **Rounding beats bits.** At fewer bits than stock Q2_K, the trellis files are 7 to 11 times closer to the full brain, and GPTQ alone is 5.6 times closer.
-- **YAQA against LDLQ.** In the first canary, with statistics from only 16 chunks, YAQA lost to LDLQ (KLD 1.44 against 1.16), while its own estimate of its drift was 2.4 times lower than LDLQ's. That pointed at noisy output-side statistics. With 8 times the tokens and damping of the output side, YAQA at damping 1 beat LDLQ by about a fifth (0.812 against 1.021). The ranking across dampings is not smooth (0.3 is worse than 0.1), so one run per damping is not enough to pick a value.
+- **Rounding beats bits, against a fair baseline.** The "stock Q2_K" row above was made without an importance matrix, so it understates llama.cpp. An earlier version of this section said the trellis files were "7 to 11 times closer" than it; that comparison was unfair and is withdrawn (corrected 6 December). A third sweep (28 November, $0.67) made llama.cpp's own 2-bit files with an importance matrix from the same 128 chunks: at the same size as the trellis files, IQ2_XXS with every linear at one type has KLD 3.65, so trellis (0.84 to 1.02 in that sweep) is about 4 times closer. Q2_K with every linear at one type and an importance matrix scores 1.26 at 2.625 bits; only llama.cpp's Q2_K mix (0.711 at 2.95 bits, 44% more bits in the linears) beats the trellis files. llama.cpp's "IQ2_S" setting uses IQ2_XS as its base type, so with every linear at one type it gives the very same file as IQ2_XS. Sources: `trellis-pilot__vs-stock-kld.tsv` and `trellis-pilot__vs-stock-summary.txt`.
+- **At 3 bits** (28 November, RTX 3090, $0.30), trellis rounded by YAQA at damping 1 has KLD 0.181 at 3.05 bits, against llama.cpp's IQ3_XXS mix 0.749 at 3.01 bits and Q3_K_M mix 0.216 at 3.87 bits (`trellis-pilot__3bit-kld.tsv`).
+- **GPTQ alone** writes into the very same Q2_0 type as stock and cuts its KLD from 14.98 to 1.65.
+- **YAQA against LDLQ.** In the first canary, with statistics from only 16 chunks, YAQA lost to LDLQ (KLD 1.44 against 1.16), while its own estimate of its drift was 2.4 times lower than LDLQ's. That pointed at noisy output-side statistics. With 8 times the tokens and damping of the output side, YAQA at damping 1 beat LDLQ by about a fifth (0.812 against 1.021). The ranking across dampings is not smooth (0.3 is worse than 0.1), so one run per damping is not enough to pick a value. Sweep 3 and the 3-bit run repeated damping 1: it gave 0.913 and 0.902 with the same seed and 0.841 with another, beating LDLQ by 10 to 13% each time, less than the about 30% the YAQA paper reports. The KLD of these 0.6B sweeps is scored on 8 chunks of 512 tokens.
 - **Still far from the full brain.** A 0.6B brain at 2 bits is badly hurt by every method: asked to finish "The capital of France is", none of the files said Paris; the best KLD file trailed off into "A) A) A)". These are screens of the method, not usable files.
-- **What comes next.** A comparison against llama.cpp's own IQ2 types is coming, then Inkling 2 Mini at about 7 GB for the Legion Go, and only after small brains work across several cards, the full Flash-Next. All of these are unproven in our lab, as we have yet to test.
+- **What comes next.** The comparison against llama.cpp's own types is above. Next are Inkling 2 Mini at about 7 GB for the Legion Go, and only after small brains work across several cards, the full Flash-Next. All of these are unproven in our lab, as we have yet to test.
 
 ## 6.7 Bits by part and bits by word (27 to 28 November)
 
@@ -214,33 +216,96 @@ On 3 December MouseWurX paused all squeezing work except on Qwen 4. A WickTrim r
 
 The same trellis format gave NariQ's file a KLD of 0.562 and WickTrim's 0.172 (section 6.11), so it was the planner, not trellis, that made the difference. MouseWurX asked for a format that is ours end to end and better on both quality per bit and speed. The design picked, WickBook, uses small learned code books per tensor (four weights to an entry, widths from 1.5 to 3.0 bits in quarter steps), a rotation folded into the weights (a live rotation only on the FFN down part), a planner that picks the width per 128-row tile, and books trained during the heal. A processor check on Gaussian weights at 2 bits gave mean squared error 0.098 for 4-weight books and 0.095 for 6-weight books against about 0.069 for trellis, so the books must win back that gap through training.
 
-Gates before any spending: on the home PC, fake-quant KLD no worse than 0.172; after the heal, 0.13 or better; a Lamplight kernel reading at least 1.2 times IQ2_XXS. WickBook is paused with the other squeezing work and restarts on Qwen 4 35B, which needs per-expert tiles and a rented card for the statistics. Nothing of it is measured yet; all of it is unproven in our lab, as we have yet to test.
+Gates before any spending: on the home PC, fake-quant KLD no worse than 0.172; after the heal, 0.13 or better; a Lamplight kernel reading at least 1.2 times IQ2_XXS. WickBook is paused with the other squeezing work and restarts on Qwen 4 35B, which needs per-expert tiles and a rented card for the statistics. Nothing of it was measured by 6 December; the first measurements are in section 6.13.1.
 
-## 6.13 Threats to validity and limits
+## 6.13 After 6 December: WickBook measured, folding against cutting, and GSQ-RCO (7 to 18 December)
+
+After the draft of 6 December, three rented runs answered questions this chapter had left open, and MouseWurX changed the default way Bob squeezes a brain. Each finding below is one run on one brain unless it says otherwise; the full tables are in the Model lab specs named with each.
+
+### 6.13.1 WickBook on a real kernel (7 to 8 December)
+
+WickBook (section 6.12) was built into Lamplight and run on a rented card through the engine's real code, on Qwen3.5 4B Heretic, with KLD against BF16 on 32 chunks of 2,048 words (4 x A40, $3.69). Every WickBook file spends exactly the bytes of the stock file it is compared with.
+
+| File, at IQ2_XXS's bytes (2.10 bits) | Wiki mean KLD | Wiki median | Same top word | Tool-work mean KLD |
+|---|---|---|---|---|
+| Stock IQ2_XXS | 0.562 | 0.349 | 68.5% | 1.074 |
+| WickBook, width per 128-row tile (the Lab planner) | 0.611 | 0.308 | 68.2% | 0.978 |
+| WickBook, 2 bits everywhere | 0.390 | 0.192 | 74.4% | 0.740 |
+| **WickBook, aligned widths only (2, 3, 4, 6 bits)** | **0.342** | **0.168** | **75.6%** | **0.692** |
+| WICK-2 trellis, for reference (another run) | 0.336 | 0.172 | 75.6% | 0.781 |
+
+Across sizes the aligned file beat stock up to Q2_K's bytes (2.88 bits: 0.200 against 0.245) and lost from IQ3_XXS's bytes upward, by a widening margin (Q4_K_M's bytes: 0.080 against 0.029). Three things follow. The format works at about 2 bits: 39% less drift than stock at the same bytes, level with WickTrim's trellis file on plain text and lower on tool work. The fine-grained planner lost: picking a width for every 128 rows did worse than plain 2 bits at every size up to about 4.5 bits, because the planner the Lab ran weighed only the input side and pushed over 40% of the weights to 1.5 bits. That is a planner fault, so the per-tile idea itself is not yet fairly tested. And from 3 bits up, stock rounding with an importance matrix is the better choice.
+
+**Speed.** The first run wrote 45 times slower than stock. A cost model in the WickBook report predicted about 9 ms a word, not 234, which pointed outside the multiply: the coded parts had been running on the processor. With that fixed, writing came in at 0.57 times stock and prompts at 0.85 times, where the model said they would land. Lamplight then wrote a one-word product that rounds the input to 8-bit integers once, keeps the code book in shared memory and reads 16 index bytes at a time. On a rented RTX PRO 6000 whole-model writing went from 97.8 to 313.5 tokens a second on CUDA (stock 350.5, 0.89 times) and from 76.9 to 222.6 on Vulkan (stock 288.3, 0.77 times). On the A40 with the real file: writing 159.7 against stock IQ2_XXS's 189.5 (0.84 times, up from 0.57), prompts 0.93 to 0.96 times, inside the noise. The cost was drift against the file's own full-precision twin rising from 0.000080 to 0.000280, still a thousandth of the file's drift from BF16. The rest of the writing gap is launch count (about 500 WickBook launches a word against about 400 for stock).
+
+On 8 December MouseWurX made WickBook research only: it is offered again only if it beats a GSQ-RCO file of the same bytes on both speed and quality (section 6.13.3).
+
+### 6.13.2 Folding experts into their twins loses to cutting, and both lose to fewer bits (8 December)
+
+Section 13.7.8's redirect test hinted that merging a cut expert into a kept twin does not help. The merge-bits test asked it directly on Qwen3.6 35B-A3B: at about the same expert bytes, is it better to cut half the experts, to fold each cut expert into its closest kept one, or to keep all 256 experts at fewer bits? Three runs on one L40S cost $3.03 in all. KLD is against BF16 on wikitext; reading and writing speeds are llama-bench pp512 and tg128.
+
+| File | File GB | Wiki mean / median KLD | Same top word | Lessons-text mean KLD | Read | Write |
+|---|---|---|---|---|---|---|
+| Half the experts cut, Q8_0 | 20.22 | 0.506 / 0.132 | 75.8% | 0.517 | 9,991 | 150 |
+| Half folded into twins, Q8_0 | 20.22 | 0.782 / 0.289 | 68.6% | 0.773 | 8,010 | 150 |
+| Half cut, IQ4_XS | 11.45 | 0.511 / 0.134 | 75.7% | 0.527 | 11,582 | 159 |
+| Half folded, IQ4_XS | 11.45 | 0.788 / 0.293 | 68.5% | 0.786 | 6,744 | 161 |
+| **All 256 experts, IQ2_XXS** | **11.29** | **0.181 / 0.068** | **83.7%** | **0.411** | 6,741 | 164 |
+| All 256 experts, IQ4_XS (twice the bytes) | 20.26 | 0.017 / 0.006 | 95.1% | 0.123 | 9,666 | 160 |
+
+![Figure 6.3: mean KLD of cutting, folding and keeping every expert at fewer bits, Qwen3.6 35B-A3B](figures/merge-bits.svg)
+
+*Figure 6.3. The table above. At about 11.3 GB, keeping every expert at 2 bits drifts about a third as much as cutting half of them at 4 bits; folding is worse than a plain cut at both widths.*
+
+Cutting half the experts costs a mean KLD of about 0.5 whatever the bits: at 4 bits the cut drifts almost exactly as it did at 8, so losing the experts is nearly all of it. Rounding all 256 to 2 bits costs 0.18. Folding lost at every width and read prompts slower. The price of the 2-bit file is prompt reading, about 42% slower than the 4-bit cut, while writing was the same or faster. For WickTrim's planner (section 6.10) this says: spend bytes keeping experts at low bits before cutting any, and drop "fold into a twin" from the options. Real jobs, a 25% cut at 3 bits and a busy-experts-at-4, rare-at-2 split are not yet run.
+
+### 6.13.3 GSQ-RCO becomes the default way to squeeze (8 December)
+
+IST Austria's GSQ-RCO pairs an exact-budget bit planner (RCO) with learned rounding (GSQ, section 6.5), and writes stock GGUF types, so its files run at full speed in any llama.cpp. Its published Qwen 4 35B-A3B IQ3_XXS was tested on a rented L40S against the catalog's unsloth UD-Q4_K_XL, both whole on the card and held to 16 GB like the home PC (Lamplight 50, $0.65):
+
+| File | On the card | Mean KLD vs Q8_0 | Same top word | Perplexity vs Q8_0 | Write, held to 16 GB | Read, held to 16 GB |
+|---|---|---|---|---|---|---|
+| UD-Q4_K_XL | 24.7 GB | 0.036 | 92.1% | +0.2% | 6.9 | 557 |
+| GSQ-RCO IQ3_XXS, IST's 41 GB word table | 15.5 GB | 0.123 | 86.3% | +1.4% | 121.2 | 2,607 |
+| GSQ-RCO IQ3_XXS, unsloth's 11.5 GB word table | 15.5 GB | 0.126 | 86.6% | +1.5% | 121.0 | 3,283 |
+
+The 15.5 GB file sits whole on a 16 GB card and is inside the 3% perplexity bar, where the 24.7 GB file spills; the 13 times writing gap is partly the pod's server processor, so its size needs the home PC (section 5.12 has those numbers). Unsloth's small word table did as well as IST's large one and saves 29 GB of disk. With the MTP head beside it at 16 GB the file no longer fit and writing fell to 29 tokens a second; section 5.12 tells how GUPPI was taught to fit it.
+
+On these numbers MouseWurX made GSQ-RCO the default quantization path on 8 December, with WickBook kept as research. It is not yet a same-size test of GSQ against stock rounding (unsloth's UD-IQ3_XXS is the planned partner), and IST's I-quant writer for mixtures of experts is not public, so for our own weights the Lab can run RCO's planner over stock types but not yet GSQ's full method. The held-out job scores of this file are in section 13.7.15.
+
+### 6.13.4 Which rows of Qwen 4's word-pair table are ever read (13 to 18 December)
+
+Qwen 4 carries an 11.5 GB word-pair table (section 5.11) that is a hash table: each word reads several of its 160 million rows, picked by hashing the last few words. A count over 10 MB of Latin-script text touched 10.7% of the rows, and fresh text kept touching new ones, so no row "belongs" to a language. On 16 December MouseWurX ruled that KLD is logged for this work but never used to judge it: only the held-out jobs decide. Under that rule, hiding the 54% of rows a larger count never read gave no worse answers on the 65 held-out jobs over three rounds (141 against 143 of 177, every round inside stock's own swing; section 13.7.15), though on text it cost a mean KLD of 0.179, which under that rule is logged, not judged. Training only the rows the lessons read (model 1) and giving a small brain its own taught table (model 1b) are built in the Lab and have not finished a run.
+
+## 6.14 Threats to validity and limits
 
 - **Small brains.** Most results are on 0.6B to 4B brains, and small brains react to squeezing differently from big ones.
 - **Screens are not jobs.** KLD on wikitext measures closeness on general text. Section 6.7 shows it need not predict Bob's jobs.
 - **Single runs.** Nearly every row is one run. The YAQA dampings in section 6.6 do not rank smoothly, which says the noise between runs is not small.
 - **Our implementations.** GPTQ, LDLQ, YAQA and the trellis codes are our own builds from the papers. A gap to a paper's numbers may be ours.
+- **Rented stand-ins.** WickBook's kernel speeds came from an A40 and an RTX PRO 6000, and the GSQ-RCO test held an L40S to 16 GB; a server processor is slower than the home PC's for experts in RAM (section 6.13).
 
-## 6.14 Summary
+## 6.15 Summary
 
 - Stock 2-bit types did not fit Flash-Next's shapes; Q2_0 for the 640-wide experts and mixed bits for the mixers fixed the sizes and the screens (section 6.4).
 - Better rounding is free in size and is the biggest lever measured: GPTQ gives Bill at 51.93 GB what stock rounding needs 58.68 GB for (section 6.5).
-- Trellis codes at about 2 bits are 7 to 11 times closer to the full 0.6B brain than stock Q2_K; YAQA beat LDLQ once it had enough tokens and damping (section 6.6).
+- Trellis codes at about 2 bits are about 4 times closer to the full 0.6B brain than llama.cpp's IQ2_XXS of the same size with an importance matrix (an earlier "7 to 11 times" used a baseline without one); at 3 bits they beat llama.cpp's Q3_K_M mix with 0.8 fewer bits; YAQA beat LDLQ once it had enough tokens and damping (section 6.6).
 - Bits by part made a Qwen3-4B file 38% closer at the same size, but that did not show up on Bob's jobs (section 6.7).
 - Healing helps most on what it practises; healed files scored a little higher on jobs, inside the noise (section 6.8).
 - NariQ's files now load in Lamplight on every back end (section 6.9).
 - WickTrim picks expert cuts and bits under one budget; on Inkling 2 Mini its planner preferred keeping 115 of 128 experts with more bits, but the heal step failed for lack of text and is fixed, not yet re-run (section 6.10).
 - On a dense 4B, WickTrim's 2-bit file drifted half as much as stock IQ2_XXS (0.172 against 0.348), and trellis beat MouseWurX's I/K rule on both drift and writing speed (section 6.11).
-- WickBook, a code-book format of our own, is designed with gates set before any spending, and paused until Qwen 4 (section 6.12).
+- WickBook, a code-book format of our own, is designed with gates set before any spending (section 6.12). Measured on a 4B, its aligned widths drift 39% less than stock IQ2_XXS at 2 bits but lose from 3 bits up, its per-tile planner lost, and a new kernel took its writing from 0.57 to 0.84 times stock (section 6.13.1).
+- Folding cut experts into their twins loses to a plain cut, and both lose badly to keeping every expert at fewer bits: at about 11.3 GB, all 256 experts at 2 bits drift 0.18 against 0.51 for half of them at 4 bits (section 6.13.2).
+- GSQ-RCO is now the default squeeze: its Qwen 4 35B IQ3_XXS fits whole on a 16 GB card at +1.4% perplexity and writes about 121 tokens a second where the 4-bit file spills (section 6.13.3).
+- Over half of Qwen 4's word-pair table is never read by Latin text, and hiding it cost nothing on the held-out jobs (section 6.13.4).
 
 ## References
 
 - Chee, J., Cai, Y., Kuleshov, V. and De Sa, C. (2023). QuIP: 2-Bit Quantization of Large Language Models With Guarantees. https://arxiv.org/abs/2307.13304
 - Frantar, E., Ashkboos, S., Hoefler, T. and Alistarh, D. (2022). GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. https://arxiv.org/abs/2210.17323
 - Lasby, M., Lazarevich, I., Sinnadurai, N., Lie, S., Ioannou, Y., and Thangarasa, V. (2025). REAP the Experts: Why Pruning Prevails for One-Shot MoE Compression. arXiv:2510.13999. https://arxiv.org/abs/2510.13999
-- Nari Labs (2026). NariQ. https://arxiv.org/abs/2611.26157
+- Kim, D. (2026). NariQ: Sub-3-Bit Quantization for Long-Horizon Agentic Tasks. https://arxiv.org/abs/2611.26157
 - Tseng, A., Chee, J., Sun, Q., Kuleshov, V. and De Sa, C. (2024). QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks. https://arxiv.org/abs/2402.04396
 - Tseng, A., Sun, Q., Hou, D. and De Sa, C. (2024). QTIP: Quantization with Trellises and Incoherence Processing. NeurIPS 2024. https://arxiv.org/abs/2406.11235
 - Tseng, A. et al. (2025). Model-Preserving Adaptive Rounding (YAQA). https://arxiv.org/abs/2505.22988
