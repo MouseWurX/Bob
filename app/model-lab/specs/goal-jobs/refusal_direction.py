@@ -77,7 +77,7 @@ def main():
     for k in ('bin', 'model', 'harmful_csv', 'harmless_json', 'out'):
         ap.add_argument('--' + k.replace('_', '-'), required=True)
     ap.add_argument('--server-args', default='-fa on -c 8192 -ngl 99 --cpu-moe -ot per_layer_token_embd=CPU --fit off')
-    ap.add_argument('--gen-args', default='-ngl 99 --cpu-moe -ot per_layer_token_embd=CPU')
+    ap.add_argument('--gen-args', default='-ngl 99 --cpu-moe -ot per_layer_token_embd=CPU -c 8192')
     ap.add_argument('--n', type=int, default=128); ap.add_argument('--check', type=int, default=40)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True); log = os.path.join(a.out, 'engine.log')
