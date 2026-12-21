@@ -33,6 +33,8 @@ DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEI
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
 # Dec 21: the goal jobs' dev split (from the kit, never the blind final split) joins the calibration (calib-make.sh)
 export KLD_REF_ON_CARD=${KLD_REF_ON_CARD:-1}   # Dec 21: the BF16 reference fits 2x or 4x H200, so the KLD reads stay on the cards
+# Dec 21 (the owner: "ultra terminal?"): UltraTerminal tasks per split in the calibration (ultra_jobs.py); 0 = none
+export ULTRA_N=${ULTRA_N:-$([ "$CANARY" = 1 ] && echo 2 || echo 15)}
 export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY" = 1 ] && echo 1 || echo 2)}
 # Dec 4 (run 2 stopped at the frame: GGML_ASSERT, the n-gram table per_layer_token_embd is [128, 160M] and q4_K needs rows
 # of 256): --token-embedding-type also covers that table, so it is q4_0 (blocks of 32). Other 128-wide tensors take

@@ -39,6 +39,7 @@ def main():
     ap.add_argument("--jobs", required=True); ap.add_argument("--server", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--rounds", type=int, default=2); ap.add_argument("--effort", default="")
     ap.add_argument("--max-tokens", type=int, default=4096); ap.add_argument("--plain-out", default=None)
+    ap.add_argument("--parallel", type=int, default=1, help="answers asked at once (the server's --parallel slots); written in order")
     a = ap.parse_args()
     jobs = [json.loads(l) for l in open(a.jobs, encoding="utf-8") if l.strip()]
     bad = sorted({j.get("split") for j in jobs} - {"dev"})
@@ -47,23 +48,28 @@ def main():
     jobs = [j for j in jobs if not j.get("image") and j.get("kind") != "vision"]
     s = a.server.rstrip("/")
     n, words, plain = 0, 0, []
-    with open(a.out, "a", encoding="utf-8") as out:
-        for r in range(1, a.rounds + 1):
-            for j in jobs:
-                msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": j["prompt"]}]
-                req = {"messages": msgs, "max_tokens": a.max_tokens, "temperature": 0.7, "top_p": 0.8}
-                if a.effort:
-                    req["reasoning_effort"] = a.effort
-                for attempt in range(3):
-                    try:
-                        m = post(s + "/v1/chat/completions", req)["choices"][0]["message"]; break
-                    except Exception as e:
-                        if not healthy(s):
-                            time.sleep(30)
-                            if not healthy(s):
-                                sys.exit(f"goal_chats: the server is down ({type(e).__name__}: {e})")
-                        if attempt == 2:
-                            print(f"goal_chats: {j['id']} r{r}: no answer ({type(e).__name__}); left out", file=sys.stderr); m = None
+    def ask(rj):
+        r, j = rj
+        msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": j["prompt"]}]
+        req = {"messages": msgs, "max_tokens": a.max_tokens, "temperature": 0.7, "top_p": 0.8}
+        if a.effort:
+            req["reasoning_effort"] = a.effort
+        m = None
+        for attempt in range(3):
+            try:
+                m = post(s + "/v1/chat/completions", req)["choices"][0]["message"]; break
+            except Exception as e:
+                if not healthy(s):
+                    time.sleep(30)
+                    if not healthy(s):
+                        raise SystemExit(f"goal_chats: the server is down ({type(e).__name__}: {e})")
+                if attempt == 2:
+                    print(f"goal_chats: {j['id']} r{r}: no answer ({type(e).__name__}); left out", file=sys.stderr)
+        return r, j, msgs, m
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [(r, j) for r in range(1, a.rounds + 1) for j in jobs]
+    with open(a.out, "a", encoding="utf-8") as out, ThreadPoolExecutor(max(1, a.parallel)) as pool:
+        for r, j, msgs, m in pool.map(ask, todo):
                 if not m:
                     continue
                 reply = {"content": m.get("content") or ""}

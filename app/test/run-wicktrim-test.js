@@ -154,6 +154,27 @@ print(dev, "".join(str(int(v > 0)) for v in k))`, path.join(dir, 'hess_hf.py'));
     check('job types ride from the calibration to the Hessian pass and the cut costs', c.includes('"kind_names": names, "kinds": kinds') && h.includes('out["kind_cost"]') && read('model-lab/forge/pod/trellis/wick_cut_cost.py').includes('.kinds.tsv'));
   }
   {
+    // Dec 21 (the owner: "ultra terminal?"): UltraTerminal rows as calibration jobs; never quarantine, the held-out
+    // panel, share-alike or unknown licences, or a row marked not admissible
+    const r = py(`
+import json, os, subprocess, sys, tempfile
+d = tempfile.mkdtemp(); here = sys.argv[1]
+rows = [dict(task_id="ok1", instruction="fix the bug", source_license="MIT", usage=None, training_admissible=None, pool="p"),
+        dict(task_id="q", instruction="a", source_license="MIT", usage="quarantine_only", training_admissible=None, pool="coding_baseline"),
+        dict(task_id="dev", instruction="b", source_license="Apache-2.0", usage=None, training_admissible=None, pool="dev_panel_100"),
+        dict(task_id="sa", instruction="c", source_license="CC-BY-SA-4.0", usage=None, training_admissible=None, pool="p"),
+        dict(task_id="no", instruction="e", source_license="MIT", usage=None, training_admissible=False, pool="p"),
+        dict(task_id="dup", instruction="fix the bug", source_license="MIT", usage=None, training_admissible=None, pool="p"),
+        dict(task_id="ok2", instruction="write a policy", source_license="ODC-By", usage=None, training_admissible=True, pool="p")]
+for sp in ("coding", "cyber", "knowledge_work", "hard"):
+    open(os.path.join(d, sp + ".jsonl"), "w").write("\\n".join(json.dumps(x) for x in rows))
+o = os.path.join(d, "o.jsonl")
+subprocess.run([sys.executable, os.path.join(here, "ultra_jobs.py"), "--out", o, "--local", d, "--per-split", "5"], check=True, capture_output=True)
+js = [json.loads(l) for l in open(o)]
+print(len(js), sorted({j["id"] for j in js}), sorted({j["field"] for j in js}), {j["split"] for j in js})`, dir);
+    check('UltraTerminal calibration jobs: allowed licences only, no quarantine, never the held-out panel, no repeats', r.stdout.trim() === "8 ['ok1', 'ok2'] ['ultra-coding', 'ultra-cyber', 'ultra-hard', 'ultra-knowledge-work'] {'dev'}", r.stderr.slice(-400) || r.stdout);
+  }
+  {
     const r = py(`
 import sys; sys.path.insert(0, sys.argv[1]); from trl_quant import side_block as b
 print(b(2688), b(1856), b(2048), b(200), b(24))`, dir);

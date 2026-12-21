@@ -28,6 +28,8 @@ else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; NMOE=${NMOE:-0}
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}
 # Dec 21: the goal jobs' dev split (from the kit, never the blind final split) joins the calibration
+# Dec 21 (the owner: "ultra terminal?"): UltraTerminal tasks per split in the calibration (ultra_jobs.py); 0 = none
+export ULTRA_N=${ULTRA_N:-$([ "$CANARY" = 1 ] && echo 2 || echo 15)}
 export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY" = 1 ] && echo 1 || echo 2)}
 XROWS=${XROWS:-4096}            # rows kept per expert and tensor (512 experts: ~4 GB a tensor at 1024 wide)
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
