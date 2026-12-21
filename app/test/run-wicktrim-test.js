@@ -46,6 +46,14 @@ print(int(len(got) == 4 and not any("blk.10." in g or "blk.2." in g for g in got
   check('Nano kit: same runner checks as the MoE kit, private only, canary repo apart', ['HF_REV (the brain', 'RATE_USD_H (the rented card', '--tiles "$TILES"', 'A40 card', '/sys/fs/cgroup/memory.max', 'save_off pull', 'save_off push-group', 'canary-)private', 'done >> "$W/gpu-log.csv"'].every((x) => n.includes(x)) && !/upload_file\(.*public/i.test(n));
   const pre = spawnSync('bash', [path.join(dir, 'wick-nano.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, PRELAUNCH: '1', CANARY: '1' } });
   check('Nano kit: PRELAUNCH refuses without the pinned commit, the card rate and the token', pre.status === 1 && /HF_REV/.test(pre.stdout) && /RATE_USD_H/.test(pre.stdout) && /HF_TOKEN/.test(pre.stdout), pre.stdout + pre.stderr);
+  {
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'goal-'));
+    fs.writeFileSync(path.join(t, 'mixed.jsonl'), JSON.stringify({ id: 'a', split: 'dev', field: 'shell', prompt: 'x' }) + '\n' + JSON.stringify({ id: 'b', split: 'final', field: 'shell', prompt: 'y' }) + '\n');
+    const g = spawnSync('python3', ['-I', path.join(dir, 'goal_chats.py'), '--jobs', path.join(t, 'mixed.jsonl'), '--server', 'http://127.0.0.1:9', '--out', path.join(t, 'o.jsonl')], { encoding: 'utf8' });
+    check('goal chats: a file holding the blind final split is refused before any call', g.status !== 0 && /only the dev split/.test(g.stderr), g.stderr);
+    const cm = read('model-lab/forge/pod/trellis/calib/calib-make.sh');
+    check('goal chats: both kits put the dev split into the calibration', cm.includes('goal_chats.py') && read('model-lab/forge/pod/trellis/wick-moe.sh').includes('export GOAL_JOBS') && n.includes('goal_chats.py'));
+  }
   check('off-pod: a group is exactly its own layers (blk.1 is not blk.10)', r.stdout.trim() === '1 1', r.stderr || r.stdout);
 }
 

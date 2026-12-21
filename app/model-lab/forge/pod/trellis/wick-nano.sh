@@ -26,6 +26,8 @@ if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-24}; export KLD_CHUNKS=${KLD_CHUNKS:
 else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; NMOE=${NMOE:-0}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3"}; fi
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}
+# Dec 21: the goal jobs' dev split (from the kit, never the blind final split) joins the calibration
+export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY" = 1 ] && echo 1 || echo 2)}
 XROWS=${XROWS:-4096}            # rows kept per expert and tensor (512 experts: ~4 GB a tensor at 1024 wide)
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 TILES=${TILES:-2048}
@@ -183,8 +185,19 @@ if [ ! -s "$OUT/calib.txt" ]; then
       N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off PARALLEL=4 EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
     grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
     grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; say "calibration: Bob's tool work failed (calib-make.log); wikitext alone"; }
-  else say "calibration: the repo has no Hugging Face tokenizer (calib_text.py needs one); wikitext alone"; fi
-  [ -s "$OUT/calib.txt" ] || cp "$TR" "$OUT/calib.txt"
+  else say "calibration: the repo has no Hugging Face tokenizer (calib_text.py needs one); goal jobs + wikitext"; fi
+  if [ ! -s "$OUT/calib.txt" ]; then
+    # the goal jobs' dev split answered by the brain itself, written with the server's own chat template, then wikitext
+    : > "$W/goal.txt"
+    if [ -n "$GOAL_JOBS" ] && [ -s "$GOAL_JOBS" ]; then
+      PORT=8091; "$B/llama-server" -m "$REF" --host 127.0.0.1 --port $PORT --jinja --no-webui -ngl 99 -fa on -np 4 -c 32768 > "$OUT/goal-server.log" 2>&1 & SRV=$!
+      for i in $(seq 1 120); do curl -sf "http://127.0.0.1:$PORT/health" >/dev/null && break; sleep 10; done
+      python3 "$TP/goal_chats.py" --jobs "$GOAL_JOBS" --server "http://127.0.0.1:$PORT" --out "$W/goal-chats.jsonl" --rounds "$GOAL_ROUNDS" \
+        --plain-out "$W/goal.txt" > "$OUT/calib-goal.log" 2>&1 && say "$(tail -1 "$OUT/calib-goal.log")" || { tail -5 "$OUT/calib-goal.log"; kill $SRV; fail "goal jobs (calib-goal.log)"; }
+      kill $SRV 2>/dev/null; wait $SRV 2>/dev/null
+    fi
+    cat "$W/goal.txt" - "$TR" <<< $'\n\n' > "$OUT/calib.txt"
+  fi
 fi
 TRH=$OUT/calib.txt
 

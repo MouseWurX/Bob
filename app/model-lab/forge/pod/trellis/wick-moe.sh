@@ -28,6 +28,8 @@ if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:
 else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3 4"}; PUBLIC=${PUBLIC:-0}; fi   # Dec 21: private only for now; publish later from the private repo
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
+# Dec 21: the goal jobs' dev split (from the kit, never the blind final split) joins the calibration (calib-make.sh)
+export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY" = 1 ] && echo 1 || echo 2)}
 # Dec 4 (run 2 stopped at the frame: GGML_ASSERT, the n-gram table per_layer_token_embd is [128, 160M] and q4_K needs rows
 # of 256): --token-embedding-type also covers that table, so it is q4_0 (blocks of 32). Other 128-wide tensors take
 # llama-quantize's own fallback type; only explicit types like this one assert
@@ -214,7 +216,7 @@ if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
   export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
 fi
 if [ ! -s "$OUT/calib.txt" ] || [ ! -s "$OUT/calib.spans.json" ]; then
-  GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
+  GOAL_EFFORT=off GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
     N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL=4 EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
   grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
   grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }

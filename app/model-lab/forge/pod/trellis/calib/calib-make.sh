@@ -135,6 +135,14 @@ for k in $DEV_SETS; do
   say "$k: $(wc -l < "$W/calib-passed-$k.txt") of $(grep -c . "$W/calib-lab/calib-$k/runs.jsonl") runs passed Bob's $k scorer (the heal learns only these)"
 done
 
+# Dec 21 (the owner: use the new goal jobs "so we can determine which experts to keep for all those types of tasks"): the
+# goal jobs' DEV split (never the blind final split; goal_chats.py refuses any other) answered by the brain itself, so the
+# statistics see every goal field. GOAL_JOBS (a dev-only jsonl from the kit), GOAL_ROUNDS (2), GOAL_EFFORT (Qwen 4: off)
+if [ -n "${GOAL_JOBS:-}" ] && [ -s "$GOAL_JOBS" ] && [ ! -f "$W/calib-goal.done" ]; then
+  python3 "$TP/goal_chats.py" --jobs "$GOAL_JOBS" --server "http://127.0.0.1:$PORT" --out "$W/calib-chats.jsonl" --rounds "${GOAL_ROUNDS:-2}" \
+    --effort "${GOAL_EFFORT:-}" > "$OUT/calib-goal.log" 2>&1 && touch "$W/calib-goal.done" && say "$(tail -1 "$OUT/calib-goal.log")" \
+    || { tail -5 "$OUT/calib-goal.log"; die "goal jobs (calib-goal.log)"; }
+fi
 python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
   --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --heal-ids "$OUT/calib-passed.txt" --heal-out "$OUT/calib-heal.txt" $( [ "${SPANS:-0}" = 1 ] && echo --spans-out "$OUT/calib.spans.json" --spans-reply-out "$OUT/calib.spans-reply.json" ) --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT
