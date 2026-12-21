@@ -280,7 +280,10 @@ imatrix_and_gaps() {
   # 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
   # tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
   # would be wrong); any other one (the MTP layer) stays at q8_0, as in the frame, the same in every row
-  GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
+  # Dec 21 (runner, Qwen 4 full run stopped here): 1-4 of 256 experts never picked in some layers. --partial-ok: a coded
+  # expert tensor with at least one expert seen keeps its asked type (llama-quantize gives unseen experts all-ones weights,
+  # the same in stock and WickTrim files); no entry, or no expert seen, still stops the run
+  GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" --partial-ok "$MATCH" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
   python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
 import re, sys
 m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
@@ -328,7 +331,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
     if [ -n "${TYPES_PID:-}" ]; then step "waiting for the type files"; wait "$TYPES_PID" || { cat "$OUT/types-failed.txt" 2>/dev/null; fail "type files (type-*.log)"; }; TYPES_PID=; fi
     step "layers $grp: drift at each plain type"
     G=$(echo "$grp" | tr '|' '-')
-    timeout $((STEP_MIN * 60)) python3 "$TP/plain_drift.py" --ref "$REF" --hess "$HG" $(for t in $PLAIN_TYPES; do printf -- '--type %s ' "$W/types/$t.gguf"; done) --devices "$NGPU" \
+    timeout $((STEP_MIN * 60)) python3 "$TP/plain_drift.py" --ref "$REF" --hess "$HG" $(for t in $PLAIN_TYPES; do printf -- '--type %s ' "$W/types/$t.gguf"; done) --devices "$NGPU" --workers "${DRIFT_WORKERS:-$((NGPU * 4))}" \
       --match "^blk\.($grp)\.($CODED)\.weight\$" --out "$W/plain/err-$G.tsv" >> "$OUT/plain-drift.log" 2>&1 || { tail -5 "$OUT/plain-drift.log"; fail "plain drift (layers $grp)"; }
   fi
   for k in $([ "$QUANT" = plain ] || echo $LADDER); do
@@ -448,8 +451,9 @@ done
 
 
 step "card$([ "$OFFPOD" = 1 ] && echo " and the repos"): every file to the work repo (keep the models we make), then the ones that pass their gate to the release repo with the card"
-# pass: lower KLD at no more bytes; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
-python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
+# pass: KLD lower than stock by more than both error margins, answers not worse, write speed >= 97% of stock; tie: not
+# published; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
+python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" --answers "$OUT/kld-answers/answers.tsv" --bench "$OUT" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
 python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" "$OFFPOD" <<'PY' 2>&1 | tee -a "$S" || miss "home and release repos (upload step)"
 import os, subprocess, sys
@@ -457,6 +461,7 @@ from huggingface_hub import HfApi
 tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
 keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis, paper = sys.argv[9:16]
 up = sys.argv[16] == "1"  # Dec 21 (Qwen 4 canary 3 began uploading its test files): a canary fills the card, uploads nothing
+hold = verdicts.strip().lower() == "none"  # Dec 21 (runner): PUBLISH_VERDICTS=none fills the card as a pass would, uploads to the release repo nothing
 api = HfApi()
 if up: api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
 sha = {l.split()[1]: l.split()[0] for l in open(os.path.join(out, "keep-sha256.txt"))}
@@ -468,7 +473,7 @@ readme = os.path.join(out, "README.md")
 tools = os.path.join(out, "kld-answers", "answers.tsv")
 cmd = [sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, card) if card else "", "--kld", os.path.join(out, "kld", "kld.tsv"),
        "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"), "--answers-kld", tools,
-       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--paper", paper, "--out", readme]
+       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", "pass smaller" if hold else verdicts, "--paper", paper, "--out", readme]
 go = subprocess.run(cmd, capture_output=True, text=True) if card else None
 if card and go.returncode:
     print(f"upload: the card did not fill ({go.stderr.strip()[-300:]}); nothing goes to {pub}"); sys.exit(1)
@@ -477,6 +482,7 @@ for line in open(os.path.join(out, "gate.txt")):
     n, v = line.split("\t")[:2]
     if n not in files: print(f"upload: {n} stays private ({v})")
 if not up: print(f"canary: card filled ({out}/README.md, files {files or 'none'}); nothing uploaded")
+elif hold: print(f"held: card filled ({out}/README.md, files {files or 'none'}); PUBLISH_VERDICTS=none, so nothing goes to {pub}")
 elif public == "1" and files:
     api.create_repo(pub, private=(vis != "public"), exist_ok=True)
     for n in files:

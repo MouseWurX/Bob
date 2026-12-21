@@ -266,7 +266,10 @@ TRH=$OUT/calib.txt
 IM=$W/imatrix.gguf
 imatrix_and_gaps() {
   [ -s "$IM" ] || "$B/llama-imatrix" --parse-special -m "$REF" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
-  GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
+  # Dec 21 (runner, Qwen 4 full run stopped here): 1-4 of 256 experts never picked in some layers. --partial-ok: a coded
+  # expert tensor with at least one expert seen keeps its asked type (llama-quantize gives unseen experts all-ones weights,
+  # the same in stock and WickTrim files); no entry, or no expert seen, still stops the run
+  GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" --partial-ok "$MATCH" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
   python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
 import re, sys
 m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
@@ -400,8 +403,9 @@ for nf in "REF=$REF" "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   say "$N: The capital of France is$("$B/llama-completion" -m "$F" -c 4096 -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)"
 done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
-# pass: lower KLD at no more bytes; smaller: a smaller file (the stock type fell back to a wider one) with its KLD ratio
-python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
+# pass: KLD lower than stock by more than both error margins, answers not worse, write speed >= 97% of stock; tie: not
+# published; smaller: a smaller file (the stock type fell back to a wider one) with its KLD ratio
+python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" --answers "$OUT/kld-answers/answers.tsv" --bench "$OUT" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
 step "card$([ "$OFFPOD" = 1 ] && echo " and the repos: every file to the work repo, the ones that pass to the release repo with Mistral's licence")"
   python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" "$W/hf" "$OFFPOD" <<'PY' 2>&1 | tee -a "$S" || miss "work and release repos (upload step)"
@@ -410,6 +414,7 @@ from huggingface_hub import HfApi
 tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
 keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis, paper, hf = sys.argv[9:17]
 up = sys.argv[17] == "1"  # a canary fills the card and uploads nothing
+hold = verdicts.strip().lower() == "none"  # Dec 21 (runner): PUBLISH_VERDICTS=none fills the card as a pass would, uploads to the release repo nothing
 api = HfApi()
 if up: api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
 for f in sorted(os.listdir(keep)):
@@ -417,11 +422,12 @@ for f in sorted(os.listdir(keep)):
 readme = os.path.join(out, "README.md")
 cmd = [sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, card), "--kld", os.path.join(out, "kld", "kld.tsv"),
        "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"), "--answers-kld", os.path.join(out, "kld-answers", "answers.tsv"),
-       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--paper", paper, "--ref-label", "the model as shipped", "--out", readme]
+       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", "pass smaller" if hold else verdicts, "--paper", paper, "--ref-label", "the model as shipped", "--out", readme]
 go = subprocess.run(cmd, capture_output=True, text=True)
 if go.returncode: print(f"upload: the card did not fill ({go.stderr.strip()[-300:]}); nothing goes to {pub}"); sys.exit(1)
 files = go.stdout.split()
 if not up: print(f"canary: card filled ({out}/README.md, files {files or 'none'}); nothing uploaded")
+elif hold: print(f"held: card filled ({out}/README.md, files {files or 'none'}); PUBLISH_VERDICTS=none, so nothing goes to {pub}")
 elif public == "1" and files:
     api.create_repo(pub, private=(vis != "public"), exist_ok=True)
     for n in files:

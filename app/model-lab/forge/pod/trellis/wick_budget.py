@@ -85,22 +85,54 @@ def check(a):
     sys.exit(1 if w.split(" (")[0] in ("over budget", "far under budget", "rest differs", "bigger than stock") else 0)
 
 
+def _rows(path):
+    """{name: (mean KLD, +-)} from a kld.tsv or answers.tsv (missing file: {})"""
+    r = {}
+    if path and os.path.exists(path):
+        for l in open(path):
+            f = l.rstrip("\n").split("\t")
+            if l.strip() and not l.startswith("#") and len(f) >= 2:
+                try: r[f[0]] = (float(f[1]), float(f[2]) if len(f) > 2 and f[2] else 0.0)
+                except ValueError: pass
+    return r
+
+
+def _write_ts(path):
+    """the write (token generation) speed in t/s from a llama-bench csv, else None"""
+    import csv
+    try: return max(float(x["avg_ts"]) for x in csv.DictReader(open(path)) if int(x["n_prompt"]) == 0)
+    except (OSError, ValueError, KeyError): return None
+
+
 def gate(a):
-    """pass: lower KLD (no bigger than stock, or size F, which fills the card on purpose). smaller: a smaller file with
-    higher KLD (how close is the number). fail: the same size or bigger and higher KLD"""
-    k = {l.split("\t")[0]: float(l.split("\t")[1]) for l in open(a.kld) if l.strip() and not l.startswith("#")}
+    """Dec 21 (Glimmer canary: 0.1228+-0.0037 vs 0.1229+-0.0036 passed as "lower"): a tie is not a win.
+    pass: KLD lower than the stock file's by more than the two error margins added (stock - wick > pm_w + pm_s), on
+    answers (when measured) not worse by more than their two margins, and write speed at least SPEED_FLOOR of stock's.
+    tie: none of that is proven either way (not published). smaller: a file under 98% of stock's bytes with higher KLD.
+    fail: the rest"""
+    k, ans = _rows(a.kld), _rows(a.answers)
     for s in a.sizes.split():
         n, st = f"WICK-{s}", f"STOCK-{STOCK[s]}"
         w, b = k.get(n), k.get(st)
         fw, fb = (os.path.getsize(os.path.join(a.keep, x + ".gguf")) if a.keep and os.path.exists(os.path.join(a.keep, x + ".gguf")) else None for x in (n, st))
         smaller = fw is not None and fb is not None and fw < fb * 0.98
-        if w is None or b is None: v = "fail"
-        elif w < b: v = "pass"
-        elif smaller: v = "smaller"
-        else: v = "fail"
+        sw, sb = (_write_ts(os.path.join(a.bench, f"bench-{x}.csv")) if a.bench else None for x in (n, st))
+        slow = sw is not None and sb is not None and sw < sb * a.speed_floor
+        aw, ab = ans.get(n), ans.get(st)
+        ans_worse = aw is not None and ab is not None and aw[0] - ab[0] > aw[1] + ab[1]
+        why = []
+        if w is None or b is None: v = "fail"; why.append("KLD missing")
+        elif b[0] - w[0] > w[1] + b[1] and not ans_worse and not slow: v = "pass"
+        elif smaller and not slow: v = "smaller"
+        elif w[0] - b[0] > w[1] + b[1] or ans_worse or slow: v = "fail"
+        else: v = "tie"
+        if w is not None and b is not None:
+            why.append(f"KLD {w[0] / b[0]:.2f}x stock's" if b[0] else "KLD ratio unknown")
+            why.append(f"KLD {w[0]:.4f}+-{w[1]:.4f} vs {b[0]:.4f}+-{b[1]:.4f} (gap {b[0] - w[0]:+.4f}, needs > {w[1] + b[1]:.4f})")
+        if aw is not None and ab is not None: why.append(f"answers {aw[0]:.4f} vs {ab[0]:.4f}" + (" worse" if ans_worse else ""))
+        if sw is not None and sb is not None: why.append(f"write {sw:.0f} vs {sb:.0f} t/s" + (" slower" if slow else ""))
         size = f"file {fw / fb:.1%} of stock's" if fw and fb else "sizes unknown"
-        close = f"KLD {w / b:.2f}x stock's" if w is not None and b else "KLD unknown"
-        print(f"{n}\t{v}\t{w}\t{b}\t{size}, {close}")
+        print(f"{n}\t{v}\t{w[0] if w else None}\t{b[0] if b else None}\t{size}, {'; '.join(why)}")
 
 
 def main():
@@ -113,6 +145,8 @@ def main():
     p.add_argument("--match", required=True); p.add_argument("--budget", type=int, required=True)
     p.add_argument("--bigger-ok", action="store_true", help="size F: the file may be bigger than its yardstick")
     p = sp.add_parser("gate"); p.add_argument("--kld", required=True); p.add_argument("--sizes", required=True); p.add_argument("--keep", default=None)
+    p.add_argument("--answers", default=None, help="answers.tsv (answers-only KLD)"); p.add_argument("--bench", default=None, help="folder of bench-<name>.csv")
+    p.add_argument("--speed-floor", type=float, default=0.97, help="write speed must be at least this share of stock's")
     a = ap.parse_args()
     {"budget": budget, "check": check, "gate": gate}[a.cmd](a)
 

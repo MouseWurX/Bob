@@ -818,5 +818,43 @@ print(all(torch.allclose(st[q], ref[q], atol=1e-5) for q in ref), st["total_toke
     ['chatml_mask', 'glimmer_mask', 'mistral_mask'].every((f) => ka.includes('def ' + f)) && n.includes('wick-kld-answers.sh') && n.includes('--answers-kld'));
   check('Qwen 4 full cap $140, NemoChonk full cap $80', m.includes('echo 15 || echo 140') && /echo 25 \|\| echo 80/.test(n));
 }
+// Dec 21 (Glimmer canary: 0.1228+-0.0037 vs stock 0.1229+-0.0036 passed as "lower"): a tie is not a win
+{
+  const T = path.join(dir, 'wick_budget.py'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'wgate-'));
+  fs.writeFileSync(path.join(d, 'tie.tsv'), 'WICK-3\t0.1228\t0.0037\nSTOCK-IQ3_XXS\t0.1229\t0.0036\n');
+  fs.writeFileSync(path.join(d, 'win.tsv'), 'WICK-3\t0.1000\t0.0037\nSTOCK-IQ3_XXS\t0.1229\t0.0036\n');
+  fs.writeFileSync(path.join(d, 'bench-WICK-3.csv'), 'n_prompt,n_gen,avg_ts\n512,0,3000\n0,128,80\n');
+  fs.writeFileSync(path.join(d, 'bench-STOCK-IQ3_XXS.csv'), 'n_prompt,n_gen,avg_ts\n512,0,3000\n0,128,90\n');
+  const g = (k, extra = []) => (spawnSync('python3', [T, 'gate', '--kld', path.join(d, k), '--sizes', '3', ...extra], { encoding: 'utf8' }).stdout || '').split('\t')[1];
+  check('release gate: a tie inside the error margins is "tie" (not published); a real gain passes; a slower file fails',
+    g('tie.tsv') === 'tie' && g('win.tsv') === 'pass' && g('win.tsv', ['--bench', d]) === 'fail' &&
+    read('model-lab/forge/pod/trellis/wick-moe.sh').includes('--answers "$OUT/kld-answers/answers.tsv" --bench "$OUT"'));
+  check('PUBLISH_VERDICTS=none fills the card but sends nothing to the release repo (both kits)',
+    ['wick-moe.sh', 'wick-nano.sh'].every((f) => { const t = read('model-lab/forge/pod/trellis/' + f);
+      return t.includes('hold = verdicts.strip().lower() == "none"') && t.includes('elif hold:') && t.indexOf('elif hold:') < t.indexOf('api.create_repo(pub'); }));
+  fs.rmSync(d, { recursive: true, force: true });
+}
+// Dec 21 (Qwen 4 full run stopped: 1-4 of 256 experts never picked in some layers): --partial-ok keeps a coded expert
+// tensor with some experts seen at its asked type; one with none seen is still a gap
+if (process.env.GGUF_PY) {
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'gaps-'));
+  const r = py(`
+import os, sys, subprocess
+sys.path.insert(0, sys.argv[3]); import gguf, numpy as np
+os.chdir(sys.argv[1])
+w = gguf.GGUFWriter("m.gguf", "llama")
+for l in range(3): w.add_tensor(f"blk.{l}.ffn_up_exps.weight", np.zeros((4, 8, 8), np.float32))
+w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+i = gguf.GGUFWriter("i.gguf", "imatrix")
+for l, c in enumerate([[1, 0, 3, 4], [0, 0, 0, 0], [1, 1, 1, 0]]):
+    i.add_tensor(f"blk.{l}.ffn_up_exps.weight.in_sum2", np.ones((4, 8), np.float32)); i.add_tensor(f"blk.{l}.ffn_up_exps.weight.counts", np.array(c, np.float32).reshape(4, 1))
+i.write_header_to_file(); i.write_kv_data_to_file(); i.write_tensors_to_file(); i.close()
+env = dict(os.environ, PYTHONPATH=sys.argv[3])
+o = subprocess.run([sys.executable, sys.argv[2], "--model", "m.gguf", "--imatrix", "i.gguf", "--partial-ok", "^blk[.](0|1)[.]ffn_up_exps[.]weight$"], capture_output=True, text=True, env=env).stdout
+print("blk\\\\.0" not in o, "blk\\\\.1" in o, "blk\\\\.2" in o)`, t, path.join(app, 'model-lab/forge/pod/imatrix_gaps.py'), process.env.GGUF_PY);
+  fs.rmSync(t, { recursive: true, force: true });
+  check('imatrix gaps: a coded expert tensor with a few unseen experts keeps its type; none seen still stops (both kits pass --partial-ok)',
+    r.stdout.trim() === 'True True True' && ['wick-moe.sh', 'wick-nano.sh'].every((f) => read('model-lab/forge/pod/trellis/' + f).includes('--partial-ok "$MATCH"')), r.stdout + r.stderr);
+} else console.log('SKIP imatrix gaps --partial-ok (needs GGUF_PY=<Lamplight gguf-py>)');
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
