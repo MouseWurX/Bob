@@ -83,6 +83,45 @@ print(int(dr[2] == dr[2] and dr[3] < dr[2]), int(float(ex[3][3]) == 0 and float(
 `, t, dir, gg], { encoding: 'utf8' });
     check('Nano path: input-side drift is a number, falls with more bits, weighs experts by routed rows; the plan runs with no cuts', r.stdout.trim() === '1 1 1', r.stderr.slice(-400) || r.stdout);
   } else console.log('SKIP Nano input-side path (needs torch and GGUF_PY=<Lamplight gguf-py>)');
+  // Dec 21 (laptop runner, Cascade: 2688x1856 experts fall back to IQ4_NL, so "STOCK-IQ3_XXS" is ~4.5 bits, and the
+  // ladder tops out under 4.25): the budget is the smallest of stock bytes, the type's own bits and the top rung
+  if (gg && py('import numpy').status === 0) {
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'bud-'));
+    const r = spawnSync('python3', ['-c', `
+import os, subprocess, sys
+import numpy as np
+sys.path.insert(0, sys.argv[3]); import gguf
+d, here = sys.argv[1], sys.argv[2]; os.chdir(d)
+def mk(p, extra):
+    w = gguf.GGUFWriter(p, "llama"); w.add_tensor("blk.0.ffn_up_exps.weight", np.zeros((2, 64, 128), np.float32)); w.add_tensor("token_embd.weight", np.zeros((8, extra), np.float32))
+    w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+mk("ref.gguf", 32); mk("stock.gguf", 32)
+os.makedirs("top"); open("top/report.tsv", "w").write("blk.0.ffn_up_exps.weight\\t2x64x128\\t0\\t4\\t0\\t0.1\\t0\\t0\\t8000\\n")
+env = dict(os.environ, PYTHONPATH=sys.argv[3]); B = os.path.join(here, "wick_budget.py"); M = r"^blk\\.0\\.(ffn_up_exps)\\.weight$"
+run = lambda *c: subprocess.run([sys.executable, B, *c], env=env, capture_output=True, text=True)
+b3 = run("budget", "--stock", "stock.gguf", "--ref", "ref.gguf", "--match", M, "--size", "3", "--top", "top")
+b4 = run("budget", "--stock", "stock.gguf", "--ref", "ref.gguf", "--match", M, "--size", "4", "--top", "top")
+# 16384 weights: nominal 3-bit 6272 bytes (under the top rung's 8000 and the F32 stock's 65536), 4-bit 8704 > top 8000
+ok_b = b3.stdout.strip() == "6272" and "nominal limit" in b3.stderr and b4.stdout.strip() == "8000" and "top limit" in b4.stderr
+c_ok = run("check", "--file", "stock.gguf", "--stock", "stock.gguf", "--match", M, "--budget", "65536")
+c_far = run("check", "--file", "stock.gguf", "--stock", "stock.gguf", "--match", M, "--budget", "90000")
+mk("small.gguf", 32)
+open("kld.tsv", "w").write("STOCK-IQ3_XXS\\t0.10\\nWICK-3\\t0.12\\nSTOCK-IQ4_XS\\t0.05\\nWICK-4\\t0.04\\n")
+os.makedirs("keep"); [os.link(a, "keep/" + b) for a, b in (("stock.gguf", "STOCK-IQ3_XXS.gguf"), ("stock.gguf", "STOCK-IQ4_XS.gguf"), ("stock.gguf", "WICK-4.gguf"))]
+w = gguf.GGUFWriter("keep/WICK-3.gguf", "llama"); w.add_tensor("blk.0.ffn_up_exps.weight", np.zeros((2, 64, 64), np.float32)); w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+g = run("gate", "--kld", "kld.tsv", "--sizes", "3 4", "--keep", "keep").stdout.splitlines()
+print(int(ok_b), int(c_ok.returncode == 0 and c_ok.stdout.startswith("ok") and c_far.returncode == 1 and "far under" in c_far.stdout),
+      int(g[0].split("\\t")[1] == "smaller" and "1.20x" in g[0] and g[1].split("\\t")[1] == "pass"))
+`, t, dir, gg], { encoding: 'utf8' });
+    check('WickTrim budget: smallest of stock, nominal bits and top rung; size check; gate says "smaller" with the KLD ratio', r.stdout.trim() === '1 1 1', r.stderr.slice(-600) || r.stdout);
+  }
+  {
+    const h = read('model-lab/forge/pod/trellis/hess_hf.py'), m = read('model-lab/forge/pod/trellis/wick-moe.sh');
+    check('Fisher statistics take gateless experts (Nemotron-H up_proj, act(up x)); Cascade runs the YAQA kit, layers with experts only',
+      h.includes('gu, up = getattr(mod, "up_proj", None), "up_proj"') && h.includes('act = self.act_fn  # no gate') && !/self\.gate_up_proj/.test(h) &&
+      m.includes('INTENT=${INTENT:-wick-moe-intent.txt}') && m.includes('no layer holds a coded tensor') && m.includes('wick_budget.py" budget') &&
+      read('model-lab/forge/pod/trellis/wick-nano.sh').includes('wick_budget.py" budget') && read('model-lab/forge/pod/trellis/wick-cascade-intent.txt').includes('YAQA'));
+  }
   {
     const r = py(`
 import json, sys, threading
@@ -343,7 +382,7 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
   check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, private first, public only on a drift win, how-to card',
     k.includes('--keep-fracs 1') && !/--keep-fracs [^1]/.test(k) && k.includes('never edit.pt') && k.includes('rm -rf "$HG"; touch "$mk"')
     && k.includes('api.create_repo(priv, private=True') && k.includes('verdict == "pass"') && /Stock llama\.cpp cannot load them/.test(card)
-    && k.includes('export BOB_TRC_TOK=1'));
+    && k.includes('export BOB_TRC_TOK=$TRC_TOK') && k.includes('TRC_TOK=${TRC_TOK:-1}'));
   const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
   check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);
   // 4 Dec (the full run stopped at the download: a comment swallowed snapshot_download's closing bracket): every Python

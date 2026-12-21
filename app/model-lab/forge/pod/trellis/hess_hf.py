@@ -39,9 +39,16 @@ def expert_modules(model):
     out = {}
     for name, mod in model.named_modules():
         gu, dn = getattr(mod, "gate_up_proj", None), getattr(mod, "down_proj", None)
+        up = "gate_up_proj"
+        if gu is None: gu, up = getattr(mod, "up_proj", None), "up_proj"  # Dec 21: experts with no gate (Nemotron-H: ReLU squared)
         if isinstance(gu, torch.nn.Parameter) and isinstance(dn, torch.nn.Parameter) and gu.dim() == 3 and dn.dim() == 3:
-            out[name] = mod
+            mod._up_attr = up; out[name] = mod
     return out
+
+
+def upw(mod, part="gate_up_proj"):
+    """the expert block for a part: "gate_up_proj" (the key used throughout) is up_proj on brains whose experts have no gate"""
+    return getattr(mod, getattr(mod, "_up_attr", "gate_up_proj") if part == "gate_up_proj" else part)
 
 
 def match_names(model, base, log=print):
@@ -88,7 +95,7 @@ def match_names(model, base, log=print):
         elif name in expert_modules_cache:
             d = {}
             for part in ("gate_up_proj", "down_proj"):
-                p = getattr(mod, part).detach()
+                p = upw(mod, part).detach()
                 c, g = find(blk, tuple(p.shape), p[0, :64].float().cpu().numpy())
                 if g and c > 0.999: d[part] = g; used.add(g)
                 else: log(f"hess_hf: {name}.{part}: no GGUF tensor matches (best cosine {c:.4f})")
@@ -119,7 +126,7 @@ def match_segments(model, by_blk, used, lin, exp, rows, lshape, cos, log):
         if isinstance(mod, torch.nn.Linear) and mod.weight.dim() == 2 and name not in lin: parts[name] = (int(m[1]), mod.weight, False)
         elif name in expert_modules_cache:
             for p in ("gate_up_proj", "down_proj"):
-                if f"{name}:{p}" not in mapped_exp: parts[f"{name}:{p}"] = (int(m[1]), getattr(mod, p), True)
+                if f"{name}:{p}" not in mapped_exp: parts[f"{name}:{p}"] = (int(m[1]), upw(mod, p), True)
     taken = {k: [0] for k in parts}  # row starts worth trying in each part: 0 and the ends of spans already taken
     def sample(w, is_exp, r0, n):
         x = w.detach()[0, r0:r0 + n] if is_exp else w.detach()[r0:r0 + n]
@@ -189,13 +196,15 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
     with torch.no_grad():
         mask = F.one_hot(top_k_index, num_classes=self.num_experts + 1).permute(2, 1, 0)
         hit = torch.greater(mask.sum(dim=(-1, -2)), 0).nonzero()
-    act = self._apply_gate if hasattr(self, "_apply_gate") else (lambda gu: self.act_fn(gu.chunk(2, dim=-1)[0]) * gu.chunk(2, dim=-1)[1])
+    if getattr(self, "_up_attr", "gate_up_proj") == "up_proj": act = self.act_fn  # no gate: act(up x)
+    else: act = self._apply_gate if hasattr(self, "_apply_gate") else (lambda gu: self.act_fn(gu.chunk(2, dim=-1)[0]) * gu.chunk(2, dim=-1)[1])
+    W_up = upw(self)
     for e in hit:
         e = int(e[0])
         if e == self.num_experts: continue
         pos, tok = torch.where(mask[e])
         x = hidden_states[tok]
-        gu = F.linear(x, self.gate_up_proj[e])
+        gu = F.linear(x, W_up[e])
         h = act(gu)
         y = F.linear(h, self.down_proj[e])
         if rec is not None:
@@ -508,7 +517,7 @@ def main():
 
     # expert layers in groups that fit --expert-gb per card
     def need(mod):
-        E, I2, H = mod.gate_up_proj.shape; I = mod.down_proj.shape[2]
+        E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]
         return 4 * E * (H * H + I * I + (0 if a.no_out else I2 * I2 + H * H)) / 1e9
     def cap(dev):  # --expert-gb, or (0) half of what the card has free once the brain is on it (the rest: the backward pass)
         if a.expert_gb > 0: return a.expert_gb
@@ -517,7 +526,7 @@ def main():
     while todo:
         used, g = {}, []
         for name in list(todo):
-            dev = expert_modules_cache[name].gate_up_proj.device; gb = need(expert_modules_cache[name])
+            dev = upw(expert_modules_cache[name]).device; gb = need(expert_modules_cache[name])
             if dev not in caps: caps[dev] = cap(dev)
             if g and used.get(dev, 0) + gb > caps[dev]: continue
             used[dev] = used.get(dev, 0) + gb; g.append(name); todo.remove(name)
@@ -530,7 +539,7 @@ def main():
           f"{', '.join(f'{d} {c:.1f} GB' for d, c in caps.items())})", flush=True)
     for gi, g in enumerate(groups):
         for name in g:
-            mod = expert_modules_cache[name]; E, I2, H = mod.gate_up_proj.shape; I = mod.down_proj.shape[2]; dv = mod.gate_up_proj.device
+            mod = expert_modules_cache[name]; E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]; dv = upw(mod).device
             z = lambda k: torch.zeros(E, k, k, device=dv)
             mod._rec = {"gate_up_proj": {"H_in": z(H), "H_out": None if a.no_out else z(I2)},
                         "down_proj": {"H_in": z(I), "H_out": None if a.no_out else z(H)},

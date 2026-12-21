@@ -15,7 +15,7 @@
 #     answer are measured here. No heal by default (needs ~1,500 checked lessons: HEAL_LESSONS)
 #   - files that beat their stock file's drift go to the public repo (the owner asked); any that don't stay private
 # Unproven in our lab, as we have yet to test it on this brain.
-#   CANARY=1 bash wick-moe.sh   -> layers 0 and 3, few chunks, size 2 only, nothing public (~1 h)
+#   CANARY=1 bash wick-moe.sh   -> the first and fourth coded layers (0 and 3 on Qwen 4), few chunks, size 2 only, nothing public (~1 h)
 #   bash wick-moe.sh            -> the whole brain, three sizes
 #   PRELAUNCH=1 bash wick-moe.sh -> prints what will run and checks it against wick-moe-intent.txt; runs nothing
 # Env: OUT, W, KEEP, HF_MODEL, SIZES ("2 3 4"), CHUNKS x CTX, NGPU, CAP_USD, RATE_USD_H, HF_TOKEN (upload), PUBLIC_REPO,
@@ -24,7 +24,10 @@ set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/wickq4-results}; W=${W:-/workspace/wickq4}; KEEP=${KEEP:-/workspace/wickq4-keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-OpenUncensored/Qwen4-35B-A3B-Uncensored}
-if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|3"}; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; SIZES=${SIZES:-"3"}; PUBLIC=0
+# Dec 21: other MoE brains with a transformers class run here too (NVIDIA Nemotron Cascade 3: INTENT=wick-cascade-intent.txt,
+# REPO_STEM, CODED experts only, TRC_TOK=0, EMB_TYPE/HEAD_TYPE q8_0 since its 2688-wide rows don't take 256-blocks)
+INTENT=${INTENT:-wick-moe-intent.txt}; REPO_STEM=${REPO_STEM:-Qwen4-35B-A3B}; TRC_TOK=${TRC_TOK:-1}
+if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"[0-9]+"}; CANARY_PICK=1; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; SIZES=${SIZES:-"3"}; PUBLIC=0
 else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3 4"}; PUBLIC=${PUBLIC:-0}; fi   # Dec 21: private only for now; publish later from the private repo
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
@@ -45,8 +48,8 @@ TILES=${TILES:-2048}
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 # Dec 21: the brain's Hugging Face commit, pinned (the runner reads it once with HfApi().model_info(HF_MODEL).sha)
 HF_REV=${HF_REV:-}
-PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/Qwen4-35B-A3B-Heretic-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
-PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/Qwen4-35B-A3B-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
+PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$REPO_STEM-Heretic-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
+PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
 # The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
@@ -61,7 +64,7 @@ save_off() { local i; for i in 1 2 3 4 5; do python3 "$TP/wick_offpod.py" "$@" -
 rows_for() { echo "STOCK-$(stock_type "$1") WICK-$1"; }
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then
-  I=$HERE/wick-moe-intent.txt; bad=()
+  I=$HERE/$INTENT; bad=()
   [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
   echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   ladder: $LADDER bits   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
@@ -163,7 +166,7 @@ python3 -c "import gguf; gguf.GGMLQuantizationType.TRL1" || fail "gguf-py withou
 step "full-size brain $HF_MODEL"
 # Dec 4: Qwen 4 ships its own tokenizer code (auto_map); it is trusted for the tokenizer only (BOB_TRC_TOK), the model
 # stays on transformers' own qwen4_moe class
-export BOB_TRC_TOK=1
+export BOB_TRC_TOK=$TRC_TOK
 export HF_HUB_ENABLE_HF_TRANSFER=1
 python3 - "$HF_MODEL" "$W/hf" "$HF_REV" > "$OUT/download.txt" 2>&1 <<'PY' || { tail -3 "$OUT/download.txt"; fail download; }
 import sys
@@ -179,7 +182,13 @@ say "BF16 GGUF: $(du -BM "$REF" | cut -f1)"
 # 1 Dec (canary 3): blocks past the brain's own layers are its next-word (MTP) layer, which neither llama-imatrix nor the
 # Hugging Face Hessian pass ever runs: "every layer" means the brain's own layers only
 NL=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c=c.get('text_config', c); print(int(c['num_hidden_layers']))" "$W/hf/config.json") || fail "config.json: no num_hidden_layers"
-[ "$LAYERS" = "[0-9]+" ] && LAYERS=$(seq -s '|' 0 $((NL - 1))) && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
+# Dec 21 (Cascade: experts in 23 of its 52 layers): only layers that hold a coded tensor, so no Hessian pass reads the
+# text for a layer with nothing to code
+[ "$LAYERS" = "[0-9]+" ] && LAYERS=$(python3 -c "
+import re, sys, gguf
+m = re.compile(r'^blk\.(\d+)\.(' + sys.argv[2] + r')\.weight$'); n = int(sys.argv[3])
+print('|'.join(str(i) for i in sorted({int(x[1]) for x in (m.match(t.name) for t in gguf.GGUFReader(sys.argv[1]).tensors) if x and int(x[1]) < n})))" "$REF" "$CODED" "$NL") &&
+  [ -n "$LAYERS" ] && { [ "${CANARY_PICK:-0}" != 1 ] || LAYERS=$(echo "$LAYERS" | tr '|' '\n' | sed -n '1p;4p' | paste -sd'|'); } && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$" || fail "no layer holds a coded tensor"
 # the coded tensors this brain has (a name the regex doesn't find would make every row equal)
 python3 - "$REF" "$MATCH" <<'PY' | tee -a "$S" || fail "no tensor matches the coded set"
 import collections, re, sys, gguf
@@ -231,7 +240,8 @@ step "WickTrim ladder: Hessians (H_out on the brain's own words only) per group 
 # Dec 21 (owner: "why so long?"): each group re-reads the whole text, so fewer, bigger groups are most of the saving.
 # A layer's expert sums are ~10 GB; two layers a card fit (4x H200: 8 layers a pass, 5 passes instead of 20)
 HESS_GROUP=${HESS_GROUP:-$((NGPU * 2))}
-LIST=$(python3 -c "import re, sys; L = sys.argv[1]; N = int(sys.argv[2]); st = -(-N // int(sys.argv[3])); print(' '.join(str(i) for i in sorted(range(N), key=lambda i: (i % st, i)) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL" "$NGPU")
+# stripes over the coded layers (not all layers), so each card gets its share of them
+LIST=$(python3 -c "import sys; L = [int(x) for x in sys.argv[1].split('|')]; st = -(-len(L) // int(sys.argv[2])); print(' '.join(str(L[j]) for j in sorted(range(len(L)), key=lambda j: (j % st, j))))" "$LAYERS" "$NGPU")
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 say "ladder in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers"
 mkdir -p "$W/ladder-done"; for k in $LADDER; do mkdir -p "$W/codes-yaqa-$k"; done
@@ -264,12 +274,6 @@ for k in $LADDER; do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k
 step "stock yardsticks: llama-quantize with an imatrix from the same calibration text"
 IM=$W/imatrix.gguf
 [ -s "$IM" ] || "$B/llama-imatrix" -m "$FRAME" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
-coded_bytes() { python3 - "$1" "$MATCH" <<'PY'
-import re, sys, gguf
-r = gguf.GGUFReader(sys.argv[1]); m = re.compile(sys.argv[2].replace(r"\.weight$", r"\.(weight|trellis_s16|trellis_pre|trellis_post)$"))
-print(sum(int(t.n_bytes) for t in r.tensors if m.match(t.name)))
-PY
-}
 declare -A BUDGET
 # 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
 # tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
@@ -286,7 +290,9 @@ say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   save_off push-file --file "$F" || fail "off-pod save of $(basename "$F") (offpod.log)"
-  BUDGET[$s]=$(coded_bytes "$F"); say "size $s: STOCK-$T coded linears ${BUDGET[$s]} bytes (the budget every file of this size spends)"
+  # Dec 21: the smallest of the stock bytes, the stock type's own bits and what the top ladder rung spends (wick_budget.py)
+  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" --top "$W/codes-yaqa-${LADDER##* }" 2>>"$S") || fail "budget $s"
+  say "size $s: every file of this size spends ${BUDGET[$s]} bytes on the coded linears"
 done
 
 
@@ -332,13 +338,9 @@ done
 step "sizes (coded linears within the stock budget; the rest of the file the stock file's)"
 for s in $SIZES; do F=$KEEP/STOCK-$(stock_type "$s").gguf; say "STOCK-$(stock_type "$s"): file $(stat -c %s "$F") bytes, coded linears ${BUDGET[$s]}"; done
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}; s=${N##*-}; [[ "$N" == STOCK-* ]] && continue
-  SF=$KEEP/STOCK-$(stock_type "$s").gguf; cb=$(coded_bytes "$F")
-  v=$(python3 -c "
-import sys; cb, b, fs, ss = map(int, sys.argv[1:5]); r = cb / b - 1; rest = (fs - cb) / (ss - b) - 1
-w = 'over budget' if r > 0.005 else 'far under budget' if r < -0.05 else 'rest differs' if abs(rest) > 0.005 else 'under budget (a handicap for this row)' if r < -0.01 else 'ok'
-print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the stock file\'s')" "$cb" "${BUDGET[$s]}" "$(stat -c %s "$F")" "$(stat -c %s "$SF")")
-  say "$N: file $(stat -c %s "$F") bytes, coded linears $cb bytes (budget ${BUDGET[$s]}): $v"
-  case "$v" in over*|far*|rest*) fail "$N is not the same size as its stock file ($v)";; esac
+  SF=$KEEP/STOCK-$(stock_type "$s").gguf
+  v=$(python3 "$TP/wick_budget.py" check --file "$F" --stock "$SF" --match "$MATCH" --budget "${BUDGET[$s]}") || fail "$N is not the size its budget says ($v)"
+  say "$N: $v"
 done
 ROWS+=("FRAME=$FRAME")
 step "KLD against BF16 (recorded, decides nothing)"
@@ -357,19 +359,13 @@ done
 
 
 step "home and the repos: every file private first (keep the models we make), then the ones that beat their stock file public"
-python3 - "$OUT/kld/kld.tsv" "$SIZES" > "$OUT/gate.txt" <<'PY'
-import sys
-k = {l.split("\t")[0]: float(l.split("\t")[1]) for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")}
-st = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS"}
-for s in sys.argv[2].split():
-    w, b = k.get(f"WICK-{s}"), k.get(f"STOCK-{st[s]}")
-    print(f"WICK-{s}\t{'pass' if w is not None and b is not None and w < b else 'fail'}\t{w}\t{b}")
-PY
+# pass: lower KLD at no more bytes; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
+python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
-python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP/wick-moe-card.md" <<'PY' 2>&1 | tee -a "$S" || fail upload
+python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP/wick-moe-card.md" "$REPO_STEM" <<'PY' 2>&1 | tee -a "$S" || fail upload
 import os, sys, hashlib
 from huggingface_hub import HfApi
-keep, out, priv, pub, public, base, eng = sys.argv[1:8]
+keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem = sys.argv[9]
 api = HfApi()
 api.create_repo(priv, private=True, exist_ok=True)
 gate = dict(l.split("\t")[:2] for l in open(os.path.join(out, "gate.txt")) if l.strip())
@@ -378,10 +374,10 @@ for f in sorted(os.listdir(keep)):
     if not f.endswith(".gguf"): continue
     api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=f, repo_id=priv)
     print(f"upload: {f} -> {priv} (private), sha256 {sha.get(f, '?')[:16]}")
-card = open(sys.argv[8]).read().replace("{BASE}", base).replace("{ENGINE}", eng) if os.path.exists(sys.argv[8]) else None
+card = None if stem != "Qwen4-35B-A3B" else open(sys.argv[8]).read().replace("{BASE}", base).replace("{ENGINE}", eng) if os.path.exists(sys.argv[8]) else None
 for f, verdict in gate.items():
     if public == "1" and verdict == "pass":
-        api.upload_file(path_or_fileobj=os.path.join(keep, f + ".gguf"), path_in_repo=f"Qwen4-35B-A3B-Heretic-{f}.gguf", repo_id=pub)
+        api.upload_file(path_or_fileobj=os.path.join(keep, f + ".gguf"), path_in_repo=f"{stem}-Heretic-{f}.gguf", repo_id=pub)
         print(f"upload: {f} -> {pub} (public: its drift beat its stock file's)")
     else: print(f"upload: {f} stays private ({verdict})")
 if card and public == "1": api.upload_file(path_or_fileobj=card.encode(), path_in_repo="README.md", repo_id=pub)

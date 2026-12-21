@@ -246,12 +246,6 @@ for k in $LADDER; do cp "$W/codes-ldlq-$k/report.tsv" "$OUT/report-codes-ldlq-$k
 step "stock yardsticks: llama-quantize with an imatrix from the same text"
 IM=$W/imatrix.gguf
 [ -s "$IM" ] || "$B/llama-imatrix" -m "$REF" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
-coded_bytes() { python3 - "$1" "$MATCH" <<'PY'
-import re, sys, gguf
-r = gguf.GGUFReader(sys.argv[1]); m = re.compile(sys.argv[2].replace(r"\.weight$", r"\.(weight|trellis_s16|trellis_pre|trellis_post)$"))
-print(sum(int(t.n_bytes) for t in r.tensors if m.match(t.name)))
-PY
-}
 GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
 python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
 import re, sys
@@ -265,7 +259,10 @@ for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   # the experts come in as MXFP4: --allow-requantize lets llama-quantize take them to the stock type
   [ -s "$F" ] || "$B/llama-quantize" --allow-requantize --imatrix "$IM" "${GAPS[@]}" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || { tail -5 "$OUT/quant-$T.log"; fail "quant $T"; }
   save_off push-file --file "$F" || fail "off-pod save of $(basename "$F") (offpod.log)"
-  BUDGET[$s]=$(coded_bytes "$F"); say "size $s: STOCK-$T coded experts ${BUDGET[$s]} bytes (the budget WICK-$s spends)"
+  # Dec 21 (Cascade's 2688x1856 experts): the budget is the smallest of the stock bytes, the stock type's own bits and
+  # what the top ladder rung spends (wick_budget.py says which, and how much smaller than stock that makes the file)
+  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" --top "$W/codes-ldlq-${LADDER##* }" 2>>"$S") || fail "budget $s"
+  say "size $s: WICK-$s spends ${BUDGET[$s]} bytes on the coded experts"
 done
 
 ROWS=()
@@ -287,13 +284,8 @@ PY
   step "write $N (into STOCK-$T)"
   [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$KEEP/STOCK-$T.gguf" --codes "$C" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
   save_off push-file --file "$KEEP/$N.gguf" || fail "off-pod save of $N (offpod.log)"
-  cb=$(coded_bytes "$KEEP/$N.gguf")
-  v=$(python3 -c "
-import sys; cb, b, fs, ss = map(int, sys.argv[1:5]); r = cb / b - 1; rest = (fs - cb) / (ss - b) - 1
-w = 'over budget' if r > 0.005 else 'far under budget' if r < -0.05 else 'rest differs' if abs(rest) > 0.005 else 'ok'
-print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the stock file\'s')" "$cb" "$b" "$(stat -c %s "$KEEP/$N.gguf")" "$(stat -c %s "$KEEP/STOCK-$T.gguf")")
-  say "$N: file $(stat -c %s "$KEEP/$N.gguf") bytes, coded experts $cb bytes (budget $b): $v"
-  case "$v" in over*|far*|rest*) fail "$N is not the same size as its stock file ($v)";; esac
+  v=$(python3 "$TP/wick_budget.py" check --file "$KEEP/$N.gguf" --stock "$KEEP/STOCK-$T.gguf" --match "$MATCH" --budget "$b") || fail "$N is not the size its budget says ($v)"
+  say "$N: $v"
   ROWS+=("STOCK-$T=$KEEP/STOCK-$T.gguf" "$N=$KEEP/$N.gguf")
 done
 
@@ -310,14 +302,8 @@ for nf in "REF=$REF" "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   say "$N: The capital of France is$("$B/llama-completion" -m "$F" -c 4096 -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)"
 done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
-python3 - "$OUT/kld/kld.tsv" "$SIZES" > "$OUT/gate.txt" <<'PY'
-import sys
-k = {l.split("\t")[0]: float(l.split("\t")[1]) for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")}
-st = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS"}
-for s in sys.argv[2].split():
-    w, b = k.get(f"WICK-{s}"), k.get(f"STOCK-{st[s]}")
-    print(f"WICK-{s}\t{'pass' if w is not None and b is not None and w < b else 'fail'}\t{w}\t{b}")
-PY
+# pass: lower KLD at no more bytes; smaller: a smaller file (the stock type fell back to a wider one) with its KLD ratio
+python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
 save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" --file "$OUT/keep-sha256.txt" || say "off-pod: results copy failed (offpod.log)"
 step done; say "WICK DONE (files in $KEEP and $PRIVATE_REPO, private)"
