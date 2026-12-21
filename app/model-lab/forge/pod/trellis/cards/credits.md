@@ -1,7 +1,7 @@
 ## Our projects
 
-- **[Lamplight](https://github.com/MouseWurX/lamplight)**: our engine, llama.cpp plus our own patches (the trellis
-  types, coded experts, the refusal dial, live expert switching and more). These files run on it.
+- **[Lamplight](https://github.com/MouseWurX/lamplight)**: our engine, llama.cpp plus our own patches (the refusal dial,
+  live expert switching, memory planning and more). These files were measured on it, and run on stock llama.cpp too.
 - **[Bob](https://github.com/MouseWurX/Bob)**: a local AI agent for PC, Mac, Linux and phone, with tools, long context,
   code, research, pictures and voice, and a Lab for cutting and testing models. WickTrim's code lives in Bob
   (`app/model-lab/forge/pod/trellis/`).
@@ -21,22 +21,21 @@ Nothing here would exist without these people and their open work. Thank you.
   measure against, `llama-quantize`, `llama-imatrix`, `llama-perplexity` and `llama-cvector-generator`.
 - **YAQA**, Model-Preserving Adaptive Rounding (Albert Tseng, Zhaofeng Sun, Christopher De Sa;
   [arXiv 2505.22988](https://arxiv.org/abs/2505.22988)): rounding with both sides of the Hessian, toward the full
-  model's own output. Our statistics and rounding follow it.
-- **QTIP** (Albert Tseng, Qingyao Sun, David Hou, Christopher De Sa; [arXiv 2406.11235](https://arxiv.org/abs/2406.11235)):
-  trellis codes, the bit-shift trellis and its Viterbi search.
-- **QuIP#** (Albert Tseng, Jerry Chee, Qingyao Sun, Volodymyr Kuleshov, Christopher De Sa;
-  [arXiv 2402.04396](https://arxiv.org/abs/2402.04396)): random Hadamard rotations for incoherence.
-- **QuIP** (Jerry Chee, Yaohui Cai, Volodymyr Kuleshov, Christopher De Sa; [arXiv 2307.13304](https://arxiv.org/abs/2307.13304)):
-  incoherence processing and LDLQ error feedback.
+  model's own output. Our two-sided statistics and the drift estimate we choose types by follow it.
+- **QTIP, QuIP# and QuIP** (Albert Tseng, Jerry Chee, Qingyao Sun, David Hou, Yaohui Cai, Volodymyr Kuleshov,
+  Christopher De Sa; [arXiv 2406.11235](https://arxiv.org/abs/2406.11235), [2402.04396](https://arxiv.org/abs/2402.04396),
+  [2307.13304](https://arxiv.org/abs/2307.13304)): the trellis and incoherence work behind WickTrim's earlier
+  trellis form, where our first results came from.
 - **NariQ** (Nari Labs; [arXiv 2611.26157](https://arxiv.org/abs/2611.26157),
-  [nari-labs/nari-llama.cpp](https://github.com/nari-labs/nari-llama.cpp), MIT, libtrellis Apache-2.0): the trellis
-  tile format and kernels these files use, and bits chosen per part on agent work.
+  [nari-labs/nari-llama.cpp](https://github.com/nari-labs/nari-llama.cpp)): types chosen per part with a knapsack on
+  agent work, the idea our planner grew from.
 - **ISTA-DASLab** (Institute of Science and Technology Austria, Dan Alistarh's group): **GPTQ** (Elias Frantar, Saleh
   Ashkboos, Torsten Hoefler, Dan Alistarh; [arXiv 2210.17323](https://arxiv.org/abs/2210.17323)), column-by-column
   rounding with error feedback; **GSQ** (Dadgarnia et al.; [arXiv 2604.18556](https://arxiv.org/abs/2604.18556),
   [IST-DASLab/GSQ](https://github.com/IST-DASLab/GSQ)), learned rounding; **RCO**, Model Compression with Exact Budget
-  Constraints (Helcig and Alistarh; [arXiv 2605.00649](https://arxiv.org/abs/2605.00649)), exact-size budgets, which
-  shaped our byte budget; and their GSQ-RCO GGUF files, which are our bar to beat and our live-ablation test model.
+  Constraints (Helcig and Alistarh; [arXiv 2605.00649](https://arxiv.org/abs/2605.00649)), choosing a type per tensor
+  under an exact byte budget, which is the shape of our planner; and their GSQ-RCO GGUF files, which are our bar to
+  beat and our live-ablation test model. These files use standard llama.cpp rounding, not GSQ's learned rounding.
 - **REAP** (Mike Lasby, Ivan Lazarevich, Nish Sinnadurai, Sean Lie, Yani Ioannou, Vithursan Thangarasa; Cerebras and
   the University of Calgary; [arXiv 2510.13999](https://arxiv.org/abs/2510.13999)): router-weighted expert pruning. These
   files cut no experts, but our saved cut costs follow its lesson that pruning beats merging.

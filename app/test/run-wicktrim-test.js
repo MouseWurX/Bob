@@ -450,9 +450,9 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
 // file privately first and only files that beat their stock file publicly, and the card says stock llama.cpp can't load them
 {
   const k = read('model-lab/forge/pod/trellis/wick-moe.sh'), card = read('model-lab/forge/pod/trellis/cards/qwen4-35b-a3b-uncensored.md');
-  check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, work repo first, release only on a gate win, how-to card',
+  check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, work repo first, release only on a gate win, plain-GGUF how-to card',
     k.includes('--keep-fracs 1') && !/--keep-fracs [^1]/.test(k) && k.includes('never edit.pt') && k.includes('rm -rf "$HG"; touch "$mk"')
-    && k.includes('api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public"') && k.includes('PUBLISH_VERDICTS') && /Stock llama\.cpp cannot load them/.test(card)
+    && k.includes('api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public"') && k.includes('PUBLISH_VERDICTS') && /runs in llama\.cpp and the apps built on it/.test(card)
     && k.includes('export BOB_TRC_TOK=$TRC_TOK') && k.includes('TRC_TOK=${TRC_TOK:-1}'));
   const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
   check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);
@@ -681,6 +681,50 @@ OFFPOD=0; save_off push-file --file a && echo canary-skip
 OFFPOD=1; save_off push-file --file a || miss "a.gguf"; echo "after ${'$'}{#PENDING[@]}"
 grep -c "off-pod try" $T/offpod.log`], { encoding: 'utf8' });
   check('save_off: skipped on canaries, five tries then marked pending (run goes on)', r.stdout.trim() === 'canary-skip\nafter 1\n5', r.stdout + r.stderr);
+}
+
+{
+  // Dec 21 (owner: "i thought we were doing wicktrim with gsq-rco now?", then "restart them with the proposed method"):
+  // QUANT=plain prices every planned tensor at every stock type with the masked two-sided drift and picks the types at
+  // an exact budget; llama-quantize writes the file
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
+  check('wick-moe.sh: plain types by default, type files from the same imatrix, drift per group, llama-quantize writes WICK files',
+    m.includes('QUANT=${QUANT:-plain}') && m.includes('plain_drift.py') && m.includes('plain_plan.py') && m.includes('--tensor-type-file "$OUT/types-wick-$s.txt"') &&
+    m.includes('--tensor-type "$MATCH=${t,,}"') && m.includes('M) TT=(--tensor-type "$CODED=mxfp4")') && m.includes('--plain'));
+  const r = py(`
+import json, os, subprocess, sys, tempfile
+import numpy as np, torch
+tp = sys.argv[1]; d = tempfile.mkdtemp(); os.makedirs(d + "/hess")
+if len(sys.argv) > 2 and sys.argv[2]: sys.path.insert(0, sys.argv[2])
+try:
+    import gguf
+    from gguf.quants import quantize
+except ImportError as e:
+    print("skip", e); sys.exit(0)
+rng = np.random.default_rng(0)
+W = {"blk.0.attn_q.weight": rng.normal(size=(64, 64)).astype(np.float32), "blk.0.ffn_down_exps.weight": rng.normal(size=(2, 32, 64)).astype(np.float32)}
+def write(path, qt):
+    w = gguf.GGUFWriter(path, "llama")
+    for n, a in W.items(): w.add_tensor(n, a) if qt is None else w.add_tensor(n, quantize(a, qt), raw_dtype=qt)
+    w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+write(d + "/ref.gguf", None); write(d + "/Q8_0.gguf", gguf.GGMLQuantizationType.Q8_0); write(d + "/Q4_0.gguf", gguf.GGMLQuantizationType.Q4_0)
+A = rng.normal(size=(64, 64)); Hi = torch.tensor(A @ A.T / 64, dtype=torch.float32)
+torch.save({"H_in": Hi, "H_out": torch.eye(64), "n": torch.tensor(100.)}, d + "/hess/blk.0.attn_q.weight.pt")
+torch.save({"H_in": Hi.expand(2, 64, 64).clone(), "H_out": torch.eye(32).expand(2, 32, 32).clone(), "n": torch.tensor([300., 0.])}, d + "/hess/blk.0.ffn_down_exps.weight.pt")
+json.dump({"chunks": 1, "ctx": 100}, open(d + "/hess/info.json", "w"))
+env = dict(os.environ, PYTHONPATH=sys.argv[2] if len(sys.argv) > 2 else "")
+p = subprocess.run([sys.executable, os.path.join(tp, "plain_drift.py"), "--ref", d + "/ref.gguf", "--hess", d + "/hess", "--type", d + "/Q8_0.gguf", "--type", d + "/Q4_0.gguf",
+    "--match", r"^blk\\.0\\.", "--out", d + "/err.tsv", "--min-rows", "1"], capture_output=True, text=True, env=env)
+rows = [l.split("\\t") for l in open(d + "/err.tsv")]
+dr = {(r[0], r[1]): float(r[3]) for r in rows}
+ok1 = p.returncode == 0 and len(rows) == 4 and all(dr[(n, "Q8_0")] < dr[(n, "Q4_0")] for n in W)
+q = subprocess.run([sys.executable, os.path.join(tp, "plain_plan.py"), "--err", d + "/err.tsv", "--budget-bytes", "6700", "--out", d + "/types.txt"], capture_output=True, text=True)
+t = open(d + "/types.txt").read().split()
+ok2 = q.returncode == 0 and t == [r"^blk\\.0\\.attn_q\\.weight$=q4_0", r"^blk\\.0\\.ffn_down_exps\\.weight$=q8_0"]
+z = subprocess.run([sys.executable, os.path.join(tp, "plain_plan.py"), "--err", d + "/err.tsv", "--budget-bytes", "4000", "--out", d + "/t2.txt"], capture_output=True, text=True)
+print(ok1, ok2, z.returncode != 0)`, dir, process.env.GGUF_PY || '');
+  check('plain_drift + plain_plan: finer types drift less, the plan spends the bytes where drift falls most, an impossible budget stops',
+    r.stdout.trim() === 'True True True' || r.stdout.startsWith('skip'), r.stdout + r.stderr);
 }
 
 {

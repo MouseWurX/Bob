@@ -20,19 +20,27 @@ Each step below says what we did and why we chose it.
    The output side only counts the tokens of the answers, so system prompts and pasted tool output don't steer the
    rounding. We also tally, for each kind of job, how much each expert is used, so a later trimmed build can keep the
    experts a given kind of work needs.
-4. **One exact byte budget.** Each WickTrim file gets the same coded bytes as the standard llama.cpp file it is
-   compared with, so the comparison is fair: same size, which one drifts less? Every part we don't code is kept exactly
-   as in that standard file.
-5. **A ladder of roundings.** Every coded tensor is rounded at 2, 3 and 4 bits into trellis codes (16x16 tiles, each
-   a short bit stream, with random Hadamard rotations on both sides), using YAQA's two-sided error feedback.
-6. **The plan.** A planner picks, for every tensor, the rung that costs the least drift for its bytes, until the
-   budget is spent exactly. No experts were cut from these files: every expert is kept. The cost of cutting each expert
-   was measured and saved for a later trimmed build.
-7. **Size check and gate.** Each file is checked against its budget, then measured against the full model on
-   wikitext-2 (KLD and same-top-word rate) and, where shown, on the model's own answers in held-back tool work. A file is published only if it drifts less than
-   the standard file of the same size, or is smaller than it; the table above shows both numbers either way.
-8. **Not done yet.** No healing pass (it needs checked lessons), and job-level scores for these files: unproven in our
-   lab, as we have yet to test them.
+4. **One exact byte budget.** Each WickTrim file gets the same bytes, on the parts we choose types for, as the standard
+   llama.cpp file it is compared with. That keeps the comparison fair: at the same size, which one drifts less? Every
+   part we don't plan is kept exactly as in that standard file.
+5. **Every tensor priced at every type.** Each planned tensor is written by llama-quantize, with the same importance
+   matrix, at each standard type in the running (for example IQ2_XXS up to Q8_0). We then work out how far each version
+   would move the model's answers, using the two-sided statistics from step 3. Where a type doesn't fit a tensor's row
+   width, llama-quantize's own fallback is what gets priced.
+6. **The plan.** A planner picks one standard type for every tensor, the mix with the least total drift that fits the
+   budget exactly. The idea of choosing types under an exact budget comes from ISTA-DASLab's RCO work; the drift we
+   choose with is our own, masked to the model's own answers and weighted by kind of job. No experts were cut: every
+   expert is kept. The cost of cutting each expert was measured and saved for a later trimmed build.
+7. **Plain files.** llama-quantize writes the final file from the BF16 weights with the plan's type for each tensor.
+   Every type in it is a standard llama.cpp type, so the file runs in llama.cpp and the apps built on it, at normal
+   speed, with no patches.
+8. **Size check and gate.** Each file is checked against its budget, then measured against the full model on
+   wikitext-2 (KLD and same-top-word rate) and, where shown, on the model's own answers in held-back tool work. A file
+   is published only if it drifts less than the standard file of the same size, or is smaller than it. The table above
+   shows both numbers either way.
+9. **Not done yet.** No healing pass (it needs checked lessons), and no job-level scores for these files: unproven in
+   our lab, as we have yet to test them.
 
-Measured before this run: on Qwen3.5 4B at the 2-bit size, WickTrim's file drifted about half as much as the standard
-file of the same size (median KLD 0.172 against 0.348).
+Measured before, with an earlier form of WickTrim that wrote trellis codes instead of standard types: on Qwen3.5 4B at
+the 2-bit size, its file drifted about half as much as the standard file of the same size (median KLD 0.172 against
+0.348). Whether the plain-type form keeps that gain is what the table above measures.

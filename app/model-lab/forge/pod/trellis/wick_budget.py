@@ -19,7 +19,7 @@ When the budget is under the stock bytes, the WickTrim file is smaller than its 
 import argparse, os, re, sys
 
 NOMINAL = {"2": 2.0625, "3": 3.0625, "4": 4.25}
-STOCK = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS", "F": "Q2_0E"}
+STOCK = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS", "F": "Q2_0E", "M": "MXFP4E"}
 # size F (Dec 21, Lamplight #98): a fixed byte budget for the coded linears (what a card holds), the yardstick Q2_0 experts
 # with the rest Q8_0. Its file may be bigger than the yardstick: it fills the card, the yardstick doesn't
 
@@ -54,6 +54,8 @@ def budget(a):
     if a.size == "F":
         if not a.fixed: raise SystemExit("wick_budget: size F needs --fixed BYTES")
         nominal = a.fixed; cands = {"fixed": a.fixed}
+    elif a.plain or a.size not in NOMINAL:  # Dec 21, plain types: the stock file's coded bytes (same size, fair fight)
+        nominal = stock; cands = {"stock": stock}
     else:
         nominal = int(w * NOMINAL[a.size] / 8); cands = {"stock": stock, "nominal": nominal}
     if top: cands["top"] = top
@@ -106,6 +108,7 @@ def main():
     p = sp.add_parser("budget"); p.add_argument("--stock", required=True); p.add_argument("--ref", required=True)
     p.add_argument("--match", required=True); p.add_argument("--size", required=True, choices=sorted(STOCK)); p.add_argument("--top", default=None)
     p.add_argument("--fixed", type=int, default=None, help="size F: the coded linears' byte budget")
+    p.add_argument("--plain", action="store_true", help="WickTrim on plain types: the budget is the stock file's coded bytes")
     p = sp.add_parser("check"); p.add_argument("--file", required=True); p.add_argument("--stock", required=True)
     p.add_argument("--match", required=True); p.add_argument("--budget", type=int, required=True)
     p.add_argument("--bigger-ok", action="store_true", help="size F: the file may be bigger than its yardstick")

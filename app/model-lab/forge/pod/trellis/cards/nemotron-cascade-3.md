@@ -4,7 +4,7 @@ license_name: openmdw-1.1
 license_link: https://openmdw.ai/license/1-1/
 base_model: {BASE}
 base_model_relation: quantized
-tags: [nemotron, nemotron_h, nemotron-labs-cascade-3, moe, gguf, wicktrim, trellis, yaqa, lamplight, agentic-coding]
+tags: [nemotron, nemotron_h, nemotron-labs-cascade-3, moe, gguf, wicktrim, imatrix, mxfp4, mixed-precision, llama.cpp, agentic-coding]
 ---
 # Nemotron-Labs Cascade-3 30B-A3B, WickTrim GGUF
 
@@ -31,17 +31,16 @@ KLD is the mean KL divergence of the next-word odds from the full BF16 model (lo
 
 - **Experts only.** Cascade's 23 MoE layers (128 experts each, 6 used a word) hold almost all of its weight. The Mamba
   layers, attention, shared parts, token table and head stay at Q8_0, because they are small and every word reads them.
-- **Its odd widths.** Cascade's experts are 2688 by 1856. Neither divides by 256, so stock llama.cpp can't use IQ3_XXS
-  or IQ4_XS on them and falls back to IQ4_NL (about 4.5 bits). Trellis tiles are 16 wide, so both widths fit. The
-  rotations are 128 wide on the 2688 side and 64 wide on the 1856 side (1856 = 29 x 64), and Lamplight patch 0410 runs
-  the 64-wide ones fused on the card. That is why these files are budgeted at the bits their names say (about 3.06 and
-  4.25 bits) and come out smaller than the "stock" file of the same name, which is really IQ4_NL. The table shows both
-  sizes and both drifts.
-- **A file that fits a 16 GB card whole** (the `WICK-F` file): about 9.6 GB of experts plus the Q8_0 rest, so the whole
-  model and 256K of chat fit on one 16 GB card (Lamplight's estimate). Its yardstick is the same model with Q2_0 experts.
-  Lamplight measured that on a 16 GB card: KLD 1.19 and looping tool calls, so Q2_0 alone is not usable. With IQ4_NL
-  experts (about 18 GB) it drifts little (KLD 0.032) but no longer fits, and wrote 107 words a second against 212 for a
-  file that fits whole. Size F is meant to close that gap.
+- **Its odd widths.** Cascade's experts are 2688 by 1856. Neither divides by 256, so no 3-bit llama.cpp type fits
+  them: every IQ3, IQ4_XS and K type needs 256-wide blocks. The types that do fit are Q2_0 (2.25 bits), MXFP4 (4.25),
+  IQ4_NL and Q4_0 (4.5), Q5_0 (5.5) and Q8_0. So WickTrim starts from MXFP4 and moves each expert tensor down to Q2_0 or
+  up to IQ4_NL, Q5_0 or Q8_0, whichever costs the least drift for its bytes. GGUF gives one type to all of a layer's
+  experts, so the steps are per layer (up and down projections apart), not per expert.
+- **Two sizes.** `WICK-M` spends the bytes of all-MXFP4 experts (about 16.6 GB in all), with the planner's mix in place
+  of plain MXFP4. `WICK-F` is about 9.6 GB of experts plus the Q8_0 rest, so the whole model and a long chat fit on one
+  16 GB card. Its yardstick is the same model with Q2_0 experts, which Lamplight measured on a 16 GB card at KLD 1.19
+  with looping tool calls, so Q2_0 alone is not usable. Experts at IQ4_NL (about 18 GB) drift little (KLD 0.032) but
+  don't fit whole, and wrote 107 words a second against 212 for a file that fits. Size F is meant to close that gap.
 - **No experts cut.** A cut model needs healing with checked lessons first. The cost of cutting each expert, per kind
   of job, was measured and kept for a later build.
 
@@ -49,15 +48,13 @@ KLD is the mean KL divergence of the next-word odds from the full BF16 model (lo
 
 ## How to run
 
-These files use trellis tensor types (TRL1-TRL6) and need Lamplight at commit `{ENGINE}` or newer:
+Plain GGUF with standard llama.cpp types (Q2_0, MXFP4, IQ4_NL, Q5_0, Q8_0). It runs in llama.cpp and the apps built on
+it once their copy knows Q2_0, MXFP4 and Nemotron-H MoE, and in [Lamplight](https://github.com/MouseWurX/lamplight)
+(commit `{ENGINE}` or newer, where it was measured):
 
-    git clone https://github.com/MouseWurX/lamplight && cd lamplight && git checkout {ENGINE}
-    cmake -B build -DGGML_CUDA=ON && cmake --build build -j --target llama-server llama-cvector-generator
     ./build/bin/llama-server -m {FIRST_FILE} --jinja -ngl 99 -c 262144
 
 NVIDIA's recommended settings: temperature 1.0, top-p 0.95, top-k off. Thinking is on by default in the chat template.
-CUDA and Vulkan run the coded experts; the CUDA path for the 64-wide rotations is new, and its speed on home cards is
-unproven in our lab, as we have yet to test.
 
 {INCLUDE porting.md}
 

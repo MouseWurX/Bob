@@ -40,7 +40,7 @@ export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY"
 # of 256): --token-embedding-type also covers that table, so it is q4_0 (blocks of 32). Other 128-wide tensors take
 # llama-quantize's own fallback type; only explicit types like this one assert
 EMB_TYPE=${EMB_TYPE:-q4_0}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 25 || echo 160)}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 15 || echo 115)}
 # Dec 21 (laptop runner's checklist): the rate is the rented card's own, set by the runner from the pod it got; no default
 RATE_USD_H=${RATE_USD_H:-}
 # Dec 21: tiles a trellis card call aims for. 8192 ran out of card memory on Dec 7 (4B tree, A40); the canary uses the same
@@ -66,11 +66,21 @@ OFFPOD=${OFFPOD:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
 # The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
+# Dec 21 (owner: "i thought we were doing wicktrim with gsq-rco now?", "that way it was more compatible", then "cancel all
+# other runs, and restart them with the proposed method"): QUANT=plain (the default) is WickTrim on stock GGUF types. The
+# same masked two-sided Hessians price every coded tensor at every type in PLAIN_TYPES (plain_drift.py, on files
+# llama-quantize made with the same imatrix), plain_plan.py picks one type per tensor at the exact byte budget (RCO's idea,
+# our drift), and llama-quantize writes the file: plain GGUF any llama.cpp engine runs, at stock speed. QUANT=trellis is the
+# old trellis path (Lamplight-only files). Types that don't fit a tensor's rows are llama-quantize's own fallback, measured
+# under their real name (Cascade's 2688/1856-wide experts: PLAIN_TYPES "Q2_0 MXFP4 IQ4_NL Q5_0 Q8_0")
+QUANT=${QUANT:-plain}; PLAIN_TYPES=${PLAIN_TYPES:-"IQ2_XXS IQ2_S IQ3_XXS IQ3_S IQ4_XS Q5_K Q6_K Q8_0"}
 MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
 BOB_SHA=${BOB_SHA:-}
-ENGINE_SHA=${ENGINE_SHA:-2c6e5e603ac052172f75758a3c6f8a0b1ef375be}   # Lamplight main, Dec 21 (0382): qwen4exp, trellis types, nemochonk. Was 8465b72d (Dec 4)
+ENGINE_SHA=${ENGINE_SHA:-57d81b408243b808358ccfc7cb0db289322abdc4}   # Lamplight main, Dec 21 15:50 UTC: qwen4exp, nemotron_h_moe, Muse Glimmer 1.5 (PR 141), Q2_0, MXFP4. Was 2c6e5e60
 HERE=$(cd "$(dirname "$0")" && pwd)
-stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; F) echo Q2_0E;; *) echo "SIZES: $1 is not 2, 3, 4 or F" >&2; return 1;; esac; }
+# size M (Dec 21, Cascade on plain types): the bytes of MXFP4 experts with the rest Q8_0 (about 16.6 GB), the planner moving
+# some layers down to Q2_0 and others up
+stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; F) echo Q2_0E;; M) echo MXFP4E;; *) echo "SIZES: $1 is not 2, 3, 4, F or M" >&2; return 1;; esac; }
 # Dec 21 (Lamplight handoff #98: a Cascade fits a 16 GB card whole, 256K of chat, with ~9.9 GB of experts): size F spends
 # FIT_BYTES on the coded linears, everything else at Q8_0. Its yardstick STOCK-Q2_0E is Lamplight's own option for that
 # card: experts Q2_0 (2.25 bits, blocks of 64), the rest Q8_0. WICK-F is written into it, so only the experts differ
@@ -89,6 +99,7 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then
   I=$HERE/$INTENT; bad=()
   [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
+  echo "method: $QUANT$([ "$QUANT" = plain ] && echo " (types $PLAIN_TYPES)")"
   echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   ladder: $LADDER bits   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
   for s in $SIZES; do echo "  size $s: $(rows_for "$s")"; done
   echo "uploads: $PUBLISH_VERDICTS files -> $PUBLIC_REPO (PUBLIC=$PUBLIC, $RELEASE_VISIBILITY, card ${CARD:-none}), every file -> $PRIVATE_REPO ($WORK_VISIBILITY, off-pod saves $([ "$OFFPOD" = 1 ] && echo on || echo off))"
@@ -170,9 +181,9 @@ fi
 U=$W/ll
 P=$W/bob/app/model-lab/forge/pod; TP=$P/trellis
 
-step "trellis kernel self-test, 1-4 bits (CUDA vs torch)"
+if [ "$QUANT" = trellis ]; then step "trellis kernel self-test, 1-4 bits (CUDA vs torch)"
 python3 "$TP/trl_selftest.py" --bits 1,2,3,4 --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
-export TRL_TUNE="$OUT/tune.json"
+export TRL_TUNE="$OUT/tune.json"; fi
 
 step "Lamplight build (qwen4exp + trellis, CUDA $ARCH)"
 B=$W/ll/build/bin
@@ -253,12 +264,37 @@ if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
 fi
 if [ ! -s "$OUT/calib.txt" ] || [ ! -s "$OUT/calib.spans.json" ]; then
   GOAL_EFFORT=off GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
-    N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL=4 EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+    N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL="${CALIB_PARALLEL:-8}" EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
   grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
   grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
 fi
 
 TRH=$OUT/calib.txt
+IM=$W/imatrix.gguf
+imatrix_and_gaps() {
+  [ -s "$IM" ] || "$B/llama-imatrix" -m "$FRAME" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
+  # 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
+  # tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
+  # would be wrong); any other one (the MTP layer) stays at q8_0, as in the frame, the same in every row
+  GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
+  python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
+import re, sys
+m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
+bad = [n for n in names if m.match(n)]
+if bad: sys.exit(f"coded tensors the imatrix doesn't cover: {bad[:5]}")
+print(f"{len(names)} uncovered tensor(s) outside the coded set stay at q8_0")
+PY
+  say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
+}
+if [ "$QUANT" = plain ]; then
+  step "plain types: imatrix, then the coded tensors at each of $PLAIN_TYPES (llama-quantize, in the background while the Hessians run)"
+  imatrix_and_gaps
+  mkdir -p "$W/types" "$W/plain"
+  ( for t in $PLAIN_TYPES; do TF=$W/types/$t.gguf; [ -s "$TF" ] && continue
+      "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --tensor-type "$MATCH=${t,,}" "$REF" "$TF.part" Q8_0 "$JOBS" > "$OUT/type-$t.log" 2>&1 && mv -f "$TF.part" "$TF" || { echo "type $t failed" >> "$OUT/types-failed.txt"; exit 1; }
+    done ) &
+  TYPES_PID=$!
+fi
 step "WickTrim ladder: Hessians (H_out on the brain's own words only) per group of layers, YAQA codes at 1-4 bits, Hessians deleted"
 # a layer's expert sums are ~10 GB (256 experts: H_in 2048x2048 and H_out per expert, float32), so the set for all 40 layers
 # (~400 GB) is never kept: each group is coded at every width as soon as its Hessians are made, then they are deleted.
@@ -271,7 +307,7 @@ LIST=$(python3 -c "import sys; L = [int(x) for x in sys.argv[1].split('|')]; st 
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 say "ladder in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers"
 mkdir -p "$W/ladder-done"; for k in $LADDER; do mkdir -p "$W/codes-yaqa-$k"; done
-save_off pull --ladder "$W" || say "off-pod: nothing to take back (offpod.log)"
+[ "$QUANT" = plain ] || save_off pull --ladder "$W" || say "off-pod: nothing to take back (offpod.log)"
 say "off-pod: $(ls "$W/ladder-done" | wc -l) group(s) already done"
 HG=$W/hess-group; log=$OUT/hess-masked.log
 for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; [ -f "$mk" ] && continue
@@ -284,7 +320,14 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
     say "Hessians: layers $grp out of card memory together; one layer at a time"
     for one in $(echo "$grp" | tr '|' ' '); do hp "$one" || { tail -5 "$log"; fail "hessians (layer $one)"; }; done
   fi
-  for k in $LADDER; do
+  if [ "$QUANT" = plain ]; then
+    if [ -n "${TYPES_PID:-}" ]; then step "waiting for the type files"; wait "$TYPES_PID" || { cat "$OUT/types-failed.txt" 2>/dev/null; fail "type files (type-*.log)"; }; TYPES_PID=; fi
+    step "layers $grp: drift at each plain type"
+    G=$(echo "$grp" | tr '|' '-')
+    timeout $((STEP_MIN * 60)) python3 "$TP/plain_drift.py" --ref "$REF" --hess "$HG" $(for t in $PLAIN_TYPES; do printf -- '--type %s ' "$W/types/$t.gguf"; done) --devices "$NGPU" \
+      --match "^blk\.($grp)\.($CODED)\.weight\$" --out "$W/plain/err-$G.tsv" >> "$OUT/plain-drift.log" 2>&1 || { tail -5 "$OUT/plain-drift.log"; fail "plain drift (layers $grp)"; }
+  fi
+  for k in $([ "$QUANT" = plain ] || echo $LADDER); do
     step "layers $grp: YAQA $k bits"
     timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "$HG" --out "$W/codes-yaqa-$k" --bits "$k" --mode yaqa --devices "$NGPU" --tiles "$TILES" \
       --match "^blk\.($grp)\.($CODED)\.weight\$" >> "$OUT/codes-yaqa-$k.log" 2>&1 || { tail -5 "$OUT/codes-yaqa-$k.log"; fail "trellis $k bits (layers $grp)"; }
@@ -295,42 +338,35 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   timeout $((STEP_MIN * 60)) python3 "$TP/wick_cut_cost.py" --weights "$REF" --hess "$HG" --out "$OUT/cuts/cuts-$G.tsv" --match "^blk\.($grp)\.[a-z_]*_exps\.weight\$" >> "$OUT/cuts.log" 2>&1 &&
     save_off push-file --file "$OUT/cuts/cuts-$G.tsv" --file "$OUT/cuts/cuts-$G.kinds.tsv" || say "cut costs for layers $grp not saved (cuts.log); the 3/4-bit plans don't need them"
   rm -rf "$HG"; touch "$mk"
-  save_off push-group --ladder "$W" --group "$(basename "$mk")" || miss "layers $grp"
-  say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"
+  if [ "$QUANT" = plain ]; then save_off push-file --file "$W/plain/err-$G.tsv" || miss "drift of layers $grp"; say "layers $grp: $(wc -l < "$W/plain/err-$G.tsv") tensor-type drifts"
+  else save_off push-group --ladder "$W" --group "$(basename "$mk")" || miss "layers $grp"
+    say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"; fi
 done
-for k in $LADDER; do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
+for k in $([ "$QUANT" = plain ] || echo $LADDER); do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
   say "codes-yaqa-$k: $(awk -F'\t' '{n++; d+=$6; b+=$9} END{printf "%d tensors, drift estimate %.4g, %.3f GB", n, d, b/1e9}' "$W/codes-yaqa-$k/report.tsv")"; done
 
 # the stock files first: their coded bytes set every size's budget
 step "stock yardsticks: llama-quantize with an imatrix from the same calibration text"
-IM=$W/imatrix.gguf
-[ -s "$IM" ] || "$B/llama-imatrix" -m "$FRAME" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
+imatrix_and_gaps
 declare -A BUDGET
-# 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
-# tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
-# would be wrong); any other one (the MTP layer) stays at q8_0, as in the frame, the same in every row
-GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
-python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
-import re, sys
-m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
-bad = [n for n in names if m.match(n)]
-if bad: sys.exit(f"coded tensors the imatrix doesn't cover: {bad[:5]}")
-print(f"{len(names)} uncovered tensor(s) outside the coded set stay at q8_0")
-PY
-say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
-  if [ "$s" = F ]; then TT=(--tensor-type "$CODED=q2_0"); QT=Q8_0; else TT=(); QT=$T; fi
+  case $s in F) TT=(--tensor-type "$CODED=q2_0"); QT=Q8_0;; M) TT=(--tensor-type "$CODED=mxfp4"); QT=Q8_0;; *) TT=(); QT=$T;; esac
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" "${TT[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$QT" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   save_off push-file --file "$F" || miss "$(basename "$F")"
   # Dec 21: the smallest of the stock bytes, the stock type's own bits and what the top ladder rung spends (wick_budget.py)
-  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" --top "$W/codes-yaqa-${LADDER##* }" ${FIT_BYTES:+--fixed "$FIT_BYTES"} 2>>"$S") || fail "budget $s"
+  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" $([ "$QUANT" = plain ] && echo --plain || echo --top "$W/codes-yaqa-${LADDER##* }") ${FIT_BYTES:+--fixed "$FIT_BYTES"} 2>>"$S") || fail "budget $s"
   say "size $s: every file of this size spends ${BUDGET[$s]} bytes on the coded linears"
 done
 
 
-NC=()
+NC=(); PW=()
 for s in $SIZES; do
   b=${BUDGET[$s]}
+  if [ "$QUANT" = plain ]; then
+    step "size $s: WickTrim plan on plain types in $b bytes"
+    python3 "$TP/plain_plan.py" $(for f in "$W"/plain/err-*.tsv; do printf -- '--err %s ' "$f"; done) --budget-bytes "$b" --out "$OUT/types-wick-$s.txt" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "plain plan $s"
+    PW+=("$s"); continue
+  fi
   step "size $s: WickTrim plan in $b bytes (every expert kept)"
   python3 "$TP/wick_plan.py" --codes $(for k in $LADDER; do printf '%s ' "$W/codes-yaqa-$k"; done) --keep-fracs 1 --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
   # the file is put together from the ladder: each tensor's codes at the width the plan gave it
@@ -351,6 +387,17 @@ done
 
 ROWS=()
 for s in $SIZES; do ROWS+=("STOCK-$(stock_type "$s")=$KEEP/STOCK-$(stock_type "$s").gguf"); done
+# plain: llama-quantize writes each WICK file from the BF16 brain, the stock file's own settings plus the plan's type per
+# coded tensor, so everything outside the coded linears is the stock file's own bytes
+for s in "${PW[@]}"; do N=WICK-$s; T=$(stock_type "$s")
+  case $s in F|M) QT=Q8_0;; *) QT=$T;; esac
+  step "write $N (llama-quantize, plan types-wick-$s.txt)"
+  [ -s "$KEEP/$N.gguf" ] && cmp -s "$OUT/types-wick-$s.txt" "$KEEP/$N.types" || { rm -f "$KEEP/$N.gguf"
+    "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --tensor-type-file "$OUT/types-wick-$s.txt" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$KEEP/$N.gguf" "$QT" "$JOBS" > "$OUT/quant-$N.log" 2>&1 || fail "write $N"
+    cp "$OUT/types-wick-$s.txt" "$KEEP/$N.types"; }
+  save_off push-file --file "$KEEP/$N.gguf" || miss "$N"
+  ROWS+=("$N=$KEEP/$N.gguf")
+done
 # 1 Dec (canary 4: WICK-2 5.3 GB vs NARIQ-2 4.4 GB on disk at the same coded bytes, and every row Q8 outside the coded set
 # while the stock file is IQ2 there): each row is written into its own size's stock file, so everything outside the coded
 # linears is the stock file's own bytes and only the coded linears differ

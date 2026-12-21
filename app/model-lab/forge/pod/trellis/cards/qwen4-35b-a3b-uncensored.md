@@ -3,7 +3,7 @@ license: apache-2.0
 license_link: https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/LICENSE
 base_model: {BASE}
 base_model_relation: quantized
-tags: [qwen4, qwen4_moe, moe, gguf, wicktrim, trellis, yaqa, uncensored, lamplight]
+tags: [qwen4, qwen4_moe, moe, gguf, wicktrim, imatrix, mixed-precision, uncensored, llama.cpp]
 ---
 # Qwen4 35B-A3B Uncensored, WickTrim GGUF
 
@@ -26,8 +26,9 @@ WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}
 {TABLE}
 
 KLD is the mean KL divergence of the next-word odds from the full BF16 model (lower is better; 0 is identical).
-"Same top word" is how often both pick the same most likely next word. {ANSWERS_NOTE} Each WickTrim file has the same coded bytes as the stock llama.cpp file on its row (made from the
-same BF16 weights with an importance matrix), and everything we don't code is identical to that stock file. Speed on
+"Same top word" is how often both pick the same most likely next word. {ANSWERS_NOTE} Each WickTrim file spends the
+same bytes on the planned tensors as the stock llama.cpp file on its row (both made from the same BF16 weights with the
+same importance matrix), and every other tensor is identical to that stock file. Speed on
 home cards and job scores: unproven in our lab, as we have yet to test.
 
 ## Why these choices
@@ -36,7 +37,7 @@ home cards and job scores: unproven in our lab, as we have yet to test.
   tensors with published before-and-after numbers. If you'd rather keep Qwen's own model and turn refusals down only
   when you need to, see live ablation below.
 - **About 3 and 4 bits.** The 3-bit file is for 16 GB cards, the 4-bit for 24 GB and up.
-- **What we code.** Attention, the linear-attention outputs, the routed experts and the shared experts: the parts where
+- **What we plan.** Attention, the linear-attention outputs, the routed experts and the shared experts: the parts where
   bits buy the most. The n-gram word table, the token table and the head stay as in the stock file: the table is read
   a few rows a word and lives in RAM, so squeezing it saves card memory only on paper.
 - **No experts cut.** Cutting experts saves more space, but a cut model has to be healed with lessons, and we haven't
@@ -46,16 +47,13 @@ home cards and job scores: unproven in our lab, as we have yet to test.
 
 ## How to run
 
-These files use trellis tensor types (TRL1-TRL6). **Stock llama.cpp cannot load them yet.** Use Lamplight at commit
-`{ENGINE}` or newer:
+Plain GGUF: it runs in llama.cpp and the apps built on it (LM Studio, Ollama, koboldcpp and others) once they support
+Qwen 4, and in [Lamplight](https://github.com/MouseWurX/lamplight) (commit `{ENGINE}` or newer, where it was measured):
 
-    git clone https://github.com/MouseWurX/lamplight && cd lamplight && git checkout {ENGINE}
-    cmake -B build -DGGML_CUDA=ON && cmake --build build -j --target llama-server llama-cvector-generator
     ./build/bin/llama-server -m {FIRST_FILE} --jinja -ngl 99 -c 32768 -ot per_layer_token_embd=CPU
 
 Keep the n-gram table on the processor (`-ot per_layer_token_embd=CPU`): it is read a few rows at a time. Don't use
-`--mlock`. CUDA (fastest on RTX 30 and newer), Vulkan and the processor work; Metal is written but unproven in our lab,
-as we have yet to test.
+`--mlock`.
 
 Qwen's recommended settings: thinking on: temperature 1.0, top-p 0.95, top-k 20; thinking off: temperature 0.7, top-p
 0.8, top-k 20, presence penalty 1.5.

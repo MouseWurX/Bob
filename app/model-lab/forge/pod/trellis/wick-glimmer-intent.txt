@@ -1,0 +1,8 @@
+# wick-moe.sh's declared intent for Meta's Muse Glimmer 1.5 30B (dense; INTENT=this file). Dec 21, the owner: "run glimmer
+# next", "we do the 3 that most people ... can run ... with 16 gb cards", then plain GGUF types (WickTrim's planner on
+# stock llama.cpp types, every attention and feed-forward projection of the 52 layers), sizes 3 and 4. Lamplight runs
+# Glimmer 1.5 since PR 141 (Dec 20). Estimate, unproven in our lab, as we have yet to test: 2x H200 ($10.58/h), Hessians in
+# 4 passes of 13 layers, ~4 h, ~$43
+model=meta-models/Muse-Glimmer-1.5-30B
+cap_usd=65
+canary_cap_usd=15

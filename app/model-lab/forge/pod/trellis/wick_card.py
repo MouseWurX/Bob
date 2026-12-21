@@ -72,7 +72,7 @@ def table(stem, gate, kld, answers, keep, sha, publish):
         size = lambda x: os.path.getsize(os.path.join(keep, x + ".gguf")) if keep and os.path.exists(os.path.join(keep, x + ".gguf")) else None
         w, b = kld.get(n, (None, None, None)), kld.get(st, (None, None, None))
         tw, tb = answers.get(n, (None,))[0], answers.get(st, (None,))[0]
-        stock_name = "experts Q2_0, the rest Q8_0" if s == "F" else STOCK[s]
+        stock_name = {"F": "experts Q2_0, the rest Q8_0", "M": "experts MXFP4, the rest Q8_0"}.get(s, STOCK[s])
         cells = [f"`{hf_name(f'{stem}-{n}.gguf')}`", gb(size(n)), f3(w[0]), pct(w[1])] + ([f3(tw)] if a else []) + \
                 [stock_name, gb(size(st)), f3(b[0])] + ([f3(tb)] if a else []) + [VERDICT.get(v, v), f"`{sha.get(n + '.gguf', '?')[:16]}`"]
         rows.append("| " + " | ".join(cells) + " |")

@@ -6,5 +6,6 @@
 # wick_budget.py budgets WICK-3 at 3.0625 bits and WICK-4 at the top ladder rung, both smaller than their stock file.
 # Estimate, unproven in our lab, as we have yet to test: 2x H200, 8 layers a pass (3 passes), 3-4.5 h, ~$35-50
 model=nvidia/Nemotron-Labs-Cascade-3-30B-A3B
-cap_usd=85
-canary_cap_usd=25
+cap_usd=50
+canary_cap_usd=15
+# Dec 21 (owner: restart on plain types): sizes F and M on an MXFP4 base, 2x H200 ($10.58/h), est. ~3 h ~$32, unproven
