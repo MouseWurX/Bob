@@ -6,6 +6,8 @@ tags: [muse-glimmer, gguf, wicktrim, imatrix, mixed-precision, llama.cpp, 16gb]
 ---
 # Muse Glimmer 1.5 30B, WickTrim GGUF
 
+## Trimming the wick burns brighter on less
+
 WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), made by MouseWurX.
 
 **[Watch how WickTrim works (video)]({VIDEO})**

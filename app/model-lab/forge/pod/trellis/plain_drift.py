@@ -49,7 +49,7 @@ def drift_one(W, Q, Hi, Ho, n, tokens, dev):
 
 def work(rank, dev, jobs, a, out_path):
     if dev.startswith("cuda"): torch.cuda.set_device(dev)
-    torch.set_num_threads(max(1, os.cpu_count() // max(1, a.devices)))
+    torch.set_num_threads(max(1, os.cpu_count() // max(1, a.workers or a.devices)))
     with open(out_path, "a") as f:
         for name in jobs:
             t0 = time.time()
@@ -69,7 +69,7 @@ def work(rank, dev, jobs, a, out_path):
                     d = drift_one(W, Q, Hi, Ho, ns, a.tokens, dev)
                 f.write(f"{name}\t{tname}\t{nb}\t{d:.6g}\n"); f.flush()
                 del Q
-            print(f"plain_drift[{dev}]: {name} at {len(a.type)} types, {time.time() - t0:.1f} s", flush=True)
+            print(f"plain_drift[{rank}:{dev}]: {name} at {len(a.type)} types, {time.time() - t0:.1f} s", flush=True)
             del W
             if dev.startswith("cuda"): torch.cuda.empty_cache()
 
@@ -81,6 +81,8 @@ def main():
     ap.add_argument("--type", action="append", required=True, help="a GGUF with every coded tensor at one type (repeat)")
     ap.add_argument("--match", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--devices", type=int, default=1); ap.add_argument("--min-rows", type=int, default=128)
+    ap.add_argument("--workers", type=int, default=0, help="workers (default one a card); more share the cards, since "
+                    "reading the I-quant files back on the processor is the slow part (~50M weights a second a worker)")
     a = ap.parse_args(); a.x = None
     info = os.path.join(a.hess, "info.json")
     a.tokens = (lambda d: d["chunks"] * d["ctx"])(json.load(open(info))) if os.path.exists(info) else 1
@@ -92,7 +94,8 @@ def main():
     if missing: raise SystemExit(f"plain_drift: no Hessian for {len(missing)} tensor(s), e.g. {missing[:2]}")
     del r
     cards = torch.cuda.device_count() if torch.cuda.is_available() else 0
-    devs = [f"cuda:{i}" for i in range(min(a.devices, cards))] or ["cpu"]
+    nc = min(a.devices, cards)
+    devs = [f"cuda:{i % nc}" for i in range(max(a.workers, nc))] if nc else ["cpu"] * max(1, a.workers)
     load = [0] * len(devs); share = [[] for _ in devs]
     for n, sz in sorted(todo, key=lambda x: -x[1]):
         i = load.index(min(load)); share[i].append(n); load[i] += sz

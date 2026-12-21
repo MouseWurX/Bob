@@ -10,6 +10,7 @@ so it overstates the cost; wick_plan.py only uses it to rank experts within a la
 cuts.tsv: tensor, expert, rows, 0-bit drift. 30 Nov 2026 (thread "Design Bob-shaped brains our own way")."""
 import argparse, json, os, re, sys
 
+import numpy as np
 import torch
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -32,6 +33,9 @@ def main():
     names = [t.name for t in gguf.GGUFReader(a.weights).tensors if len(t.shape) == 3 and re.search(a.match, t.name)]
     if not names: raise SystemExit(f"wick_cut_cost: no expert tensors match {a.match!r}")
     kf = open(a.out.rsplit(".tsv", 1)[0] + ".kinds.tsv" + ".part", "w"); kinds_seen = [None]
+    # Dec 21 (owner: HOPE + REAP later, "start counting now"): each layer's HOPE statistics (hess_hf.py "hope"), once a
+    # layer, into <out>.hope.npz with keys layer_<n>.<stat>, HOPE's own names (its calibrate.py h5 layout)
+    hope = {}
     with open(a.out + ".part", "w") as f:
         f.write("# tensor\texpert\trows\tzero_bit_drift\n")
         for name in names:
@@ -39,6 +43,9 @@ def main():
             if not os.path.exists(p): raise SystemExit(f"wick_cut_cost: {name}: no {p} (hess_hf.py)")
             h = torch.load(p)
             if h.get("H_out") is None: raise SystemExit(f"wick_cut_cost: {name}: no H_out (hess_hf.py ran with --no-out)")
+            lay = name.split(".")[1]
+            if h.get("hope") is not None and f"layer_{lay}.total_tokens" not in hope:
+                for k, v in h["hope"].items(): hope[f"layer_{lay}.{k}"] = v.double().numpy() if torch.is_tensor(v) else np.float64(v)
             dev = "cuda" if torch.cuda.is_available() else "cpu"  # Dec 21: a 35B group's thousands of experts on the card
             W = load_weight(a.weights, name).double().to(dev)
             for e in range(W.shape[0]):
@@ -49,6 +56,8 @@ def main():
                     kc = h["kind_cost"][e].double(); tot = float(kc.sum()) or 1.0
                     kf.write(f"{name}\t{e}\t" + "\t".join(f"{float(x) / tot:.5g}" for x in kc) + "\n")
             print(f"wick_cut_cost: {name}: {W.shape[0]} experts", flush=True)
+    if hope:
+        hp = a.out.rsplit(".tsv", 1)[0] + ".hope.npz"; np.savez_compressed(hp + ".part.npz", **hope); os.replace(hp + ".part.npz", hp)
     kf.close(); kp = a.out.rsplit(".tsv", 1)[0] + ".kinds.tsv"
     if kinds_seen[0] is not None: os.replace(kp + ".part", kp)
     else: os.remove(kp + ".part")

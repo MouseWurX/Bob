@@ -39,6 +39,10 @@ Nothing here would exist without these people and their open work. Thank you.
 - **REAP** (Mike Lasby, Ivan Lazarevich, Nish Sinnadurai, Sean Lie, Yani Ioannou, Vithursan Thangarasa; Cerebras and
   the University of Calgary; [arXiv 2510.13999](https://arxiv.org/abs/2510.13999)): router-weighted expert pruning. These
   files cut no experts, but our saved cut costs follow its lesson that pruning beats merging.
+- **HOPE** (Alex M. Tseng, Prannay Kaul, Luca Zancato, Wei Xia, Stefano Soatto; Amazon;
+  [arXiv 2609.18916](https://arxiv.org/abs/2609.18916), [awslabs/HOPE](https://github.com/awslabs/HOPE), Apache-2.0):
+  higher-order pruning of experts, choosing a layer's cuts together from how pairs of experts work together. Our MoE
+  runs record HOPE's own calibration statistics for a later trimmed build. No expert in these files was cut with it.
 - **Refusal direction** (Andy Arditi, Oscar Obeso, Aaquib Syed, Daniel Paleka, Nina Panickssery, Wes Gurnee, Neel Nanda;
   [arXiv 2406.11717](https://arxiv.org/abs/2406.11717)): the idea behind live ablation.
 - **UltraTerminal** ([harness-hub/UltraTerminal](https://huggingface.co/datasets/harness-hub/UltraTerminal)): terminal,

@@ -7,6 +7,8 @@ tags: [qwen4, qwen4_moe, moe, gguf, wicktrim, imatrix, mixed-precision, uncensor
 ---
 # Qwen4 35B-A3B Uncensored, WickTrim GGUF
 
+## Trimming the wick burns brighter on less
+
 WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), made by MouseWurX.
 
 **[Watch how WickTrim works (video)]({VIDEO})**
@@ -42,6 +44,10 @@ home cards and job scores: unproven in our lab, as we have yet to test.
   a few rows a word and lives in RAM, so squeezing it saves card memory only on paper.
 - **No experts cut.** Cutting experts saves more space, but a cut model has to be healed with lessons, and we haven't
   checked those yet. The cost of cutting each expert, per kind of job, was measured and kept for a later build.
+- **Next: a trimmed build with HOPE and REAP.** This run also kept HOPE's statistics for every MoE layer: how often each
+  pair of experts is picked for the same word, weighted by their gates and output sizes. HOPE picks which experts to cut
+  as a set, so two experts that do their work together aren't cut apart. A later trimmed build can choose its cuts from
+  these numbers and our cut costs with no new pass over the text. No expert in these files was cut with HOPE or REAP.
 
 {INCLUDE wicktrim-method.md}
 

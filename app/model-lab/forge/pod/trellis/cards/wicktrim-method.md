@@ -30,7 +30,8 @@ Each step below says what we did and why we chose it.
 6. **The plan.** A planner picks one standard type for every tensor, the mix with the least total drift that fits the
    budget exactly. The idea of choosing types under an exact budget comes from ISTA-DASLab's RCO work; the drift we
    choose with is our own, masked to the model's own answers and weighted by kind of job. No experts were cut: every
-   expert is kept. The cost of cutting each expert was measured and saved for a later trimmed build.
+   expert is kept. The cost of cutting each expert was measured and saved for a later trimmed build, with HOPE's
+   statistics on which experts work together (MoE models only).
 7. **Plain files.** llama-quantize writes the final file from the BF16 weights with the plan's type for each tensor.
    Every type in it is a standard llama.cpp type, so llama.cpp and the apps built on it should load the file at normal
    speed with no patches, once they support the model (unproven in our lab, as we have yet to test outside Lamplight).

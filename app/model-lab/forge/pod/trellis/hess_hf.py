@@ -271,6 +271,8 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
     if getattr(self, "_up_attr", "gate_up_proj") == "up_proj": act = self.act_fn  # no gate: act(up x)
     else: act = self._apply_gate if hasattr(self, "_apply_gate") else (lambda gu: self.act_fn(gu.chunk(2, dim=-1)[0]) * gu.chunk(2, dim=-1)[1])
     W_up = upw(self)
+    hope = rec.get("hope") if rec is not None else None
+    if hope is not None: norms = torch.zeros(top_k_index.shape, device=hidden_states.device, dtype=torch.float32)
     for e in hit:
         e = int(e[0])
         if e == self.num_experts: continue
@@ -279,6 +281,7 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
         gu = F.linear(x, W_up[e])
         h = act(gu)
         y = F.linear(h, self.down_proj[e])
+        if hope is not None: norms[tok, pos] = y.detach().float().norm(dim=-1).nan_to_num(0.0, 0.0, 0.0)
         if rec is not None:
             xf, hf = x.detach().float(), h.detach().float()
             ok = torch.isfinite(xf).all(1) & torch.isfinite(hf).all(1)  # rows past a non-finite value are left out
@@ -300,7 +303,25 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
                 gu.register_hook(hk("gate_up_proj", gu.detach())); y.register_hook(hk("down_proj", y.detach()))
         y = y * top_k_weights[tok, pos, None]
         final.index_add_(0, tok, y.to(final.dtype))
+    if hope is not None: hope_add(hope, top_k_index, top_k_weights, norms, self.num_experts)
     return final.to(hidden_states.dtype)
+
+
+def hope_add(st, idx, gates, norms, E):
+    """Dec 21 (owner: HOPE + REAP later, "start counting now"): HOPE's calibration statistics (Tseng, Kaul, Zancato, Xia,
+    Soatto, arXiv 2609.18916, Apache-2.0; same sums as its calibrate.py) for one call: per expert the gate, output norm
+    and their products summed, and per expert pair the words both were picked for and the sum of gate_i gate_j
+    |y_i| |y_j|. Every word read counts, as in HOPE. hope_solve can then pick each layer's cuts with no new pass"""
+    with torch.no_grad():
+        ti = idx.reshape(-1, idx.shape[-1]); ok = (ti < E).float(); ti = ti.clamp(max=E - 1)
+        g = gates.reshape(ti.shape).float() * ok; nr = norms.reshape(ti.shape).float() * ok
+        dv = st["coselect_counts"].device
+        oh = lambda v: torch.zeros(ti.shape[0], E, device=ti.device, dtype=torch.float32).scatter_add_(1, ti, v)
+        C, Wn = oh(ok), oh(g * nr)
+        st["coselect_counts"] += (C.T @ C).to(dv, torch.float64); st["norm_prod_sums"] += (Wn.T @ Wn).to(dv, torch.float64)
+        for k, v in (("gate_sums", g), ("norm_sums", nr), ("norm_square_sums", nr * nr), ("gate_norm_sums", g * nr), ("gate_norm_square_sums", (g * nr) ** 2)):
+            st[k] += oh(v).sum(0).to(dv, torch.float64)
+        st["total_tokens"] += ti.shape[0]
 
 
 def load_model(path, kw, attn="sdpa"):
@@ -639,7 +660,10 @@ def main():
             z = lambda k: torch.zeros(E, k, k, device=dv)
             mod._rec = {"gate_up_proj": {"H_in": z(H), "H_out": None if a.no_out else z(I2)},
                         "down_proj": {"H_in": z(I), "H_out": None if a.no_out else z(H)},
-                        "n": torch.zeros(E, dtype=torch.float64), "n_out": torch.zeros(E, dtype=torch.float64), "out": not a.no_out}
+                        "n": torch.zeros(E, dtype=torch.float64), "n_out": torch.zeros(E, dtype=torch.float64), "out": not a.no_out,
+                        "hope": {**{k: torch.zeros(E, E, dtype=torch.float64, device=dv) for k in ("norm_prod_sums", "coselect_counts")},
+                                 **{k: torch.zeros(E, dtype=torch.float64, device=dv) for k in ("gate_sums", "norm_sums", "norm_square_sums", "gate_norm_sums", "gate_norm_square_sums")},
+                                 "total_tokens": 0}}
             if N_KIND[0] and not a.no_out:
                 mod._rec["kind"] = {"gate_up_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv), "down_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv)}
         if gi == 0: probe(g)
@@ -652,6 +676,7 @@ def main():
                 # stored as bfloat16 (float32's range, half the disk: Inkling 2 Mini's expert sums are ~210 GB in float32)
                 d = rec[part]; out = {"H_in": (d["H_in"].cpu() / nn_[:, None, None]).bfloat16(), "n": rec["n"].clone()}
                 if d["H_out"] is not None: out["H_out"] = (d["H_out"].cpu() / rec["n_out"].clamp(min=1).to(torch.float32)[:, None, None]).bfloat16()
+                out["hope"] = {k: (v.cpu() if torch.is_tensor(v) else v) for k, v in rec["hope"].items()}  # HOPE's sums, the layer's
                 if "kind" in rec: out["kind_cost"] = rec["kind"][part].cpu().float(); out["kind_names"] = list(KIND_NAMES)
                 dst = exps[name][part]
                 if isinstance(dst, str): torch.save(out, os.path.join(a.out, dst + ".pt")); continue

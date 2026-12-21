@@ -8,6 +8,8 @@ tags: [nemotron, nemotron_h, nemotron-labs-cascade-3, moe, gguf, wicktrim, imatr
 ---
 # Nemotron-Labs Cascade-3 30B-A3B, WickTrim GGUF
 
+## Trimming the wick burns brighter on less
+
 WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), made by MouseWurX.
 
 **[Watch how WickTrim works (video)]({VIDEO})**
@@ -43,6 +45,10 @@ KLD is the mean KL divergence of the next-word odds from the full BF16 model (lo
   don't fit whole, and wrote 107 words a second against 212 for a file that fits. Size F is meant to close that gap.
 - **No experts cut.** A cut model needs healing with checked lessons first. The cost of cutting each expert, per kind
   of job, was measured and kept for a later build.
+- **Next: a trimmed build with HOPE and REAP.** This run also kept HOPE's statistics for every MoE layer: how often each
+  pair of experts is picked for the same word, weighted by their gates and output sizes. HOPE picks which experts to cut
+  as a set, so two experts that do their work together aren't cut apart. A later trimmed build can choose its cuts from
+  these numbers and our cut costs with no new pass over the text. No expert in these files was cut with HOPE or REAP.
 
 {INCLUDE wicktrim-method.md}
 

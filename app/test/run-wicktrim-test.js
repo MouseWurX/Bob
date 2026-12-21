@@ -750,5 +750,43 @@ print(list(r) == ["l0"] and len(r["l0"]["gate_up_proj"]) == 2 and r["l0"]["down_
     r.stdout.startsWith('skip') || r.stdout.trim() === 'True True True True', r.stdout + r.stderr);
 }
 
+// Dec 21 (owner: HOPE + REAP later, "start counting now"): hess_hf.py keeps HOPE's calibration sums (arXiv 2609.18916,
+// awslabs/HOPE calibrate.py) and wick_cut_cost.py saves them once a layer as cuts-<layers>.hope.npz in HOPE's names
+{
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1])
+try:
+    import torch, hess_hf as H
+except ImportError as e:
+    print("skip", e); sys.exit(0)
+torch.manual_seed(0); T, k, E = 40, 3, 8
+idx = torch.stack([torch.randperm(E)[:k] for _ in range(T)]); idx[5, 2] = E  # one empty slot (the padding id)
+g = torch.rand(T, k); nr = torch.rand(T, k); nr[5, 2] = 0
+z = lambda *s: torch.zeros(*s, dtype=torch.float64)
+st = {"norm_prod_sums": z(E, E), "coselect_counts": z(E, E), "gate_sums": z(E), "norm_sums": z(E), "norm_square_sums": z(E), "gate_norm_sums": z(E), "gate_norm_square_sums": z(E), "total_tokens": 0}
+H.hope_add(st, idx, g, nr, E)
+ref = {"norm_prod_sums": z(E, E), "coselect_counts": z(E, E), "gate_sums": z(E), "gate_norm_square_sums": z(E)}
+for t in range(T):  # HOPE's own loops (calibrate.py), padding left out
+    for i in range(k):
+        a = int(idx[t, i])
+        if a == E: continue
+        ref["gate_sums"][a] += g[t, i]; ref["gate_norm_square_sums"][a] += (g[t, i] * nr[t, i]) ** 2
+        for j in range(k):
+            b = int(idx[t, j])
+            if b == E: continue
+            ref["norm_prod_sums"][a, b] += g[t, i] * g[t, j] * nr[t, i] * nr[t, j]; ref["coselect_counts"][a, b] += 1
+print(all(torch.allclose(st[q], ref[q], atol=1e-5) for q in ref), st["total_tokens"] == T)`, dir);
+  check('hess_hf: HOPE\'s pairwise and per-expert sums match its own loops (for a later HOPE + REAP cut build)',
+    r.stdout.startsWith('skip') || r.stdout.trim() === 'True True', r.stdout + r.stderr);
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh'), c = read('model-lab/forge/pod/trellis/wick_cut_cost.py');
+  check('wick-moe.sh saves the HOPE sums beside the cut costs', m.includes('cuts-$G.hope.npz') && c.includes('.hope.npz') && c.includes('layer_{lay}.{k}'));
+}
+// Dec 21 (owner): "Trimming the wick burns brighter on less" is a heading under each model card's title
+{
+  const cd = path.join(dir, 'cards');
+  const cards = ['muse-glimmer-15-30b.md', 'qwen4-35b-a3b-uncensored.md', 'nemotron-cascade-3.md'];
+  check('every model card has the heading "Trimming the wick burns brighter on less" under its title',
+    cards.every((c) => /^# .*WickTrim GGUF\r?\n\r?\n## Trimming the wick burns brighter on less\r?$/m.test(fs.readFileSync(path.join(cd, c), 'utf8'))));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

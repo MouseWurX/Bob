@@ -336,7 +336,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   # 0-bit drift on the same masked Hessians, so a later cut plan (wick_plan --cuts) needs no new statistics. Experts only
   mkdir -p "$OUT/cuts"; G=$(echo "$grp" | tr '|' '-')
   timeout $((STEP_MIN * 60)) python3 "$TP/wick_cut_cost.py" --weights "$REF" --hess "$HG" --out "$OUT/cuts/cuts-$G.tsv" --match "^blk\.($grp)\.[a-z_]*_exps\.weight\$" >> "$OUT/cuts.log" 2>&1 &&
-    save_off push-file --file "$OUT/cuts/cuts-$G.tsv" --file "$OUT/cuts/cuts-$G.kinds.tsv" || say "cut costs for layers $grp not saved (cuts.log); the 3/4-bit plans don't need them"
+    save_off push-file --file "$OUT/cuts/cuts-$G.tsv" --file "$OUT/cuts/cuts-$G.kinds.tsv" $([ -s "$OUT/cuts/cuts-$G.hope.npz" ] && echo --file "$OUT/cuts/cuts-$G.hope.npz") || say "cut costs for layers $grp not saved (cuts.log); the 3/4-bit plans don't need them"
   rm -rf "$HG"; touch "$mk"
   if [ "$QUANT" = plain ]; then save_off push-file --file "$W/plain/err-$G.tsv" || miss "drift of layers $grp"; say "layers $grp: $(wc -l < "$W/plain/err-$G.tsv") tensor-type drifts"
   else save_off push-group --ladder "$W" --group "$(basename "$mk")" || miss "layers $grp"
