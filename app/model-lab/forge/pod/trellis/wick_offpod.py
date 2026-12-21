@@ -13,6 +13,18 @@ are what a restart needs. The repo is made private if it doesn't exist; it is ne
 import argparse, hashlib, os, re, shutil, sys
 
 
+STOCK = {"1": "IQ1_M", "2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS"}
+QTYPE = re.compile(r"(?i)(IQ[1-4]_(XXS|XS|S|M|NL)|Q[2-8]_(0|1|K(_[SML])?)|MXFP4|BF16|F16|F32)")
+
+
+def hf_name(n):
+    """Dec 20 (owner): every GGUF uploaded carries a standard quant type Hugging Face recognizes. A WickTrim file is named
+    after the stock type of the size it is budgeted from (WICK-3 -> WICK-3-IQ3_XXS.gguf), as the Dec 21 rename did"""
+    if not n.endswith(".gguf") or QTYPE.search(n): return n
+    m = re.fullmatch(r"(.*WICK-(\d)(?:[-.][\w.]*)?)\.gguf", n)
+    return f"{m[1]}-{STOCK[m[2]]}.gguf" if m and m[2] in STOCK else n
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -67,7 +79,7 @@ def main():
         for f in a.file:
             if not os.path.exists(f):
                 print(f"push-file: {f} missing, skipped"); continue
-            s = sha256(f); n = os.path.basename(f)
+            s = sha256(f); n = hf_name(os.path.basename(f))
             api.upload_file(path_or_fileobj=f, path_in_repo="files/" + n, repo_id=a.repo, commit_message=f"{n}")
             api.upload_file(path_or_fileobj=f"{s}  {n}\n".encode(), path_in_repo=f"files/{n}.sha256", repo_id=a.repo)
             print(f"push-file {n}: sha256 {s[:16]}")

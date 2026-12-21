@@ -365,6 +365,7 @@ tee -a "$S" < "$OUT/gate.txt"
 python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP/wick-moe-card.md" "$REPO_STEM" <<'PY' 2>&1 | tee -a "$S" || fail upload
 import os, sys, hashlib
 from huggingface_hub import HfApi
+sys.path.insert(0, os.path.dirname(sys.argv[8])); from wick_offpod import hf_name
 keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem = sys.argv[9]
 api = HfApi()
 api.create_repo(priv, private=True, exist_ok=True)
@@ -372,12 +373,12 @@ gate = dict(l.split("\t")[:2] for l in open(os.path.join(out, "gate.txt")) if l.
 sha = {l.split()[1]: l.split()[0] for l in open(os.path.join(out, "keep-sha256.txt"))}
 for f in sorted(os.listdir(keep)):
     if not f.endswith(".gguf"): continue
-    api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=f, repo_id=priv)
+    api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=hf_name(f), repo_id=priv)
     print(f"upload: {f} -> {priv} (private), sha256 {sha.get(f, '?')[:16]}")
 card = None if stem != "Qwen4-35B-A3B" else open(sys.argv[8]).read().replace("{BASE}", base).replace("{ENGINE}", eng) if os.path.exists(sys.argv[8]) else None
 for f, verdict in gate.items():
     if public == "1" and verdict == "pass":
-        api.upload_file(path_or_fileobj=os.path.join(keep, f + ".gguf"), path_in_repo=f"{stem}-Heretic-{f}.gguf", repo_id=pub)
+        api.upload_file(path_or_fileobj=os.path.join(keep, f + ".gguf"), path_in_repo=hf_name(f"{stem}-{'Heretic-' if stem.startswith('Qwen4') else ''}{f}.gguf"), repo_id=pub)
         print(f"upload: {f} -> {pub} (public: its drift beat its stock file's)")
     else: print(f"upload: {f} stays private ({verdict})")
 if card and public == "1": api.upload_file(path_or_fileobj=card.encode(), path_in_repo="README.md", repo_id=pub)

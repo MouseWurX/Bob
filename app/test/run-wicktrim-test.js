@@ -116,6 +116,12 @@ print(int(ok_b), int(c_ok.returncode == 0 and c_ok.stdout.startswith("ok") and c
     check('WickTrim budget: smallest of stock, nominal bits and top rung; size check; gate says "smaller" with the KLD ratio', r.stdout.trim() === '1 1 1', r.stderr.slice(-600) || r.stdout);
   }
   {
+    const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); from wick_offpod import hf_name as h
+print(" ".join(h(x) for x in ("WICK-3.gguf", "Nemotron-Cascade3-30B-WICK-4.gguf", "STOCK-IQ3_XXS.gguf", "summary.txt")))`, dir);
+    check('uploads: every WickTrim GGUF name carries a standard quant type (its size\'s stock type)', r.stdout.trim() === 'WICK-3-IQ3_XXS.gguf Nemotron-Cascade3-30B-WICK-4-IQ4_XS.gguf STOCK-IQ3_XXS.gguf summary.txt', r.stderr || r.stdout);
+  }
+  {
     const h = read('model-lab/forge/pod/trellis/hess_hf.py'), m = read('model-lab/forge/pod/trellis/wick-moe.sh');
     check('Fisher statistics take gateless experts (Nemotron-H up_proj, act(up x)); Cascade runs the YAQA kit, layers with experts only',
       h.includes('gu, up = getattr(mod, "up_proj", None), "up_proj"') && h.includes('act = self.act_fn  # no gate') && !/self\.gate_up_proj/.test(h) &&
