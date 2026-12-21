@@ -57,7 +57,7 @@ PUB_STEM=${PUB_STEM:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo Qwen4-35B-A3B-Un
 PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$PUB_STEM-WickTrim-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
 RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-private}; PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}
 CARD=${CARD:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo cards/qwen4-35b-a3b-uncensored.md || echo "")}
-VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=YjzOfGeNTpk}
+VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=YjzOfGeNTpk}; PAPER_URL=${PAPER_URL:-}   # Dec 21: the WickTrim paper on HF (owner: "so we can link to it on the model cards")
 PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
 # The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
@@ -270,9 +270,9 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   step "layers $grp: Hessians"
   rm -rf "$HG"; mkdir -p "$HG"
   hp() { timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --spans "$OUT/calib.spans.json" --out "$HG" --chunks "$CHUNKS" --ctx "$CTX" \
-    --devices "$NGPU" --match-gguf "$REF" --only "^blk\.($1)\.($CODED)\.weight\$" >> "$log" 2>&1; }
+    --devices "$NGPU" --match-gguf "$REF" --min-ctx "${HESS_MIN_CTX:-1024}" --only "^blk\.($1)\.($CODED)\.weight\$" >> "$log" 2>&1; }
   if ! hp "$grp"; then
-    grep -q "OutOfMemoryError" "$log" || { tail -5 "$log"; fail "hessians (layers $grp)"; }
+    grep -qE "OutOfMemoryError|under --min-ctx" "$log" || { tail -5 "$log"; fail "hessians (layers $grp)"; }
     say "Hessians: layers $grp out of card memory together; one layer at a time"
     for one in $(echo "$grp" | tr '|' ' '); do hp "$one" || { tail -5 "$log"; fail "hessians (layer $one)"; }; done
   fi
@@ -386,11 +386,11 @@ step "home and the repos: every file private first (keep the models we make), th
 # pass: lower KLD at no more bytes; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
 python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
-python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" <<'PY' 2>&1 | tee -a "$S" || fail upload
+python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" <<'PY' 2>&1 | tee -a "$S" || fail upload
 import os, subprocess, sys
 from huggingface_hub import HfApi
 tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
-keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis = sys.argv[9:15]
+keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis, paper = sys.argv[9:16]
 api = HfApi()
 api.create_repo(priv, private=True, exist_ok=True)
 sha = {l.split()[1]: l.split()[0] for l in open(os.path.join(out, "keep-sha256.txt"))}
@@ -402,7 +402,7 @@ readme = os.path.join(out, "README.md")
 tools = os.path.join(out, "kld-tools", "kld.tsv")
 cmd = [sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, card) if card else "", "--kld", os.path.join(out, "kld", "kld.tsv"),
        "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"), "--tools-kld", tools,
-       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--out", readme]
+       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--paper", paper, "--out", readme]
 go = subprocess.run(cmd, capture_output=True, text=True) if card else None
 if card and go.returncode:
     print(f"upload: the card did not fill ({go.stderr.strip()[-300:]}); nothing goes to {pub}"); sys.exit(1)

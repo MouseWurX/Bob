@@ -613,12 +613,35 @@ open(os.path.join(d, "gate.txt"), "w").write("WICK-3\\tsmaller\\t0.09\\t0.03\\tx
 for card, stem in (("qwen4-35b-a3b-uncensored.md", "Qwen4-35B-A3B-Uncensored"), ("nemotron-cascade-3.md", "Nemotron-Labs-Cascade-3-30B-A3B")):
     o = os.path.join(d, card)
     p = subprocess.run([sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, "cards", card), "--kld", os.path.join(d, "kld.tsv"),
-        "--gate", os.path.join(d, "gate.txt"), "--keep", k, "--stem", stem, "--repo", "o/r", "--base", "o/b", "--base-rev", "abc", "--engine", "e" * 40, "--out", o], capture_output=True, text=True)
+        "--gate", os.path.join(d, "gate.txt"), "--keep", k, "--stem", stem, "--repo", "o/r", "--base", "o/b", "--base-rev", "abc", "--engine", "e" * 40, "--paper", "https://huggingface.co/papers/x", "--out", o], capture_output=True, text=True)
     t = open(o).read()
     print(p.stdout.split(), not __import__("re").search(r"\\{[A-Z_]+\\}|\\{INCLUDE", t), f"{stem}-WICK-3-IQ3_XXS.gguf" in t, "WICK-4" not in t.split("## The files")[1].split("KLD is")[0],
-          "youtube.com/watch?v=YjzOfGeNTpk" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t)`, dir);
+          "youtube.com/watch?v=YjzOfGeNTpk" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t and t.count("huggingface.co/papers/x") == 2)`, dir);
   check('wick_card: both cards fill with no placeholder left, list only published files, link the video, credit the research, explain live ablation',
     r.stdout.trim() === Array(2).fill("['WICK-3'] True True True True True True").join('\n'), r.stdout + r.stderr);
+}
+
+{
+  // Dec 21 (Qwen 4 canary, runner's fix): split expert names match one at a time, layers go on the cards by real size,
+  // and the Hessian pass stops instead of reading chunks under 1,024 tokens
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh'), h = read('model-lab/forge/pod/trellis/hess_hf.py');
+  check('wick-moe.sh sets a 1,024-token chunk floor and falls back to one layer at a time when it is hit',
+    m.includes('--min-ctx "${HESS_MIN_CTX:-1024}"') && m.includes('grep -qE "OutOfMemoryError|under --min-ctx"') && h.includes('if a.ctx < a.min_ctx: raise SystemExit'));
+  const r = py(`
+import re, sys; sys.path.insert(0, sys.argv[1])
+try:
+    import hess_hf as H
+except ImportError as e:
+    print("skip", e); sys.exit(0)
+C = r"(attn_(q|k|v|output)|ffn_(gate|up|down)_exps)"
+ex = {"l0": {"gate_up_proj": [("blk.0.ffn_gate_exps.weight", 0, 512, None), ("blk.0.ffn_up_exps.weight", 512, 1024, None)], "down_proj": "blk.0.ffn_down_exps.weight"},
+      "l1": {"gate_up_proj": [("blk.1.ffn_gate_exps.weight", 0, 512, None), ("blk.1.ffn_up_exps.weight", 512, 1024, None)], "down_proj": "blk.1.ffn_down_exps.weight"}}
+r = H.only_experts(ex, rf"^blk\\.(0|3)\\.{C}\\.weight$")
+print(list(r) == ["l0"] and len(r["l0"]["gate_up_proj"]) == 2 and r["l0"]["down_proj"] == "blk.0.ffn_down_exps.weight",
+      H.only_experts(ex, r"^blk\\.1\\.ffn_up_exps\\.weight$") == {"l1": {"gate_up_proj": [("blk.1.ffn_up_exps.weight", 512, 1024, None)]}},
+      H.even_layers([41, 3, 3, 3, 3, 3, 3, 3], 2) == [0, 1, 1, 1, 1, 1, 1, 1], H.even_layers([1, 1, 1, 1], 2) == [0, 0, 1, 1])`, dir);
+  check('hess_hf: a split expert part keeps both halves under a ^...$ pattern, and a big first layer gets a card to itself',
+    r.stdout.startsWith('skip') || r.stdout.trim() === 'True True True True', r.stdout + r.stderr);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

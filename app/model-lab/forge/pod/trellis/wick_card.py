@@ -7,7 +7,7 @@ numbers into it, so every published card shows what was measured on the files it
                  --stem Qwen4-35B-A3B-Uncensored --repo MouseWurX/... --base ORG/NAME --base-rev SHA --engine SHA
                  [--tools-kld kld-tools/kld.tsv] [--video URL] [--publish "pass smaller"] --out README.md
 
-Placeholders: {INCLUDE file.md} (from the template's folder), {BASE} {BASE_REV} {ENGINE} {VIDEO} {REPO} {TABLE} {FIRST_FILE} {DATE}. Prints the files to publish
+Placeholders: {INCLUDE file.md} (from the template's folder), {BASE} {BASE_REV} {ENGINE} {VIDEO} {REPO} {TABLE} {FIRST_FILE} {DATE} {PAPER_LINE} {PAPER_ITEM}. Prints the files to publish
 (one KEEP name a line, e.g. WICK-3) to stdout; the card goes to --out.
 """
 import argparse, os, re, sys, time
@@ -78,6 +78,7 @@ def main():
     ap.add_argument("--tools-kld", default="")
     ap.add_argument("--video", default="https://www.youtube.com/watch?v=YjzOfGeNTpk")
     ap.add_argument("--publish", default="pass smaller")
+    ap.add_argument("--paper", default="", help="the WickTrim paper's URL (empty: the paper line is left out)")
     a = ap.parse_args()
     publish = a.publish.split()
     gate = read_gate(a.gate)
@@ -94,8 +95,11 @@ def main():
     card = re.sub(r"\{INCLUDE ([\w.-]+)\}", lambda m: open(os.path.join(os.path.dirname(a.template), m[1]), encoding="utf-8").read().rstrip("\n"), card)
     for k, v in {"{TABLE}": table(a.stem, gate, read_kld(a.kld), read_kld(a.tools_kld), a.keep, sha, publish),
                  "{BASE}": a.base, "{BASE_REV}": a.base_rev, "{ENGINE}": a.engine, "{VIDEO}": a.video,
-                 "{REPO}": a.repo, "{FIRST_FILE}": first, "{DATE}": time.strftime("%Y-%m-%d")}.items():
+                 "{REPO}": a.repo, "{FIRST_FILE}": first,
+                 "{PAPER_LINE}": f"**[Read the WickTrim paper]({a.paper})**" if a.paper else "",
+                 "{PAPER_ITEM}": f"- **[The WickTrim paper]({a.paper})**: the method in full, with its measurements." if a.paper else "", "{DATE}": time.strftime("%Y-%m-%d")}.items():
         card = card.replace(k, v)
+    card = re.sub(r"\n{3,}", "\n\n", card)
     left = [p for p in ("{TABLE}", "{BASE}", "{ENGINE}", "{REPO}") if p in card]
     if left:
         sys.exit(f"card still has {left}")

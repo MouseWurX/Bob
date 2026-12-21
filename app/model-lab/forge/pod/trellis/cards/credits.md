@@ -8,6 +8,7 @@
 - **[Lightsmith](https://github.com/MouseWurX/Lightsmith)**: the Rust rewrite of Bob, a simple but powerful local agent
   harness, with a Lab for cutting, quantizing and testing models.
 - **[WickTrim explained (video)]({VIDEO})**.
+{PAPER_ITEM}
 
 ## What we stand on, and who made it
 

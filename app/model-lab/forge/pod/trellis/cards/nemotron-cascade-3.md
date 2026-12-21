@@ -12,6 +12,8 @@ WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}
 
 **[Watch how WickTrim works (video)]({VIDEO})**
 
+{PAPER_LINE}
+
 - **The model is NVIDIA's.** Nemotron-Labs Cascade-3 is NVIDIA's open 30B mixture of experts (3B active), post-trained
   from Nemotron-3-Nano-30B-A3B-Base with Cascade RL and multi-domain on-policy distillation over nearly a million
   agentic coding environments. All credit for what it knows and does is theirs. See

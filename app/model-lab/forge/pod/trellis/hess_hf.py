@@ -186,6 +186,73 @@ ROW_KIND = [None]; N_KIND = [0]; KIND_NAMES = []
 COL_PERM = {}  # {hf module: column order of its GGUF tensor}: GGUF column j is HF column idx[j], so H_in -> H_in[idx][:, idx]
 
 
+def only_experts(exps, only):
+    """keep the expert parts whose GGUF names match. A part split over several GGUF tensors (Qwen 4's gate_up_proj ->
+    ffn_gate_exps + ffn_up_exps) is matched name by name: joined with a comma they never fit a pattern with ^ and $, and
+    both were dropped without a word (Dec 21, the Qwen 4 canary: "no Hessian for 4 tensor(s)")"""
+    out = {}
+    for k, d in exps.items():
+        for p, g in d.items():
+            g2 = g if isinstance(g, str) else [x for x in g if re.search(only, x[0])]
+            if g2 and (not isinstance(g2, str) or re.search(only, g2)): out.setdefault(k, {})[p] = g2
+    return out
+
+
+def even_layers(sizes, n):
+    """cut a row of layers (bytes each) into n runs, one a card, as even as they go: the least sum of squared card loads.
+    Returns the card of each layer"""
+    L = len(sizes); cum = [0]
+    for x in sizes: cum.append(cum[-1] + x)
+    best = [[float("inf")] * (L + 1) for _ in range(n + 1)]; cut = [[0] * (L + 1) for _ in range(n + 1)]; best[0][0] = 0.0
+    for c in range(1, n + 1):
+        for j in range(L + 1):
+            for i in range(j + 1):
+                v = best[c - 1][i] + float(cum[j] - cum[i]) ** 2
+                if v < best[c][j]: best[c][j], cut[c][j] = v, i
+    card = [0] * L; j = L
+    for c in range(n, 0, -1):
+        for i in range(cut[c][j], j): card[i] = c - 1
+        j = cut[c][j]
+    return card
+
+
+def even_device_map(cls, path, n):
+    """device_map by real size. Qwen 4 names its 41 GB n-gram table (in layer 1) in _no_placement_params, so transformers'
+    "balanced" map counts it as nothing when it fills card 0: 103 GB landed there and 8 GB on card 1, and the text had to
+    be read 256 tokens at a time instead of 2048 (Dec 21 canary; the same map gives the same split on a laptop). None:
+    leave it to accelerate"""
+    from accelerate import init_empty_weights
+    from transformers import AutoConfig
+    with init_empty_weights(): m = cls.from_config(AutoConfig.from_pretrained(path))
+    size = lambda mod: sum(p.numel() for p in mod.parameters()) + sum(b.numel() for b in mod.buffers())
+    lists = [(size(mod), name, mod) for name, mod in m.named_modules() if isinstance(mod, torch.nn.ModuleList) and re.search(r"(^|\.)layers$", name)]
+    if not lists: return None
+    _, lname, layers = max(lists, key=lambda t: t[0])
+    if len(layers) < n: return None
+    out, before, after = {}, [], []
+    def walk(mod, pre):  # everything outside the layer list: what comes before it goes with the first layer, the rest with the last
+        seen = False
+        for k, _ in list(mod.named_parameters(recurse=False)) + list(mod.named_buffers(recurse=False)): before.append((pre + k, 0))
+        for k, ch in mod.named_children():
+            full = pre + k
+            if full == lname: seen = True
+            elif lname.startswith(full + "."): walk(ch, full + "."); seen = True
+            else: (after if seen else before).append((full, size(ch)))
+    walk(m, "")
+    emb = m.get_input_embeddings(); head = m.get_output_embeddings()
+    if head is not None and emb is not None and head.weight is emb.weight:  # tied: the head sits with the token table
+        hn = next(k for k, mod in m.named_modules(remove_duplicate=False) if mod is head)
+        after = [x for x in after if x[0] != hn]; before.append((hn, 0))
+    sz = [size(x) for x in layers]; sz[0] += sum(b for _, b in before); sz[-1] += sum(b for _, b in after)
+    card = even_layers(sz, n)
+    for k, _ in before: out[k] = card[0]
+    for i, c in enumerate(card): out[f"{lname}.{i}"] = c
+    for k, _ in after: out[k] = card[-1]
+    load = [sum(x for x, c in zip(sz, card) if c == i) * 2 / 1e9 for i in range(n)]
+    print("hess_hf: layers placed by size: " + ", ".join(f"cuda:{i} {card.count(i)} layers {g:.0f} GB" for i, g in enumerate(load)), flush=True)
+    return out
+
+
 def v_head_order(config, n):
     """the column order Lamplight's converter gives a linear-attention out_proj (_reorder_v_heads, dim -1), or None"""
     cfg = getattr(config, "text_config", None) or config
@@ -260,6 +327,10 @@ def checked(r):
 
 
 def load_model_as(cls, path, kw, attn):
+    if kw.get("device_map") == "balanced":
+        try: dm = even_device_map(cls, path, len(kw["max_memory"]))
+        except Exception as ex: dm = None; print(f"hess_hf: cards filled by accelerate's balanced map ({type(ex).__name__}: {str(ex)[:120]})", flush=True)
+        if dm: kw = {k: v for k, v in kw.items() if k != "max_memory"} | {"device_map": dm}
     if attn == "eager": return checked(cls.from_pretrained(path, attn_implementation="eager", output_loading_info=True, **kw))
     try:
         m = checked(cls.from_pretrained(path, attn_implementation=attn, output_loading_info=True, **kw))
@@ -328,6 +399,7 @@ def main():
     ap.add_argument("--model", required=True); ap.add_argument("--text", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--spans", default=None, help="WickTrim: weight spans over --text (calib_text.py --spans-out); H_out counts only weighted words")
     ap.add_argument("--chunks", type=int, default=64); ap.add_argument("--ctx", type=int, default=512)
+    ap.add_argument("--min-ctx", type=int, default=0, help="stop if card memory would push chunks under this many tokens (0: down to 128)")
     ap.add_argument("--devices", type=int, default=1); ap.add_argument("--gguf-arch", default=None)
     ap.add_argument("--match-gguf", default=None, help="find GGUF names by value in this file (see above)")
     ap.add_argument("--expert-gb", type=float, default=0.0, help="cap on expert sums per card, GB (0: half of the free card memory)")
@@ -363,8 +435,7 @@ def main():
     else: names, exps = gguf_names(m, a.gguf_arch, m.config.num_hidden_layers), {}
     if a.only:
         names = {k: v for k, v in names.items() if re.search(a.only, v)}
-        exps = {k: {p: g for p, g in d.items() if re.search(a.only, g if isinstance(g, str) else ",".join(x[0] for x in g))}
-                for k, d in exps.items()}
+        exps = only_experts(exps, a.only)
         for g_ in [g_ for g_ in SEGS if not re.search(a.only, g_)]: del SEGS[g_]
         exps = {k: d for k, d in exps.items() if d}
     if a.group_names is not None:
@@ -532,6 +603,9 @@ def main():
                 if cuda: torch.cuda.empty_cache()
                 if a.ctx <= 128: raise SystemExit("hess_hf: out of card memory even at 128 tokens a chunk (use more cards or --expert-gb)")
                 a.ctx //= 2; n = min(total // a.ctx, len(ids) // a.ctx)
+                # Dec 21 (Qwen 4 canary): chunks fell to 256 tokens on a lopsided card split and the run went on; the
+                # Fisher then sees only short contexts, so a kit sets a floor and the run stops loudly instead
+                if a.ctx < a.min_ctx: raise SystemExit(f"hess_hf: chunks would fall to {a.ctx} tokens, under --min-ctx {a.min_ctx}: out of card memory (see the card split above)")
                 print(f"hess_hf: out of card memory, chunks of {a.ctx} now ({n} of them, same tokens)", flush=True)
         for name in g: expert_modules_cache[name]._rec = keep[name]
         rec_dense[0] = rd
