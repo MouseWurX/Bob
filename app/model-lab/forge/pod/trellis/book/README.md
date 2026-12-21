@@ -32,7 +32,7 @@ the plain (unmasked) H_out.
 Run (Lamplight bin folder; -Ik must still hold hf\, the BF16 gguf and kit\out\ base-*.kld, imatrix.gguf,
 STOCK-IQ2_XXS.gguf; -Wick holds WICK-2.gguf and HEAL-WICK-2.gguf):
 
-    powershell -ExecutionPolicy Bypass -File run.ps1 -Bin <Lamplight bin> [-Wick <folder>] [-Seeds 2]
+    powershell -ExecutionPolicy Bypass -File run.ps1 -Bin <Lamplight bin> -Ik <ik folder> -Wick <folder> [-Seeds 2]
 
 Waits for 3 quiet minutes on the card, makes its own Python venv (torch cu128), then: masked Hessians (2 layers a
 process, ~1.5 h), ladder (~1.5-2 h: the rotation and Cholesky are now made once a tensor), controls, 4 arms + 2 seeds

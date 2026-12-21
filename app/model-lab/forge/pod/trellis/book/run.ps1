@@ -12,8 +12,8 @@
 # drift, same bytes in every arm, coded-count check, controls in the same run, size column, rotation made once).
 # Cleans up: stops every process it started on exit or failure, deletes each arm's 8 GB files once measured.
 # Card safety: refuses to start unless the card has been quiet (no other compute process, under 10% busy) for 3 minutes.
-param([Parameter(Mandatory)][string]$Bin, [string]$Ik = "C:\Unreal Projects\Bob\tests\wick-ik", [int]$Chunks = 192,
-      [string]$Wick = "C:\Unreal Projects\Bob\tests\wick-compare\models", [int]$Seeds = 2, [int]$Expect = 152,
+param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Ik, [int]$Chunks = 192,
+      [Parameter(Mandatory)][string]$Wick, [int]$Seeds = 2, [int]$Expect = 152,
       [int]$Ctx = 2048, [int]$Group = 2, [string]$Arms = "S2,U2,T,R", [string]$Out = "$PSScriptRoot\out")
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
