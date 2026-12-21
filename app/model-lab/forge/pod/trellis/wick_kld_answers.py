@@ -60,10 +60,56 @@ def vocab_pieces(path):
 
 
 def answer_mask(tokens, pieces):
-    """1 on every token the brain wrote: inside <|im_start|>assistant ... <|im_end|> (end marker included)."""
+    """1 on every token the brain wrote, by the template's own markers (end marker included): ChatML (Qwen 4, Nemotron
+    Cascade 3), Glimmer's <|start|>assistant ...<|message|> ... <|eom|>/<|eot|>, or Mistral's [/INST] ... </s>"""
     ids = {p: i for i, p in enumerate(pieces)}
-    if "<|im_start|>" not in ids or "<|im_end|>" not in ids:
-        raise SystemExit("answers: no <|im_start|>/<|im_end|> in the vocabulary (not a ChatML template; add its markers here)")
+    if "<|im_start|>" in ids and "<|im_end|>" in ids: return chatml_mask(tokens, pieces, ids)
+    if all(k in ids for k in ("<|start|>", "<|message|>", "<|eot|>")): return glimmer_mask(tokens, pieces, ids)
+    if all(k in ids for k in ("[INST]", "[/INST]", "</s>")): return mistral_mask(tokens, pieces, ids)
+    raise SystemExit("answers: no known chat markers in the vocabulary (ChatML, Glimmer or Mistral); add this template's here")
+
+
+def glimmer_mask(tokens, pieces, ids):
+    """Dec 21 (Glimmer canary): <|start|>assistant[ to=X]<|message|>words<|eom|> or <|eot|>. Every assistant message
+    counts (its private reasoning, updates, tool calls and answer are all the brain's words); the header is the
+    template's, the words after <|message|> and the end marker are the brain's"""
+    st, msg, ends = ids["<|start|>"], ids["<|message|>"], {ids["<|eot|>"], ids.get("<|eom|>", -1)}
+    m = np.zeros(len(tokens), dtype=bool); turns = 0; i = 0; n = len(tokens)
+    while i < n:
+        if tokens[i] != st: i += 1; continue
+        j = i + 1; head = ""
+        while j < n and tokens[j] not in (st, msg) and j - i < 24: head += pieces[tokens[j]]; j += 1
+        if j >= n or tokens[j] != msg or not head.replace("\u0120", " ").strip().startswith("assistant"): i = j; continue
+        j += 1; k = j
+        while k < n and tokens[k] not in ends and tokens[k] != st: k += 1
+        if k < n and tokens[k] in ends: m[j:k + 1] = True; turns += 1
+        else: m[j:k] = True
+        i = k
+    return m, turns
+
+
+def mistral_mask(tokens, pieces, ids):
+    """Dec 21 (Mistral 5 Nano): the brain writes after [/INST] or [/TOOL_RESULTS] up to and including </s>, or until the
+    next block the template writes ([INST], [TOOL_RESULTS], [SYSTEM_PROMPT], [AVAILABLE_TOOLS]); [THINK] blocks and
+    [TOOL_CALLS] are its own words"""
+    opens = {ids["[/INST]"]} | ({ids["[/TOOL_RESULTS]"]} if "[/TOOL_RESULTS]" in ids else set())
+    stops = {ids[k] for k in ("[INST]", "[TOOL_RESULTS]", "[SYSTEM_PROMPT]", "[AVAILABLE_TOOLS]", "<s>") if k in ids}
+    eos = ids["</s>"]
+    m = np.zeros(len(tokens), dtype=bool); turns = 0; i = 0; n = len(tokens)
+    while i < n:
+        if tokens[i] not in opens: i += 1; continue
+        j = i + 1; k = j
+        while k < n and tokens[k] != eos and tokens[k] not in stops: k += 1
+        if k < n and tokens[k] == eos: m[j:k + 1] = True; turns += 1
+        else:
+            m[j:k] = True
+            if k > j: turns += 1
+        i = k
+    return m, turns
+
+
+def chatml_mask(tokens, pieces, ids):
+    """inside <|im_start|>assistant ... <|im_end|> (end marker included)"""
     st, en = ids["<|im_start|>"], ids["<|im_end|>"]
     think_open, think_close = ids.get("<think>"), ids.get("</think>")
     blank = lambda t: pieces[t].replace("\u010a", "\n").replace("\u0120", " ").strip() == ""

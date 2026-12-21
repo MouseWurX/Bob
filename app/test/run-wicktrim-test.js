@@ -804,5 +804,19 @@ print(all(torch.allclose(st[q], ref[q], atol=1e-5) for q in ref), st["total_toke
   check('every model card has the heading "Trimming the wick burns brighter on less" under its title',
     cards.every((c) => /^# .*WickTrim GGUF\r?\n\r?\n## Trimming the wick burns brighter on less\r?$/m.test(fs.readFileSync(path.join(cd, c), 'utf8'))));
 }
+// Dec 21 (Qwen 4 canary: "0 assistant turns" because llama-perplexity read chat markers as plain text; the canary
+// also uploaded): the pod patches parse_special on, imatrix gets --parse-special, canaries upload nothing
+{
+  const T = 'model-lab/forge/pod/trellis/', m = read(T + 'wick-moe.sh'), n = read(T + 'wick-nano.sh'), ps = read(T + 'll_parse_special.sh'),
+    xd = read('model-lab/forge/pod/gsq/x_dump.cpp'), ka = read(T + 'wick_kld_answers.py');
+  check('chat markers are read as markers: perplexity and grad-stats patched, imatrix --parse-special, x_dump parse_special',
+    ps.includes('perplexity.cpp') && ps.includes('grad-stats') && [m, n].every((s) => s.includes('ll_parse_special.sh') &&
+    s.includes('.parse-special') && /llama-imatrix[^\n]*--parse-special/.test(s)) && xd.includes('common_tokenize(ctx, ss.str(), true, true)'));
+  check('canaries fill the card but upload nothing (both kits)',
+    [m, n].every((s) => /up = sys\.argv\[1[67]\] == "1"/.test(s) && s.includes('nothing uploaded')));
+  check('answers-only KLD knows ChatML, Glimmer and Mistral markers; Nano scores answers, not whole chats',
+    ['chatml_mask', 'glimmer_mask', 'mistral_mask'].every((f) => ka.includes('def ' + f)) && n.includes('wick-kld-answers.sh') && n.includes('--answers-kld'));
+  check('Qwen 4 full cap $140, NemoChonk full cap $80', m.includes('echo 15 || echo 140') && /echo 25 \|\| echo 80/.test(n));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -42,7 +42,7 @@ export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY"
 XROWS=${XROWS:-4096}            # rows kept per expert and tensor (512 experts: ~4 GB a tensor at 1024 wide)
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 TILES=${TILES:-2048}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 25 || echo 100)}; RATE_USD_H=${RATE_USD_H:-}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 25 || echo 80)}; RATE_USD_H=${RATE_USD_H:-}
 # Dec 21: the same input-side path serves any MoE brain Lamplight runs (NVIDIA Nemotron-Labs-Cascade-3-30B-A3B too):
 # INTENT (the intent file), CONVERT_ARGS (converter flags; --mistral-format for Nano, empty for a Hugging Face brain),
 # REPO_STEM (the private repos' name)
@@ -142,10 +142,14 @@ fi
 
 step "Lamplight build (nemochonk + trellis + x_dump, CUDA $ARCH)"
 B=$W/ll/build/bin
-if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/llama-bench" ] || [ ! -x "$B/llama-grad-stats" ]; then
+# Dec 21 (Qwen 4 canary 3: "0 assistant turns"): chat turn markers read as the brain's own tokens (ll_parse_special.sh)
+bash "$TP/ll_parse_special.sh" "$W/ll" | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "parse-special patch"
+[ -f "$W/ll/build/.parse-special" ] || rm -f "$W/ll/build/bin/llama-perplexity" "$W/ll/build/bin/llama-grad-stats" "$W/ll/build/bin/x_dump"
+if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/llama-bench" ] || [ ! -x "$B/llama-grad-stats" ] || [ ! -f "$W/ll/build/.parse-special" ]; then
   cmake -S "$W/ll" -B "$W/ll/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF \
     -DLLAMA_OPENSSL=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH >"$OUT/cmake.log" 2>&1 &&
     cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-server llama-bench llama-grad-stats >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
+  touch "$W/ll/build/.parse-special"
 fi
 [ -x "$B/x_dump" ] || bash "$P/gsq/build.sh" "$W/ll" "$W/ll/build" > "$OUT/x_dump-build.txt" 2>&1 || { tail -10 "$OUT/x_dump-build.txt"; fail "x_dump build"; }
 export LD_LIBRARY_PATH=$B:${LD_LIBRARY_PATH:-}; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}
@@ -261,7 +265,7 @@ fi
 TRH=$OUT/calib.txt
 IM=$W/imatrix.gguf
 imatrix_and_gaps() {
-  [ -s "$IM" ] || "$B/llama-imatrix" -m "$REF" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
+  [ -s "$IM" ] || "$B/llama-imatrix" --parse-special -m "$REF" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
   GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
   python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
 import re, sys
@@ -385,7 +389,9 @@ step "KLD against the shipped brain (wikitext-2 test)"
 bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
 tee -a "$S" < "$OUT/kld/kld.tsv"
 if [ -s "$OUT/calib-test.txt" ]; then
-  KLD_BASE=$W/kld-base/tools.kld bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
+  # Dec 21: scored on the brain's own answers only (Mistral's [/INST] ... </s> turns; wick_kld_answers.py)
+  LP="$B/llama-perplexity" TEXT="$OUT/calib-test.txt" REF="$REF" OUT="$OUT/kld-answers" KLD_REF_ON_CARD=1 \
+    bash "$TP/wick-kld-answers.sh" "${ROWS[@]}" > "$OUT/kld-answers.log" 2>&1 && sed 's/^/answers: /' "$OUT/kld-answers/answers.tsv" | tee -a "$S" || say "answers KLD did not run (kld-answers.log)"
 fi
 step "speed of every file (a smaller file that is slower is not a win)"
 for nf in "REF=$REF" "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
@@ -397,25 +403,26 @@ done
 # pass: lower KLD at no more bytes; smaller: a smaller file (the stock type fell back to a wider one) with its KLD ratio
 python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
-if [ "$OFFPOD" = 1 ]; then
-  step "the repos: every file to the work repo, the ones that pass their gate to the release repo with the card and Mistral's licence"
-  python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" "$W/hf" <<'PY' 2>&1 | tee -a "$S" || miss "work and release repos (upload step)"
+step "card$([ "$OFFPOD" = 1 ] && echo " and the repos: every file to the work repo, the ones that pass to the release repo with Mistral's licence")"
+  python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" "$W/hf" "$OFFPOD" <<'PY' 2>&1 | tee -a "$S" || miss "work and release repos (upload step)"
 import os, subprocess, sys
 from huggingface_hub import HfApi
 tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
 keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis, paper, hf = sys.argv[9:17]
+up = sys.argv[17] == "1"  # a canary fills the card and uploads nothing
 api = HfApi()
-api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
+if up: api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
 for f in sorted(os.listdir(keep)):
-    if f.endswith(".gguf"): api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=hf_name(f), repo_id=priv); print(f"upload: {f} -> {priv}")
+    if f.endswith(".gguf") and up: api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=hf_name(f), repo_id=priv); print(f"upload: {f} -> {priv}")
 readme = os.path.join(out, "README.md")
 cmd = [sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, card), "--kld", os.path.join(out, "kld", "kld.tsv"),
-       "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"),
+       "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"), "--answers-kld", os.path.join(out, "kld-answers", "answers.tsv"),
        "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--paper", paper, "--ref-label", "the model as shipped", "--out", readme]
 go = subprocess.run(cmd, capture_output=True, text=True)
 if go.returncode: print(f"upload: the card did not fill ({go.stderr.strip()[-300:]}); nothing goes to {pub}"); sys.exit(1)
 files = go.stdout.split()
-if public == "1" and files:
+if not up: print(f"canary: card filled ({out}/README.md, files {files or 'none'}); nothing uploaded")
+elif public == "1" and files:
     api.create_repo(pub, private=(vis != "public"), exist_ok=True)
     for n in files:
         api.upload_file(path_or_fileobj=os.path.join(keep, n + ".gguf"), path_in_repo=hf_name(f"{stem}-{n}.gguf"), repo_id=pub)
@@ -427,6 +434,5 @@ if public == "1" and files:
 elif public == "1": print(f"upload: nothing passed its gate, so nothing goes to {pub}")
 PY
   save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" --file "$OUT/keep-sha256.txt" $([ -s "$OUT/README.md" ] && echo --file "$OUT/README.md") || say "off-pod: results copy failed (offpod.log)"
-fi
 step done
 if [ ${#PENDING[@]} -gt 0 ]; then say "WICK DONE, UPLOADS PENDING: ${PENDING[*]} (files in $KEEP and $W; keep the pod)"; else say "WICK DONE (files in $KEEP$([ "$OFFPOD" = 1 ] && echo " and $PRIVATE_REPO"))"; fi

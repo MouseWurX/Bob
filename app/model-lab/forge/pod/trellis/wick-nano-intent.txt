@@ -1,7 +1,7 @@
 # wick-nano.sh's declared intent (PRELAUNCH=1 refuses a launch that differs).
 # Dec 20-21, the owner: WickTrim of Mistral 5 Nano from the shipped MXFP4 file, size about 3 bits; budget approved Dec 21.
 # Dec 21 11:05 AM (owner: "rebuild nemochonk too"): plain GGUF types, H_out's diagonal from Lamplight's llama-grad-stats.
-# Full run on two H200s ($10.58/h). Estimate, unproven in our lab, as we have yet to test: ~6-8 h, ~$65-85
+# Full run on two H200s ($10.58/h). Estimate, unproven in our lab, as we have yet to test: ~4-6 h, ~$45-65 (from the Qwen 4 canary timings)
 model=mistralai/NemoChonk-Nano-95B-A7B-Preview
-cap_usd=100
+cap_usd=80
 canary_cap_usd=25

@@ -124,7 +124,7 @@ int main(int argc, char ** argv) {
     if (!model || !ctx) { fprintf(stderr, "x_dump: could not load the brain\n"); return 1; }
 
     std::ifstream in(text_file); std::stringstream ss; ss << in.rdbuf();
-    std::vector<llama_token> toks = common_tokenize(ctx, ss.str(), true, false);
+    std::vector<llama_token> toks = common_tokenize(ctx, ss.str(), true, true);
     int done = 0;
     // every token asks for its logits, so the last layer works on every row (with only the last token's logits asked,
     // llama.cpp drops the other rows before the last layer, and that layer's tensors would see one row per chunk)

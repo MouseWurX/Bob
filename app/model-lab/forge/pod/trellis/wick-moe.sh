@@ -40,7 +40,7 @@ export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY"
 # of 256): --token-embedding-type also covers that table, so it is q4_0 (blocks of 32). Other 128-wide tensors take
 # llama-quantize's own fallback type; only explicit types like this one assert
 EMB_TYPE=${EMB_TYPE:-q4_0}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 15 || echo 115)}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 15 || echo 140)}
 # Dec 21 (laptop runner's checklist): the rate is the rented card's own, set by the runner from the pod it got; no default
 RATE_USD_H=${RATE_USD_H:-}
 # Dec 21: tiles a trellis card call aims for. 8192 ran out of card memory on Dec 7 (4B tree, A40); the canary uses the same
@@ -187,10 +187,14 @@ export TRL_TUNE="$OUT/tune.json"; fi
 
 step "Lamplight build (qwen4exp + trellis, CUDA $ARCH)"
 B=$W/ll/build/bin
-if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/llama-bench" ]; then
+# Dec 21 (Qwen 4 canary 3: "0 assistant turns"): chat turn markers read as the brain's own tokens (ll_parse_special.sh)
+bash "$TP/ll_parse_special.sh" "$W/ll" | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "parse-special patch"
+[ -f "$W/ll/build/.parse-special" ] || rm -f "$W/ll/build/bin/llama-perplexity" "$W/ll/build/bin/llama-grad-stats" "$W/ll/build/bin/x_dump"
+if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/llama-bench" ] || [ ! -f "$W/ll/build/.parse-special" ]; then
   cmake -S "$W/ll" -B "$W/ll/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF \
     -DLLAMA_OPENSSL=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH >"$OUT/cmake.log" 2>&1 &&
     cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-server llama-bench >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
+  touch "$W/ll/build/.parse-special"
 fi
 export LD_LIBRARY_PATH=$B:${LD_LIBRARY_PATH:-}; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}
 "$B/llama-perplexity" --list-devices > "$OUT/devices.txt" 2>&1; grep -q CUDA "$OUT/devices.txt" || fail "the engine sees no CUDA card"
@@ -272,7 +276,7 @@ fi
 TRH=$OUT/calib.txt
 IM=$W/imatrix.gguf
 imatrix_and_gaps() {
-  [ -s "$IM" ] || "$B/llama-imatrix" -m "$FRAME" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
+  [ -s "$IM" ] || "$B/llama-imatrix" --parse-special -m "$FRAME" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
   # 1 Dec (canary 3: "Missing importance matrix for tensor blk.32.attn_k.weight", the MTP layer): before quantizing, every
   # tensor the imatrix doesn't cover is listed (imatrix_gaps.py). A coded tensor among them stops the run (the stock budget
   # would be wrong); any other one (the MTP layer) stays at q8_0, as in the frame, the same in every row
@@ -443,20 +447,21 @@ done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
 
 
-step "home and the repos: every file private first (keep the models we make), then the ones that pass their gate to the release repo with the card"
+step "card$([ "$OFFPOD" = 1 ] && echo " and the repos"): every file to the work repo (keep the models we make), then the ones that pass their gate to the release repo with the card"
 # pass: lower KLD at no more bytes; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
 python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
-python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" <<'PY' 2>&1 | tee -a "$S" || miss "home and release repos (upload step)"
+python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" "$OFFPOD" <<'PY' 2>&1 | tee -a "$S" || miss "home and release repos (upload step)"
 import os, subprocess, sys
 from huggingface_hub import HfApi
 tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
 keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis, paper = sys.argv[9:16]
+up = sys.argv[16] == "1"  # Dec 21 (Qwen 4 canary 3 began uploading its test files): a canary fills the card, uploads nothing
 api = HfApi()
-api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
+if up: api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
 sha = {l.split()[1]: l.split()[0] for l in open(os.path.join(out, "keep-sha256.txt"))}
 for f in sorted(os.listdir(keep)):
-    if not f.endswith(".gguf"): continue
+    if not f.endswith(".gguf") or not up: continue
     api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=hf_name(f), repo_id=priv)
     print(f"upload: {f} -> {priv} (private), sha256 {sha.get(f, '?')[:16]}")
 readme = os.path.join(out, "README.md")
@@ -471,7 +476,8 @@ files = go.stdout.split() if card else []
 for line in open(os.path.join(out, "gate.txt")):
     n, v = line.split("\t")[:2]
     if n not in files: print(f"upload: {n} stays private ({v})")
-if public == "1" and files:
+if not up: print(f"canary: card filled ({out}/README.md, files {files or 'none'}); nothing uploaded")
+elif public == "1" and files:
     api.create_repo(pub, private=(vis != "public"), exist_ok=True)
     for n in files:
         api.upload_file(path_or_fileobj=os.path.join(keep, n + ".gguf"), path_in_repo=hf_name(f"{stem}-{n}.gguf"), repo_id=pub)

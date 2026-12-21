@@ -2,6 +2,6 @@
 # Dec 3-4, the owner: WickTrim quants of the uncensored Qwen 4 35B-A3B (OpenUncensored), "without any reaping", posted with how-to
 model=OpenUncensored/Qwen4-35B-A3B-Uncensored
 # full run on four H200s (canary on two), sizes 3 and 4 (owner Dec 20: "approx 3 bits and 4 bits"; budget approved Dec 21). Estimate, unproven
-cap_usd=115
+cap_usd=140
 canary_cap_usd=15
 # Dec 21 (owner: restart on plain types): plain GGUF, 4x H200 ($21.16/h), est. ~4 h ~$85, unproven
