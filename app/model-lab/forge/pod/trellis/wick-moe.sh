@@ -25,14 +25,14 @@ CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/wickq4-results}; W=${W:-/workspace/wickq4}; KEEP=${KEEP:-/workspace/wickq4-keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-OpenUncensored/Qwen4-35B-A3B-Uncensored}
 if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|3"}; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; SIZES=${SIZES:-"3"}; PUBLIC=0
-else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3 4"}; PUBLIC=${PUBLIC:-1}; fi
+else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3 4"}; PUBLIC=${PUBLIC:-0}; fi   # Dec 21: private only for now; publish later from the private repo
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
 # Dec 4 (run 2 stopped at the frame: GGML_ASSERT, the n-gram table per_layer_token_embd is [128, 160M] and q4_K needs rows
 # of 256): --token-embedding-type also covers that table, so it is q4_0 (blocks of 32). Other 128-wide tensors take
 # llama-quantize's own fallback type; only explicit types like this one assert
 EMB_TYPE=${EMB_TYPE:-q4_0}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 12 || echo 160)}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 25 || echo 160)}
 # Dec 21 (laptop runner's checklist): the rate is the rented card's own, set by the runner from the pod it got; no default
 RATE_USD_H=${RATE_USD_H:-}
 # Dec 21: tiles a trellis card call aims for. 8192 ran out of card memory on Dec 7 (4B tree, A40); the canary uses the same
@@ -42,7 +42,8 @@ TILES=${TILES:-2048}
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 # Dec 21: the brain's Hugging Face commit, pinned (the runner reads it once with HfApi().model_info(HF_MODEL).sha)
 HF_REV=${HF_REV:-}
-PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/Qwen4-35B-A3B-Heretic-GGUF}; PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/Qwen4-35B-A3B-WickTrim-private}
+PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/Qwen4-35B-A3B-Heretic-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
+PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/Qwen4-35B-A3B-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
 # The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
@@ -53,7 +54,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; *) echo "SIZES: $1 is not 2, 3 or 4" >&2; return 1;; esac; }
 # off-pod saves: the ladder codes of each finished group of layers, each size's file and the results go to the private repo
 # as they are made (sha256 beside each), and a restarted pod takes finished groups back from there instead of redoing them
-save_off() { python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" >> "$OUT/offpod.log" 2>&1; }
+save_off() { local i; for i in 1 2 3 4 5; do python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" >> "$OUT/offpod.log" 2>&1 && return 0; echo "off-pod try $i failed" >> "$OUT/offpod.log"; sleep $((i * 30)); done; return 1; }
 rows_for() { echo "STOCK-$(stock_type "$1") WICK-$1"; }
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then
@@ -81,7 +82,7 @@ say() { echo "$*" | tee -a "$S"; }
 fail() { say "WICK FAILED $1"; exit 1; }
 T0=$(date +%s); LAST=$T0
 step() { local now; now=$(date +%s); echo "=== $(date -u +%H:%M:%S) (+$((now - LAST)) s, $((now - T0)) s total) $*" | tee -a "$OUT/steps.log"; LAST=$now; }
-( while sleep 15; do nvidia-smi --query-gpu=index,temperature.gpu,clocks.sm,power.draw,utilization.gpu,memory.used,clocks_event_reasons.active --format=csv,noheader 2>/dev/null | sed "s/^/$(date -u +%H:%M:%S) /"; done >> "$OUT/gpu-log.csv" ) &
+( while sleep 15; do nvidia-smi --query-gpu=index,temperature.gpu,clocks.sm,power.draw,utilization.gpu,memory.used,clocks_event_reasons.active --format=csv,noheader 2>/dev/null | sed "s/^/$(date -u +%H:%M:%S) /"; done >> "$W/gpu-log.csv" ) &   # Dec 21 (laptop runner): outside $OUT, or its growth hides a stall from the watchdog
 GL=$!; trap 'kill $GL 2>/dev/null' EXIT
 
 step tools
@@ -89,7 +90,7 @@ command -v cmake >/dev/null && command -v git >/dev/null || { apt-get update -qq
 if ! { ldconfig -p | grep -q libXrender.so.1 && ldconfig -p | grep -q libxkbcommon.so.0 && ldconfig -p | grep -q libGL.so.1 && command -v zip >/dev/null; }; then
   { apt-get update -q || apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends zip unzip \
       libx11-6 libxext6 libxrender1 libxfixes3 libxi6 libxxf86vm1 libxkbcommon0 libxcb1 libsm6 libice6 libgl1 libegl1 libglu1-mesa; } >>"$OUT/apt.log" 2>&1
-  for l in libXrender.so.1 libxkbcommon.so.0 libGL.so.1; do ldconfig -p | grep -q "$l" || { tail -5 "$OUT/apt.log"; fail "apt: $l missing (apt.log)"; }; done
+  for l in libXrender.so.1 libxkbcommon.so.0 libGL.so.1; do grep -q "$l" <(ldconfig -p) || { tail -5 "$OUT/apt.log"; fail "apt: $l missing (apt.log)"; }; done
 fi
 python3 -c 'import torch; assert torch.cuda.is_available()' 2>/dev/null || fail "torch with CUDA missing (use a PyTorch CUDA devel image)"
 command -v nvcc >/dev/null || fail "no nvcc (use a CUDA devel image)"
@@ -153,7 +154,7 @@ if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/ll
     cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-server llama-bench >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
 fi
 export LD_LIBRARY_PATH=$B:${LD_LIBRARY_PATH:-}; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}
-"$B/llama-perplexity" --list-devices 2>&1 | tee "$OUT/devices.txt" | grep -q CUDA || fail "the engine sees no CUDA card"
+"$B/llama-perplexity" --list-devices > "$OUT/devices.txt" 2>&1; grep -q CUDA "$OUT/devices.txt" || fail "the engine sees no CUDA card"
 python3 -c "import gguf; gguf.GGMLQuantizationType.TRL1" || fail "gguf-py without trellis types"
 
 step "full-size brain $HF_MODEL"
@@ -201,7 +202,7 @@ for split, out in (("train", sys.argv[2]), ("test", sys.argv[3])):
 PY
 
 step "Lamplight reads the BF16 brain (the KLD reference, $KLD_CHUNKS x $KLD_CTX tokens of wikitext-2 test)"
-bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld-ref.log" 2>&1 && [ -s "$OUT/kld/base.kld" ] || { tail -5 "$OUT/kld-ref.log"; fail "BF16 in Lamplight"; }
+KLD_BASE="$W/kld-base-wiki.kld" bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld-ref.log" 2>&1 && [ -s "$W/kld-base-wiki.kld" ] || { tail -5 "$OUT/kld-ref.log"; fail "BF16 in Lamplight"; }
 HFB=$W/hf
 step "frame: the BF16 brain at Q8_0 with token table $EMB_TYPE and head $HEAD_TYPE"
 FRAME=$W/frame.gguf
@@ -227,7 +228,7 @@ step "WickTrim ladder: Hessians (H_out on the brain's own words only) per group 
 # Dec 21 (owner: "why so long?"): each group re-reads the whole text, so fewer, bigger groups are most of the saving.
 # A layer's expert sums are ~10 GB; two layers a card fit (4x H200: 8 layers a pass, 5 passes instead of 20)
 HESS_GROUP=${HESS_GROUP:-$((NGPU * 2))}
-LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i in range(int(sys.argv[2])) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL")
+LIST=$(python3 -c "import re, sys; L = sys.argv[1]; N = int(sys.argv[2]); st = -(-N // int(sys.argv[3])); print(' '.join(str(i) for i in sorted(range(N), key=lambda i: (i % st, i)) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL" "$NGPU")
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 say "ladder in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers"
 mkdir -p "$W/ladder-done"; for k in $LADDER; do mkdir -p "$W/codes-yaqa-$k"; done
@@ -338,10 +339,10 @@ print(f'{w}: coded {r:+.2%} of the budget, rest of the file {rest:+.2%} of the s
 done
 ROWS+=("FRAME=$FRAME")
 step "KLD against BF16 (recorded, decides nothing)"
-bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
+KLD_BASE="$W/kld-base-wiki.kld" bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
 tee -a "$S" < "$OUT/kld/kld.tsv"
 if [ -s "$OUT/calib-test.txt" ]; then
-  bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
+  KLD_BASE="$W/kld-base-tools.kld" bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
 fi
 step "speed of every file (Fable review: a smaller file that is slower is not a win)"
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}

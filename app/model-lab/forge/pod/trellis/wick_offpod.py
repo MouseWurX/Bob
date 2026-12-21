@@ -6,7 +6,7 @@ they finish, with resume"). Everything goes to one private Hugging Face repo, wi
   wick_offpod.py push-file --file F [--file G] --repo R       files (a size's GGUF, results) under files/
   wick_offpod.py pull --ladder W --repo R                     every group whose mark is in the repo, back into W
 
-Layout in the repo: ladder/codes-yaqa-<k>/<tensor>.npz, ladder/codes-yaqa-<k>/report.tsv (and experts.tsv),
+Layout in the repo: ladder/codes-<yaqa|ldlq>-<k>/<tensor>.npz, ladder/codes-<mode>-<k>/report.tsv (and experts.tsv),
 ladder/done/<group> (written last: a group counts only once all its codes are up), files/<name>, and sha256.txt per
 folder. Hessians are not saved: each group's are used once and deleted (a layer's expert sums are ~10 GB); its codes
 are what a restart needs. The repo is made private if it doesn't exist; it is never made public here."""
@@ -29,7 +29,7 @@ def group_files(ladder, group):
     pat = re.compile(r"^blk\.(%s)\." % "|".join(str(i) for i in layers_of(group)))
     out = []
     for d in sorted(os.listdir(ladder)):
-        if not d.startswith("codes-yaqa-"):
+        if not re.fullmatch(r"codes-(yaqa|ldlq)-\d+", d):
             continue
         for f in sorted(os.listdir(os.path.join(ladder, d))):
             if f.endswith(".npz") and pat.match(f):
@@ -96,7 +96,7 @@ def main():
                     sys.exit(f"pull: {r} sha256 differs from the list; not used")
                 os.replace(src, dst)
             for n in names:  # the reports as of the newest push
-                m = re.fullmatch(r"ladder/(codes-yaqa-\d+)/(report|experts)\.tsv", n)
+                m = re.fullmatch(r"ladder/(codes-(?:yaqa|ldlq)-\d+)/(report|experts)\.tsv", n)
                 if m:
                     os.replace(hf_hub_download(a.repo, n, local_dir=tmp), os.path.join(a.ladder, m.group(1), m.group(2) + ".tsv"))
             open(mark, "w").close()
