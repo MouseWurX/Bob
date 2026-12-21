@@ -20,6 +20,29 @@ check('the cut cost uses the same drift formula as the trellis runner (dW = -W)'
 check('the Hessians weigh words by the spans only when asked (off by default)', /ap\.add_argument\("--spans", default=None/.test(read('model-lab/forge/pod/trellis/hess_hf.py')) && /"--spans-out", default=None/.test(read('model-lab/forge/pod/trellis/calib_text.py')));
 check('Help has the FAQ and the glossary entry', (() => { const h = read('public/help-content.js'); return h.includes("id: 'faq-wicktrim'") && h.includes('<dt>WickTrim</dt>') && h.includes("'faq-wicktrim': 'lab-forge'"); })());
 
+// 21 Dec (laptop runner's checklist for the 3-model WickTrim runs): the MoE kit pins the brain's commit, takes the rate
+// from the rented card, keeps trellis calls at 2048 tiles, refuses A40s, reads RAM from the container limit, and saves the
+// ladder, each size and the results off the pod as they finish, taking finished groups back on a restart
+{
+  const k = read('model-lab/forge/pod/trellis/wick-moe.sh');
+  check('MoE kit: brain commit and card rate are required before launch', k.includes('HF_REV (the brain\'s Hugging Face commit) is not pinned') && k.includes('RATE_USD_H (the rented card\'s'));
+  check('MoE kit: trellis calls at 2048 tiles, canary the same', /TILES=\$\{TILES:-2048\}/.test(k) && k.includes('--tiles "$TILES"'));
+  check('MoE kit: no A40, RAM from the container limit', k.includes('A40 card: trellis coding needs') && k.includes('/sys/fs/cgroup/memory.max'));
+  check('MoE kit: off-pod saves of each group, size and the results, and a pull on restart', ['save_off pull', 'save_off push-group', 'save_off push-file --file "$KEEP/$N.gguf"', 'save_off push-file --file "$F"'].every((x) => k.includes(x)));
+  const r = py(`
+import os, sys, tempfile
+sys.path.insert(0, sys.argv[1]); import wick_offpod as w
+d = tempfile.mkdtemp()
+for k in (1, 3):
+    os.makedirs(os.path.join(d, f"codes-yaqa-{k}"))
+    for n in ("blk.0.ffn_up_exps.weight", "blk.1.attn_q.weight", "blk.10.attn_q.weight", "blk.2.attn_q.weight"):
+        open(os.path.join(d, f"codes-yaqa-{k}", n + ".npz"), "w").close()
+got = w.group_files(d, "0-1")
+print(int(len(got) == 4 and not any("blk.10." in g or "blk.2." in g for g in got)), int(w.layers_of("10-11") == [10, 11]))
+`, dir);
+  check('off-pod: a group is exactly its own layers (blk.1 is not blk.10)', r.stdout.trim() === '1 1', r.stderr || r.stdout);
+}
+
 const hasNumpy = py('import numpy').status === 0;
 if (hasNumpy) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wick-'));

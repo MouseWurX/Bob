@@ -1,6 +1,6 @@
 # wick-moe.sh's declared intent (PRELAUNCH=1 refuses a launch that differs).
 # Dec 3-4, the owner: WickTrim quants of the uncensored Qwen 4 35B-A3B (OpenUncensored), "without any reaping", posted with how-to
 model=OpenUncensored/Qwen4-35B-A3B-Uncensored
-# full run on two H200s: estimate, unproven (cost card to the owner first)
-cap_usd=150
+# full run on two H200s, sizes 3 and 4 (owner Dec 20: "approx 3 bits and 4 bits"; budget approved Dec 21). Estimate, unproven
+cap_usd=160
 canary_cap_usd=12

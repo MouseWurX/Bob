@@ -24,36 +24,49 @@ set -uo pipefail
 CANARY=${CANARY:-0}
 OUT=${OUT:-/workspace/wickq4-results}; W=${W:-/workspace/wickq4}; KEEP=${KEEP:-/workspace/wickq4-keep}; JOBS=${JOBS:-$(nproc)}
 HF_MODEL=${HF_MODEL:-OpenUncensored/Qwen4-35B-A3B-Uncensored}
-if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|3"}; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; SIZES=${SIZES:-"2"}; PUBLIC=0
-else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"2 3 4"}; PUBLIC=${PUBLIC:-1}; fi
+if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"0|3"}; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; SIZES=${SIZES:-"3"}; PUBLIC=0
+else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3 4"}; PUBLIC=${PUBLIC:-1}; fi
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
 # Dec 4 (run 2 stopped at the frame: GGML_ASSERT, the n-gram table per_layer_token_embd is [128, 160M] and q4_K needs rows
 # of 256): --token-embedding-type also covers that table, so it is q4_0 (blocks of 32). Other 128-wide tensors take
 # llama-quantize's own fallback type; only explicit types like this one assert
 EMB_TYPE=${EMB_TYPE:-q4_0}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 12 || echo 150)}; RATE_USD_H=${RATE_USD_H:-10.60}  # two H200s
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 12 || echo 160)}
+# Dec 21 (laptop runner's checklist): the rate is the rented card's own, set by the runner from the pod it got; no default
+RATE_USD_H=${RATE_USD_H:-}
+# Dec 21: tiles a trellis card call aims for. 8192 ran out of card memory on Dec 7 (4B tree, A40); the canary uses the same
+# size as the full run so it proves it
+TILES=${TILES:-2048}
+# Dec 21: the brain's Hugging Face commit, pinned (the runner reads it once with HfApi().model_info(HF_MODEL).sha)
+HF_REV=${HF_REV:-}
 PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/Qwen4-35B-A3B-Heretic-GGUF}; PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/Qwen4-35B-A3B-WickTrim-private}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
 # The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
 MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
 BOB_SHA=${BOB_SHA:-}
-ENGINE_SHA=${ENGINE_SHA:-8465b72d3e42896f3de3e13d0ff3b6f288774307}   # Lamplight lamplight-next: 0276 qwen4-convert + 0281 (Qwen 4 tokenizer from tokenizer-compat/, "qwen4" pre-tokenizer). 6b24f41 wrote no merges (run 1, Dec 4)
+ENGINE_SHA=${ENGINE_SHA:-2c6e5e603ac052172f75758a3c6f8a0b1ef375be}   # Lamplight main, Dec 21 (0382): qwen4exp, trellis types, nemochonk. Was 8465b72d (Dec 4)
 HERE=$(cd "$(dirname "$0")" && pwd)
 stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; *) echo "SIZES: $1 is not 2, 3 or 4" >&2; return 1;; esac; }
+# off-pod saves: the ladder codes of each finished group of layers, each size's file and the results go to the private repo
+# as they are made (sha256 beside each), and a restarted pod takes finished groups back from there instead of redoing them
+save_off() { python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" >> "$OUT/offpod.log" 2>&1; }
 rows_for() { echo "STOCK-$(stock_type "$1") WICK-$1"; }
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then
   I=$HERE/wick-moe-intent.txt; bad=()
   [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
-  echo "brain: $HF_MODEL   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
+  echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
   for s in $SIZES; do echo "  size $s: $(rows_for "$s")"; done
   echo "uploads: passing files -> $PUBLIC_REPO (PUBLIC=$PUBLIC), every file -> $PRIVATE_REPO (private)"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
   python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
   [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit")
+  [[ "$HF_REV" =~ ^[0-9a-f]{40}$ ]] || bad+=("HF_REV (the brain's Hugging Face commit) is not pinned")
+  python3 -c "import sys; float(sys.argv[1]) > 0 or sys.exit(1)" "${RATE_USD_H:-0}" 2>/dev/null || bad+=("RATE_USD_H (the rented card's \$/h) not set")
+  [ "$TILES" -le 2048 ] || bad+=("TILES $TILES is over 2048 (Dec 7 out of memory)")
   [ -n "${HF_TOKEN:-}" ] || bad+=("HF_TOKEN not set (files must come home before the pod is deleted)")
   [ ${#bad[@]} = 0 ] || { echo "PRELAUNCH REFUSED:"; printf '  %s\n' "${bad[@]}"; exit 1; }
   echo "PRELAUNCH OK"; exit 0
@@ -88,7 +101,19 @@ NV=$(nvcc --version | grep -o 'release [0-9]*\.[0-9]*' | cut -d' ' -f2); TC=$(py
 python3 -c "import sys; from huggingface_hub import HfApi; i = HfApi().model_info(sys.argv[1], files_metadata=False); fs = [f.rfilename for f in i.siblings]; assert any(f.endswith('.safetensors') for f in fs), 'no safetensors'; assert 'config.json' in fs, 'no config.json'; print('brain repo', sys.argv[1], i.sha)" "$HF_MODEL" >> "$S" 2>"$OUT/brain-repo.log" || { tail -3 "$OUT/brain-repo.log"; fail "brain repo $HF_MODEL (missing, gated or no full weights)"; }
 python3 -c 'import torch, transformers; print("torch", torch.__version__, "cuda", torch.version.cuda, "transformers", transformers.__version__)' | tee -a "$S"
 nvidia-smi --query-gpu=index,name,memory.total,driver_version,compute_cap --format=csv > "$OUT/gpu.txt" 2>&1 || true
-NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}; say "cards: $NGPU x $(sed -n 2p "$OUT/gpu.txt"), RAM $(free -g | awk '/Mem/{print $2}') GB, disk free $(df -BG --output=avail "$W" | tail -1)"
+NGPU=${NGPU:-$(nvidia-smi -L | wc -l)}
+# Dec 21: RAM is the container's limit (cgroup), not the host's, which free shows
+RAM_GB=$(python3 -c "
+import os
+for p in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+    try:
+        v = open(p).read().strip()
+        if v != 'max' and int(v) < 1 << 60: print(int(v) >> 30); raise SystemExit
+    except (OSError, ValueError): pass
+print(os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') >> 30)")
+say "cards: $NGPU x $(sed -n 2p "$OUT/gpu.txt"), RAM $RAM_GB GB (container limit), disk free $(df -BG --output=avail "$W" | tail -1), \$$RATE_USD_H/h"
+# Dec 7: A40s are 6-8x slower at trellis coding than L40S/H100/H200; refuse rather than pay for it
+grep -qi "A40" "$OUT/gpu.txt" && fail "A40 card: trellis coding needs an L40S, RTX 6000 Ada, H100 or H200"
 ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1 | tr -d '. '); [[ "$ARCH" =~ ^[0-9]+$ ]] || fail "card arch"
 # 1 Dec (canary 4b stopped here on a kept pod: 37 GB free, but most of the rest was this test's own files from canary 4):
 # the space the whole test needs counts what this test already has on disk (W, KEEP, OUT) as well as what is free
@@ -98,7 +123,7 @@ HAVE=$(du -sBG "$W" "$KEEP" "$OUT" 2>/dev/null | awk '{s += $1} END {print s + 0
 # needs 160 GB; the canary (2 layers) still needs 60
 # 35B: HF BF16 (~105 GB with the n-gram table), BF16 GGUF (~105), Q8 frame (~60), three stock files (~45), the
 # ladder codes (~45), three WickTrim files (~45) and one group of Hessians (~45)
-NEED=$([ "$CANARY" = 1 ] && echo 450 || echo 600)
+NEED=$([ "$CANARY" = 1 ] && echo 450 || echo 650)
 [ $((FREE + HAVE)) -ge "$NEED" ] || fail "under $NEED GB free disk ($FREE GB free + $HAVE GB this test already has; use a bigger volume)"
 
 step "Bob tools ($BOB_SHA) + Lamplight ($ENGINE_SHA)"
@@ -134,10 +159,10 @@ step "full-size brain $HF_MODEL"
 # stays on transformers' own qwen4_moe class
 export BOB_TRC_TOK=1
 export HF_HUB_ENABLE_HF_TRANSFER=1
-python3 - "$HF_MODEL" "$W/hf" > "$OUT/download.txt" 2>&1 <<'PY' || { tail -3 "$OUT/download.txt"; fail download; }
+python3 - "$HF_MODEL" "$W/hf" "$HF_REV" > "$OUT/download.txt" 2>&1 <<'PY' || { tail -3 "$OUT/download.txt"; fail download; }
 import sys
 from huggingface_hub import HfApi, snapshot_download
-sha = HfApi().model_info(sys.argv[1]).sha
+sha = sys.argv[3]  # pinned (HF_REV)
 snapshot_download(sys.argv[1], revision=sha, local_dir=sys.argv[2], allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "*.tiktoken", "*.py", "LICENSE*"])  # never edit.pt (a pickle); the .py files match Qwen's own byte for byte (checked Dec 3)
 print(f"{sys.argv[1]} revision {sha}")
 PY
@@ -202,6 +227,8 @@ LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i 
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 say "ladder in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers"
 mkdir -p "$W/ladder-done"; for k in 1 2 3 4; do mkdir -p "$W/codes-yaqa-$k"; done
+save_off pull --ladder "$W" || say "off-pod: nothing to take back (offpod.log)"
+say "off-pod: $(ls "$W/ladder-done" | wc -l) group(s) already done"
 HG=$W/hess-group; log=$OUT/hess-masked.log
 for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; [ -f "$mk" ] && continue
   step "layers $grp: Hessians"
@@ -215,10 +242,11 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   fi
   for k in 1 2 3 4; do
     step "layers $grp: YAQA $k bits"
-    timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "$HG" --out "$W/codes-yaqa-$k" --bits "$k" --mode yaqa --devices "$NGPU" \
+    timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "$HG" --out "$W/codes-yaqa-$k" --bits "$k" --mode yaqa --devices "$NGPU" --tiles "$TILES" \
       --match "^blk\.($grp)\.($CODED)\.weight\$" >> "$OUT/codes-yaqa-$k.log" 2>&1 || { tail -5 "$OUT/codes-yaqa-$k.log"; fail "trellis $k bits (layers $grp)"; }
   done
   rm -rf "$HG"; touch "$mk"
+  save_off push-group --ladder "$W" --group "$(basename "$mk")" || fail "off-pod save of layers $grp (offpod.log)"
   say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"
 done
 for k in 1 2 3 4; do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
@@ -249,6 +277,7 @@ PY
 say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
+  save_off push-file --file "$F" || fail "off-pod save of $(basename "$F") (offpod.log)"
   BUDGET[$s]=$(coded_bytes "$F"); say "size $s: STOCK-$T coded linears ${BUDGET[$s]} bytes (the budget every file of this size spends)"
 done
 
@@ -284,6 +313,7 @@ for nc in "${NC[@]}"; do N=${nc%%=*}; BASEF=$KEEP/STOCK-$(stock_type "${N##*-}")
   [ "$(cat "$KEEP/$N.base" 2>/dev/null)" = "$(basename "$BASEF")" ] || rm -f "$KEEP/$N.gguf"
   [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$BASEF" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
   echo "$(basename "$BASEF")" > "$KEEP/$N.base"
+  save_off push-file --file "$KEEP/$N.gguf" || fail "off-pod save of $N (offpod.log)"
   ROWS+=("$N=$KEEP/$N.gguf")
 done
 # 1 Dec (canary 4: NARIQ-1.6 was 1.7% under its budget and stopped the run): with few coded tensors (the canary's 11) the
@@ -313,7 +343,7 @@ step "speed of every file (Fable review: a smaller file that is slower is not a 
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   "$B/llama-bench" -m "$F" -p 512 -n 128 -ngl 99 -fa 1 -r 2 -o csv > "$OUT/bench-$N.csv" 2>/dev/null &&
     say "$N speed: $(python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); print(', '.join(('read' if int(x['n_prompt']) else 'write') + ' %.0f t/s' % float(x['avg_ts']) for x in r))" "$OUT/bench-$N.csv")" || say "$N speed: llama-bench failed"
-  say "$N: The capital of France is$("$B/llama-completion" -m "$F" -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)"
+  say "$N: The capital of France is$("$B/llama-completion" -m "$F" -c 4096 -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)"
 done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
 
@@ -348,4 +378,5 @@ for f, verdict in gate.items():
     else: print(f"upload: {f} stays private ({verdict})")
 if card and public == "1": api.upload_file(path_or_fileobj=card.encode(), path_in_repo="README.md", repo_id=pub)
 PY
+save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" || say "off-pod: results copy failed (offpod.log)"
 step done; say "WICK DONE (files in $KEEP and $PRIVATE_REPO)"
