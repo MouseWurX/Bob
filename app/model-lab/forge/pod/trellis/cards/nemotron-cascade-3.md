@@ -48,10 +48,9 @@ as the calibration. Speed on home cards and job scores: unproven in our lab, as 
 
 ## How to run
 
-These files use trellis tensor types (TRL1-TRL6) and need Lamplight. Until Lamplight PR 166 merges, use its commit
-`{ENGINE}`:
+These files use trellis tensor types (TRL1-TRL6) and need Lamplight at commit `{ENGINE}` or newer:
 
-    git clone https://github.com/MouseWurX/lamplight && cd lamplight && git fetch origin {ENGINE} && git checkout {ENGINE}
+    git clone https://github.com/MouseWurX/lamplight && cd lamplight && git checkout {ENGINE}
     cmake -B build -DGGML_CUDA=ON && cmake --build build -j --target llama-server llama-cvector-generator
     ./build/bin/llama-server -m {FIRST_FILE} --jinja -ngl 99 -c 262144
 
