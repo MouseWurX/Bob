@@ -60,9 +60,7 @@ NVIDIA's recommended settings: temperature 1.0, top-p 0.95, top-k off. Thinking 
 CUDA and Vulkan run the coded experts; the CUDA path for the 64-wide rotations is new, and its speed on home cards is
 unproven in our lab, as we have yet to test.
 
-**Another llama.cpp-based engine** needs, from Lamplight (`lamplight/patches/`, described in `lamplight/PATCHES.md`):
-`0139-nariq-trellis` (TRL1-TRL6 types and coded MoE experts), `0396` (Nemotron-H experts as trellis types) and `0410`
-(64-wide rotation sides).
+{INCLUDE porting.md}
 
 {INCLUDE live-ablation.md}
 

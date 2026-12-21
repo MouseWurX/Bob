@@ -61,10 +61,7 @@ as we have yet to test.
 Qwen's recommended settings: thinking on: temperature 1.0, top-p 0.95, top-k 20; thinking off: temperature 0.7, top-p
 0.8, top-k 20, presence penalty 1.5.
 
-**Another llama.cpp-based engine** needs two things from Lamplight (in `lamplight/patches/`, described in
-`lamplight/PATCHES.md`): Qwen 4 support (`qwen4exp`) until upstream llama.cpp has it, and `0139-nariq-trellis` (the
-TRL1-TRL6 types and kernels, coded MoE experts included; type ids 46-51 there, files carry `trellis.version` so the ids
-map back).
+{INCLUDE porting.md}
 
 {INCLUDE live-ablation.md}
 
