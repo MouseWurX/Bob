@@ -13,7 +13,7 @@
 #   - sizes at the coded bytes of stock IQ2_XXS, IQ3_XXS and IQ4_XS; the rest of every file is that stock file's own
 #   - no job rounds here (Bob's 65 held-out jobs run on the home PC after, at no rental cost); drift, speed and a smoke
 #     answer are measured here. No heal by default (needs ~1,500 checked lessons: HEAL_LESSONS)
-#   - files that beat their stock file's drift go to the public repo (the owner asked); any that don't stay private
+#   - files that pass their gate (less drift than stock, or smaller) go to the release repo with their card, made private (owner flips it)
 # Unproven in our lab, as we have yet to test it on this brain.
 #   CANARY=1 bash wick-moe.sh   -> the first and fourth coded layers (0 and 3 on Qwen 4), few chunks, size 2 only, nothing public (~1 h)
 #   bash wick-moe.sh            -> the whole brain, three sizes
@@ -28,7 +28,7 @@ HF_MODEL=${HF_MODEL:-OpenUncensored/Qwen4-35B-A3B-Uncensored}
 # REPO_STEM, CODED experts only, TRC_TOK=0, EMB_TYPE/HEAD_TYPE q8_0 since its 2688-wide rows don't take 256-blocks)
 INTENT=${INTENT:-wick-moe-intent.txt}; REPO_STEM=${REPO_STEM:-Qwen4-35B-A3B}; TRC_TOK=${TRC_TOK:-1}
 if [ "$CANARY" = 1 ]; then CHUNKS=${CHUNKS:-16}; export KLD_CHUNKS=${KLD_CHUNKS:-8}; LAYERS=${LAYERS:-"[0-9]+"}; CANARY_PICK=1; N_BLENDER=${N_BLENDER:-2}; N_WEB=${N_WEB:-1}; DEV_N=${DEV_N:-3}; SIZES=${SIZES:-"3"}; PUBLIC=0
-else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3 4"}; PUBLIC=${PUBLIC:-0}; fi   # Dec 21: private only for now; publish later from the private repo
+else CHUNKS=${CHUNKS:-192}; export KLD_CHUNKS=${KLD_CHUNKS:-32}; LAYERS=${LAYERS:-"[0-9]+"}; N_BLENDER=${N_BLENDER:-12}; N_WEB=${N_WEB:-6}; DEV_N=${DEV_N:-0}; SIZES=${SIZES:-"3 4"}; PUBLIC=${PUBLIC:-1}; fi   # Dec 21 (owner: "new models on HF"): files that pass go to the release repo with their card
 DEV_SETS=${DEV_SETS-"mail office repo"}; TOOL_SHARE=${TOOL_SHARE:-0.5}; HEAL_CEILING=${HEAL_CEILING:-1.10}; NODE_V=${NODE_V:-v22.23.5}
 CTX=${CTX:-2048}; export KLD_CTX=${KLD_CTX:-2048}; STEP_MIN=${STEP_MIN:-0}
 # Dec 21: the goal jobs' dev split (from the kit, never the blind final split) joins the calibration (calib-make.sh)
@@ -50,7 +50,14 @@ TILES=${TILES:-2048}
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 # Dec 21: the brain's Hugging Face commit, pinned (the runner reads it once with HfApi().model_info(HF_MODEL).sha)
 HF_REV=${HF_REV:-}
-PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$REPO_STEM-Heretic-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
+# Dec 21: the release repo is named after the base as people know it (PUB_STEM), with its card from cards/ (wick_card.py
+# fills in this run's numbers). It is made PRIVATE: the owner makes it public (RELEASE_VISIBILITY=public, or later on
+# the Hub). Files go up when their gate says pass (less drift than stock) or smaller (smaller than stock); fail stays private
+PUB_STEM=${PUB_STEM:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo Qwen4-35B-A3B-Uncensored || echo "$REPO_STEM")}
+PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$PUB_STEM-WickTrim-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
+RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-private}; PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}
+CARD=${CARD:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo cards/qwen4-35b-a3b-uncensored.md || echo "")}
+VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=YjzOfGeNTpk}
 PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
 # The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
@@ -76,7 +83,7 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
   echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   ladder: $LADDER bits   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
   for s in $SIZES; do echo "  size $s: $(rows_for "$s")"; done
-  echo "uploads: passing files -> $PUBLIC_REPO (PUBLIC=$PUBLIC), every file -> $PRIVATE_REPO (private)"
+  echo "uploads: $PUBLISH_VERDICTS files -> $PUBLIC_REPO (PUBLIC=$PUBLIC, $RELEASE_VISIBILITY, card ${CARD:-none}), every file -> $PRIVATE_REPO (private)"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
   python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
   [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit")
@@ -375,30 +382,42 @@ done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
 
 
-step "home and the repos: every file private first (keep the models we make), then the ones that beat their stock file public"
+step "home and the repos: every file private first (keep the models we make), then the ones that pass their gate to the release repo with the card"
 # pass: lower KLD at no more bytes; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
 python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
-python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP/wick-moe-card.md" "$REPO_STEM" <<'PY' 2>&1 | tee -a "$S" || fail upload
-import os, sys, hashlib
+python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" <<'PY' 2>&1 | tee -a "$S" || fail upload
+import os, subprocess, sys
 from huggingface_hub import HfApi
-sys.path.insert(0, os.path.dirname(sys.argv[8])); from wick_offpod import hf_name
-keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem = sys.argv[9]
+tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
+keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis = sys.argv[9:15]
 api = HfApi()
 api.create_repo(priv, private=True, exist_ok=True)
-gate = dict(l.split("\t")[:2] for l in open(os.path.join(out, "gate.txt")) if l.strip())
 sha = {l.split()[1]: l.split()[0] for l in open(os.path.join(out, "keep-sha256.txt"))}
 for f in sorted(os.listdir(keep)):
     if not f.endswith(".gguf"): continue
     api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=hf_name(f), repo_id=priv)
     print(f"upload: {f} -> {priv} (private), sha256 {sha.get(f, '?')[:16]}")
-card = None if stem != "Qwen4-35B-A3B" else open(sys.argv[8]).read().replace("{BASE}", base).replace("{ENGINE}", eng) if os.path.exists(sys.argv[8]) else None
-for f, verdict in gate.items():
-    if public == "1" and verdict == "pass":
-        api.upload_file(path_or_fileobj=os.path.join(keep, f + ".gguf"), path_in_repo=hf_name(f"{stem}-{'Heretic-' if stem.startswith('Qwen4') else ''}{f}.gguf"), repo_id=pub)
-        print(f"upload: {f} -> {pub} (public: its drift beat its stock file's)")
-    else: print(f"upload: {f} stays private ({verdict})")
-if card and public == "1": api.upload_file(path_or_fileobj=card.encode(), path_in_repo="README.md", repo_id=pub)
+readme = os.path.join(out, "README.md")
+tools = os.path.join(out, "kld-tools", "kld.tsv")
+cmd = [sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, card) if card else "", "--kld", os.path.join(out, "kld", "kld.tsv"),
+       "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"), "--tools-kld", tools,
+       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--out", readme]
+go = subprocess.run(cmd, capture_output=True, text=True) if card else None
+if card and go.returncode:
+    print(f"upload: the card did not fill ({go.stderr.strip()[-300:]}); nothing goes to {pub}"); sys.exit(1)
+files = go.stdout.split() if card else []
+for line in open(os.path.join(out, "gate.txt")):
+    n, v = line.split("\t")[:2]
+    if n not in files: print(f"upload: {n} stays private ({v})")
+if public == "1" and files:
+    api.create_repo(pub, private=(vis != "public"), exist_ok=True)
+    for n in files:
+        api.upload_file(path_or_fileobj=os.path.join(keep, n + ".gguf"), path_in_repo=hf_name(f"{stem}-{n}.gguf"), repo_id=pub)
+        print(f"upload: {n} -> {pub} as {hf_name(f'{stem}-{n}.gguf')} ({vis})")
+    api.upload_file(path_or_fileobj=readme, path_in_repo="README.md", repo_id=pub)
+    print(f"upload: card -> {pub}/README.md ({vis}; the owner makes it public)")
+elif public == "1": print(f"upload: nothing passed its gate, so nothing goes to {pub}")
 PY
-save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" || say "off-pod: results copy failed (offpod.log)"
+save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" $([ -s "$OUT/README.md" ] && echo --file "$OUT/README.md") || say "off-pod: results copy failed (offpod.log)"
 step done; say "WICK DONE (files in $KEEP and $PRIVATE_REPO)"

@@ -449,10 +449,10 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
 // the MoE kit keeps every expert, never downloads the pickle, deletes each group's Hessians once coded, uploads every
 // file privately first and only files that beat their stock file publicly, and the card says stock llama.cpp can't load them
 {
-  const k = read('model-lab/forge/pod/trellis/wick-moe.sh'), card = read('model-lab/forge/pod/trellis/wick-moe-card.md');
+  const k = read('model-lab/forge/pod/trellis/wick-moe.sh'), card = read('model-lab/forge/pod/trellis/cards/qwen4-35b-a3b-uncensored.md');
   check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, private first, public only on a drift win, how-to card',
     k.includes('--keep-fracs 1') && !/--keep-fracs [^1]/.test(k) && k.includes('never edit.pt') && k.includes('rm -rf "$HG"; touch "$mk"')
-    && k.includes('api.create_repo(priv, private=True') && k.includes('verdict == "pass"') && /Stock llama\.cpp cannot load them/.test(card)
+    && k.includes('api.create_repo(priv, private=True') && k.includes('PUBLISH_VERDICTS') && /Stock llama\.cpp cannot load them/.test(card)
     && k.includes('export BOB_TRC_TOK=$TRC_TOK') && k.includes('TRC_TOK=${TRC_TOK:-1}'));
   const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
   check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);
@@ -595,6 +595,30 @@ print(v.check(v.expected(good), d)[0])`, dir);
     (([l1, l2, l3]) => l1 === '2 True' && l2 === "['model-00001.safetensors:sha256', 'model-00002.safetensors:missing']" &&
       /^\['config\.json: blob [0-9a-f]{40}, Hugging Face lists [0-9a-f]{40}'\]$/.test(l3 || ''))(r.stdout.trim().split('\n')),
     r.stdout + r.stderr);
+}
+
+{
+  // Dec 21: model cards. wick_card.py fills a card from cards/ with the run's numbers and names the files to publish
+  // (pass and smaller); the release repo is made private until the owner makes it public
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
+  check('wick-moe.sh: release repo private by default, card filled by wick_card.py, pass and smaller published',
+    m.includes('RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-private}') && m.includes('private=(vis != "public")') &&
+    m.includes('wick_card.py') && m.includes('PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}') && !m.includes('Heretic-GGUF'));
+  const r = py(`
+import os, subprocess, sys, tempfile
+tp = sys.argv[1]; d = tempfile.mkdtemp(); k = os.path.join(d, "keep"); os.mkdir(k)
+for n, sz in (("WICK-3", 90), ("STOCK-IQ3_XXS", 100), ("WICK-4", 120), ("STOCK-IQ4_XS", 120)): open(os.path.join(k, n + ".gguf"), "wb").write(b"0" * sz)
+open(os.path.join(d, "kld.tsv"), "w").write("# name\\tmean_kld\\tkld_pm\\tsame_top_pct\\tppl_ratio\\nWICK-3\\t0.09\\t0.01\\t88\\t1.02\\nSTOCK-IQ3_XXS\\t0.03\\t0.01\\t94\\t1.01\\nWICK-4\\t0.05\\t0\\t91\\t1\\nSTOCK-IQ4_XS\\t0.03\\t0\\t94\\t1\\n")
+open(os.path.join(d, "gate.txt"), "w").write("WICK-3\\tsmaller\\t0.09\\t0.03\\tx\\nWICK-4\\tfail\\t0.05\\t0.03\\tx\\n")
+for card, stem in (("qwen4-35b-a3b-uncensored.md", "Qwen4-35B-A3B-Uncensored"), ("nemotron-cascade-3.md", "Nemotron-Labs-Cascade-3-30B-A3B")):
+    o = os.path.join(d, card)
+    p = subprocess.run([sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, "cards", card), "--kld", os.path.join(d, "kld.tsv"),
+        "--gate", os.path.join(d, "gate.txt"), "--keep", k, "--stem", stem, "--repo", "o/r", "--base", "o/b", "--base-rev", "abc", "--engine", "e" * 40, "--out", o], capture_output=True, text=True)
+    t = open(o).read()
+    print(p.stdout.split(), not __import__("re").search(r"\\{[A-Z_]+\\}|\\{INCLUDE", t), f"{stem}-WICK-3-IQ3_XXS.gguf" in t, "WICK-4" not in t.split("## The files")[1].split("KLD is")[0],
+          "youtube.com/watch?v=YjzOfGeNTpk" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t)`, dir);
+  check('wick_card: both cards fill with no placeholder left, list only published files, link the video, credit the research, explain live ablation',
+    r.stdout.trim() === Array(2).fill("['WICK-3'] True True True True True True").join('\n'), r.stdout + r.stderr);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
