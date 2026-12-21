@@ -43,6 +43,7 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then
   I=$HERE/wick-nano-intent.txt; bad=()
   [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
+  echo "statistics: input side only (x_dump rows -> H_in on the card, LDLQ, drift = squared output error weighted by routed rows)"
   echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   canary: $CANARY   cap: \$$CAP_USD at \$${RATE_USD_H}/h   sizes: $SIZES   ladder: $LADDER bits (LDLQ)   text: $CHUNKS x $CTX, $XROWS rows an expert"
   for s in $SIZES; do echo "  size $s: STOCK-$(stock_type "$s") WICK-$s"; done
   echo "uploads: every file -> $PRIVATE_REPO (private); nothing public from this kit"
@@ -88,9 +89,10 @@ print(os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') >> 30)")
 say "cards: $NGPU x $(sed -n 2p "$OUT/gpu.txt"), RAM $RAM_GB GB (container limit), disk free $(df -BG --output=avail "$W" | tail -1), \$$RATE_USD_H/h"
 ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1 | tr -d '. '); [[ "$ARCH" =~ ^[0-9]+$ ]] || fail "card arch"
 # the shipped repo (~63 GB), the reference GGUF (~75 GB), the stock file and the WickTrim file (~40 GB each), the ladder
-# codes (~120 GB at 2-4 bits) and one group's expert inputs (~100 GB)
+# codes (~120 GB at 2-4 bits), one group's expert inputs (~20 GB a layer) and their H_in (~35 GB a layer). RAM: ~70 GB a
+# trellis worker (one layer's down H_in), so ask for 256 GB
 HAVE=$(du -sBG "$W" "$KEEP" "$OUT" 2>/dev/null | awk '{s += $1} END {print s + 0}'); FREE=$(df -BG --output=avail "$W" | tail -1 | tr -dc 0-9)
-NEED=$([ "$CANARY" = 1 ] && echo 300 || echo 550)
+NEED=$([ "$CANARY" = 1 ] && echo 400 || echo 700)
 [ $((FREE + HAVE)) -ge "$NEED" ] || fail "under $NEED GB free disk ($FREE GB free + $HAVE GB this test already has; use a bigger volume)"
 
 step "Bob tools ($BOB_SHA) + Lamplight ($ENGINE_SHA)"
@@ -171,7 +173,7 @@ for split, out in (("train", sys.argv[2]), ("test", sys.argv[3])):
 PY
 
 step "Lamplight reads the shipped brain (the KLD reference, $KLD_CHUNKS x $KLD_CTX tokens of wikitext-2 test)"
-export KLD_BASE=$W/kld-base/base.kld
+export KLD_BASE=$W/kld-base/base.kld KLD_REF_ON_CARD=${KLD_REF_ON_CARD:-1}   # the MXFP4 reference fits the H200s
 bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld-ref.log" 2>&1 && [ -s "$KLD_BASE" ] || { tail -5 "$OUT/kld-ref.log"; fail "the reference in Lamplight"; }
 
 step "calibration text"
@@ -204,7 +206,9 @@ TRH=$OUT/calib.txt
 step "WickTrim ladder: each group's expert inputs (x_dump, $XROWS rows an expert), LDLQ codes at $LADDER bits, inputs deleted"
 # the expert inputs of a layer are ~10 GB at $XROWS rows (512 experts, up and down), so groups are recorded and coded one at
 # a time; a group's done mark is written only after every width is saved and its codes are off the pod
-XGROUP=${XGROUP:-$((NGPU * 4))}
+# Dec 21 (laptop runner's read of Nano: 28 MoE layers, 512 experts, 768 <-> 4096): a layer's inputs are up to ~20 GB and
+# its down experts' H_in ~34 GB, so one layer a card per pass
+XGROUP=${XGROUP:-$NGPU}
 HGROUPS=(); g=(); for i in $MOE; do g+=("$i"); [ ${#g[@]} -ge "$XGROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 say "ladder in ${#HGROUPS[@]} group(s) of up to $XGROUP MoE layers"
 mkdir -p "$W/ladder-done"; for k in $LADDER; do mkdir -p "$W/codes-ldlq-$k"; done
@@ -216,12 +220,16 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   rm -rf "$XG"; mkdir -p "$XG"
   "$B/x_dump" -m "$REF" --x-text "$TRH" --x-match "^blk\.($grp)\.($CODED)\.weight" --x-out "$XG" --x-chunks "$CHUNKS" --x-rows "$XROWS" \
     -c "$CTX" -ngl 99 >> "$OUT/x_dump.log" 2>&1 && [ -s "$XG/info.json" ] || { tail -5 "$OUT/x_dump.log"; fail "x_dump (layers $grp)"; }
+  # each expert's H_in built once on the card (not once per width on the processor), with the rows the router really sent it
+  HG=$W/h-group; rm -rf "$HG"
+  python3 "$TP/x_to_hess.py" --x "$XG" --out "$HG" --device cuda:0 >> "$OUT/x_to_hess.log" 2>&1 || { tail -5 "$OUT/x_to_hess.log"; fail "expert H_in (layers $grp)"; }
+  rm -rf "$XG"
   for k in $LADDER; do
     step "layers $grp: LDLQ $k bits"
-    python3 "$TP/trl_run.py" --weights "$REF" --x "$XG" --out "$W/codes-ldlq-$k" --bits "$k" --mode ldlq --devices "$NGPU" --tiles "$TILES" \
+    python3 "$TP/trl_run.py" --weights "$REF" --hess "$HG" --drift-in --out "$W/codes-ldlq-$k" --bits "$k" --mode ldlq --devices "$NGPU" --tiles "$TILES" \
       --match "^blk\.($grp)\.($CODED)\.weight\$" >> "$OUT/codes-ldlq-$k.log" 2>&1 || { tail -5 "$OUT/codes-ldlq-$k.log"; fail "trellis $k bits (layers $grp)"; }
   done
-  rm -rf "$XG"
+  rm -rf "$HG"
   save_off push-group --ladder "$W" --group "$(echo "$grp" | tr '|' '-')" || fail "off-pod save of layers $grp (offpod.log)"
   touch "$mk"; say "layers $grp: coded at $LADDER bits"
 done

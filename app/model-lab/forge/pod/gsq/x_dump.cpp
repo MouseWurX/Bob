@@ -25,7 +25,9 @@
 #include <string>
 #include <vector>
 
-struct xfile { FILE * fp = nullptr; int64_t ne0 = 0; std::vector<int64_t> rows; int64_t total = 0; std::vector<char> buf; };
+// Dec 21 (WickTrim on Mistral 5 Nano): routed counts every row the router sent to each expert, kept or not (rows stops at
+// --x-rows), so a planner can weigh each expert by how much it is really used
+struct xfile { FILE * fp = nullptr; int64_t ne0 = 0; std::vector<int64_t> rows, routed; int64_t total = 0; std::vector<char> buf; };
 
 struct xstate {
     std::regex match;
@@ -49,13 +51,14 @@ static void put(xstate & s, const std::string & name, int64_t ne0, int64_t n_exp
     auto & f = s.files[name];
     if (!f.fp) {
         std::string path = s.out + "/" + name + ".x";
-        f.fp = fopen(path.c_str(), "wb"); f.ne0 = ne0; f.rows.assign(std::max<int64_t>(1, n_exp), 0);
+        f.fp = fopen(path.c_str(), "wb"); f.ne0 = ne0; f.rows.assign(std::max<int64_t>(1, n_exp), 0); f.routed.assign(std::max<int64_t>(1, n_exp), 0);
         if (!f.fp) { fprintf(stderr, "x_dump: can't write %s\n", path.c_str()); exit(1); }
         // 27 Nov (Bill rental): stdio's 8 KB writes ran at 13 MB/s on the pod's network drive (192 of 256 chunks in an hour);
         // one 32 MB buffer a file turns them into a few big writes
         f.buf.resize(32u << 20); setvbuf(f.fp, f.buf.data(), _IOFBF, f.buf.size());   // glibc ignores the size without a buffer
     }
     if (f.ne0 != ne0) { fprintf(stderr, "x_dump: %s: row length changed (%lld vs %lld)\n", name.c_str(), (long long) f.ne0, (long long) ne0); exit(1); }
+    f.routed[ex]++;
     if (f.rows[ex] >= s.max_rows) return;
     s.half.resize(ne0); ggml_fp32_to_fp16_row(x, s.half.data(), ne0);
     fwrite(&ex, sizeof ex, 1, f.fp); fwrite(s.half.data(), sizeof(ggml_fp16_t), ne0, f.fp);
@@ -141,12 +144,16 @@ int main(int argc, char ** argv) {
     llama_batch_free(batch);
     FILE * info = fopen((out_dir + "/info.json").c_str(), "wb");
     if (!info) { fprintf(stderr, "x_dump: can't write info.json\n"); return 1; }
-    fprintf(info, "{\"chunks\":%d,\"ctx\":%d,\"match\":\"%s\",\"max_rows\":%lld,\"tensors\":{", done, n_ctx, match.c_str(), (long long) max_rows);
+    // Dec 21: the regex goes into JSON escaped (a "\\." in it made info.json unreadable)
+    std::string mj; for (char c : match) { if (c == '\\' || c == '"') mj += '\\'; mj += c; }
+    fprintf(info, "{\"chunks\":%d,\"ctx\":%d,\"match\":\"%s\",\"max_rows\":%lld,\"tensors\":{", done, n_ctx, mj.c_str(), (long long) max_rows);
     bool first = true;
     for (auto & [n, f] : st.files) {
         fclose(f.fp);
         int64_t seen = 0; for (auto r : f.rows) seen += r > 0;
-        fprintf(info, "%s\"%s\":{\"ne0\":%lld,\"rows\":%lld,\"experts\":%zu,\"experts_seen\":%lld}", first ? "" : ",", n.c_str(), (long long) f.ne0, (long long) f.total, f.rows.size(), (long long) seen);
+        fprintf(info, "%s\"%s\":{\"ne0\":%lld,\"rows\":%lld,\"experts\":%zu,\"experts_seen\":%lld,\"routed\":[", first ? "" : ",", n.c_str(), (long long) f.ne0, (long long) f.total, f.rows.size(), (long long) seen);
+        for (size_t e = 0; e < f.routed.size(); e++) fprintf(info, "%s%lld", e ? "," : "", (long long) f.routed[e]);
+        fprintf(info, "]}");
         first = false;
     }
     fprintf(info, "}}\n"); fclose(info);

@@ -85,11 +85,13 @@ def finish(a, name, shape, k, res, Ws, His, Hos, ns, E, N, K, t0, dev, rep, samp
         lin += float(torch.trace(D @ Hd @ D.T)) / max(float(torch.trace(Wd @ Hd @ Wd.T)), 1e-30) / len(res)
         if ho is not None:
             ke = 0.5 * float(n) * float(torch.trace(ho.double() @ D @ Hd @ D.T)) / a.tokens; kron += ke; per.append((float(n), ke))
+        elif a.drift_in:  # Dec 21 (no H_out, e.g. x_dump): the output's squared error a word, weighted by the rows routed
+            ke = 0.5 * float(n) * float(torch.trace(D @ Hd @ D.T)) / a.tokens; kron += ke; per.append((float(n), ke))
         n_used += float(n)
     if E and sample is None and len(per) == E:  # each expert's own drift, for WickTrim's plan (wick_plan.py)
         with open(os.path.join(a.out, f"experts-{dev.replace(':', '')}.tsv"), "a") as f:
             for e, (n_e, ke) in enumerate(per): f.write(f"{name}\t{e}\t{n_e:.0f}\t{ke:.6g}\n")
-    if not any(h is not None for h in Hos): kron = float("nan")
+    if not any(h is not None for h in Hos) and not a.drift_in: kron = float("nan")
     if sample is not None:  # experts priced from a sample: drift scaled up by the rows routed to all of them
         kron *= sample / max(n_used, 1e-30)
     else:
@@ -186,6 +188,7 @@ def main():
     ap.add_argument("--hess2", default=None, help="WickTrim: also measure each code's drift against this Hessian set's H_out (hess_hf.py --spans); a comma list for several")
     ap.add_argument("--out2", default=None, help="with --hess2: where that drift goes (report.tsv, experts.tsv; no codes); a comma list, one per --hess2")
     ap.add_argument("--hess2-partial", action="store_true", help="a --hess2 set may lack some tensors (e.g. made for a narrower coded set): their rows say nan")
+    ap.add_argument("--drift-in", action="store_true", help="where there is no H_out (x_dump, LDLQ): drift = 0.5 n tr(D H_in D^T) / tokens, the output's squared error on the input side only (Dec 21, Mistral 5 Nano); one unit for every coded tensor of a run, never mixed with YAQA drift")
     ap.add_argument("--plan", default=None, help="tsv of tensor name and bits (trl_parts.py); others take --bits")
     a = ap.parse_args()
     a.plan = {l.split("\t")[0]: int(l.split("\t")[1]) for l in open(a.plan) if l.strip() and not l.startswith("#")} if a.plan else {}

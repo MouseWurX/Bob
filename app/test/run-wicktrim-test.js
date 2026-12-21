@@ -54,6 +54,35 @@ print(int(len(got) == 4 and not any("blk.10." in g or "blk.2." in g for g in got
     const cm = read('model-lab/forge/pod/trellis/calib/calib-make.sh');
     check('goal chats: both kits put the dev split into the calibration', cm.includes('goal_chats.py') && read('model-lab/forge/pod/trellis/wick-moe.sh').includes('export GOAL_JOBS') && n.includes('goal_chats.py'));
   }
+  // Dec 21 (laptop runner: Nano's planning failed: no H_out gave nan drift, and no --cuts stopped wick_plan): x_dump rows
+  // -> x_to_hess -> trl_run --drift-in at 2 and 3 bits -> wick_plan with every expert kept. Needs torch and gguf-py.
+  const gg = process.env.GGUF_PY;
+  if (gg && py('import torch, numpy').status === 0) {
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'xin-'));
+    const r = spawnSync('python3', ['-c', `
+import json, os, subprocess, sys
+import numpy as np
+sys.path.insert(0, sys.argv[3]); import gguf
+d, here = sys.argv[1], sys.argv[2]; os.chdir(d); os.makedirs("x")
+E, N, K = 4, 64, 256; rng = np.random.default_rng(0)
+w = gguf.GGUFWriter("tiny.gguf", "llama"); w.add_tensor("blk.0.ffn_up_exps.weight", rng.standard_normal((E, N, K)).astype(np.float32))
+w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+rec = np.dtype([("e", "<i4"), ("x", "<f2", (K,))]); routed = [3000, 600, 200, 0]; rows = [min(r, 512) for r in routed]
+a = np.zeros(sum(rows), dtype=rec); i = 0
+for e, r in enumerate(rows): a["e"][i:i + r] = e; a["x"][i:i + r] = rng.standard_normal((r, K)).astype(np.float16); i += r
+rng.shuffle(a); a.tofile("x/blk.0.ffn_up_exps.weight.x")
+json.dump({"chunks": 4, "ctx": 512, "max_rows": 512, "tensors": {"blk.0.ffn_up_exps.weight": {"ne0": K, "rows": sum(rows), "experts": E, "routed": routed}}}, open("x/info.json", "w"))
+env = dict(os.environ, PYTHONPATH=sys.argv[3])
+run = lambda *c: subprocess.run([sys.executable, *c], env=env, capture_output=True, text=True, check=True)
+run(os.path.join(here, "x_to_hess.py"), "--x", "x", "--out", "h", "--device", "cpu")
+for k in (2, 3): run(os.path.join(here, "trl_run.py"), "--weights", "tiny.gguf", "--hess", "h", "--drift-in", "--out", f"c{k}", "--bits", str(k), "--mode", "ldlq", "--devices", "1", "--min-rows", "100", "--match", "ffn_up_exps")
+dr = {k: float(open(f"c{k}/report.tsv").read().split("\\t")[5]) for k in (2, 3)}
+ex = [l.split("\\t") for l in open("c2/experts.tsv")]
+run(os.path.join(here, "wick_plan.py"), "--codes", "c2", "c3", "--keep-fracs", "1", "--budget-bytes", "26000", "--out", "plan.tsv", "--report", "r.json")
+print(int(dr[2] == dr[2] and dr[3] < dr[2]), int(float(ex[3][3]) == 0 and float(ex[0][2]) == 3000), int(open("plan.tsv").read().count("ffn_up_exps") == 1))
+`, t, dir, gg], { encoding: 'utf8' });
+    check('Nano path: input-side drift is a number, falls with more bits, weighs experts by routed rows; the plan runs with no cuts', r.stdout.trim() === '1 1 1', r.stderr.slice(-400) || r.stdout);
+  } else console.log('SKIP Nano input-side path (needs torch and GGUF_PY=<Lamplight gguf-py>)');
   check('off-pod: a group is exactly its own layers (blk.1 is not blk.10)', r.stdout.trim() === '1 1', r.stderr || r.stdout);
 }
 

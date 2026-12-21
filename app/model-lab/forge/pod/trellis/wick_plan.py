@@ -169,6 +169,8 @@ def main():
         if a.combine != "first": experts = [{} for _ in runs]  # per-expert drift is one signal's only: shared by rows instead
     cuts = read_cuts(a.cuts) if a.cuts else {}
     fracs = sorted({float(x) for x in a.keep_fracs.split(",")}, reverse=True)
+    if not a.cuts and fracs == [1.0]:  # nothing is cut, so no 0-bit drift is needed
+        cuts = {n: {e: (1.0, 0.0) for e in range(v["E"])} for n, v in runs[0].items() if v["E"]}
     if any(not 0 < f <= 1 for f in fracs): raise SystemExit("wick_plan: --keep-fracs are shares of the experts, above 0 and at most 1")
     floors = [(re.compile(f.split("=")[0]), int(f.split("=")[1])) for f in a.floor]
     best, tried = plan(runs, experts, cuts, budget, fracs, a.top_k, floors)
