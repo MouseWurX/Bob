@@ -3,8 +3,13 @@
 // with nothing changed in between, is answered from its first result the second time and ends the helper's work the
 // third time. "Nothing changed" means no other changing call (an edit, a command) ran since: running the tests again
 // after an edit is new work, the same edit twice in a row is not.
-import { callKey } from './brain-words.js';
-import { repeatCheck, repeatNote } from './brain.js';
+// No imports: tools.js loads this early (through self-work-plan.js), before brain.js and brain-words.js are ready.
+// The key is the tool's name and its input with the keys in order (like brain-words.js callKey), spaces kept.
+const sorted = (a) => Array.isArray(a) ? a.map(sorted) : a && typeof a === 'object' ? Object.fromEntries(Object.keys(a).sort().map((k) => [k, sorted(a[k])])) : a;
+const callKey = (name, args) => { let a = args; if (typeof a === 'string') { try { a = JSON.parse(a); } catch {} } return `${name}|${JSON.stringify(sorted(a ?? {}))}`; };
+// Same rules and words as brain.js repeatCheck / repeatNote (not imported: brain.js loads this file's importers first).
+const repeatCheck = (seen, key) => { const e = seen.get(key); if (!e) { seen.set(key, { count: 1, text: '' }); return 'new'; } e.count++; return e.count >= 3 ? 'stop' : 'repeat'; };
+const repeatNote = (text) => `(Not done again: that exact call already ran this turn. Its result: ${String(text ?? '').slice(0, 300)}) Use it, or try something different.`;
 
 export function hatRepeats(isLook = () => false) {
   const seen = new Map();
