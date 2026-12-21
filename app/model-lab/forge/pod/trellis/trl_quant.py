@@ -132,7 +132,13 @@ def damp(H, rel=0.01):
 
 
 def side_block(n, block=128):
-    return block if n % block == 0 else 0
+    """the Hadamard block for a side of n: 128, or (Dec 21, owner on Cascade's 1856-wide experts: "but it does fit 64") the
+    largest power of two under it that divides n, down to 16 (Lamplight's card path takes 16-16384, unfused; the CPU any
+    power of two). 0 only when not even 16 divides n"""
+    while block >= 16:
+        if n % block == 0: return block
+        block //= 2
+    return 0
 
 
 def _job(W, k, H_in, H_out=None, seed=0, scale_mult=1.0, damp_out=0.01):

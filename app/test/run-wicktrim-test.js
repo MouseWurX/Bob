@@ -117,6 +117,12 @@ print(int(ok_b), int(c_ok.returncode == 0 and c_ok.stdout.startswith("ok") and c
   }
   {
     const r = py(`
+import sys; sys.path.insert(0, sys.argv[1]); from trl_quant import side_block as b
+print(b(2688), b(1856), b(2048), b(200), b(24))`, dir);
+    check('trellis rotation: the largest power-of-two block up to 128 that divides a side (Cascade 1856 -> 64), 0 below 16', r.stdout.trim() === '128 64 128 0 0', r.stderr || r.stdout);
+  }
+  {
+    const r = py(`
 import sys; sys.path.insert(0, sys.argv[1]); from wick_offpod import hf_name as h
 print(" ".join(h(x) for x in ("WICK-3.gguf", "Nemotron-Cascade3-30B-WICK-4.gguf", "STOCK-IQ3_XXS.gguf", "summary.txt")))`, dir);
     check('uploads: every WickTrim GGUF name carries a standard quant type (its size\'s stock type)', r.stdout.trim() === 'WICK-3-IQ3_XXS.gguf Nemotron-Cascade3-30B-WICK-4-IQ4_XS.gguf STOCK-IQ3_XXS.gguf summary.txt', r.stderr || r.stdout);
