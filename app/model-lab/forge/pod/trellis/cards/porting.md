@@ -58,7 +58,9 @@ Labs' NariQ ([nari-labs/nari-llama.cpp](https://github.com/nari-labs/nari-llama.
   Lamplight's patch 0139 is exactly this change and is written to be replayed onto newer llama.cpp. Qwen 4 also needs
   Lamplight's `qwen4exp` model until upstream has it. Cascade's `nemotron_h_moe` is already upstream. Apps built on
   llama.cpp (Ollama, LM Studio, koboldcpp and others) get the types when their llama.cpp copy does.
+
 - **Lamplight.** Works now: commit `{ENGINE}` or newer.
+
 - **[Strata](https://github.com/Niko1221/Strata) (Niko1221, MIT).** It reads GGUF itself and has its own kernels (no
   ggml at run time) for CUDA, HIP, Metal, SYCL and the processor. It already has trellis types of its own (TQ2_T, TQK6,
   TQK7, TQP5-7, ids 144-149), but those are a different code: 1-D blocks of 128, a 15-bit state, a codebook table, and
@@ -72,12 +74,14 @@ Labs' NariQ ([nari-labs/nari-llama.cpp](https://github.com/nari-labs/nari-llama.
   - apply the input and output rotations with their scales, block 128 with the 64 fallback;
   - count bytes for the side tensors in `src/core/expert_source.cpp`;
   - Qwen 4 is supported. Nemotron-H is not, so Cascade needs a new model path.
+
 - **[Strata-HotRod](https://github.com/AAO-IS2/HotRod) (MIT, built on Strata).** Everything listed for Strata, plus its
   own expert tiers. It keeps experts on the card, in RAM or on the SSD, with stand-in experts, look-ahead prefetch and
   layer-by-layer prompt reads, and all of these size and move experts by their weight bytes alone. The side tensors
   have to travel with every expert through those paths (`FileExpertSource::expert_bytes()` in
   `src/core/expert_source.cpp`, `expert_cache.cpp`, `peer_experts.cpp`), and its grouped CUDA expert kernel
   (`src/kernels/cuda/s2_expert_grouped.cu`) needs a trellis case. Its port is Qwen 4 only.
+
 - **[Basalt](https://github.com/jesdga95/basalt) (MIT, NVIDIA Blackwell, CUDA and processor).** It reads its own
   `.basalt` files and converts GGUF with `tools/convert/convert.py`. It is the closest relative. Its EXL3 and STQ-Trellis
   PAIR1 expert types already use 16x16 tail-biting tiles, a 16-bit window, the same `0x83DCD12D` multiplier and
@@ -95,9 +99,11 @@ Labs' NariQ ([nari-labs/nari-llama.cpp](https://github.com/nari-labs/nari-llama.
     dense section;
   - Basalt has Qwen 4. It has no Nemotron-H, and its expert pool assumes gate+up (SwiGLU) experts, so Cascade's gateless
     ReLU² experts need a new path.
+
 - **[ExLlamaV3](https://github.com/turboderp-org/exllamav3) (turboderp, MIT).** Its EXL3 format is where this tile
   order and multiplier come from. It reads its own safetensors format, not GGUF. A port is a converter (GGUF trellis
   tensors to EXL3 tensors) plus a decode variant for our value map, `s16` scales and 64-wide rotations.
+
 - **Engines without GGUF trellis support at all (vLLM, SGLang, MLX and others).** The simple path is to decode every
   TRL tensor to BF16 and quantize it again to that engine's own type. That runs, but it throws away what WickTrim chose,
   and how much quality survives is unproven in our lab, as we have yet to test. A real port is the same five steps
