@@ -38,6 +38,8 @@ RATE_USD_H=${RATE_USD_H:-}
 # Dec 21: tiles a trellis card call aims for. 8192 ran out of card memory on Dec 7 (4B tree, A40); the canary uses the same
 # size as the full run so it proves it
 TILES=${TILES:-2048}
+# Dec 21: the rounding widths. Sizes 3 and 4 never pick 1-bit parts in practice, so the 1-bit pass is skipped unless size 2 is asked
+LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 # Dec 21: the brain's Hugging Face commit, pinned (the runner reads it once with HfApi().model_info(HF_MODEL).sha)
 HF_REV=${HF_REV:-}
 PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/Qwen4-35B-A3B-Heretic-GGUF}; PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/Qwen4-35B-A3B-WickTrim-private}
@@ -58,7 +60,7 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then
   I=$HERE/wick-moe-intent.txt; bad=()
   [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
-  echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
+  echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   ladder: $LADDER bits   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
   for s in $SIZES; do echo "  size $s: $(rows_for "$s")"; done
   echo "uploads: passing files -> $PUBLIC_REPO (PUBLIC=$PUBLIC), every file -> $PRIVATE_REPO (private)"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
@@ -222,11 +224,13 @@ step "WickTrim ladder: Hessians (H_out on the brain's own words only) per group 
 # a layer's expert sums are ~10 GB (256 experts: H_in 2048x2048 and H_out per expert, float32), so the set for all 40 layers
 # (~400 GB) is never kept: each group is coded at every width as soon as its Hessians are made, then they are deleted.
 # A group's done mark is written only after all four widths of it are saved, so a restart redoes at most one group
-HESS_GROUP=${HESS_GROUP:-2}
+# Dec 21 (owner: "why so long?"): each group re-reads the whole text, so fewer, bigger groups are most of the saving.
+# A layer's expert sums are ~10 GB; two layers a card fit (4x H200: 8 layers a pass, 5 passes instead of 20)
+HESS_GROUP=${HESS_GROUP:-$((NGPU * 2))}
 LIST=$(python3 -c "import re, sys; L = sys.argv[1]; print(' '.join(str(i) for i in range(int(sys.argv[2])) if re.fullmatch(L, str(i))))" "$LAYERS" "$NL")
 HGROUPS=(); g=(); for i in $LIST; do g+=("$i"); [ ${#g[@]} -ge "$HESS_GROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 say "ladder in ${#HGROUPS[@]} group(s) of up to $HESS_GROUP layers"
-mkdir -p "$W/ladder-done"; for k in 1 2 3 4; do mkdir -p "$W/codes-yaqa-$k"; done
+mkdir -p "$W/ladder-done"; for k in $LADDER; do mkdir -p "$W/codes-yaqa-$k"; done
 save_off pull --ladder "$W" || say "off-pod: nothing to take back (offpod.log)"
 say "off-pod: $(ls "$W/ladder-done" | wc -l) group(s) already done"
 HG=$W/hess-group; log=$OUT/hess-masked.log
@@ -240,7 +244,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
     say "Hessians: layers $grp out of card memory together; one layer at a time"
     for one in $(echo "$grp" | tr '|' ' '); do hp "$one" || { tail -5 "$log"; fail "hessians (layer $one)"; }; done
   fi
-  for k in 1 2 3 4; do
+  for k in $LADDER; do
     step "layers $grp: YAQA $k bits"
     timeout $((STEP_MIN * 60)) python3 "$TP/trl_run.py" --weights "$REF" --hess "$HG" --out "$W/codes-yaqa-$k" --bits "$k" --mode yaqa --devices "$NGPU" --tiles "$TILES" \
       --match "^blk\.($grp)\.($CODED)\.weight\$" >> "$OUT/codes-yaqa-$k.log" 2>&1 || { tail -5 "$OUT/codes-yaqa-$k.log"; fail "trellis $k bits (layers $grp)"; }
@@ -249,7 +253,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   save_off push-group --ladder "$W" --group "$(basename "$mk")" || fail "off-pod save of layers $grp (offpod.log)"
   say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"
 done
-for k in 1 2 3 4; do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
+for k in $LADDER; do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
   say "codes-yaqa-$k: $(awk -F'\t' '{n++; d+=$6; b+=$9} END{printf "%d tensors, drift estimate %.4g, %.3f GB", n, d, b/1e9}' "$W/codes-yaqa-$k/report.tsv")"; done
 
 # the stock files first: their coded bytes set every size's budget
@@ -286,7 +290,7 @@ NC=()
 for s in $SIZES; do
   b=${BUDGET[$s]}
   step "size $s: WickTrim plan in $b bytes (every expert kept)"
-  python3 "$TP/wick_plan.py" --codes "$W"/codes-yaqa-{1,2,3,4} --keep-fracs 1 --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
+  python3 "$TP/wick_plan.py" --codes $(for k in $LADDER; do printf '%s ' "$W/codes-yaqa-$k"; done) --keep-fracs 1 --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
   # the file is put together from the ladder: each tensor's codes at the width the plan gave it
   C=$W/codes-wick-$s; rm -rf "$C"; mkdir -p "$C"
   python3 - "$OUT/plan-wick-$s.tsv" "$W" "$C" <<'PY' || fail "assemble $s"
