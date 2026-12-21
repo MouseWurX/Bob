@@ -38,9 +38,10 @@ def main():
             if not os.path.exists(p): raise SystemExit(f"wick_cut_cost: {name}: no {p} (hess_hf.py)")
             h = torch.load(p)
             if h.get("H_out") is None: raise SystemExit(f"wick_cut_cost: {name}: no H_out (hess_hf.py ran with --no-out)")
-            W = load_weight(a.weights, name).double()
+            dev = "cuda" if torch.cuda.is_available() else "cpu"  # Dec 21: a 35B group's thousands of experts on the card
+            W = load_weight(a.weights, name).double().to(dev)
             for e in range(W.shape[0]):
-                d = cut_drift(W[e], h["H_in"][e].double(), h["H_out"][e].double(), h["n"][e], tokens)
+                d = cut_drift(W[e], h["H_in"][e].double().to(dev), h["H_out"][e].double().to(dev), h["n"][e], tokens)
                 f.write(f"{name}\t{e}\t{float(h['n'][e]):.0f}\t{d:.6g}\n")
             print(f"wick_cut_cost: {name}: {W.shape[0]} experts", flush=True)
     os.replace(a.out + ".part", a.out)
