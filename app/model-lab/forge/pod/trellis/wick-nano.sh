@@ -51,7 +51,7 @@ PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-work}; export WORK_VI
 OFFPOD=${OFFPOD:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}; PUBLIC=${PUBLIC:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}
 PUB_STEM=${PUB_STEM:-NemoChonk-Nano-95B-A7B-Preview}; PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$PUB_STEM-WickTrim-GGUF}
 RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-public}; PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}
-CARD=${CARD:-cards/mistral5-nano.md}; VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=YjzOfGeNTpk}; PAPER_URL=${PAPER_URL:-}
+CARD=${CARD:-cards/mistral5-nano.md}; VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=-PIdIcnToFA}; PAPER_URL=${PAPER_URL:-}
 QUANT=${QUANT:-plain}
 # MXFP4 is what Mistral ships (the reference itself, no drift); types above it would only spend bytes on rounding already done
 PLAIN_TYPES=${PLAIN_TYPES:-"IQ2_XXS IQ2_S IQ3_XXS IQ3_S IQ4_XS"}

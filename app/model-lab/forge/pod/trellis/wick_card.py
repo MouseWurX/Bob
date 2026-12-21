@@ -87,7 +87,7 @@ def main():
     ap.add_argument("--sha", default="")
     ap.add_argument("--tools-kld", default="", help="ignored (Dec 21: whole-chat text scored words the brain only reads)")
     ap.add_argument("--answers-kld", default="", help="wick_kld_answers.py's answers.tsv: KLD on the brain's own answers")
-    ap.add_argument("--video", default="https://www.youtube.com/watch?v=YjzOfGeNTpk")
+    ap.add_argument("--video", default="https://www.youtube.com/watch?v=-PIdIcnToFA")
     ap.add_argument("--publish", default="pass smaller")
     ap.add_argument("--ref-label", default="BF16", help="what the KLD is measured against (Nano: the model as shipped)")
     ap.add_argument("--paper", default="", help="the WickTrim paper's URL (empty: the paper line is left out)")

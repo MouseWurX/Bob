@@ -57,7 +57,7 @@ PUB_STEM=${PUB_STEM:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo Qwen4-35B-A3B-Un
 PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$PUB_STEM-WickTrim-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
 RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-public}; PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}
 CARD=${CARD:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo cards/qwen4-35b-a3b-uncensored.md || echo "")}
-VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=YjzOfGeNTpk}; PAPER_URL=${PAPER_URL:-}   # Dec 21: the WickTrim paper on HF (owner: "so we can link to it on the model cards")
+VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=-PIdIcnToFA}; PAPER_URL=${PAPER_URL:-}   # Dec 21: the WickTrim paper on HF (owner: "so we can link to it on the model cards")
 # Dec 21 (owner: "the full runs upload straight to public"; the free plan caps private storage at 100 GB, a full run
 # saves ~150 GB of codes): the work repo is public too. It gets codes, cut costs (field names only), GGUFs and results,
 # never calibration text or job texts. Canaries upload nothing (owner: no test files on HF): OFFPOD=0

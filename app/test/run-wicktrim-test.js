@@ -622,7 +622,7 @@ for card, stem in (("qwen4-35b-a3b-uncensored.md", "Qwen4-35B-A3B-Uncensored"), 
         "--gate", os.path.join(d, "gate.txt"), "--keep", k, "--stem", stem, "--repo", "o/r", "--base", "o/b", "--base-rev", "abc", "--engine", "e" * 40, "--paper", "https://huggingface.co/papers/x", "--out", o], capture_output=True, text=True)
     t = open(o).read()
     print(p.stdout.split(), not __import__("re").search(r"\\{[A-Z_]+\\}|\\{INCLUDE", t), f"{stem}-WICK-3-IQ3_XXS.gguf" in t, "WICK-4" not in t.split("## The files")[1].split("KLD is")[0],
-          "youtube.com/watch?v=YjzOfGeNTpk" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t and t.count("huggingface.co/papers/x") == 2 and all(e in t for e in ("Strata-HotRod", "Basalt", "llama.cpp (ggml-org)", "ExLlamaV3")))`, dir);
+          "youtube.com/watch?v=-PIdIcnToFA" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t and t.count("huggingface.co/papers/x") == 2 and all(e in t for e in ("Strata-HotRod", "Basalt", "llama.cpp (ggml-org)", "ExLlamaV3")))`, dir);
   check('wick_card: both cards fill with no placeholder left, list only published files, link the video, credit the research, explain live ablation',
     r.stdout.trim() === Array(2).fill("['WICK-3'] True True True True True True").join('\n'), r.stdout + r.stderr);
 }
