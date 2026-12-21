@@ -103,6 +103,9 @@ b3 = run("budget", "--stock", "stock.gguf", "--ref", "ref.gguf", "--match", M, "
 b4 = run("budget", "--stock", "stock.gguf", "--ref", "ref.gguf", "--match", M, "--size", "4", "--top", "top")
 # 16384 weights: nominal 3-bit 6272 bytes (under the top rung's 8000 and the F32 stock's 65536), 4-bit 8704 > top 8000
 ok_b = b3.stdout.strip() == "6272" and "nominal limit" in b3.stderr and b4.stdout.strip() == "8000" and "top limit" in b4.stderr
+bF = run("budget", "--stock", "stock.gguf", "--ref", "ref.gguf", "--match", M, "--size", "F", "--top", "top", "--fixed", "7000")
+bF2 = run("budget", "--stock", "stock.gguf", "--ref", "ref.gguf", "--match", M, "--size", "F", "--top", "top")
+ok_b = ok_b and bF.stdout.strip() == "7000" and "fixed limit" in bF.stderr and bF2.returncode != 0
 c_ok = run("check", "--file", "stock.gguf", "--stock", "stock.gguf", "--match", M, "--budget", "65536")
 c_far = run("check", "--file", "stock.gguf", "--stock", "stock.gguf", "--match", M, "--budget", "90000")
 mk("small.gguf", 32)
@@ -124,8 +127,8 @@ print(b(2688), b(1856), b(2048), b(200), b(24))`, dir);
   {
     const r = py(`
 import sys; sys.path.insert(0, sys.argv[1]); from wick_offpod import hf_name as h
-print(" ".join(h(x) for x in ("WICK-3.gguf", "Nemotron-Cascade3-30B-WICK-4.gguf", "STOCK-IQ3_XXS.gguf", "summary.txt")))`, dir);
-    check('uploads: every WickTrim GGUF name carries a standard quant type (its size\'s stock type)', r.stdout.trim() === 'WICK-3-IQ3_XXS.gguf Nemotron-Cascade3-30B-WICK-4-IQ4_XS.gguf STOCK-IQ3_XXS.gguf summary.txt', r.stderr || r.stdout);
+print(" ".join(h(x) for x in ("WICK-3.gguf", "Nemotron-Cascade3-30B-WICK-4.gguf", "STOCK-IQ3_XXS.gguf", "summary.txt", "WICK-F.gguf", "STOCK-Q2_0E.gguf")))`, dir);
+    check('uploads: every WickTrim GGUF name carries a standard quant type (its size\'s stock type)', r.stdout.trim() === 'WICK-3-IQ3_XXS.gguf Nemotron-Cascade3-30B-WICK-4-IQ4_XS.gguf STOCK-IQ3_XXS.gguf summary.txt WICK-F-Q2_0.gguf STOCK-Q2_0E.gguf', r.stderr || r.stdout);
   }
   {
     const h = read('model-lab/forge/pod/trellis/hess_hf.py'), m = read('model-lab/forge/pod/trellis/wick-moe.sh');

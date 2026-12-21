@@ -57,7 +57,12 @@ MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$"
 BOB_SHA=${BOB_SHA:-}
 ENGINE_SHA=${ENGINE_SHA:-2c6e5e603ac052172f75758a3c6f8a0b1ef375be}   # Lamplight main, Dec 21 (0382): qwen4exp, trellis types, nemochonk. Was 8465b72d (Dec 4)
 HERE=$(cd "$(dirname "$0")" && pwd)
-stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; *) echo "SIZES: $1 is not 2, 3 or 4" >&2; return 1;; esac; }
+stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; F) echo Q2_0E;; *) echo "SIZES: $1 is not 2, 3, 4 or F" >&2; return 1;; esac; }
+# Dec 21 (Lamplight handoff #98: a Cascade fits a 16 GB card whole, 256K of chat, with ~9.9 GB of experts): size F spends
+# FIT_BYTES on the coded linears, everything else at Q8_0. Its yardstick STOCK-Q2_0E is Lamplight's own option for that
+# card: experts Q2_0 (2.25 bits, blocks of 64), the rest Q8_0. WICK-F is written into it, so only the experts differ
+FIT_BYTES=${FIT_BYTES:-}
+case " $SIZES " in *" F "*) [[ "$FIT_BYTES" =~ ^[0-9]+$ ]] || { echo "size F needs FIT_BYTES (the coded linears' bytes)"; exit 1; };; esac
 # off-pod saves: the ladder codes of each finished group of layers, each size's file and the results go to the private repo
 # as they are made (sha256 beside each), and a restarted pod takes finished groups back from there instead of redoing them
 save_off() { local i; for i in 1 2 3 4 5; do python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" >> "$OUT/offpod.log" 2>&1 && return 0; echo "off-pod try $i failed" >> "$OUT/offpod.log"; sleep $((i * 30)); done; return 1; }
@@ -288,10 +293,11 @@ print(f"{len(names)} uncovered tensor(s) outside the coded set stay at q8_0")
 PY
 say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
-  [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
+  if [ "$s" = F ]; then TT=(--tensor-type "$CODED=q2_0"); QT=Q8_0; else TT=(); QT=$T; fi
+  [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" "${TT[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$QT" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   save_off push-file --file "$F" || fail "off-pod save of $(basename "$F") (offpod.log)"
   # Dec 21: the smallest of the stock bytes, the stock type's own bits and what the top ladder rung spends (wick_budget.py)
-  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" --top "$W/codes-yaqa-${LADDER##* }" 2>>"$S") || fail "budget $s"
+  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" --top "$W/codes-yaqa-${LADDER##* }" ${FIT_BYTES:+--fixed "$FIT_BYTES"} 2>>"$S") || fail "budget $s"
   say "size $s: every file of this size spends ${BUDGET[$s]} bytes on the coded linears"
 done
 
@@ -339,7 +345,7 @@ step "sizes (coded linears within the stock budget; the rest of the file the sto
 for s in $SIZES; do F=$KEEP/STOCK-$(stock_type "$s").gguf; say "STOCK-$(stock_type "$s"): file $(stat -c %s "$F") bytes, coded linears ${BUDGET[$s]}"; done
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}; s=${N##*-}; [[ "$N" == STOCK-* ]] && continue
   SF=$KEEP/STOCK-$(stock_type "$s").gguf
-  v=$(python3 "$TP/wick_budget.py" check --file "$F" --stock "$SF" --match "$MATCH" --budget "${BUDGET[$s]}") || fail "$N is not the size its budget says ($v)"
+  v=$(python3 "$TP/wick_budget.py" check --file "$F" --stock "$SF" --match "$MATCH" --budget "${BUDGET[$s]}" $([ "$s" = F ] && echo --bigger-ok)) || fail "$N is not the size its budget says ($v)"
   say "$N: $v"
 done
 ROWS+=("FRAME=$FRAME")

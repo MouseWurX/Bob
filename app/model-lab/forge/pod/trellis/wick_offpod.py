@@ -13,7 +13,7 @@ are what a restart needs. The repo is made private if it doesn't exist; it is ne
 import argparse, hashlib, os, re, shutil, sys
 
 
-STOCK = {"1": "IQ1_M", "2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS"}
+STOCK = {"1": "IQ1_M", "2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS", "F": "Q2_0"}
 QTYPE = re.compile(r"(?i)(IQ[1-4]_(XXS|XS|S|M|NL)|Q[2-8]_(0|1|K(_[SML])?)|MXFP4|BF16|F16|F32)")
 
 
@@ -21,7 +21,7 @@ def hf_name(n):
     """Dec 20 (owner): every GGUF uploaded carries a standard quant type Hugging Face recognizes. A WickTrim file is named
     after the stock type of the size it is budgeted from (WICK-3 -> WICK-3-IQ3_XXS.gguf), as the Dec 21 rename did"""
     if not n.endswith(".gguf") or QTYPE.search(n): return n
-    m = re.fullmatch(r"(.*WICK-(\d)(?:[-.][\w.]*)?)\.gguf", n)
+    m = re.fullmatch(r"(.*WICK-(\d|F)(?:[-.][\w.]*)?)\.gguf", n)
     return f"{m[1]}-{STOCK[m[2]]}.gguf" if m and m[2] in STOCK else n
 
 

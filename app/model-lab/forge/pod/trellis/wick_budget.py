@@ -19,7 +19,9 @@ When the budget is under the stock bytes, the WickTrim file is smaller than its 
 import argparse, os, re, sys
 
 NOMINAL = {"2": 2.0625, "3": 3.0625, "4": 4.25}
-STOCK = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS"}
+STOCK = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS", "F": "Q2_0E"}
+# size F (Dec 21, Lamplight #98): a fixed byte budget for the coded linears (what a card holds), the yardstick Q2_0 experts
+# with the rest Q8_0. Its file may be bigger than the yardstick: it fills the card, the yardstick doesn't
 
 
 def coded_re(match):
@@ -48,15 +50,18 @@ def top_bytes(d, match):
 
 def budget(a):
     stock = coded_bytes(a.stock, a.match); w = coded_weights(a.ref, a.match)
-    nominal = int(w * NOMINAL[a.size] / 8)
     top, n = top_bytes(a.top, a.match) if a.top else (0, 0)
-    cands = {"stock": stock, "nominal": nominal}
+    if a.size == "F":
+        if not a.fixed: raise SystemExit("wick_budget: size F needs --fixed BYTES")
+        nominal = a.fixed; cands = {"fixed": a.fixed}
+    else:
+        nominal = int(w * NOMINAL[a.size] / 8); cands = {"stock": stock, "nominal": nominal}
     if top: cands["top"] = top
     why = min(cands, key=cands.get); b = cands[why]
     bits = lambda x: f"{8 * x / w:.3f} bits" if w else "?"
     print(f"size {a.size}: budget {b} bytes ({bits(b)}, the {why} limit); stock {STOCK[a.size]} coded {stock} ({bits(stock)}), "
           f"nominal {nominal} ({bits(nominal)}), top rung {top} ({bits(top)}, {n} tensors)"
-          + ("" if b >= stock * 0.995 else f"; the WickTrim file will be {1 - b / stock:.1%} smaller in its coded part than the stock file"),
+          + ("" if abs(b / stock - 1) < 0.005 else f"; the WickTrim file's coded part will be {b / stock - 1:+.1%} of the stock file's"),
           file=sys.stderr)
     print(b)
 
@@ -70,7 +75,7 @@ def check(a):
     if r > 0.005: w = "over budget"
     elif r < -0.05: w = "far under budget"
     elif abs(rest) > 0.005: w = "rest differs"
-    elif fs > ss * 1.005: w = "bigger than stock"
+    elif fs > ss * 1.005 and not a.bigger_ok: w = "bigger than stock"
     elif r < -0.01: w = "under budget (a handicap for this row)"
     else: w = "ok"
     print(f"{w}: coded {cb} bytes, {r:+.2%} of the budget {a.budget}; rest of the file {rest:+.2%} of the stock file's; "
@@ -79,8 +84,8 @@ def check(a):
 
 
 def gate(a):
-    """pass: no bigger than stock and lower KLD. smaller: a smaller file with higher KLD (how close is the number).
-    fail: the same size and higher KLD"""
+    """pass: lower KLD (no bigger than stock, or size F, which fills the card on purpose). smaller: a smaller file with
+    higher KLD (how close is the number). fail: the same size or bigger and higher KLD"""
     k = {l.split("\t")[0]: float(l.split("\t")[1]) for l in open(a.kld) if l.strip() and not l.startswith("#")}
     for s in a.sizes.split():
         n, st = f"WICK-{s}", f"STOCK-{STOCK[s]}"
@@ -99,9 +104,11 @@ def gate(a):
 def main():
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("budget"); p.add_argument("--stock", required=True); p.add_argument("--ref", required=True)
-    p.add_argument("--match", required=True); p.add_argument("--size", required=True, choices=sorted(NOMINAL)); p.add_argument("--top", default=None)
+    p.add_argument("--match", required=True); p.add_argument("--size", required=True, choices=sorted(STOCK)); p.add_argument("--top", default=None)
+    p.add_argument("--fixed", type=int, default=None, help="size F: the coded linears' byte budget")
     p = sp.add_parser("check"); p.add_argument("--file", required=True); p.add_argument("--stock", required=True)
     p.add_argument("--match", required=True); p.add_argument("--budget", type=int, required=True)
+    p.add_argument("--bigger-ok", action="store_true", help="size F: the file may be bigger than its yardstick")
     p = sp.add_parser("gate"); p.add_argument("--kld", required=True); p.add_argument("--sizes", required=True); p.add_argument("--keep", default=None)
     a = ap.parse_args()
     {"budget": budget, "check": check, "gate": gate}[a.cmd](a)
