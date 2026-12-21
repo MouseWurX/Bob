@@ -8,20 +8,42 @@ For each <name>.x (records of int32 expert + fp16 row, at most --x-rows rows an 
 {"H_in": float32 [E, K, K] = X^T X / rows for each expert, "n": the rows the router really sent each expert (x_dump's
 "routed", counted past the row cap), "rows": the rows kept}. No H_out: trl_run.py --drift-in prices each code on the
 input side only. An expert with no kept rows gets a zero H_in here; trl_run.py gives every expert under --min-rows the
-pooled factors. info.json carries chunks and ctx (the tokens read) for trl_run.py."""
+pooled factors. info.json carries chunks and ctx (the tokens read) for trl_run.py.
+
+Dec 21 (Lamplight 0397-0399 merged its backward pass; the owner: "models merged backwards running"): --grads takes
+llama-grad-stats' file (<weight>.out_sum2 [E, N], the squared loss gradient summed at each output row, and .counts),
+and each expert gets "H_out_diag" [E, N] = out_sum2 / counts: the diagonal of the output side of the Fisher, so
+trl_run.py can run YAQA (two-sided) on a brain with no PyTorch class. A tensor the grads file lacks stops the run."""
 import argparse, json, os, sys
 import numpy as np
 import torch
+
+
+def read_grads(path):
+    """{weight name: float32 [E, N]} = out_sum2 / counts (rows seen) from llama-grad-stats' GGUF; an expert never seen
+    gets zeros (trl_run.py pools it like an expert with too few rows)"""
+    import gguf
+    r = gguf.GGUFReader(path); t = {x.name: np.asarray(x.data, dtype=np.float32) for x in r.tensors}
+    out = {}
+    for k, v in t.items():
+        if not k.endswith(".out_sum2"): continue
+        name = k[:-len(".out_sum2")]; c = t.get(name + ".counts")
+        v = v.reshape(-1, v.shape[-1]) if v.ndim > 1 else v.reshape(1, -1)
+        c = np.ones(v.shape[0], np.float32) if c is None else c.reshape(-1)
+        out[name] = torch.from_numpy(v / np.maximum(c, 1)[:, None])
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--x", required=True); ap.add_argument("--out", required=True); ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--block", type=int, default=65536, help="rows a card step adds at once")
+    ap.add_argument("--grads", default="", help="llama-grad-stats output (.gguf): adds each expert's diagonal H_out")
     a = ap.parse_args()
     dev = a.device if torch.cuda.is_available() or not a.device.startswith("cuda") else "cpu"
     info = json.load(open(os.path.join(a.x, "info.json"), encoding="utf-8"))
     os.makedirs(a.out, exist_ok=True)
+    grads = read_grads(a.grads) if a.grads else None
     for name, t in sorted(info["tensors"].items()):
         K, E = int(t["ne0"]), int(t["experts"])
         rec = np.dtype([("e", "<i4"), ("x", "<f2", (K,))])
@@ -37,8 +59,13 @@ def main():
                 acc += X.T @ X
             rows[e] = len(idx); H[e] = (acc / len(idx)).float().cpu()
         routed = t.get("routed") or rows
-        torch.save({"H_in": H, "n": torch.tensor([float(r) for r in routed], dtype=torch.float64), "rows": torch.tensor(rows)},
-                   os.path.join(a.out, name + ".pt"))
+        rec = {"H_in": H, "n": torch.tensor([float(r) for r in routed], dtype=torch.float64), "rows": torch.tensor(rows)}
+        if grads is not None:
+            if name not in grads: raise SystemExit(f"x_to_hess: {name} is not in the grad-stats file {a.grads}")
+            d = grads[name]
+            if d.shape[0] != E: raise SystemExit(f"x_to_hess: {name}: grad-stats has {d.shape[0]} experts, x_dump {E}")
+            rec["H_out_diag"] = d
+        torch.save(rec, os.path.join(a.out, name + ".pt"))
         print(f"x_to_hess: {name}: {E} experts x {K}, {sum(rows)} rows kept, {sum(routed)} routed, {sum(r == 0 for r in rows)} with none", flush=True)
         del H, data
     json.dump({"chunks": info["chunks"], "ctx": info["ctx"], "from": "x_dump", "max_rows": info.get("max_rows")},

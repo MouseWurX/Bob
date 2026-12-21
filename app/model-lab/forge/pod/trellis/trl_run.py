@@ -35,6 +35,13 @@ def load_weight(reader_path, name):
     return torch.from_numpy(w.reshape(ne[2], ne[1], ne[0]) if len(ne) == 3 else w.reshape(ne[1], ne[0]))
 
 
+class DiagH:
+    """[E, N] diagonals that give one expert's [N, N] H_out at a time: a full [E, N, N] for 512 experts 4096 wide would
+    be ~34 GB a tensor"""
+    def __init__(self, d): self.d = d
+    def __getitem__(self, e): return torch.diag(self.d[e])
+
+
 def expert_hessians(a, name, K, N, E):
     """per expert (H_in, H_out or None, rows): from hess_hf.py's file, else x_dump's records (H_in only, as
     pod/gsq/gsq_q2.py). An expert with fewer than --min-rows rows takes the row-weighted mean of all experts' factors."""
@@ -46,6 +53,8 @@ def expert_hessians(a, name, K, N, E):
         Hi[few] = pool_i
         if Ho is not None:
             Ho = Ho.float(); Ho[few] = torch.einsum("e,eij->ij", w, Ho)
+        elif h.get("H_out_diag") is not None:  # Dec 21 (x_to_hess.py --grads, Lamplight grad-stats): a diagonal per expert
+            d = h["H_out_diag"].float(); d[few] = torch.einsum("e,ei->i", w, d); Ho = DiagH(d)
         if few.any(): print(f"trl_run: {name}: {int(few.sum())} of {E} experts had under {a.min_rows} rows, they take the pooled factors", flush=True)
         return Hi, Ho, n.tolist()
     sys.path.insert(0, os.path.join(HERE, "..", "gsq")); import gsq_q2
