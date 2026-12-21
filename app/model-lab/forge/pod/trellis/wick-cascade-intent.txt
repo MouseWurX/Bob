@@ -1,0 +1,6 @@
+# wick-nano.sh's declared intent for NVIDIA Nemotron-Labs-Cascade-3-30B-A3B (INTENT=this file). Dec 21, the owner: "we
+# should consider wicktrimming it too" (a second-brain checker). Sizes 3 and 4, input-side path (x_dump + LDLQ), experts
+# only; Mamba, attention and the shared expert stay as the stock file has them. Estimate, unproven
+model=nvidia/Nemotron-Labs-Cascade-3-30B-A3B
+cap_usd=60
+canary_cap_usd=15

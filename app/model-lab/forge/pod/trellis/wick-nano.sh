@@ -32,7 +32,11 @@ XROWS=${XROWS:-4096}            # rows kept per expert and tensor (512 experts: 
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 TILES=${TILES:-2048}
 CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 25 || echo 150)}; RATE_USD_H=${RATE_USD_H:-}
-PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/Mistral5-Nano-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
+# Dec 21: the same input-side path serves any MoE brain Lamplight runs (NVIDIA Nemotron-Labs-Cascade-3-30B-A3B too):
+# INTENT (the intent file), CONVERT_ARGS (converter flags; --mistral-format for Nano, empty for a Hugging Face brain),
+# REPO_STEM (the private repos' name)
+INTENT=${INTENT:-$(cd "$(dirname "$0")" && pwd)/wick-nano-intent.txt}; CONVERT_ARGS=${CONVERT_ARGS---mistral-format}; REPO_STEM=${REPO_STEM:-Mistral5-Nano}
+PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
 CODED=${CODED:-"ffn_(up|down)_exps"}
 BOB_SHA=${BOB_SHA:-}
 ENGINE_SHA=${ENGINE_SHA:-2c6e5e603ac052172f75758a3c6f8a0b1ef375be}   # Lamplight main, Dec 21: nemochonk (PR 140), trellis types
@@ -40,7 +44,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; *) echo "SIZES: $1 is not 2, 3 or 4" >&2; return 1;; esac; }
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then
-  I=$HERE/wick-nano-intent.txt; bad=()
+  I=$INTENT; bad=()
   [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
   echo "statistics: input side only (x_dump rows -> H_in on the card, LDLQ, drift = squared output error weighted by routed rows)"
@@ -134,8 +138,8 @@ print(f"{sys.argv[1]} revision {sys.argv[3]}")
 PY
 say "$(tail -1 "$OUT/download.txt")"
 REF=$W/ref.gguf
-[ -s "$REF" ] || python3 "$U/convert_hf_to_gguf.py" "$W/hf" --mistral-format --outtype bf16 --outfile "$REF" > "$OUT/convert.log" 2>&1 || { tail -5 "$OUT/convert.log"; fail convert; }
-say "reference GGUF (experts MXFP4 as shipped, the rest BF16): $(du -BG "$REF" | cut -f1)"
+[ -s "$REF" ] || python3 "$U/convert_hf_to_gguf.py" "$W/hf" $CONVERT_ARGS --outtype bf16 --outfile "$REF" > "$OUT/convert.log" 2>&1 || { tail -5 "$OUT/convert.log"; fail convert; }
+say "reference GGUF (as shipped: MXFP4 experts stay MXFP4, the rest BF16): $(du -BG "$REF" | cut -f1)"
 # the MoE layers the brain runs (not the MTP layer, which neither x_dump nor imatrix runs)
 MOE=$(python3 - "$REF" "$CODED" <<'PY'
 import re, sys, gguf

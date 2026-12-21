@@ -42,7 +42,7 @@ print(int(len(got) == 4 and not any("blk.10." in g or "blk.2." in g for g in got
 `, dir);
   const n = read('model-lab/forge/pod/trellis/wick-nano.sh');
   check('Nano kit parses', spawnSync('bash', ['-n', path.join(dir, 'wick-nano.sh')]).status === 0);
-  check('Nano kit: shipped MXFP4 reference (no BF16 experts), expert inputs from x_dump, LDLQ, experts only, size 3', n.includes('--mistral-format --outtype bf16') && n.includes('"$B/x_dump" -m "$REF"') && n.includes('--mode ldlq') && n.includes('CODED=${CODED:-"ffn_(up|down)_exps"}') && n.includes('SIZES=${SIZES:-"3"}') && n.includes('--allow-requantize'));
+  check('Nano kit: shipped MXFP4 reference (no BF16 experts), expert inputs from x_dump, LDLQ, experts only, size 3', n.includes('CONVERT_ARGS=${CONVERT_ARGS---mistral-format}') && n.includes('$CONVERT_ARGS --outtype bf16') && n.includes('"$B/x_dump" -m "$REF"') && n.includes('--mode ldlq') && n.includes('CODED=${CODED:-"ffn_(up|down)_exps"}') && n.includes('SIZES=${SIZES:-"3"}') && n.includes('--allow-requantize'));
   check('Nano kit: same runner checks as the MoE kit, private only, canary repo apart', ['HF_REV (the brain', 'RATE_USD_H (the rented card', '--tiles "$TILES"', 'A40 card', '/sys/fs/cgroup/memory.max', 'save_off pull', 'save_off push-group', 'canary-)private', 'done >> "$W/gpu-log.csv"'].every((x) => n.includes(x)) && !/upload_file\(.*public/i.test(n));
   const pre = spawnSync('bash', [path.join(dir, 'wick-nano.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, PRELAUNCH: '1', CANARY: '1' } });
   check('Nano kit: PRELAUNCH refuses without the pinned commit, the card rate and the token', pre.status === 1 && /HF_REV/.test(pre.stdout) && /RATE_USD_H/.test(pre.stdout) && /HF_TOKEN/.test(pre.stdout), pre.stdout + pre.stderr);
