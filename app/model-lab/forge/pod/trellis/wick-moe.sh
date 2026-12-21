@@ -445,7 +445,10 @@ step "speed of every file (Fable review: a smaller file that is slower is not a 
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
   "$B/llama-bench" -m "$F" -p 512 -n 128 -ngl 99 -fa 1 -r 2 -o csv > "$OUT/bench-$N.csv" 2>/dev/null &&
     say "$N speed: $(python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); print(', '.join(('read' if int(x['n_prompt']) else 'write') + ' %.0f t/s' % float(x['avg_ts']) for x in r))" "$OUT/bench-$N.csv")" || say "$N speed: llama-bench failed"
-  say "$N: The capital of France is$("$B/llama-completion" -m "$F" -c 4096 -p "The capital of France is" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n' ' ' | head -c 120)"
+  # Dec 21 (Cascade WICK-F passed on KLD alone but could not finish this line): the gate reads these (complete-<name>.txt)
+  for q in "The capital of France is" "Two plus two equals"; do
+    printf '%s\t%s\n' "$q" "$("$B/llama-completion" -m "$F" -c 4096 -p "$q" -n 12 --temp 0 -no-cnv --no-display-prompt -ngl 99 2>/dev/null | tr '\n\t' '  ' | head -c 120)"
+  done > "$OUT/complete-$N.txt"; sed "s/^/$N: /" "$OUT/complete-$N.txt" | tee -a "$S"
 done
 (cd "$KEEP" && sha256sum *.gguf > "$OUT/keep-sha256.txt")
 
@@ -453,8 +456,13 @@ done
 step "card$([ "$OFFPOD" = 1 ] && echo " and the repos"): every file to the work repo (keep the models we make), then the ones that pass their gate to the release repo with the card"
 # pass: KLD lower than stock by more than both error margins, answers not worse, write speed >= 97% of stock; tie: not
 # published; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
-python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" --answers "$OUT/kld-answers/answers.tsv" --bench "$OUT" > "$OUT/gate.txt" || fail gate
+python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" --answers "$OUT/kld-answers/answers.tsv" --bench "$OUT" --complete "$OUT" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
+# Dec 21 (Cascade: the runner could not hold a release once the pod was past measuring): a hook between the gate and any
+# upload. $W/before-upload.sh (if there) runs with OUT and KEEP and may rewrite $OUT/gate.txt; while $W/HOLD exists the
+# run waits (safety.sh still watches the dollar cap)
+[ -f "$W/before-upload.sh" ] && { say "before-upload hook"; bash "$W/before-upload.sh" "$OUT" "$KEEP" 2>&1 | tee -a "$S"; tee -a "$S" < "$OUT/gate.txt"; }
+[ -e "$W/HOLD" ] && say "HOLD: waiting before uploads until $W/HOLD is removed"; while [ -e "$W/HOLD" ]; do sleep 30; done
 python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" "$OFFPOD" <<'PY' 2>&1 | tee -a "$S" || miss "home and release repos (upload step)"
 import os, subprocess, sys
 from huggingface_hub import HfApi
@@ -484,12 +492,16 @@ for line in open(os.path.join(out, "gate.txt")):
 if not up: print(f"canary: card filled ({out}/README.md, files {files or 'none'}); nothing uploaded")
 elif hold: print(f"held: card filled ({out}/README.md, files {files or 'none'}); PUBLISH_VERDICTS=none, so nothing goes to {pub}")
 elif public == "1" and files:
-    api.create_repo(pub, private=(vis != "public"), exist_ok=True)
+    # Dec 21 (Cascade: release files went up public before the card, then the run was stopped): the release repo stays
+    # private until every file and the card are in, and only then turns public
+    api.create_repo(pub, private=True, exist_ok=True)
+    if not api.model_info(pub).private: api.update_repo_settings(pub, private=True)
     for n in files:
         api.upload_file(path_or_fileobj=os.path.join(keep, n + ".gguf"), path_in_repo=hf_name(f"{stem}-{n}.gguf"), repo_id=pub)
         print(f"upload: {n} -> {pub} as {hf_name(f'{stem}-{n}.gguf')} ({vis})")
     api.upload_file(path_or_fileobj=readme, path_in_repo="README.md", repo_id=pub)
     print(f"upload: card -> {pub}/README.md ({vis})")
+    if vis == "public": api.update_repo_settings(pub, private=False); print(f"upload: {pub} is now public (files and card in)")
 elif public == "1": print(f"upload: nothing passed its gate, so nothing goes to {pub}")
 PY
 save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" $([ -s "$OUT/README.md" ] && echo --file "$OUT/README.md") || say "off-pod: results copy failed (offpod.log)"

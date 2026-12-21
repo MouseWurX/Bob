@@ -607,8 +607,8 @@ print(v.check(v.expected(good), d)[0])`, dir);
   // Dec 21: model cards. wick_card.py fills a card from cards/ with the run's numbers and names the files to publish
   // (pass and smaller); the release repo is made private until the owner makes it public
   const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
-  check('wick-moe.sh: release repo public (owner, Dec 21), card filled by wick_card.py, pass and smaller published',
-    m.includes('RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-public}') && m.includes('private=(vis != "public")') &&
+  check('wick-moe.sh: release repo public once files and card are in (owner, Dec 21), card filled by wick_card.py, pass and smaller published',
+    m.includes('RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-public}') && m.includes('if vis == "public": api.update_repo_settings(pub, private=False)') &&
     m.includes('wick_card.py') && m.includes('PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}') && !m.includes('Heretic-GGUF'));
   const r = py(`
 import os, subprocess, sys, tempfile
@@ -832,6 +832,11 @@ print(all(torch.allclose(st[q], ref[q], atol=1e-5) for q in ref), st["total_toke
   check('PUBLISH_VERDICTS=none fills the card but sends nothing to the release repo (both kits)',
     ['wick-moe.sh', 'wick-nano.sh'].every((f) => { const t = read('model-lab/forge/pod/trellis/' + f);
       return t.includes('hold = verdicts.strip().lower() == "none"') && t.includes('elif hold:') && t.indexOf('elif hold:') < t.indexOf('api.create_repo(pub'); }));
+  fs.writeFileSync(path.join(d, 'f.tsv'), 'WICK-F\t1.071\t0.007\t59.0\t1\nSTOCK-Q2_0E\t1.565\t0.01\t50\t1\n');
+  fs.writeFileSync(path.join(d, 'complete-WICK-F.txt'), 'The capital of France is\t the the the\nTwo plus two equals\t five\n');
+  check('release gate: a file under the same-top floor or wrong on the sanity prompts is "unusable", whatever its KLD (Cascade WICK-F)',
+    (spawnSync('python3', [T, 'gate', '--kld', path.join(d, 'f.tsv'), '--sizes', 'F', '--complete', d], { encoding: 'utf8' }).stdout || '').split('\t')[1] === 'unusable' &&
+    ['wick-moe.sh', 'wick-nano.sh'].every((f) => read('model-lab/forge/pod/trellis/' + f).includes('--complete "$OUT"')));
   fs.rmSync(d, { recursive: true, force: true });
 }
 // Dec 21 (Qwen 4 full run stopped: 1-4 of 256 experts never picked in some layers): --partial-ok keeps a coded expert
@@ -856,5 +861,12 @@ print("blk\\\\.0" not in o, "blk\\\\.1" in o, "blk\\\\.2" in o)`, t, path.join(a
   check('imatrix gaps: a coded expert tensor with a few unseen experts keeps its type; none seen still stops (both kits pass --partial-ok)',
     r.stdout.trim() === 'True True True' && ['wick-moe.sh', 'wick-nano.sh'].every((f) => read('model-lab/forge/pod/trellis/' + f).includes('--partial-ok "$MATCH"')), r.stdout + r.stderr);
 } else console.log('SKIP imatrix gaps --partial-ok (needs GGUF_PY=<Lamplight gguf-py>)');
+// Dec 21 (Cascade: release files went up public before the card and the runner could not hold them)
+{
+  const ok = ['wick-moe.sh', 'wick-nano.sh'].every((f) => { const t = read('model-lab/forge/pod/trellis/' + f);
+    const a = t.indexOf('api.create_repo(pub, private=True'), z = t.indexOf('api.update_repo_settings(pub, private=False)'), c = t.indexOf('path_in_repo="README.md", repo_id=pub');
+    return a > 0 && c > a && z > c && t.includes('before-upload.sh') && t.indexOf('"$W/HOLD"') < t.indexOf('api.create_repo(pub'); });
+  check('release repo stays private until files and card are in; a before-upload hook and a HOLD file sit between gate and uploads', ok);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

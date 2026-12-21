@@ -17,7 +17,8 @@ from wick_offpod import hf_name  # noqa: E402
 from wick_budget import STOCK  # noqa: E402
 
 VERDICT = {"pass": "drifts less than the stock file", "smaller": "smaller than the stock file, drifts more",
-           "tie": "not published (no proven gain over the stock file)", "fail": "not published"}
+           "tie": "not published (no proven gain over the stock file)",
+           "unusable": "not published (fails the usability floor)", "fail": "not published"}
 
 
 ANSWERS_NOTE = ("\"KLD on its own answers\" is measured on held-back tool work of the same kinds as the calibration, counting "

@@ -97,6 +97,32 @@ def _rows(path):
     return r
 
 
+def _same_top(path):
+    """{name: same-top %} from a kld.tsv (4th column)"""
+    r = {}
+    if path and os.path.exists(path):
+        for l in open(path):
+            f = l.rstrip("\n").split("\t")
+            if l.strip() and not l.startswith("#") and len(f) >= 4:
+                try: r[f[0]] = float(f[3])
+                except ValueError: pass
+    return r
+
+
+# Dec 21 (Cascade WICK-F: KLD 1.07 beat stock Q2_0's 1.57, yet same-top 59% and it could not say "Paris"): what a
+# usable file must still get right, from the speed step's complete-<name>.txt
+SANITY = {"The capital of France is": "paris", "Two plus two equals": ("4", "four")}
+
+
+def _sane(path):
+    """True/False when complete-<name>.txt exists (every prompt's answer holds its word), else None"""
+    if not os.path.exists(path): return None
+    got = {}
+    for l in open(path, encoding="utf-8", errors="replace"):
+        q, _, a = l.rstrip("\n").partition("\t"); got[q] = a.lower()
+    return all(q in got and any(w in got[q] for w in ((ws,) if isinstance(ws, str) else ws)) for q, ws in SANITY.items())
+
+
 def _write_ts(path):
     """the write (token generation) speed in t/s from a llama-bench csv, else None"""
     import csv
@@ -108,9 +134,10 @@ def gate(a):
     """Dec 21 (Glimmer canary: 0.1228+-0.0037 vs 0.1229+-0.0036 passed as "lower"): a tie is not a win.
     pass: KLD lower than the stock file's by more than the two error margins added (stock - wick > pm_w + pm_s), on
     answers (when measured) not worse by more than their two margins, and write speed at least SPEED_FLOOR of stock's.
-    tie: none of that is proven either way (not published). smaller: a file under 98% of stock's bytes with higher KLD.
+    tie: none of that is proven either way (not published). unusable: same-top under --min-same-top % or a wrong answer
+    to a one-line sanity prompt (not published, whatever the KLD says; Cascade WICK-F, Dec 21). smaller: a file under 98% of stock's bytes with higher KLD.
     fail: the rest"""
-    k, ans = _rows(a.kld), _rows(a.answers)
+    k, ans, top = _rows(a.kld), _rows(a.answers), _same_top(a.kld)
     for s in a.sizes.split():
         n, st = f"WICK-{s}", f"STOCK-{STOCK[s]}"
         w, b = k.get(n), k.get(st)
@@ -121,7 +148,10 @@ def gate(a):
         aw, ab = ans.get(n), ans.get(st)
         ans_worse = aw is not None and ab is not None and aw[0] - ab[0] > aw[1] + ab[1]
         why = []
+        sane = _sane(os.path.join(a.complete, f"complete-{n}.txt")) if a.complete else None
+        low = top.get(n) is not None and top[n] < a.min_same_top
         if w is None or b is None: v = "fail"; why.append("KLD missing")
+        elif low or sane is False: v = "unusable"
         elif b[0] - w[0] > w[1] + b[1] and not ans_worse and not slow: v = "pass"
         elif smaller and not slow: v = "smaller"
         elif w[0] - b[0] > w[1] + b[1] or ans_worse or slow: v = "fail"
@@ -131,6 +161,8 @@ def gate(a):
             why.append(f"KLD {w[0]:.4f}+-{w[1]:.4f} vs {b[0]:.4f}+-{b[1]:.4f} (gap {b[0] - w[0]:+.4f}, needs > {w[1] + b[1]:.4f})")
         if aw is not None and ab is not None: why.append(f"answers {aw[0]:.4f} vs {ab[0]:.4f}" + (" worse" if ans_worse else ""))
         if sw is not None and sb is not None: why.append(f"write {sw:.0f} vs {sb:.0f} t/s" + (" slower" if slow else ""))
+        if n in top: why.append(f"same top {top[n]:.1f}%" + (f" (under {a.min_same_top:g}%)" if low else ""))
+        if sane is not None: why.append("sanity prompts " + ("right" if sane else "WRONG"))
         size = f"file {fw / fb:.1%} of stock's" if fw and fb else "sizes unknown"
         print(f"{n}\t{v}\t{w[0] if w else None}\t{b[0] if b else None}\t{size}, {'; '.join(why)}")
 
@@ -146,6 +178,8 @@ def main():
     p.add_argument("--bigger-ok", action="store_true", help="size F: the file may be bigger than its yardstick")
     p = sp.add_parser("gate"); p.add_argument("--kld", required=True); p.add_argument("--sizes", required=True); p.add_argument("--keep", default=None)
     p.add_argument("--answers", default=None, help="answers.tsv (answers-only KLD)"); p.add_argument("--bench", default=None, help="folder of bench-<name>.csv")
+    p.add_argument("--complete", default=None, help="folder of complete-<name>.txt (sanity prompts)")
+    p.add_argument("--min-same-top", type=float, default=float(os.environ.get("MIN_SAME_TOP", 80)), help="same-top %% floor")
     p.add_argument("--speed-floor", type=float, default=0.97, help="write speed must be at least this share of stock's")
     a = ap.parse_args()
     {"budget": budget, "check": check, "gate": gate}[a.cmd](a)
