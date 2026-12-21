@@ -83,6 +83,26 @@ print(int(dr[2] == dr[2] and dr[3] < dr[2]), int(float(ex[3][3]) == 0 and float(
 `, t, dir, gg], { encoding: 'utf8' });
     check('Nano path: input-side drift is a number, falls with more bits, weighs experts by routed rows; the plan runs with no cuts', r.stdout.trim() === '1 1 1', r.stderr.slice(-400) || r.stdout);
   } else console.log('SKIP Nano input-side path (needs torch and GGUF_PY=<Lamplight gguf-py>)');
+  {
+    const r = py(`
+import json, sys, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+sys.path.insert(0, sys.argv[1]); import calib_text as C
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        out = {"tokens": [ord(c) for c in b["content"]]} if self.path == "/tokenize" else {"content": "".join(chr(i) for i in b["tokens"])}
+        d = json.dumps(out).encode(); self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+t = C.ServerTok(f"http://127.0.0.1:{srv.server_port}")
+ids = t("hello", add_special_tokens=False)["input_ids"]
+try: t.apply_chat_template([]); raised = 0
+except NotImplementedError: raised = 1
+print(int(len(ids) == 5 and t.decode(ids) == "hello"), raised)
+`, dir);
+    check('calib_text --tokenizer server: words counted and cut by the served brain, chats left to its own template', r.stdout.trim() === '1 1', r.stderr || r.stdout);
+  }
   check('off-pod: a group is exactly its own layers (blk.1 is not blk.10)', r.stdout.trim() === '1 1', r.stderr || r.stdout);
 }
 

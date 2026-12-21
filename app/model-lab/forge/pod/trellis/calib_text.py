@@ -100,6 +100,21 @@ def render_server(url, chat):
     return full, head, ask(msgs, gen=True)
 
 
+class ServerTok:
+    """--tokenizer server (Dec 21, Mistral 5 Nano ships no Hugging Face tokenizer): words counted and cut by the served
+    brain's own tokenizer (llama-server /tokenize, /detokenize). It has no chat template here, so every chat is written
+    by render_server (the served brain's own --jinja template)."""
+    def __init__(self, url): self.url = url.rstrip("/")
+    def _post(self, path, body):
+        import urllib.request
+        q = urllib.request.Request(self.url + path, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+        with urllib.request.urlopen(q, timeout=None) as r: return json.loads(r.read())  # connect limit only
+    def __call__(self, text, add_special_tokens=False):
+        return {"input_ids": self._post("/tokenize", {"content": text, "add_special": bool(add_special_tokens)})["tokens"]}
+    def decode(self, ids): return self._post("/detokenize", {"tokens": list(ids)})["content"]
+    def apply_chat_template(self, *a, **k): raise NotImplementedError("no Hugging Face template: the server writes it")
+
+
 def split(full, head, prefix=""):
     """(head, chat text, where the brain's reply starts in the chat text or -1 if the template moved it)"""
     h, t = (head, full[len(head):]) if head and full.startswith(head) else ("", full)
@@ -141,8 +156,12 @@ def main():
     ap.add_argument("--spans-reply-out", default=None, help="also write reply-mode spans over the same --out (arm R from one calibration text)")
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(a.tokenizer, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
+    if a.tokenizer == "server":  # Dec 21: a brain with no Hugging Face tokenizer (Mistral 5 Nano): the served brain's own
+        if not a.server: raise SystemExit("calib_text: --tokenizer server needs --server")
+        tok = ServerTok(a.server)
+    else:
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(a.tokenizer, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
 
     docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""

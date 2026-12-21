@@ -11,8 +11,9 @@
 #   - coded: the routed experts (ffn_up_exps, ffn_down_exps; almost all of the file). Attention, linear attention, the
 #     shared expert, router, hyper-connections and the MTP layer stay as the stock file has them
 #   - size 3 only by default (IQ3_XXS budget): Nano ships at ~4.25 bits, so a 4-bit file gains little (owner told Dec 20)
-#   - calibration: Bob's tool work + wikitext when the repo has a Hugging Face tokenizer (calib_text.py needs one), else
-#     wikitext alone, said in summary.txt
+#   - calibration: Bob's tool work + the goal jobs' dev split + wikitext, half and half (calib-make.sh). With no Hugging
+#     Face tokenizer the served brain's own counts the words (calib_text.py --tokenizer server); if the tool work fails,
+#     the goal jobs + wikitext alone, said in summary.txt
 #   CANARY=1 bash wick-nano.sh   -> two MoE layers, few chunks, size 3, nothing public
 #   bash wick-nano.sh            -> every MoE layer
 #   PRELAUNCH=1 bash wick-nano.sh -> prints what will run and checks it against wick-nano-intent.txt; runs nothing
@@ -182,16 +183,18 @@ bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld
 
 step "calibration text"
 if [ ! -s "$OUT/calib.txt" ]; then
-  if [ -s "$W/hf/tokenizer.json" ]; then
+  # Dec 21: with no Hugging Face tokenizer (Nano) the served brain's own counts and writes the text (calib_text.py --tokenizer server)
+  TOK=$W/hf; [ -s "$W/hf/tokenizer.json" ] || TOK=server
+  if true; then
     if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
       [ -x "$W/node-$NODE_V-linux-x64/bin/node" ] || { curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node.tar.xz" && tar -xJf "$W/node.tar.xz" -C "$W"; } || fail node
       export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
     fi
-    GGUF="$REF" TOKENIZER="$W/hf" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
+    GGUF="$REF" TOKENIZER="$TOK" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
       N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off PARALLEL=4 EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
     grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
-    grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; say "calibration: Bob's tool work failed (calib-make.log); wikitext alone"; }
-  else say "calibration: the repo has no Hugging Face tokenizer (calib_text.py needs one); goal jobs + wikitext"; fi
+    grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; say "calibration: Bob's tool work failed (calib-make.log); goal jobs + wikitext instead"; }
+  fi
   if [ ! -s "$OUT/calib.txt" ]; then
     # the goal jobs' dev split answered by the brain itself, written with the server's own chat template, then wikitext
     : > "$W/goal.txt"
