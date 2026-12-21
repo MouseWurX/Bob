@@ -219,7 +219,7 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
             rec["gate_up_proj"]["H_in"][e].addmm_(xf.T, xf); rec["down_proj"]["H_in"][e].addmm_(hf.T, hf)
             rec["n"][e] += xf.shape[0]
             if rec["out"] and gu.requires_grad:
-                kd = ROW_KIND[0][tok].to(gu.device) if ROW_KIND[0] is not None and "kind" in rec else None
+                kd = ROW_KIND[0].to(tok.device)[tok].to(gu.device) if ROW_KIND[0] is not None and "kind" in rec else None
                 def hk(part, val, e=e, kd=kd):
                     def f(g):
                         g = g.detach().reshape(-1, g.shape[-1]).float()
@@ -230,7 +230,7 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
                         rec[part]["H_out"][e].addmm_(g.T, g)
                         if part == "down_proj": rec["n_out"][e] += g.shape[0]
                     return f
-                gu.register_hook(hk("gate_up_proj", gu)); y.register_hook(hk("down_proj", y))
+                gu.register_hook(hk("gate_up_proj", gu.detach())); y.register_hook(hk("down_proj", y.detach()))
         y = y * top_k_weights[tok, pos, None]
         final.index_add_(0, tok, y.to(final.dtype))
     return final.to(hidden_states.dtype)
@@ -477,6 +477,11 @@ def main():
             if a.no_out:
                 with torch.no_grad(): m(input_ids=x)
             else:
+                # set before the forward: the experts pick their rows' types while it runs
+                if tkind is not None:
+                    kk = torch.zeros(a.ctx, dtype=torch.long); sk = tkind[c * a.ctx + 1:(c + 1) * a.ctx + 1]; kk[:len(sk)] = sk
+                    if len(sk) < a.ctx and len(sk): kk[len(sk):] = sk[-1]
+                    ROW_KIND[0] = kk
                 e = emb(x).detach().requires_grad_(True)  # a leaf that needs grad, so the backward hooks fire
                 logits = m(inputs_embeds=e, **ple_kw(x)).logits.float()
                 if not torch.isfinite(logits).all():
@@ -492,10 +497,6 @@ def main():
                     loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), reduction="sum")
                 else:  # the odds at position p are for word p+1: its weight; sqrt, as H_out sums squared gradients
                     w = torch.ones(a.ctx); seg = wts[c * a.ctx + 1:(c + 1) * a.ctx + 1]; w[:len(seg)] = seg
-                    if tkind is not None:
-                        kk = torch.zeros(a.ctx, dtype=torch.long); sk = tkind[c * a.ctx + 1:(c + 1) * a.ctx + 1]; kk[:len(sk)] = sk
-                        if len(sk) < a.ctx and len(sk): kk[len(sk):] = sk[-1]
-                        ROW_KIND[0] = kk
                     ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), reduction="none")
                     loss = (ce * w.to(ce.device).sqrt()).sum()
                 loss.backward(); del loss, logits, e

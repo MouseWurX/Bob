@@ -128,6 +128,29 @@ r, e, c = P.by_kinds(runs, ex, cuts, [k], "^goal_code")
 print(round(c["t"][0][1], 3), round(c["t"][1][1], 3), round(e[0]["t"][1], 3), round(r[0]["d"]["err"], 3))`, dir);
     check('plans by job type: every expert cut and rounding costs scale by its share of the chosen types (a Coder plan)', r.stdout.trim().split('\n').pop() === '3.6 0.4 0.1 1.0', r.stderr || r.stdout);
     const h = read('model-lab/forge/pod/trellis/hess_hf.py'), c = read('model-lab/forge/pod/trellis/calib_text.py');
+    // Dec 21 (laptop runner, on a card: the first tally crashed on chunk 2 (CPU types indexed by card rows), credited each
+    // chunk to the previous chunk's types, and kept each hook's tensors alive): run the real recording_forward over
+    // chunks whose rows are all one type, on the card if there is one; every type must get cost
+    const rk = py(`
+import sys, types, torch, torch.nn.functional as F
+src = open(sys.argv[1], encoding="utf8").read(); s = src[src.index("def recording_forward"):src.index("def load_model")]
+ns = {"torch": torch, "F": F, "ROW_KIND": [None], "upw": lambda self, part="gate_up_proj": self.gate_up_proj}; exec(s, ns)
+dev = "cuda" if torch.cuda.is_available() else "cpu"; E, H, I, T, C = 4, 32, 16, 64, 3; torch.manual_seed(0)
+m = types.SimpleNamespace(num_experts=E, act_fn=F.silu, training=False)
+m.gate_up_proj = torch.randn(E, 2 * I, H, device=dev) * .1; m.down_proj = torch.randn(E, H, I, device=dev) * .1
+z = lambda k: torch.zeros(E, k, k, device=dev)
+m._rec = {"gate_up_proj": {"H_in": z(H), "H_out": z(2 * I)}, "down_proj": {"H_in": z(I), "H_out": z(H)}, "n": torch.zeros(E, dtype=torch.float64),
+          "n_out": torch.zeros(E, dtype=torch.float64), "out": True, "kind": {p: torch.zeros(E, C, dtype=torch.float64, device=dev) for p in ("gate_up_proj", "down_proj")}}
+for c in range(C):
+    ns["ROW_KIND"][0] = torch.full((T,), c)  # set before the forward, on the processor, as hess_hf.py does
+    x = torch.randn(T, H, device=dev).requires_grad_(True); w, i = torch.randn(T, E, device=dev).softmax(-1).topk(2)
+    ns["recording_forward"](m, x, i, w).pow(2).sum().backward()
+k = m._rec["kind"]["down_proj"].sum(0)
+print(dev, "".join(str(int(v > 0)) for v in k))`, path.join(dir, 'hess_hf.py'));
+    check('per-type tally: every chunk credits its own type (types set before the forward, card or processor)', /^(cpu|cuda) 111$/.test(rk.stdout.trim()), rk.stderr.slice(-400) || rk.stdout);
+    { const hh = read('model-lab/forge/pod/trellis/hess_hf.py'), rt = hh.slice(hh.indexOf('def read_text'));
+      check('per-type tally: the chunk\'s types are set before its forward pass, and hooks hold detached outputs',
+        rt.indexOf('ROW_KIND[0] = kk') > 0 && rt.indexOf('ROW_KIND[0] = kk') < rt.indexOf('logits = m(inputs_embeds') && hh.includes('hk("down_proj", y.detach())') && hh.includes('ROW_KIND[0].to(tok.device)[tok]')); }
     check('job types ride from the calibration to the Hessian pass and the cut costs', c.includes('"kind_names": names, "kinds": kinds') && h.includes('out["kind_cost"]') && read('model-lab/forge/pod/trellis/wick_cut_cost.py').includes('.kinds.tsv'));
   }
   {
