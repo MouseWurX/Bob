@@ -15,7 +15,7 @@ set -u
 CASE=${1:-good}; HERE=$(cd "$(dirname "$0")" && pwd); KITSRC=$(cd "$HERE/.." && pwd)
 [ "$(id -u)" = 0 ] || { echo "run as root in a throwaway container"; exit 2; }
 rm -rf /workspace /tmp/qdry; mkdir -p /workspace/kit/kit-common /tmp/qdry/bin /tmp/qdry/py/huggingface_hub /tmp/qdry/hub /tmp/qdry/ll
-cp "$HERE/quants-pod.sh" "$HERE/cut-pod.mjs" /workspace/kit/; cp "$KITSRC/../../src/lab-gguf.js" /workspace/kit/; cp "$KITSRC/kit-common/safety.sh" /workspace/kit/kit-common/
+cp "$HERE/quants-pod.sh" "$HERE/cut-pod.mjs" /workspace/kit/; cp "$KITSRC/../../src/lab-gguf.js" /workspace/kit/; cp "$KITSRC/kit-common/safety.sh" "$KITSRC/kit-common/hf_names.py" /workspace/kit/kit-common/
 cp "$HERE/dry-make-moe.mjs" /tmp/qdry/
 # node for the cutter, packed the way nodejs.org packs it (one top folder)
 NODE_HOME=$(dirname "$(dirname "$(command -v node)")"); tar cJf /tmp/qdry/node.txz -C "$(dirname "$NODE_HOME")" "$(basename "$NODE_HOME")" --exclude='*/lib/node_modules/*' 2>/dev/null

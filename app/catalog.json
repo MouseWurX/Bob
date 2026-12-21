@@ -6096,7 +6096,7 @@
       "cutFrom": {"name": "Qwen3.5 4B Heretic", "by": "tvall43, on Alibaba's Qwen3.5 4B"},
       "community": {"by": "MouseWurX", "base": "Qwen3.5 4B Heretic (tvall43)", "baseBy": "Alibaba", "kind": "uncensored"},
       "files": [
-        {"url": "https://huggingface.co/MouseWurX/Qwen3.5-4B-heretic-WickTrim-GGUF/resolve/c38d4af78849089f265baac3e3c8c2a257e6b987/HEAL-WICK-2.gguf", "role": "gguf", "verify": true, "bytes": 1535528256, "sha256": "e0dfc9c6e6af121dbe691be600da0687703cdfc78f36fee155b36e29b9b6931f"}
+        {"url": "https://huggingface.co/MouseWurX/Qwen3.5-4B-heretic-WickTrim-GGUF/resolve/dc1d06c53da8a298d6181cab6f1e7026bc4817e4/HEAL-WICK-2-IQ2_XXS.gguf", "role": "gguf", "verify": true, "bytes": 1535528256, "sha256": "e0dfc9c6e6af121dbe691be600da0687703cdfc78f36fee155b36e29b9b6931f"}
       ],
       "use": {"models": {"bob": "$model"}},
       "notYet": "Its files are private on Hugging Face for now; they become downloadable once they are published.",
