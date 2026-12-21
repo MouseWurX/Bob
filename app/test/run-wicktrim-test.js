@@ -43,7 +43,13 @@ print(int(len(got) == 4 and not any("blk.10." in g or "blk.2." in g for g in got
   const n = read('model-lab/forge/pod/trellis/wick-nano.sh');
   check('Nano kit parses', spawnSync('bash', ['-n', path.join(dir, 'wick-nano.sh')]).status === 0);
   check('Nano kit: shipped MXFP4 reference (no BF16 experts), expert inputs from x_dump, LDLQ, experts only, size 3', n.includes('CONVERT_ARGS=${CONVERT_ARGS---mistral-format}') && n.includes('$CONVERT_ARGS --outtype bf16') && n.includes('"$B/x_dump" -m "$REF"') && n.includes('--mode ldlq') && n.includes('CODED=${CODED:-"ffn_(up|down)_exps"}') && n.includes('SIZES=${SIZES:-"3"}') && n.includes('--allow-requantize'));
-  check('Nano kit: same runner checks as the MoE kit, private only, canary repo apart', ['HF_REV (the brain', 'RATE_USD_H (the rented card', '--tiles "$TILES"', 'A40 card', '/sys/fs/cgroup/memory.max', 'save_off pull', 'save_off push-group', 'canary-)private', 'done >> "$W/gpu-log.csv"'].every((x) => n.includes(x)) && !/upload_file\(.*public/i.test(n));
+  check('Nano kit: same runner checks as the MoE kit; canary uploads nothing, full run public with card and Mistral\'s licence', ['HF_REV (the brain', 'RATE_USD_H (the rented card', '--tiles "$TILES"', 'A40 card', '/sys/fs/cgroup/memory.max', 'save_off pull', 'save_off push-group', 'OFFPOD=${OFFPOD:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}', 'LICENSE.md', 'WICK DONE, UPLOADS PENDING', 'done >> "$W/gpu-log.csv"'].every((x) => n.includes(x)));
+  // Dec 21 (owner: "rebuild nemochonk too"): plain GGUF by default, H_out's diagonal from Lamplight's llama-grad-stats on the
+  // brain's own answers, a short grad-stats check on the real brain before anything costly (laptop runner)
+  check('Nano kit: plain types with the shipped MXFP4 as one of them, grad-stats checked first, then on answers only, drift per group',
+    n.includes('QUANT=${QUANT:-plain}') && n.includes('--type "$REF"') && n.includes('llama-grad-stats check on the real brain') &&
+    n.indexOf('llama-grad-stats check on the real brain') < n.indexOf('step "calibration text"') && n.includes('--grad-span "<<<WICK_SPAN_ON>>>" "<<<WICK_SPAN_OFF>>>"') &&
+    n.includes('grad_text.py') && n.includes('--grads "$GR"') && n.includes('plain_plan.py') && n.includes('--tensor-type-file "$OUT/types-wick-$s.txt"') && n.includes('llama-grad-stats >"$OUT/build.log"') && n.includes('SPANS=1'));
   const pre = spawnSync('bash', [path.join(dir, 'wick-nano.sh')], { encoding: 'utf8', env: { PATH: process.env.PATH, PRELAUNCH: '1', CANARY: '1' } });
   check('Nano kit: PRELAUNCH refuses without the pinned commit, the card rate and the token', pre.status === 1 && /HF_REV/.test(pre.stdout) && /RATE_USD_H/.test(pre.stdout) && /HF_TOKEN/.test(pre.stdout), pre.stdout + pre.stderr);
   {
@@ -690,7 +696,7 @@ grep -c "off-pod try" $T/offpod.log`], { encoding: 'utf8' });
   const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
   check('wick-moe.sh: plain types by default, type files from the same imatrix, drift per group, llama-quantize writes WICK files',
     m.includes('QUANT=${QUANT:-plain}') && m.includes('plain_drift.py') && m.includes('plain_plan.py') && m.includes('--tensor-type-file "$OUT/types-wick-$s.txt"') &&
-    m.includes('--tensor-type "$MATCH=${t,,}"') && m.includes('M) TT=(--tensor-type "$CODED=mxfp4")') && m.includes('--plain'));
+    m.includes('--tensor-type "$MATCH=${t,,}"') && m.includes('M) TT=(--tensor-type "$MATCH=mxfp4")') && !m.includes('"$CODED=mxfp4"') && m.includes('cp "$W/plain/err-$G.tsv" "$OUT/plain/"') && m.includes('--plain'));
   const r = py(`
 import json, os, subprocess, sys, tempfile
 import numpy as np, torch
@@ -781,10 +787,20 @@ print(all(torch.allclose(st[q], ref[q], atol=1e-5) for q in ref), st["total_toke
   const m = read('model-lab/forge/pod/trellis/wick-moe.sh'), c = read('model-lab/forge/pod/trellis/wick_cut_cost.py');
   check('wick-moe.sh saves the HOPE sums beside the cut costs', m.includes('cuts-$G.hope.npz') && c.includes('.hope.npz') && c.includes('layer_{lay}.{k}'));
 }
+// Dec 21 (Glimmer canary 1: its template ignored thinking off and thought at xhigh; every idea hit the token limit):
+// one effort setting a brain (CALIB_EFFORT) for ideas, goal and UltraTerminal chats, and a one-word smoke test first
+{
+  const cm = read('model-lab/forge/pod/trellis/calib/calib-make.sh'), lp = read('model-lab/forge/pod/trellis/calib/lab-calib.patch'),
+    m = read('model-lab/forge/pod/trellis/wick-moe.sh'), n = read('model-lab/forge/pod/trellis/wick-nano.sh');
+  check('calibration: the brain\'s own effort for every chat (CALIB_EFFORT), a smoke test before any job, room for ideas that think',
+    cm.includes('smoke test (effort') && cm.indexOf('smoke test (effort') < cm.indexOf('node calib-ideas.mjs') && cm.includes('export CALIB_EFFORT=') &&
+    lp.includes('reasoning_effort: process.env.CALIB_EFFORT') && lp.includes('CALIB_IDEAS_MAX_TOKENS || 12000') &&
+    m.includes('GOAL_EFFORT="${CALIB_EFFORT:-off}"') && n.includes('GOAL_EFFORT="${CALIB_EFFORT:-low}"') && n.includes('--effort "${CALIB_EFFORT:-low}"'));
+}
 // Dec 21 (owner): "Trimming the wick burns brighter on less" is a heading under each model card's title
 {
   const cd = path.join(dir, 'cards');
-  const cards = ['muse-glimmer-15-30b.md', 'qwen4-35b-a3b-uncensored.md', 'nemotron-cascade-3.md'];
+  const cards = ['muse-glimmer-15-30b.md', 'qwen4-35b-a3b-uncensored.md', 'nemotron-cascade-3.md', 'mistral5-nano.md'];
   check('every model card has the heading "Trimming the wick burns brighter on less" under its title',
     cards.every((c) => /^# .*WickTrim GGUF\r?\n\r?\n## Trimming the wick burns brighter on less\r?$/m.test(fs.readFileSync(path.join(cd, c), 'utf8'))));
 }

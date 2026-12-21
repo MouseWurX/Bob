@@ -14,7 +14,15 @@
 #   - calibration: Bob's tool work + the goal jobs' dev split + wikitext, half and half (calib-make.sh). With no Hugging
 #     Face tokenizer the served brain's own counts the words (calib_text.py --tokenizer server); if the tool work fails,
 #     the goal jobs + wikitext alone, said in summary.txt
-#   CANARY=1 bash wick-nano.sh   -> two MoE layers, few chunks, size 3, nothing public
+# Dec 21 (owner: "rebuild nemochonk too", on the plain GGUF method the other three use): QUANT=plain (the default).
+#   - both sides of the Fisher with no PyTorch brain: H_in from x_dump (as before) and H_out's diagonal from Lamplight's
+#     llama-grad-stats (0397-0408: the brain run forward and backward on its own GGUF), counted on the brain's own
+#     answers only (grad_text.py markers, --grad-span). A short grad-stats check runs on the real brain before any costly step
+#   - every expert tensor priced at each plain type (plain_drift.py; the shipped MXFP4 is one of the types, at no drift),
+#     one type per tensor picked at the stock file's exact bytes (plain_plan.py), written by llama-quantize: plain GGUF
+#   - uploads as the other kits: canary nothing; full run every file to the public work repo, files that pass to the
+#     public release repo with their card and Mistral's licence file
+#   CANARY=1 bash wick-nano.sh   -> two MoE layers, few chunks, size 3, nothing uploaded
 #   bash wick-nano.sh            -> every MoE layer
 #   PRELAUNCH=1 bash wick-nano.sh -> prints what will run and checks it against wick-nano-intent.txt; runs nothing
 # Env: OUT, W, KEEP, HF_MODEL, HF_REV (pinned), SIZES ("3"), CHUNKS x CTX, XROWS (rows kept per expert), NGPU, CAP_USD,
@@ -34,15 +42,23 @@ export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY"
 XROWS=${XROWS:-4096}            # rows kept per expert and tensor (512 experts: ~4 GB a tensor at 1024 wide)
 LADDER=${LADDER:-$(case " $SIZES " in *" 2 "*) echo "1 2 3 4";; *) echo "2 3 4";; esac)}
 TILES=${TILES:-2048}
-CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 25 || echo 150)}; RATE_USD_H=${RATE_USD_H:-}
+CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 25 || echo 100)}; RATE_USD_H=${RATE_USD_H:-}
 # Dec 21: the same input-side path serves any MoE brain Lamplight runs (NVIDIA Nemotron-Labs-Cascade-3-30B-A3B too):
 # INTENT (the intent file), CONVERT_ARGS (converter flags; --mistral-format for Nano, empty for a Hugging Face brain),
 # REPO_STEM (the private repos' name)
 INTENT=${INTENT:-$(cd "$(dirname "$0")" && pwd)/wick-nano-intent.txt}; CONVERT_ARGS=${CONVERT_ARGS---mistral-format}; REPO_STEM=${REPO_STEM:-Mistral5-Nano}
-PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
+PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-work}; export WORK_VISIBILITY=${WORK_VISIBILITY:-public}
+OFFPOD=${OFFPOD:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}; PUBLIC=${PUBLIC:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}
+PUB_STEM=${PUB_STEM:-NemoChonk-Nano-95B-A7B-Preview}; PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$PUB_STEM-WickTrim-GGUF}
+RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-public}; PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}
+CARD=${CARD:-cards/mistral5-nano.md}; VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=YjzOfGeNTpk}; PAPER_URL=${PAPER_URL:-}
+QUANT=${QUANT:-plain}
+# MXFP4 is what Mistral ships (the reference itself, no drift); types above it would only spend bytes on rounding already done
+PLAIN_TYPES=${PLAIN_TYPES:-"IQ2_XXS IQ2_S IQ3_XXS IQ3_S IQ4_XS"}
+GRADS=${GRADS:-1}; GRAD_CTX=${GRAD_CTX:-$CTX}
 CODED=${CODED:-"ffn_(up|down)_exps"}
 BOB_SHA=${BOB_SHA:-}
-ENGINE_SHA=${ENGINE_SHA:-2c6e5e603ac052172f75758a3c6f8a0b1ef375be}   # Lamplight main, Dec 21: nemochonk (PR 140), trellis types
+ENGINE_SHA=${ENGINE_SHA:-2908ea7afd7ee8e646ebdd17bff20d7e5805a32c}   # Lamplight main, Dec 21: nemochonk (PR 140), llama-grad-stats (0397-0408)
 HERE=$(cd "$(dirname "$0")" && pwd)
 stock_type() { case $1 in 2) echo IQ2_XXS;; 3) echo IQ3_XXS;; 4) echo IQ4_XS;; *) echo "SIZES: $1 is not 2, 3 or 4" >&2; return 1;; esac; }
 
@@ -50,10 +66,11 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then
   I=$INTENT; bad=()
   [ -f "$I" ] || { echo "PRELAUNCH REFUSED: no $I"; exit 1; }
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
-  echo "statistics: input side only (x_dump rows -> H_in on the card, LDLQ, drift = squared output error weighted by routed rows)"
+  if [ "$QUANT" = plain ]; then echo "method: plain (types $PLAIN_TYPES + the shipped MXFP4); statistics: H_in from x_dump, H_out diagonal from llama-grad-stats $([ "$GRADS" = 1 ] && echo on || echo OFF)"
+  else echo "statistics: input side only (x_dump rows -> H_in on the card, LDLQ, drift = squared output error weighted by routed rows)"; fi
   echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   canary: $CANARY   cap: \$$CAP_USD at \$${RATE_USD_H}/h   sizes: $SIZES   ladder: $LADDER bits (LDLQ)   text: $CHUNKS x $CTX, $XROWS rows an expert"
   for s in $SIZES; do echo "  size $s: STOCK-$(stock_type "$s") WICK-$s"; done
-  echo "uploads: every file -> $PRIVATE_REPO (private); nothing public from this kit"
+  echo "uploads: $PUBLISH_VERDICTS files -> $PUBLIC_REPO (PUBLIC=$PUBLIC, $RELEASE_VISIBILITY, card $CARD), every file -> $PRIVATE_REPO ($WORK_VISIBILITY, off-pod saves $([ "$OFFPOD" = 1 ] && echo on || echo off))"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
   python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
   [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit")
@@ -70,6 +87,7 @@ PRELAUNCH=1 bash "$0" || exit 1
 mkdir -p "$OUT" "$W" "$KEEP"; S="$OUT/summary.txt"; : > "$S"
 say() { echo "$*" | tee -a "$S"; }
 fail() { say "WICK FAILED $1"; exit 1; }
+PENDING=(); miss() { PENDING+=("$1"); say "upload pending: $1 (offpod.log); the file stays on the pod"; }
 T0=$(date +%s); LAST=$T0
 step() { local now; now=$(date +%s); echo "=== $(date -u +%H:%M:%S) (+$((now - LAST)) s, $((now - T0)) s total) $*" | tee -a "$OUT/steps.log"; LAST=$now; }
 ( while sleep 15; do nvidia-smi --query-gpu=index,temperature.gpu,clocks.sm,power.draw,utilization.gpu,memory.used --format=csv,noheader 2>/dev/null | sed "s/^/$(date -u +%H:%M:%S) /"; done >> "$W/gpu-log.csv" ) &   # outside $OUT, or its growth hides a stall from the watchdog
@@ -113,23 +131,27 @@ if [ "$(git -C "$W/ll" rev-parse HEAD 2>/dev/null)" != "$ENGINE_SHA" ]; then
     git -C "$W/ll" fetch -q --depth 1 origin "$ENGINE_SHA" && git -C "$W/ll" checkout -q FETCH_HEAD || fail "fetch Lamplight"
 fi
 U=$W/ll; P=$W/bob/app/model-lab/forge/pod; TP=$P/trellis
-save_off() { local i; for i in 1 2 3 4 5; do python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" >> "$OUT/offpod.log" 2>&1 && return 0; echo "off-pod try $i failed" >> "$OUT/offpod.log"; sleep $((i * 30)); done; return 1; }
+save_off() { local i; [ "$OFFPOD" = 1 ] || return 0
+  for i in 1 2 3 4 5; do python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" --visibility "$WORK_VISIBILITY" >> "$OUT/offpod.log" 2>&1 && return 0; echo "off-pod try $i failed" >> "$OUT/offpod.log"; sleep $((i * 30)); done; return 1; }
 
-step "trellis kernel self-test (CUDA vs torch)"
-python3 "$TP/trl_selftest.py" --bits "$(echo $LADDER | tr ' ' ',')" --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
-export TRL_TUNE="$OUT/tune.json"
+if [ "$QUANT" = trellis ]; then
+  step "trellis kernel self-test (CUDA vs torch)"
+  python3 "$TP/trl_selftest.py" --bits "$(echo $LADDER | tr ' ' ',')" --out "$OUT/selftest.json" --tune "$OUT/tune.json" 2>&1 | tee -a "$S" | tail -12; [ "${PIPESTATUS[0]}" = 0 ] || fail selftest
+  export TRL_TUNE="$OUT/tune.json"
+fi
 
 step "Lamplight build (nemochonk + trellis + x_dump, CUDA $ARCH)"
 B=$W/ll/build/bin
-if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/llama-bench" ]; then
+if [ ! -x "$B/llama-perplexity" ] || [ ! -x "$B/llama-server" ] || [ ! -x "$B/llama-bench" ] || [ ! -x "$B/llama-grad-stats" ]; then
   cmake -S "$W/ll" -B "$W/ll/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_CURL=OFF \
     -DLLAMA_OPENSSL=OFF -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$ARCH >"$OUT/cmake.log" 2>&1 &&
-    cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-server llama-bench >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
+    cmake --build "$W/ll/build" -j "$JOBS" --target llama-quantize llama-perplexity llama-completion llama-imatrix llama-server llama-bench llama-grad-stats >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; fail build; }
 fi
 [ -x "$B/x_dump" ] || bash "$P/gsq/build.sh" "$W/ll" "$W/ll/build" > "$OUT/x_dump-build.txt" 2>&1 || { tail -10 "$OUT/x_dump-build.txt"; fail "x_dump build"; }
 export LD_LIBRARY_PATH=$B:${LD_LIBRARY_PATH:-}; export PYTHONPATH=$W/ll/gguf-py:${PYTHONPATH:-}
 "$B/llama-perplexity" --list-devices > "$OUT/devices.txt" 2>&1; grep -q CUDA "$OUT/devices.txt" || fail "the engine sees no CUDA card"
-python3 -c "import gguf; gguf.GGMLQuantizationType.TRL1; gguf.MODEL_ARCH.NEMOCHONK" || fail "gguf-py without trellis types or nemochonk"
+python3 -c "import gguf; gguf.MODEL_ARCH.NEMOCHONK; gguf.GGMLQuantizationType.MXFP4" || fail "gguf-py without nemochonk or MXFP4"
+[ "$QUANT" = plain ] || python3 -c "import gguf; gguf.GGMLQuantizationType.TRL1" || fail "gguf-py without trellis types"
 
 step "the brain as shipped: $HF_MODEL @ $HF_REV"
 export HF_HUB_ENABLE_HF_TRANSFER=1
@@ -183,6 +205,27 @@ for split, out in (("train", sys.argv[2]), ("test", sys.argv[3])):
     open(out, "w").write(t); print(split, len(t))
 PY
 
+if [ "$QUANT" = plain ] && [ "$GRADS" = 1 ]; then
+  # Dec 21 (laptop runner): llama-grad-stats has never run on a real card or the real Nano, so it is tried on two short
+  # chunks before anything costly; it must finish with finite numbers for every coded tensor of the MoE layers
+  step "llama-grad-stats check on the real brain (2 chunks of 512 words)"
+  t0=$(date +%s)
+  "$B/llama-grad-stats" -m "$REF" -f "$TE" -c 512 --chunks 2 -ngl 99 -o "$W/grad-check.gguf" > "$OUT/grad-check.log" 2>&1 || { tail -8 "$OUT/grad-check.log"; fail "llama-grad-stats check (grad-check.log)"; }
+  GRAD_S=$(( $(date +%s) - t0 ))
+  python3 - "$W/grad-check.gguf" "$REF" "$CODED" <<'PY' | tee -a "$S" || fail "llama-grad-stats check numbers"
+import re, sys, numpy as np, gguf
+g = {t.name: np.asarray(t.data, dtype=np.float32) for t in gguf.GGUFReader(sys.argv[1]).tensors}
+m = re.compile(r"^blk\.\d+\.(%s)\.weight$" % sys.argv[3])
+want = [t.name for t in gguf.GGUFReader(sys.argv[2]).tensors if m.match(t.name)]
+have = [n for n in want if n + ".out_sum2" in g]
+bad = [n for n in have if not np.isfinite(g[n + ".out_sum2"]).all()]
+seen = [n for n in have if float(g.get(n + ".counts", np.zeros(1)).sum()) > 0]
+if not have or bad: sys.exit(f"grad-stats: {len(have)} of {len(want)} coded tensors present, {len(bad)} not finite (e.g. {bad[:2]})")
+print(f"grad-stats check: {len(have)} of {len(want)} coded tensors (the MTP layer is never run), all finite, {len(seen)} with counted rows")
+PY
+  say "grad-stats check: $GRAD_S s for 2 x 512 words (forward and backward)"
+fi
+
 step "Lamplight reads the shipped brain (the KLD reference, $KLD_CHUNKS x $KLD_CTX tokens of wikitext-2 test)"
 export KLD_BASE=$W/kld-base/base.kld KLD_REF_ON_CARD=${KLD_REF_ON_CARD:-1}   # the MXFP4 reference fits the H200s
 bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" > "$OUT/kld-ref.log" 2>&1 && [ -s "$KLD_BASE" ] || { tail -5 "$OUT/kld-ref.log"; fail "the reference in Lamplight"; }
@@ -196,8 +239,9 @@ if [ ! -s "$OUT/calib.txt" ]; then
       [ -x "$W/node-$NODE_V-linux-x64/bin/node" ] || { curl -fsSL "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz" -o "$W/node.tar.xz" && tar -xJf "$W/node.tar.xz" -C "$W"; } || fail node
       export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
     fi
-    GGUF="$REF" TOKENIZER="$TOK" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
-      N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off PARALLEL=4 EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
+    # Dec 21 (Glimmer canary): the brain's lowest working effort for every calibration chat; Nano's are low, high, max
+    GOAL_EFFORT="${CALIB_EFFORT:-low}" GGUF="$REF" TOKENIZER="$TOK" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
+      N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL="${CALIB_PARALLEL:-8}" EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
     grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
     grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; say "calibration: Bob's tool work failed (calib-make.log); goal jobs + wikitext instead"; }
   fi
@@ -207,7 +251,7 @@ if [ ! -s "$OUT/calib.txt" ]; then
     if [ -n "$GOAL_JOBS" ] && [ -s "$GOAL_JOBS" ]; then
       PORT=8091; "$B/llama-server" -m "$REF" --host 127.0.0.1 --port $PORT --jinja --no-webui -ngl 99 -fa on -np 4 -c 32768 > "$OUT/goal-server.log" 2>&1 & SRV=$!
       for i in $(seq 1 120); do curl -sf "http://127.0.0.1:$PORT/health" >/dev/null && break; sleep 10; done
-      python3 "$TP/goal_chats.py" --jobs "$GOAL_JOBS" --server "http://127.0.0.1:$PORT" --out "$W/goal-chats.jsonl" --rounds "$GOAL_ROUNDS" \
+      python3 "$TP/goal_chats.py" --jobs "$GOAL_JOBS" --server "http://127.0.0.1:$PORT" --out "$W/goal-chats.jsonl" --rounds "$GOAL_ROUNDS" --effort "${CALIB_EFFORT:-low}" \
         --plain-out "$W/goal.txt" > "$OUT/calib-goal.log" 2>&1 && say "$(tail -1 "$OUT/calib-goal.log")" || { tail -5 "$OUT/calib-goal.log"; kill $SRV; fail "goal jobs (calib-goal.log)"; }
       kill $SRV 2>/dev/null; wait $SRV 2>/dev/null
     fi
@@ -215,6 +259,37 @@ if [ ! -s "$OUT/calib.txt" ]; then
   fi
 fi
 TRH=$OUT/calib.txt
+IM=$W/imatrix.gguf
+imatrix_and_gaps() {
+  [ -s "$IM" ] || "$B/llama-imatrix" -m "$REF" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
+  GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
+  python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
+import re, sys
+m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
+bad = [n for n in names if m.match(n)]
+if bad: sys.exit(f"coded tensors the imatrix doesn't cover: {bad[:5]}")
+print(f"{len(names)} uncovered tensor(s) outside the coded set keep the fallback type")
+PY
+}
+if [ "$QUANT" = plain ]; then
+  GR=$W/grads.gguf
+  if [ "$GRADS" = 1 ] && [ ! -s "$GR" ]; then
+    step "the output side: llama-grad-stats on the brain's own answers ($CHUNKS x $GRAD_CTX words)"
+    python3 "$TP/grad_text.py" --text "$TRH" --spans "$OUT/calib.spans.json" --out "$W/grad-text.txt" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "grad text"
+    t0=$(date +%s)
+    "$B/llama-grad-stats" -m "$REF" -f "$W/grad-text.txt" --grad-span "<<<WICK_SPAN_ON>>>" "<<<WICK_SPAN_OFF>>>" -c "$GRAD_CTX" --chunks "$CHUNKS" -ngl 99 -o "$GR.part" > "$OUT/grad-stats.log" 2>&1 &&
+      mv -f "$GR.part" "$GR" || { tail -8 "$OUT/grad-stats.log"; fail "llama-grad-stats (grad-stats.log)"; }
+    say "grad-stats: $CHUNKS x $GRAD_CTX words in $(( $(date +%s) - t0 )) s"
+    save_off push-file --file "$GR" || miss "grads.gguf"
+  fi
+  step "plain types: imatrix, then the experts at each of $PLAIN_TYPES (llama-quantize, in the background while the inputs are read)"
+  imatrix_and_gaps
+  mkdir -p "$W/types" "$W/plain"
+  ( for t in $PLAIN_TYPES; do TF=$W/types/$t.gguf; [ -s "$TF" ] && continue
+      "$B/llama-quantize" --allow-requantize --imatrix "$IM" "${GAPS[@]}" --tensor-type "$MATCH=${t,,}" "$REF" "$TF.part" Q8_0 "$JOBS" > "$OUT/type-$t.log" 2>&1 && mv -f "$TF.part" "$TF" || { echo "type $t failed" >> "$OUT/types-failed.txt"; exit 1; }
+    done ) &
+  TYPES_PID=$!
+fi
 
 step "WickTrim ladder: each group's expert inputs (x_dump, $XROWS rows an expert), LDLQ codes at $LADDER bits, inputs deleted"
 # the expert inputs of a layer are ~10 GB at $XROWS rows (512 experts, up and down), so groups are recorded and coded one at
@@ -225,8 +300,8 @@ XGROUP=${XGROUP:-$NGPU}
 HGROUPS=(); g=(); for i in $MOE; do g+=("$i"); [ ${#g[@]} -ge "$XGROUP" ] && { HGROUPS+=("$(IFS='|'; echo "${g[*]}")"); g=(); }; done; [ ${#g[@]} -gt 0 ] && HGROUPS+=("$(IFS='|'; echo "${g[*]}")")
 say "ladder in ${#HGROUPS[@]} group(s) of up to $XGROUP MoE layers"
 mkdir -p "$W/ladder-done"; for k in $LADDER; do mkdir -p "$W/codes-ldlq-$k"; done
-save_off pull --ladder "$W" || say "off-pod: nothing to take back (offpod.log)"
-say "off-pod: $(ls "$W/ladder-done" | wc -l) group(s) already done"
+[ "$QUANT" = plain ] || { save_off pull --ladder "$W" || say "off-pod: nothing to take back (offpod.log)"; }
+say "groups already done: $(ls "$W/ladder-done" | wc -l)"
 XG=$W/x-group
 for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; [ -f "$mk" ] && continue
   step "layers $grp: expert inputs"
@@ -235,44 +310,55 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
     -c "$CTX" -ngl 99 >> "$OUT/x_dump.log" 2>&1 && [ -s "$XG/info.json" ] || { tail -5 "$OUT/x_dump.log"; fail "x_dump (layers $grp)"; }
   # each expert's H_in built once on the card (not once per width on the processor), with the rows the router really sent it
   HG=$W/h-group; rm -rf "$HG"
-  python3 "$TP/x_to_hess.py" --x "$XG" --out "$HG" --device cuda:0 >> "$OUT/x_to_hess.log" 2>&1 || { tail -5 "$OUT/x_to_hess.log"; fail "expert H_in (layers $grp)"; }
+  python3 "$TP/x_to_hess.py" --x "$XG" --out "$HG" --device cuda:0 $([ "$QUANT" = plain ] && [ "$GRADS" = 1 ] && echo --grads "$GR") >> "$OUT/x_to_hess.log" 2>&1 || { tail -5 "$OUT/x_to_hess.log"; fail "expert Hessians (layers $grp)"; }
   rm -rf "$XG"
-  for k in $LADDER; do
+  G=$(echo "$grp" | tr '|' '-')
+  if [ "$QUANT" = plain ]; then
+    if [ -n "${TYPES_PID:-}" ]; then wait "$TYPES_PID"; TYPES_PID=; [ -s "$OUT/types-failed.txt" ] && { cat "$OUT/types-failed.txt"; fail "plain type files"; }; fi
+    step "layers $grp: drift at each plain type"
+    python3 "$TP/plain_drift.py" --ref "$REF" --hess "$HG" --type "$REF" $(for t in $PLAIN_TYPES; do printf -- '--type %s ' "$W/types/$t.gguf"; done) \
+      --devices "$NGPU" --workers "${DRIFT_WORKERS:-$NGPU}" --match "^blk\.($grp)\.($CODED)\.weight\$" --out "$W/plain/err-$G.tsv" >> "$OUT/plain-drift.log" 2>&1 || { tail -5 "$OUT/plain-drift.log"; fail "plain drift (layers $grp)"; }
+    mkdir -p "$OUT/plain"; cp "$W/plain/err-$G.tsv" "$OUT/plain/"; save_off push-file --file "$W/plain/err-$G.tsv" || miss "drift of layers $grp"
+  fi
+  for k in $([ "$QUANT" = plain ] || echo $LADDER); do
     step "layers $grp: LDLQ $k bits"
     python3 "$TP/trl_run.py" --weights "$REF" --hess "$HG" --drift-in --out "$W/codes-ldlq-$k" --bits "$k" --mode ldlq --devices "$NGPU" --tiles "$TILES" \
       --match "^blk\.($grp)\.($CODED)\.weight\$" >> "$OUT/codes-ldlq-$k.log" 2>&1 || { tail -5 "$OUT/codes-ldlq-$k.log"; fail "trellis $k bits (layers $grp)"; }
   done
   rm -rf "$HG"
-  save_off push-group --ladder "$W" --group "$(echo "$grp" | tr '|' '-')" || fail "off-pod save of layers $grp (offpod.log)"
+  if [ "$QUANT" = plain ]; then touch "$mk"; say "layers $grp: $(wc -l < "$W/plain/err-$G.tsv") tensor-type drifts"; continue; fi
+  save_off push-group --ladder "$W" --group "$G" || fail "off-pod save of layers $grp (offpod.log)"
   touch "$mk"; say "layers $grp: coded at $LADDER bits"
 done
-for k in $LADDER; do cp "$W/codes-ldlq-$k/report.tsv" "$OUT/report-codes-ldlq-$k.tsv"
+for k in $([ "$QUANT" = plain ] || echo $LADDER); do cp "$W/codes-ldlq-$k/report.tsv" "$OUT/report-codes-ldlq-$k.tsv"
   say "codes-ldlq-$k: $(awk -F'\t' '{n++; d+=$6; b+=$9} END{printf "%d tensors, drift estimate %.4g, %.3f GB", n, d, b/1e9}' "$W/codes-ldlq-$k/report.tsv")"; done
 
 step "stock yardsticks: llama-quantize with an imatrix from the same text"
-IM=$W/imatrix.gguf
-[ -s "$IM" ] || "$B/llama-imatrix" -m "$REF" -f "$TRH" -c "$CTX" --chunks "$CHUNKS" -ngl 99 -o "$IM" > "$OUT/imatrix.log" 2>&1 || fail imatrix
-GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
-python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
-import re, sys
-m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
-bad = [n for n in names if m.match(n)]
-if bad: sys.exit(f"coded tensors the imatrix doesn't cover: {bad[:5]}")
-print(f"{len(names)} uncovered tensor(s) outside the coded set keep the fallback type")
-PY
+imatrix_and_gaps
 declare -A BUDGET
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   # the experts come in as MXFP4: --allow-requantize lets llama-quantize take them to the stock type
   [ -s "$F" ] || "$B/llama-quantize" --allow-requantize --imatrix "$IM" "${GAPS[@]}" "$REF" "$F" "$T" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || { tail -5 "$OUT/quant-$T.log"; fail "quant $T"; }
-  save_off push-file --file "$F" || fail "off-pod save of $(basename "$F") (offpod.log)"
+  save_off push-file --file "$F" || miss "$(basename "$F")"
   # Dec 21 (Cascade's 2688x1856 experts): the budget is the smallest of the stock bytes, the stock type's own bits and
   # what the top ladder rung spends (wick_budget.py says which, and how much smaller than stock that makes the file)
-  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" --top "$W/codes-ldlq-${LADDER##* }" 2>>"$S") || fail "budget $s"
+  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" $([ "$QUANT" = plain ] && echo --plain || echo --top "$W/codes-ldlq-${LADDER##* }") 2>>"$S") || fail "budget $s"
   say "size $s: WICK-$s spends ${BUDGET[$s]} bytes on the coded experts"
 done
 
 ROWS=()
 for s in $SIZES; do b=${BUDGET[$s]}; T=$(stock_type "$s"); N=WICK-$s
+  if [ "$QUANT" = plain ]; then
+    step "size $s: WickTrim plan on plain types in $b bytes (every expert kept)"
+    python3 "$TP/plain_plan.py" $(for f in "$W"/plain/err-*.tsv; do printf -- '--err %s ' "$f"; done) --budget-bytes "$b" --out "$OUT/types-wick-$s.txt" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "plain plan $s"
+    step "write $N (llama-quantize, plan types-wick-$s.txt, the rest as STOCK-$T)"
+    [ -s "$KEEP/$N.gguf" ] && cmp -s "$OUT/types-wick-$s.txt" "$KEEP/$N.types" || { rm -f "$KEEP/$N.gguf"
+      "$B/llama-quantize" --allow-requantize --imatrix "$IM" "${GAPS[@]}" --tensor-type-file "$OUT/types-wick-$s.txt" "$REF" "$KEEP/$N.gguf" "$T" "$JOBS" > "$OUT/quant-$N.log" 2>&1 || fail "write $N"
+      cp "$OUT/types-wick-$s.txt" "$KEEP/$N.types"; }
+    save_off push-file --file "$KEEP/$N.gguf" || miss "$N"
+    v=$(python3 "$TP/wick_budget.py" check --file "$KEEP/$N.gguf" --stock "$KEEP/STOCK-$T.gguf" --match "$MATCH" --budget "$b") || fail "$N is not the size its budget says ($v)"
+    say "$N: $v"; ROWS+=("STOCK-$T=$KEEP/STOCK-$T.gguf" "$N=$KEEP/$N.gguf"); continue
+  fi
   step "size $s: WickTrim plan in $b bytes (every expert kept)"
   python3 "$TP/wick_plan.py" --codes $(for k in $LADDER; do printf '%s ' "$W/codes-ldlq-$k"; done) --keep-fracs 1 --budget-bytes "$b" --out "$OUT/plan-wick-$s.tsv" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "wick plan $s"
   C=$W/codes-wick-$s; rm -rf "$C"; mkdir -p "$C"
@@ -289,7 +375,7 @@ print(f"assembled {n} tensors")
 PY
   step "write $N (into STOCK-$T)"
   [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$KEEP/STOCK-$T.gguf" --codes "$C" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
-  save_off push-file --file "$KEEP/$N.gguf" || fail "off-pod save of $N (offpod.log)"
+  save_off push-file --file "$KEEP/$N.gguf" || miss "$N"
   v=$(python3 "$TP/wick_budget.py" check --file "$KEEP/$N.gguf" --stock "$KEEP/STOCK-$T.gguf" --match "$MATCH" --budget "$b") || fail "$N is not the size its budget says ($v)"
   say "$N: $v"
   ROWS+=("STOCK-$T=$KEEP/STOCK-$T.gguf" "$N=$KEEP/$N.gguf")
@@ -311,5 +397,36 @@ done
 # pass: lower KLD at no more bytes; smaller: a smaller file (the stock type fell back to a wider one) with its KLD ratio
 python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
-save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" --file "$OUT/keep-sha256.txt" || say "off-pod: results copy failed (offpod.log)"
-step done; say "WICK DONE (files in $KEEP and $PRIVATE_REPO, private)"
+if [ "$OFFPOD" = 1 ]; then
+  step "the repos: every file to the work repo, the ones that pass their gate to the release repo with the card and Mistral's licence"
+  python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" "$W/hf" <<'PY' 2>&1 | tee -a "$S" || miss "work and release repos (upload step)"
+import os, subprocess, sys
+from huggingface_hub import HfApi
+tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
+keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis, paper, hf = sys.argv[9:17]
+api = HfApi()
+api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
+for f in sorted(os.listdir(keep)):
+    if f.endswith(".gguf"): api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=hf_name(f), repo_id=priv); print(f"upload: {f} -> {priv}")
+readme = os.path.join(out, "README.md")
+cmd = [sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, card), "--kld", os.path.join(out, "kld", "kld.tsv"),
+       "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"),
+       "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--paper", paper, "--ref-label", "the model as shipped", "--out", readme]
+go = subprocess.run(cmd, capture_output=True, text=True)
+if go.returncode: print(f"upload: the card did not fill ({go.stderr.strip()[-300:]}); nothing goes to {pub}"); sys.exit(1)
+files = go.stdout.split()
+if public == "1" and files:
+    api.create_repo(pub, private=(vis != "public"), exist_ok=True)
+    for n in files:
+        api.upload_file(path_or_fileobj=os.path.join(keep, n + ".gguf"), path_in_repo=hf_name(f"{stem}-{n}.gguf"), repo_id=pub)
+        print(f"upload: {n} -> {pub} as {hf_name(f'{stem}-{n}.gguf')} ({vis})")
+    lic = os.path.join(hf, "LICENSE.md")  # Mistral's licence asks for its notice in every copy
+    if os.path.exists(lic): api.upload_file(path_or_fileobj=lic, path_in_repo="LICENSE.md", repo_id=pub); print(f"upload: Mistral's LICENSE.md -> {pub}")
+    else: print("upload: no LICENSE.md in the download; nothing goes up without it"); sys.exit(1)
+    api.upload_file(path_or_fileobj=readme, path_in_repo="README.md", repo_id=pub); print(f"upload: card -> {pub}/README.md ({vis})")
+elif public == "1": print(f"upload: nothing passed its gate, so nothing goes to {pub}")
+PY
+  save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" --file "$OUT/keep-sha256.txt" $([ -s "$OUT/README.md" ] && echo --file "$OUT/README.md") || say "off-pod: results copy failed (offpod.log)"
+fi
+step done
+if [ ${#PENDING[@]} -gt 0 ]; then say "WICK DONE, UPLOADS PENDING: ${PENDING[*]} (files in $KEEP and $W; keep the pod)"; else say "WICK DONE (files in $KEEP$([ "$OFFPOD" = 1 ] && echo " and $PRIVATE_REPO"))"; fi

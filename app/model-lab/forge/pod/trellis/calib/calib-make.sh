@@ -81,6 +81,27 @@ until start_server; do
   else tail -5 "$OUT/calib-server.log" 2>/dev/null; die "llama-server stopped or never answered (calib-server.log)"; fi
 done
 say "brain served: $(basename "$GGUF"), $PARALLEL at once x $SLOT_CTX"
+# Dec 21 (Glimmer canary: its template ignored thinking off and thought at xhigh until every idea hit the token limit,
+# ~86 s each, 0 kept): one short question at the effort these chats use (GOAL_EFFORT, the brain's lowest working one)
+# must come back with an answer before any job starts
+if [ "$MOCK" != 1 ]; then
+  SMOKE=$(python3 - "http://127.0.0.1:$PORT" "${GOAL_EFFORT:-}" <<'PY'
+import json, sys, time, urllib.request
+req = {"messages": [{"role": "user", "content": "Reply with the one word: ready"}], "max_tokens": 2048, "temperature": 0}
+if sys.argv[2] == "off": req["chat_template_kwargs"] = {"enable_thinking": False}
+elif sys.argv[2]: req["reasoning_effort"] = sys.argv[2]
+t = time.time()
+try:
+    r = json.load(urllib.request.urlopen(urllib.request.Request(sys.argv[1] + "/v1/chat/completions", json.dumps(req).encode(), {"content-type": "application/json"}), timeout=600))
+    m = r["choices"][0]["message"]; c = (m.get("content") or "").strip(); u = r.get("usage", {})
+    print(f"{'ok' if c else 'EMPTY'} answer {c[:40]!r}, {u.get('completion_tokens', '?')} words written, {time.time() - t:.0f} s")
+except Exception as e: print(f"EMPTY {type(e).__name__}: {str(e)[:200]}")
+PY
+)
+  say "smoke test (effort ${GOAL_EFFORT:-model default}): $SMOKE"
+  case "$SMOKE" in ok*) ;; *) die "the served brain gave no answer to a one-word question at effort ${GOAL_EFFORT:-default} (set CALIB_EFFORT to the brain's lowest working effort)";; esac
+fi
+export CALIB_EFFORT=${CALIB_EFFORT:-$([ "${GOAL_EFFORT:-}" != off ] && echo "${GOAL_EFFORT:-}")}
 
 LAB=$L/app/model-lab; I=$W/calib-ideas; mkdir -p "$I"
 ( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --unreal-python python3 --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" --web "$N_WEB" $( [ "$EMPTY_SCENE" = 1 ] && echo --empty-scene ) ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }

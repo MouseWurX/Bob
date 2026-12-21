@@ -263,7 +263,7 @@ if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then
   export PATH="$W/node-$NODE_V-linux-x64/bin:$PATH"
 fi
 if [ ! -s "$OUT/calib.txt" ] || [ ! -s "$OUT/calib.spans.json" ]; then
-  GOAL_EFFORT=off GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
+  GOAL_EFFORT="${CALIB_EFFORT:-off}" GGUF="$FRAME" TOKENIZER="$HFB" PLAIN="$TR" TOKENS=$((CHUNKS * CTX)) TOOL_SHARE="$TOOL_SHARE" OUT="$OUT" W="$W" SERVER="$B/llama-server" \
     N_BLENDER="$N_BLENDER" N_UNREAL=0 N_WEB="$N_WEB" DEV_SETS="$DEV_SETS" DEV_N="$DEV_N" UNREAL=off SPANS=1 PARALLEL="${CALIB_PARALLEL:-8}" EMPTY_SCENE=1 bash "$TP/calib/calib-make.sh" > "$OUT/calib-make.log" 2>&1
   grep "^calib" "$OUT/calib-make.log" | while read -r l; do say "$l"; done
   grep -q "^CALIB DONE" "$OUT/calib-make.log" || { rm -f "$OUT/calib.txt"; fail calibration; }
@@ -338,7 +338,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   timeout $((STEP_MIN * 60)) python3 "$TP/wick_cut_cost.py" --weights "$REF" --hess "$HG" --out "$OUT/cuts/cuts-$G.tsv" --match "^blk\.($grp)\.[a-z_]*_exps\.weight\$" >> "$OUT/cuts.log" 2>&1 &&
     save_off push-file --file "$OUT/cuts/cuts-$G.tsv" --file "$OUT/cuts/cuts-$G.kinds.tsv" $([ -s "$OUT/cuts/cuts-$G.hope.npz" ] && echo --file "$OUT/cuts/cuts-$G.hope.npz") || say "cut costs for layers $grp not saved (cuts.log); the 3/4-bit plans don't need them"
   rm -rf "$HG"; touch "$mk"
-  if [ "$QUANT" = plain ]; then save_off push-file --file "$W/plain/err-$G.tsv" || miss "drift of layers $grp"; say "layers $grp: $(wc -l < "$W/plain/err-$G.tsv") tensor-type drifts"
+  if [ "$QUANT" = plain ]; then mkdir -p "$OUT/plain"; cp "$W/plain/err-$G.tsv" "$OUT/plain/"; save_off push-file --file "$W/plain/err-$G.tsv" || miss "drift of layers $grp"; say "layers $grp: $(wc -l < "$W/plain/err-$G.tsv") tensor-type drifts"
   else save_off push-group --ladder "$W" --group "$(basename "$mk")" || miss "layers $grp"
     say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"; fi
 done
@@ -350,7 +350,9 @@ step "stock yardsticks: llama-quantize with an imatrix from the same calibration
 imatrix_and_gaps
 declare -A BUDGET
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
-  case $s in F) TT=(--tensor-type "$CODED=q2_0"); QT=Q8_0;; M) TT=(--tensor-type "$CODED=mxfp4"); QT=Q8_0;; *) TT=(); QT=$T;; esac
+  # Dec 21 (Cascade canary: STOCK-MXFP4E had all 23 layers at MXFP4, WICK-M only the 2 planned ones, 32.2 vs 18.0 GB):
+  # the yardstick types only the coded set this run plans ($MATCH), so the rest is Q8_0 in both
+  case $s in F) TT=(--tensor-type "$MATCH=q2_0"); QT=Q8_0;; M) TT=(--tensor-type "$MATCH=mxfp4"); QT=Q8_0;; *) TT=(); QT=$T;; esac
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" "${TT[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$QT" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   save_off push-file --file "$F" || miss "$(basename "$F")"
   # Dec 21: the smallest of the stock bytes, the stock type's own bits and what the top ladder rung spends (wick_budget.py)

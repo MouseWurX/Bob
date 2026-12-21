@@ -13,10 +13,10 @@ index cba5e5a6..77094788 100644
    if (!b.after) return { ...base, verdict: 'fail', why: ['never used Blender'] };
 diff --git a/app/model-lab/calib-ideas.mjs b/app/model-lab/calib-ideas.mjs
 new file mode 100644
-index 00000000..98dae20a
+index 00000000..2c7d7a6b
 --- /dev/null
 +++ b/app/model-lab/calib-ideas.mjs
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,177 @@
 +// Calibration jobs written by the brain itself (Nov 29 2026; the owner: the Blender and Unreal work should be in what
 +// NariQ YAQA and bits by part "take into consideration" before the brain is made, and the brain healed with real work).
 +// The served brain (the full-size one being shrunk) writes fresh Blender and Unreal requests, each with the starting
@@ -71,8 +71,12 @@ index 00000000..98dae20a
 +const HELPERS = "Python for Blender 5.3's bpy. The scene starts empty. You may call box(name, (sx, sy, sz), (x, y, z), mat=None) for a box of that size in metres at that centre, and material(name, (r, g, b)) for a coloured material (mat may be the material or its name); anything else is plain bpy. Blender 5 names: render engines 'BLENDER_EEVEE', 'CYCLES', 'BLENDER_WORKBENCH'; Principled BSDF inputs 'Base Color', 'Roughness', 'Metallic', 'Specular IOR Level', 'Emission Color', 'Emission Strength', 'Transmission Weight'; meshes have no use_auto_smooth (use shade_smooth()); no Musgrave texture (use Noise). The setup runs with no window, so prefer bpy.data and bmesh to bpy.ops that need a 3D view.";
 +
 +async function ask(prompt, seed, key = 'jobs') {
-+  const body = { messages: [{ role: 'user', content: prompt }], temperature: 0.9, top_p: 0.95, max_tokens: 6000, seed, stream: false,
-+    chat_template_kwargs: { enable_thinking: false }, response_format: { type: 'json_object' } };
++  // Dec 21 (Glimmer canary: its template ignores enable_thinking and thinks at xhigh, so every idea hit the token limit):
++  // CALIB_EFFORT is the brain's own lowest working effort (Glimmer "low"), sent as reasoning_effort beside thinking off;
++  // CALIB_IDEAS_MAX_TOKENS gives room when a brain still thinks first
++  const body = { messages: [{ role: 'user', content: prompt }], temperature: 0.9, top_p: 0.95, max_tokens: Number(process.env.CALIB_IDEAS_MAX_TOKENS || 12000), seed, stream: false,
++    chat_template_kwargs: { enable_thinking: false }, response_format: { type: 'json_object' },
++    ...(process.env.CALIB_EFFORT ? { reasoning_effort: process.env.CALIB_EFFORT } : {}) };
 +  const r = await fetch(`${o.url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 +  if (!r.ok) throw new Error(`llama-server ${r.status}: ${(await r.text()).slice(0, 200)}`);
 +  const m = (await r.json()).choices?.[0]?.message?.content || '';

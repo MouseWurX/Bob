@@ -56,12 +56,12 @@ def pct(x):
     return "?" if x is None else f"{x:.1f}%"
 
 
-def table(stem, gate, kld, answers, keep, sha, publish):
+def table(stem, gate, kld, answers, keep, sha, publish, ref="BF16"):
     """Dec 21: the old whole-chat "tool work" column is gone (it scored Bob's prompt, the tool list and pasted tool output,
     which the brain only reads). With --answers-kld the table gets KLD on the brain's own answers instead
     (wick_kld_answers.py); without it, no tool-work column at all."""
     a = bool(answers)
-    head = ["file", "size", "KLD vs BF16 (wikitext-2)", "same top word"] + (["KLD on its own answers (tool work)"] if a else []) + \
+    head = ["file", "size", f"KLD vs {ref} (wikitext-2)", "same top word"] + (["KLD on its own answers (tool work)"] if a else []) + \
            ["stock file of that size", "its size", "its KLD"] + (["its KLD on answers"] if a else []) + ["verdict", "sha256"]
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for n, v in gate:
@@ -89,6 +89,7 @@ def main():
     ap.add_argument("--answers-kld", default="", help="wick_kld_answers.py's answers.tsv: KLD on the brain's own answers")
     ap.add_argument("--video", default="https://www.youtube.com/watch?v=YjzOfGeNTpk")
     ap.add_argument("--publish", default="pass smaller")
+    ap.add_argument("--ref-label", default="BF16", help="what the KLD is measured against (Nano: the model as shipped)")
     ap.add_argument("--paper", default="", help="the WickTrim paper's URL (empty: the paper line is left out)")
     a = ap.parse_args()
     publish = a.publish.split()
@@ -104,7 +105,7 @@ def main():
     card = open(a.template, encoding="utf-8").read()
     # shared parts (how WickTrim works, live ablation, credits) live in cards/ beside the template: {INCLUDE name.md}
     card = re.sub(r"\{INCLUDE ([\w.-]+)\}", lambda m: open(os.path.join(os.path.dirname(a.template), m[1]), encoding="utf-8").read().rstrip("\n"), card)
-    for k, v in {"{TABLE}": table(a.stem, gate, read_kld(a.kld), read_kld(a.answers_kld), a.keep, sha, publish),
+    for k, v in {"{TABLE}": table(a.stem, gate, read_kld(a.kld), read_kld(a.answers_kld), a.keep, sha, publish, a.ref_label),
                  "{BASE}": a.base, "{BASE_REV}": a.base_rev, "{ENGINE}": a.engine, "{VIDEO}": a.video,
                  "{REPO}": a.repo, "{FIRST_FILE}": first,
                  "{PAPER_LINE}": f"**[Read the WickTrim paper]({a.paper})**" if a.paper else "",
