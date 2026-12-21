@@ -178,6 +178,11 @@ def match_segments(model, by_blk, used, lin, exp, rows, lshape, cos, log):
 
 
 expert_modules_cache = {}
+# Dec 21 (owner: "can't we just use the data we collect to know the experts each type of job targets?"): the job type of
+# each row of the chunk being read (calib_text.py's "kinds"), and how many types. With them every expert also tallies,
+# per type, the first-order cost of losing it: sum over its rows of (g . y)^2, g the gradient at its output y. A plan
+# for a mix of types (a Coder: the coding fields only) scales each expert's costs by that mix's share (wick_plan --kinds)
+ROW_KIND = [None]; N_KIND = [0]; KIND_NAMES = []
 COL_PERM = {}  # {hf module: column order of its GGUF tensor}: GGUF column j is HF column idx[j], so H_in -> H_in[idx][:, idx]
 
 
@@ -214,13 +219,18 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
             rec["gate_up_proj"]["H_in"][e].addmm_(xf.T, xf); rec["down_proj"]["H_in"][e].addmm_(hf.T, hf)
             rec["n"][e] += xf.shape[0]
             if rec["out"] and gu.requires_grad:
-                def hk(part, e=e):
+                kd = ROW_KIND[0][tok].to(gu.device) if ROW_KIND[0] is not None and "kind" in rec else None
+                def hk(part, val, e=e, kd=kd):
                     def f(g):
-                        g = g.detach().reshape(-1, g.shape[-1]).float(); g = g[torch.isfinite(g).all(1)]
+                        g = g.detach().reshape(-1, g.shape[-1]).float()
+                        if kd is not None:  # per row (g . y)^2, summed by job type
+                            sc = (g * val.detach().reshape(-1, val.shape[-1]).float()).sum(-1).pow(2).nan_to_num(0.0, 0.0, 0.0)
+                            rec["kind"][part][e].index_add_(0, kd, sc.to(rec["kind"][part].dtype).to(rec["kind"][part].device))
+                        g = g[torch.isfinite(g).all(1)]
                         rec[part]["H_out"][e].addmm_(g.T, g)
                         if part == "down_proj": rec["n_out"][e] += g.shape[0]
                     return f
-                gu.register_hook(hk("gate_up_proj")); y.register_hook(hk("down_proj"))
+                gu.register_hook(hk("gate_up_proj", gu)); y.register_hook(hk("down_proj", y))
         y = y * top_k_weights[tok, pos, None]
         final.index_add_(0, tok, y.to(final.dtype))
     return final.to(hidden_states.dtype)
@@ -409,9 +419,16 @@ def main():
             offs = e2["offset_mapping"]; print("hess_hf: offsets from tokenizer-compat/tokenizer.json (same ids)", flush=True)
         sp = json.load(open(a.spans))["spans"]
         wts = torch.tensor(wick_mask.token_weights(offs, [tuple(x) for x in sp]), dtype=torch.float32)
+        sj = json.load(open(a.spans))
+        if sj.get("kinds"):  # the job type of each token's word (the next word's, as the weights: position p predicts p+1)
+            KIND_NAMES[:] = sj["kind_names"]; N_KIND[0] = len(KIND_NAMES)
+            tkind = torch.tensor([int(k) for k in wick_mask.token_weights(offs, [tuple(x) for x in sj["kinds"]], default=-1)], dtype=torch.long)
+            tkind[tkind < 0] = KIND_NAMES.index("plain") if "plain" in KIND_NAMES else 0
+            print(f"hess_hf: job types: {len(KIND_NAMES)} ({', '.join(KIND_NAMES[:6])}{', ...' if len(KIND_NAMES) > 6 else ''})", flush=True)
+        else: tkind = None
         print(f"hess_hf: spans: {float((wts > 0).float().mean()) * 100:.1f}% of the words count", flush=True)
     else:
-        ids = torch.tensor(tok(text)["input_ids"]); wts = None
+        ids = torch.tensor(tok(text)["input_ids"]); wts = None; tkind = None
     n = min(a.chunks, len(ids) // a.ctx)
     if n < 1: raise SystemExit(f"hess_hf: the text has {len(ids)} tokens, less than one chunk of {a.ctx}")
     dev0 = next(m.parameters()).device; t0 = time.time()
@@ -475,6 +492,10 @@ def main():
                     loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), reduction="sum")
                 else:  # the odds at position p are for word p+1: its weight; sqrt, as H_out sums squared gradients
                     w = torch.ones(a.ctx); seg = wts[c * a.ctx + 1:(c + 1) * a.ctx + 1]; w[:len(seg)] = seg
+                    if tkind is not None:
+                        kk = torch.zeros(a.ctx, dtype=torch.long); sk = tkind[c * a.ctx + 1:(c + 1) * a.ctx + 1]; kk[:len(sk)] = sk
+                        if len(sk) < a.ctx and len(sk): kk[len(sk):] = sk[-1]
+                        ROW_KIND[0] = kk
                     ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), reduction="none")
                     loss = (ce * w.to(ce.device).sqrt()).sum()
                 loss.backward(); del loss, logits, e
@@ -544,6 +565,8 @@ def main():
             mod._rec = {"gate_up_proj": {"H_in": z(H), "H_out": None if a.no_out else z(I2)},
                         "down_proj": {"H_in": z(I), "H_out": None if a.no_out else z(H)},
                         "n": torch.zeros(E, dtype=torch.float64), "n_out": torch.zeros(E, dtype=torch.float64), "out": not a.no_out}
+            if N_KIND[0] and not a.no_out:
+                mod._rec["kind"] = {"gate_up_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv), "down_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv)}
         if gi == 0: probe(g)
         read_text(f"pass {gi + 1}/{len(groups)}")
         rec_dense[0] = False  # dense linears are summed in the first read only
@@ -554,6 +577,7 @@ def main():
                 # stored as bfloat16 (float32's range, half the disk: Inkling 2 Mini's expert sums are ~210 GB in float32)
                 d = rec[part]; out = {"H_in": (d["H_in"].cpu() / nn_[:, None, None]).bfloat16(), "n": rec["n"].clone()}
                 if d["H_out"] is not None: out["H_out"] = (d["H_out"].cpu() / rec["n_out"].clamp(min=1).to(torch.float32)[:, None, None]).bfloat16()
+                if "kind" in rec: out["kind_cost"] = rec["kind"][part].cpu().float(); out["kind_names"] = list(KIND_NAMES)
                 dst = exps[name][part]
                 if isinstance(dst, str): torch.save(out, os.path.join(a.out, dst + ".pt")); continue
                 for gname, r0, r1, order in dst:  # split rows (gate_up_proj -> ffn_gate_exps + ffn_up_exps): H_out cut to the span

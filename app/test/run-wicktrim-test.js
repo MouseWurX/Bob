@@ -120,6 +120,18 @@ print(int(ok_b), int(c_ok.returncode == 0 and c_ok.stdout.startswith("ok") and c
   }
   {
     const r = py(`
+import os, sys, tempfile; sys.path.insert(0, sys.argv[1]); import wick_plan as P
+d = tempfile.mkdtemp(); k = os.path.join(d, "c.kinds.tsv")
+open(k, "w").write("# tensor\\texpert\\tgoal_code_python\\tgoal_medical\\tplain\\nt\\t0\\t0.9\\t0.05\\t0.05\\nt\\t1\\t0.1\\t0.8\\t0.1\\n")
+runs = [{"t": {"E": 2, "err": 1.0}, "d": {"E": 0, "err": 2.0}}]; ex = [{"t": {0: 1.0, 1: 1.0}}]; cuts = {"t": {0: (5, 4.0), 1: (5, 4.0)}}
+r, e, c = P.by_kinds(runs, ex, cuts, [k], "^goal_code")
+print(round(c["t"][0][1], 3), round(c["t"][1][1], 3), round(e[0]["t"][1], 3), round(r[0]["d"]["err"], 3))`, dir);
+    check('plans by job type: every expert cut and rounding costs scale by its share of the chosen types (a Coder plan)', r.stdout.trim().split('\n').pop() === '3.6 0.4 0.1 1.0', r.stderr || r.stdout);
+    const h = read('model-lab/forge/pod/trellis/hess_hf.py'), c = read('model-lab/forge/pod/trellis/calib_text.py');
+    check('job types ride from the calibration to the Hessian pass and the cut costs', c.includes('"kind_names": names, "kinds": kinds') && h.includes('out["kind_cost"]') && read('model-lab/forge/pod/trellis/wick_cut_cost.py').includes('.kinds.tsv'));
+  }
+  {
+    const r = py(`
 import sys; sys.path.insert(0, sys.argv[1]); from trl_quant import side_block as b
 print(b(2688), b(1856), b(2048), b(200), b(24))`, dir);
     check('trellis rotation: the largest power-of-two block up to 128 that divides a side (Cascade 1856 -> 64), 0 below 16', r.stdout.trim() === '128 64 128 0 0', r.stderr || r.stdout);

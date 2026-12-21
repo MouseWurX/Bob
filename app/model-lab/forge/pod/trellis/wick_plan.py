@@ -86,6 +86,31 @@ def combine(runs, others, how, ref=1):
     return out
 
 
+def by_kinds(runs, experts, cuts, paths, keep):
+    """Dec 21 (owner: "we can make the plan from it"): a plan for some job types only. Each expert's costs (its cut and
+    its rounding drift at every width) are scaled by the share of its cost that comes from those types (hess_hf.py's
+    per-type tally, (g . y)^2 summed by type). Coded tensors with no experts take the mean share of the experts, an
+    approximation: there is no per-type tally for them. Unproven in our lab, as we have yet to test"""
+    if not keep: raise SystemExit("wick_plan: --kinds needs --keep-kinds")
+    rx = re.compile(keep); share = {}; names = None
+    for p in paths:
+        for line in open(p):
+            f = line.rstrip("\r\n").split("\t")
+            if line.startswith("#"): names = f[2:]; continue
+            if not line.strip(): continue
+            if names is None: raise SystemExit(f"wick_plan: {p} has no header")
+            share.setdefault(f[0], {})[int(f[1])] = sum(float(v) for k, v in zip(names, f[2:]) if rx.search(k))
+    if not names or not any(rx.search(k) for k in names): raise SystemExit(f"wick_plan: --keep-kinds {keep!r} matches none of {names}")
+    allv = [v for d in share.values() for v in d.values()]; mean = sum(allv) / max(1, len(allv))
+    print(f"wick_plan: plan for job types {[k for k in names if rx.search(k)]}: their mean share of the experts' cost {mean:.3f}", flush=True)
+    miss = [n for n in cuts if n not in share]
+    if miss: raise SystemExit(f"wick_plan: no job-type shares for {len(miss)} expert tensor(s), e.g. {miss[:2]}")
+    cuts = {n: {e: (r, d * share[n][e]) for e, (r, d) in v.items()} for n, v in cuts.items()}
+    experts = [{n: {e: d * share.get(n, {}).get(e, mean) for e, d in v.items()} for n, v in ex.items()} for ex in experts]
+    runs = [{n: (dict(v, err=v["err"] * mean) if not v["E"] else v) for n, v in r.items()} for r in runs]
+    return runs, experts, cuts
+
+
 def plan(runs, experts, cuts, budget, keep_fracs, top_k, floors):
     """runs: [report per width]; experts: [experts.tsv per width]; cuts: read_cuts. Returns (best, every K tried)."""
     names = sorted(set.intersection(*[set(r) for r in runs]))
@@ -152,6 +177,8 @@ def main():
     ap.add_argument("--keep-fracs", default="1,0.9,0.8,0.7"); ap.add_argument("--top-k", type=int, default=8)
     ap.add_argument("--floor", action="append", default=[]); ap.add_argument("--out", required=True)
     ap.add_argument("--keep-out", default=None); ap.add_argument("--report", default=None)
+    ap.add_argument("--kinds", default=None, help="cuts-*.kinds.tsv (wick_cut_cost.py): each expert's cost share by job type; a comma list")
+    ap.add_argument("--keep-kinds", default=None, help="with --kinds: a regex of the job types this plan serves (e.g. a Coder: '^goal_(code|hard_coding|repo|refactor|shell|cve)')")
     ap.add_argument("--codes2", nargs="+", default=None, help="the other signal's drift on the same codes (e.g. the plain Hessians' when --codes are the masked)")
     ap.add_argument("--match", default=None, help="plan only the tensors matching this regex (the runs may hold more, e.g. a wider coded set)")
     ap.add_argument("--combine", default="first", choices=("first", "max", "mean"), help="first: --codes alone; max: arm M (minimax of both signals); mean")
@@ -167,7 +194,9 @@ def main():
         if a.match: others = [{n: v for n, v in r.items() if rx.search(n)} for r in others]
         runs = combine(runs, others, a.combine)
         if a.combine != "first": experts = [{} for _ in runs]  # per-expert drift is one signal's only: shared by rows instead
-    cuts = read_cuts(a.cuts) if a.cuts else {}
+    cuts = {}
+    for p in (a.cuts.split(",") if a.cuts else []): cuts.update(read_cuts(p))  # one file per layer group (wick-moe.sh)
+    if a.kinds: runs, experts, cuts = by_kinds(runs, experts, cuts, a.kinds.split(","), a.keep_kinds)
     fracs = sorted({float(x) for x in a.keep_fracs.split(",")}, reverse=True)
     if not a.cuts and fracs == [1.0]:  # nothing is cut, so no 0-bit drift is needed
         cuts = {n: {e: (1.0, 0.0) for e in range(v["E"])} for n, v in runs[0].items() if v["E"]}

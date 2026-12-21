@@ -31,6 +31,7 @@ def main():
     tokens = (lambda d: d["chunks"] * d["ctx"])(json.load(open(info))) if os.path.exists(info) else 1
     names = [t.name for t in gguf.GGUFReader(a.weights).tensors if len(t.shape) == 3 and re.search(a.match, t.name)]
     if not names: raise SystemExit(f"wick_cut_cost: no expert tensors match {a.match!r}")
+    kf = open(a.out.rsplit(".tsv", 1)[0] + ".kinds.tsv" + ".part", "w"); kinds_seen = [None]
     with open(a.out + ".part", "w") as f:
         f.write("# tensor\texpert\trows\tzero_bit_drift\n")
         for name in names:
@@ -43,7 +44,14 @@ def main():
             for e in range(W.shape[0]):
                 d = cut_drift(W[e], h["H_in"][e].double().to(dev), h["H_out"][e].double().to(dev), h["n"][e], tokens)
                 f.write(f"{name}\t{e}\t{float(h['n'][e]):.0f}\t{d:.6g}\n")
+                if "kind_cost" in h:  # Dec 21: each expert's cost share by job type (hess_hf.py)
+                    if kinds_seen[0] is None: kinds_seen[0] = h["kind_names"]; kf.write("# tensor\texpert\t" + "\t".join(h["kind_names"]) + "\n")
+                    kc = h["kind_cost"][e].double(); tot = float(kc.sum()) or 1.0
+                    kf.write(f"{name}\t{e}\t" + "\t".join(f"{float(x) / tot:.5g}" for x in kc) + "\n")
             print(f"wick_cut_cost: {name}: {W.shape[0]} experts", flush=True)
+    kf.close(); kp = a.out.rsplit(".tsv", 1)[0] + ".kinds.tsv"
+    if kinds_seen[0] is not None: os.replace(kp + ".part", kp)
+    else: os.remove(kp + ".part")
     os.replace(a.out + ".part", a.out)
 
 

@@ -233,15 +233,15 @@ def main():
     # mixed through the chats so a short read still sees one
     step = max(1, len(docs) // max(1, len(head_docs)))
     for i, hd in enumerate(head_docs): docs.insert(min(len(docs), i * (step + 1)), hd)
-    parts, tool_t, plain_t, di, pi = [], 0, 0, 0, 0
+    parts, part_kind, tool_t, plain_t, di, pi = [], [], 0, 0, 0, 0
     while tool_t + plain_t < a.tokens:
         total = tool_t + plain_t
         if di < len(docs) and (total == 0 or tool_t / total < a.tool_share):
-            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+            jid, t, n = docs[di]; di += 1; parts.append(t); part_kind.append(kind(jid)); tool_t += n
         elif pi < len(pids):
-            take = pids[pi:pi + a.piece]; pi += a.piece; parts.append(tok.decode(take)); plain_t += len(take)
+            take = pids[pi:pi + a.piece]; pi += a.piece; parts.append(tok.decode(take)); part_kind.append("plain"); plain_t += len(take)
         elif di < len(docs):
-            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+            jid, t, n = docs[di]; di += 1; parts.append(t); part_kind.append(kind(jid)); tool_t += n
         else: break
     open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
     def write_spans(path, spans_of, mode):  # plain text weight 1, Bob's prompt and tool lists 0 (the brain only reads them), chats by their spans
@@ -249,7 +249,11 @@ def main():
         for t in parts:
             sp = spans_of.get(t) or [(0, len(t), 0.0 if t in heads_t else 1.0)]
             out += [[at + s, at + e, w] for s, e, w in sp]; at += len(t) + 2
-        json.dump({"chars": at - 2, "mode": mode, "spans": out}, open(path, "w"))
+        # Dec 21 (owner: "can't we just use the data we collect to know the experts each type of job targets?"): each
+        # part's job type (Bob's kinds, goal_<field>, plain, head), so the Hessian pass can tally every expert by type
+        names = sorted(set(part_kind)); kinds, at2 = [], 0
+        for t, k in zip(parts, part_kind): kinds.append([at2, at2 + len(t), names.index(k)]); at2 += len(t) + 2
+        json.dump({"chars": at - 2, "mode": mode, "spans": out, "kind_names": names, "kinds": kinds}, open(path, "w"))
         return sum((e - s) * w for s, e, w in out) / max(1, at - 2)
     share = {}
     if a.spans_out: share[a.spans_mode] = write_spans(a.spans_out, span_of, a.spans_mode)

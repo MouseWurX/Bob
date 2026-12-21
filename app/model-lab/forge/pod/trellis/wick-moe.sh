@@ -271,8 +271,8 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   # Dec 21 (owner: "if we do make cuts we use our masked work fishers to give us the appropriate planner"): each expert's
   # 0-bit drift on the same masked Hessians, so a later cut plan (wick_plan --cuts) needs no new statistics. Experts only
   mkdir -p "$OUT/cuts"; G=$(echo "$grp" | tr '|' '-')
-  python3 "$TP/wick_cut_cost.py" --weights "$REF" --hess "$HG" --out "$OUT/cuts/cuts-$G.tsv" --match "^blk\.($grp)\.[a-z_]*_exps\.weight\$" >> "$OUT/cuts.log" 2>&1 &&
-    save_off push-file --file "$OUT/cuts/cuts-$G.tsv" || say "cut costs for layers $grp not saved (cuts.log); the 3/4-bit plans don't need them"
+  timeout $((STEP_MIN * 60)) python3 "$TP/wick_cut_cost.py" --weights "$REF" --hess "$HG" --out "$OUT/cuts/cuts-$G.tsv" --match "^blk\.($grp)\.[a-z_]*_exps\.weight\$" >> "$OUT/cuts.log" 2>&1 &&
+    save_off push-file --file "$OUT/cuts/cuts-$G.tsv" --file "$OUT/cuts/cuts-$G.kinds.tsv" || say "cut costs for layers $grp not saved (cuts.log); the 3/4-bit plans don't need them"
   rm -rf "$HG"; touch "$mk"
   save_off push-group --ladder "$W" --group "$(basename "$mk")" || fail "off-pod save of layers $grp (offpod.log)"
   say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"
