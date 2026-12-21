@@ -125,7 +125,7 @@ print(" ".join(h(x) for x in ("WICK-3.gguf", "Nemotron-Cascade3-30B-WICK-4.gguf"
     const h = read('model-lab/forge/pod/trellis/hess_hf.py'), m = read('model-lab/forge/pod/trellis/wick-moe.sh');
     check('Fisher statistics take gateless experts (Nemotron-H up_proj, act(up x)); Cascade runs the YAQA kit, layers with experts only',
       h.includes('gu, up = getattr(mod, "up_proj", None), "up_proj"') && h.includes('act = self.act_fn  # no gate') && !/self\.gate_up_proj/.test(h) &&
-      m.includes('INTENT=${INTENT:-wick-moe-intent.txt}') && m.includes('no layer holds a coded tensor') && m.includes('wick_budget.py" budget') &&
+      m.includes('INTENT=${INTENT:-wick-moe-intent.txt}') && m.includes('no layer holds a coded tensor"; fi') && m.includes('wick_budget.py" budget') &&
       read('model-lab/forge/pod/trellis/wick-nano.sh').includes('wick_budget.py" budget') && read('model-lab/forge/pod/trellis/wick-cascade-intent.txt').includes('YAQA'));
   }
   {

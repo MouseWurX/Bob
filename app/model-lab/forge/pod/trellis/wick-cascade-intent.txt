@@ -7,4 +7,4 @@
 # Estimate, unproven in our lab, as we have yet to test: 2x H200, 8 layers a pass (3 passes), 3-4.5 h, ~$35-50
 model=nvidia/Nemotron-Labs-Cascade-3-30B-A3B
 cap_usd=60
-canary_cap_usd=15
+canary_cap_usd=25

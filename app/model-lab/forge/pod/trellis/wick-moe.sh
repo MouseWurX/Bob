@@ -184,11 +184,11 @@ say "BF16 GGUF: $(du -BM "$REF" | cut -f1)"
 NL=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c=c.get('text_config', c); print(int(c['num_hidden_layers']))" "$W/hf/config.json") || fail "config.json: no num_hidden_layers"
 # Dec 21 (Cascade: experts in 23 of its 52 layers): only layers that hold a coded tensor, so no Hessian pass reads the
 # text for a layer with nothing to code
-[ "$LAYERS" = "[0-9]+" ] && LAYERS=$(python3 -c "
+if [ "$LAYERS" = "[0-9]+" ]; then LAYERS=$(python3 -c "
 import re, sys, gguf
 m = re.compile(r'^blk\.(\d+)\.(' + sys.argv[2] + r')\.weight$'); n = int(sys.argv[3])
 print('|'.join(str(i) for i in sorted({int(x[1]) for x in (m.match(t.name) for t in gguf.GGUFReader(sys.argv[1]).tensors) if x and int(x[1]) < n})))" "$REF" "$CODED" "$NL") &&
-  [ -n "$LAYERS" ] && { [ "${CANARY_PICK:-0}" != 1 ] || LAYERS=$(echo "$LAYERS" | tr '|' '\n' | sed -n '1p;4p' | paste -sd'|'); } && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$" || fail "no layer holds a coded tensor"
+  [ -n "$LAYERS" ] && { [ "${CANARY_PICK:-0}" != 1 ] || LAYERS=$(echo "$LAYERS" | tr '|' '\n' | sed -n '1p;4p' | paste -sd'|'); } && MATCH="^blk\.($LAYERS)\.($CODED)\.weight\$" || fail "no layer holds a coded tensor"; fi
 # the coded tensors this brain has (a name the regex doesn't find would make every row equal)
 python3 - "$REF" "$MATCH" <<'PY' | tee -a "$S" || fail "no tensor matches the coded set"
 import collections, re, sys, gguf
