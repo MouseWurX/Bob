@@ -31,8 +31,10 @@ export const ERROR_ROUNDS = 6;
 // Nov 23 (Legion Go: a small brain took names in a pasted file as files to open, and after each "outside the
 // folders" it tried another folder): refusals by a safety rule this many calls in a row end the tools for the turn.
 export const REFUSED_IN_A_ROW = 3;
+// Dec 21 2026 (Lightsmith handoffs #100): a tool that is switched off (a Hand that's off or stopped) is not a safety
+// refusal. It comes back unrun with its plain line and the turn carries on; it never counts toward ending the tools.
 // A safety rule's refusal: quarantine.js LIMIT_TEXT's wording, plus the folder refusals in tools.js ("I'm not allowed to look in ...").
-export const isRefusal = (text) => /is never run by Bob|That command is refused|The script .* is refused|"Don't send anything out" is on|isn't run while "Don't send anything out"|keys or passwords|is read-only|read-only project|Recycle Bin only|never types into password fields|Hands are stopped|Hands are off|Hand is off|own settings|is off-limits|outside the folders|I'm not allowed to (?:look|read|write|edit)/i.test(String(text || ''));
+export const isRefusal = (text) => /is never run by Bob|That command is refused|The script .* is refused|"Don't send anything out" is on|isn't run while "Don't send anything out"|keys or passwords|is read-only|read-only project|Recycle Bin only|never types into password fields|own settings|is off-limits|outside the folders|I'm not allowed to (?:look|read|write|edit)/i.test(String(text || ''));
 export const CARRIED_MIN_STEPS = 3;     // 164: a job that runs again keeps at least this many steps
 // The owner, 16 Nov: "if he needs a couple more steps to finish the job we should allow that, but never an infinite
 // loop". At his last step, a turn whose last round still found something new, with nothing failing and the call

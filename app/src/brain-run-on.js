@@ -255,9 +255,17 @@ export const runOnParts = {
       if (!rental) emit({ type: 'announce', text: 'No rented brain is in its slot (Settings, Brains), so I\'m doing this one here.' });
       else if (!this.rentals.approved(rental, job)) {
         const r = this.offerRent(ctx, { why: 'You asked for the rented brain.' });
-        emit({ type: 'announce', text: r?.blocked ? `I can't hire ${rental.name} yet: ${r.blocked}` : `Press Hire it on the card below and I'll run this on ${rental.name}.` });
-        this.log('rent', 'waiting for the Hire it card');
-        return;
+        // Dec 21 2026 (Lightsmith handoffs #100): a hire that can't happen (r.blocked) doesn't end the turn: one plain line
+        // says why, and this computer answers. Only a Hire it card that is waiting for the OK (it costs money) holds the job.
+        if (r?.blocked) {
+          emit({ type: 'announce', text: `I can't hire ${rental.name} (${String(r.blocked).replace(/[.\s]+$/, '')}), so I'm answering this one here.` });
+          this.log('rent', `hire refused (${r.blocked}); answering on this computer`);
+          if (job) job.ranHere = true;
+        } else {
+          emit({ type: 'announce', text: `Press Hire it on the card below and I'll run this on ${rental.name}.` });
+          this.log('rent', 'waiting for the Hire it card');
+          return;
+        }
       } else { rented = rental; borrowing = false; }
     }
     // 1.5.133 (Legion Go): when this Bob's own brain can't load here (the memory guard on built-in graphics says no),
@@ -397,6 +405,9 @@ export const runOnParts = {
       const steadySys = { role: 'system', content: this.withLimits(systemPrompt({ now: NOW_IN_NOTE, memory: hush ? '' : this.memory(), user: pub ? 'the owner' : this.cfg.userName, backstory: pub ? '' : this.backstory(), about: hush ? '' : this.about(), cat: this.cfg.catName, look: lookPrompt(this.cfg), dials: personalityPrompt(this.cfg.personality, pub ? 'the owner' : this.cfg.userName || 'the user') }), ctx.loaded) };
       const waitingOn = pendingLine(this.switchesOff(), this.pendingSwitches()); // 1.5.207: one short line, only while an offer waits
       const turnNote = `Current date and time for ${pub ? 'the owner' : this.cfg.userName || 'the user'}: ${turnTime}.${extras}${waitingOn ? `\n${waitingOn}` : ''}${earlier ? `\n\n${earlier}` : ''}`;
+      // Dec 21 2026 (Lightsmith handoffs #100): with Better tool calling off the time went in the instructions at the top,
+      // so the engine read the whole chat again every turn. Now it goes in a short note just before the latest message.
+      const plainTimeNote = `Current date and time for ${pub ? 'the owner' : this.cfg.userName || 'the user'}: ${turnTime}.`;
       let reply = null;
       // A lender keeps the start of the chat it read last time (its prompt cache), so what changes every turn (the time,
       // the Right now line, recalled bits) goes in a short note just before the latest message, not in the instructions.
@@ -486,7 +497,7 @@ export const runOnParts = {
       // wait, use the brain already there (ctx.onCard, for the rest of this turn), or another of his Bobs.
       if (!reply && ctx.onCard) {
         this.setState('thinking', 'Thinking on the brain already on the card', this.state.model);
-        try { reply = await chatOpenAI({ url: `${ctx.onCard.url}/v1`, key: '', model: 'served', messages: [sys, ...loopView(staleHandErrors(msgs, turnStart), step)], tools, signal, think: thinkNow, onToken: (t) => { if (!ctx.quiet) emit({ type: 'token', text: t }); } }); }
+        try { reply = await chatOpenAI({ url: `${ctx.onCard.url}/v1`, key: '', model: 'served', messages: [steadySys, ...meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), this.plainLoop ? plainTimeNote : turnNote)], tools, signal, think: thinkNow, onToken: (t) => { if (!ctx.quiet) emit({ type: 'token', text: t }); } }); }
         catch (e) {
           if (signal?.aborted) throw e;
           this.log('card', `the brain on the card couldn't answer (${causeLine(e).slice(0, 160)})`);
@@ -507,7 +518,7 @@ export const runOnParts = {
         model = (await this.ensureModel(model, emit, signal, 'bob', { cpu, ctx: brainCtx, ...(beside ? { beside: true } : {}), cardChecked: true })) || model;
         this.setState('thinking', '', model);
         reply = await this.chatSafe({
-          model, messages: this.plainLoop ? [sys, ...meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')] : [steadySys, ...meanwhileNear((quickFollowUpsOn(this.cfg) ? noteAfterAsk : meanwhileNear)(loopView(staleHandErrors(msgs, turnStart), step), turnNote), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')], tools, signal, cpu, think: thinkNow, ctx: brainCtx, ...(beside ? { beside: true } : {}),
+          model, messages: this.plainLoop ? [steadySys, ...meanwhileNear(meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), plainTimeNote), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')] : [steadySys, ...meanwhileNear((quickFollowUpsOn(this.cfg) ? noteAfterAsk : meanwhileNear)(loopView(staleHandErrors(msgs, turnStart), step), turnNote), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')], tools, signal, cpu, think: thinkNow, ctx: brainCtx, ...(beside ? { beside: true } : {}),
           ...(ctx.preset && ctx.preset.temperature !== null ? { temperature: ctx.preset.temperature } : {}), // a preset's own temperature
           ...(sessionId ? { chatId: sessionId } : {}), // Per-chat engine cache (chat-places.js, off unless switched on)
           onToken: (t) => { if (!ctx.quiet) emit({ type: 'token', text: t }); }

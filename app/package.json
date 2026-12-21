@@ -265,6 +265,7 @@
     "test/run-browser-test.js",
     "test/run-quick-switches-test.js",
     "test/run-self-work-test.js",
+    "test/run-lightsmith-100-test.js",
     "test/run-llama-tools-test.js",
     "test/run-discord-test.js",
     "test/run-discord-mod-test.js",

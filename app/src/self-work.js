@@ -24,7 +24,7 @@ export const CODE_COPY_PROJECT = projectName(BOB_REPO);
 // Long memory sizes for this job: 512K (2x) or 1M (4x, the most Qwen's guide goes). 512K unless picked.
 export const SELF_CTX = [524288, 1048576];
 export const SELF_CTX_DEFAULT = 524288;
-export const SELF_STEPS = 60; // a job on a whole repository reads a lot first; the usual coding hat stops at 30
+export const SELF_STEPS = Infinity; // Dec 21 2026: no step cap on a repository job (was 60)
 
 export const selfWorkOn = (cfg) => cfg?.selfWork?.enabled === true;
 export const codeCopyRoot = (cfg) => path.join(cfg.innDir, 'own-code');
