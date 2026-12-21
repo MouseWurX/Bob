@@ -183,6 +183,10 @@ snapshot_download(sys.argv[1], revision=sha, local_dir=sys.argv[2], allow_patter
 print(f"{sys.argv[1]} revision {sha}")
 PY
 say "$(tail -1 "$OUT/download.txt")"
+# Dec 21: two Cascade runs from the same pinned weights made different Q8_0 files; check every downloaded file
+# against the hashes Hugging Face lists for HF_REV before anything reads it
+python3 "$TP/hf_verify.py" "$HF_MODEL" "$HF_REV" "$W/hf" > "$OUT/download-check.txt" 2>&1 || { grep -m5 FAILED "$OUT/download-check.txt" || tail -3 "$OUT/download-check.txt"; fail "download checksum"; }
+say "$(tail -1 "$OUT/download-check.txt")"
 REF=$W/ref-bf16.gguf
 [ -s "$REF" ] || PYTHONPATH=$U/gguf-py python3 "$U/convert_hf_to_gguf.py" "$W/hf" --outtype bf16 --outfile "$REF" > "$OUT/convert.log" 2>&1 || { tail -5 "$OUT/convert.log"; fail convert; }
 say "BF16 GGUF: $(du -BM "$REF" | cut -f1)"

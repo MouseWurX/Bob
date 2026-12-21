@@ -140,6 +140,10 @@ snapshot_download(sys.argv[1], revision=sys.argv[3], local_dir=sys.argv[2], allo
 print(f"{sys.argv[1]} revision {sys.argv[3]}")
 PY
 say "$(tail -1 "$OUT/download.txt")"
+# Dec 21: two Cascade runs from the same pinned weights made different Q8_0 files; check every downloaded file
+# against the hashes Hugging Face lists for HF_REV before anything reads it
+python3 "$TP/hf_verify.py" "$HF_MODEL" "$HF_REV" "$W/hf" > "$OUT/download-check.txt" 2>&1 || { grep -m5 FAILED "$OUT/download-check.txt" || tail -3 "$OUT/download-check.txt"; fail "download checksum"; }
+say "$(tail -1 "$OUT/download-check.txt")"
 REF=$W/ref.gguf
 [ -s "$REF" ] || python3 "$U/convert_hf_to_gguf.py" "$W/hf" $CONVERT_ARGS --outtype bf16 --outfile "$REF" > "$OUT/convert.log" 2>&1 || { tail -5 "$OUT/convert.log"; fail convert; }
 say "reference GGUF (as shipped: MXFP4 experts stay MXFP4, the rest BF16): $(du -BG "$REF" | cut -f1)"

@@ -572,5 +572,30 @@ print([round(x, 5) for x in w.chunk_kld(log)])`, path.join(dir, 'book'));
     r.stdout.trim() === 'True\n[0.3, 0.4, 0.5]', r.stdout + r.stderr);
 }
 
+{
+  // Dec 21: every kit checks its download against the hashes Hugging Face lists for the pinned revision
+  const moe = read('model-lab/forge/pod/trellis/wick-moe.sh'), nano = read('model-lab/forge/pod/trellis/wick-nano.sh');
+  const call = 'hf_verify.py" "$HF_MODEL" "$HF_REV" "$W/hf"';
+  check('both WickTrim scripts check the download against Hugging Face before converting it',
+    [moe, nano].every(m => m.includes(call) && m.indexOf(call) < m.indexOf('convert_hf_to_gguf.py" "$W/hf"') && m.includes('fail "download checksum"')));
+  const r = py(`
+import hashlib, os, sys, tempfile; sys.path.insert(0, sys.argv[1]); import hf_verify as v
+d = tempfile.mkdtemp()
+a = b"weights" * 1000; c = b'{"x": 1}'
+open(os.path.join(d, "model-00001.safetensors"), "wb").write(a); open(os.path.join(d, "config.json"), "wb").write(c)
+blob = hashlib.sha1(b"blob %d\\0" % len(c) + c).hexdigest()
+good = [{"rfilename": "model-00001.safetensors", "lfs": {"sha256": hashlib.sha256(a).hexdigest(), "size": len(a)}},
+        {"rfilename": "config.json", "blob_id": blob, "size": len(c)}, {"rfilename": "edit.pt", "lfs": {"sha256": "0" * 64, "size": 5}}]
+print(v.check(v.expected(good), d)[1], v.check(v.expected(good), d)[0] == [])
+bad = [dict(good[0], lfs={"sha256": "f" * 64, "size": len(a)}), good[1], {"rfilename": "model-00002.safetensors", "lfs": {"sha256": "1" * 64, "size": 9}}]
+print(sorted(x.split(":")[0] + ":" + x.split(":")[1].split()[0] for x in v.check(v.expected(bad), d)[0]))
+open(os.path.join(d, "config.json"), "wb").write(b'{"x": 2}')
+print(v.check(v.expected(good), d)[0])`, dir);
+  check('hf_verify: matching files pass, a changed, missing or edited file fails, files not downloaded are skipped',
+    (([l1, l2, l3]) => l1 === '2 True' && l2 === "['model-00001.safetensors:sha256', 'model-00002.safetensors:missing']" &&
+      /^\['config\.json: blob [0-9a-f]{40}, Hugging Face lists [0-9a-f]{40}'\]$/.test(l3 || ''))(r.stdout.trim().split('\n')),
+    r.stdout + r.stderr);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
