@@ -159,11 +159,47 @@ def cmd_build(a):
     print('built; NIC removed; snapshot "clean" taken; build log in', os.path.join(a.vm_dir, 'build.log'))
 
 
+def vm_settings(a, vm_dir):
+    """CPU count, paravirt provider, and a serial console written to a host file (read as data: where boot stops)."""
+    serial = os.path.join(vm_dir, 'serial.log')
+    if os.path.exists(serial): os.remove(serial)
+    vbm('modifyvm', VM, '--cpus', a.cpus, '--paravirt-provider', a.paravirt,
+        '--uart1', '0x3F8', '4', '--uart-mode1', 'file', serial)
+    return serial
+
+
+def cmd_boottest(a):
+    """Boot the clean snapshot with no job CD: the batch service finds no CD, writes a note and powers off by itself
+    (about 3-4 minutes). A VM that is still on after --minutes is frozen; serial.log shows where boot stopped."""
+    for cpus in a.try_cpus.split(','):
+        for pv in a.try_paravirt.split(','):
+            vbm('snapshot', VM, 'restore', 'clean')
+            a.cpus, a.paravirt = cpus, pv
+            serial = vm_settings(a, a.vm_dir)
+            out = new_out_disk(a.vm_dir)
+            vbm('storageattach', VM, '--storagectl', 'SATA', '--port', 1, '--type', 'hdd', '--medium', out)
+            t0 = time.time(); vbm('startvm', VM, '--type', 'headless')
+            ok = True
+            try:
+                wait_off(a.minutes * 60)
+            except SystemExit:
+                ok = False
+            took = time.time() - t0
+            tail = open(serial, 'rb').read()[-1500:].decode('utf-8', 'replace') if os.path.exists(serial) else ''
+            vbm('controlvm', VM, 'poweroff', check=False); time.sleep(5)
+            vbm('snapshot', VM, 'restore', 'clean', check=False)
+            vbm('closemedium', 'disk', out, '--delete', check=False)
+            print(f'BOOTTEST cpus={cpus} paravirt={pv}: {"powered off by itself" if ok else "FROZE (still on)"} after {took:.0f} s')
+            print('  serial tail: ' + tail.replace('\n', '\n    ')[-1200:])
+            sys.stdout.flush()
+
+
 def cmd_batch(a):
     info = vbm('showvminfo', VM, '--machinereadable')
     if any(l.startswith('nic1=') and 'none' not in l for l in info.splitlines()):
         sys.exit('VM has a network adapter; refusing to run model code')
     vbm('snapshot', VM, 'restore', 'clean')
+    vm_settings(a, a.vm_dir)
     files = {'BATCH': b'1', 'MAX_SECONDS': str(int(a.max_minutes * 60 - 300)).encode(),
              'goal_jobs.py': open(os.path.join(a.kit, 'goal_jobs.py'), 'rb').read(),
              'jobs.jsonl': open(os.path.join(a.kit, 'jobs.jsonl'), 'rb').read(),
@@ -203,12 +239,20 @@ def cmd_batch(a):
 
 
 def main():
+    global VM
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest='cmd', required=True)
     b = sp.add_parser('build'); b.add_argument('--vm-dir', required=True); b.add_argument('--lean-check', required=True); b.add_argument('--rebuild', action='store_true')
+    t = sp.add_parser('boottest')
     c = sp.add_parser('batch'); c.add_argument('--vm-dir', required=True); c.add_argument('--kit', required=True)
     c.add_argument('--runs', required=True); c.add_argument('--lean-trial', required=True); c.add_argument('--max-minutes', type=float, default=240)
+    for p in (b, c, t):
+        p.add_argument('--vm-name', default=VM)
+    c.add_argument('--cpus', default='4'); c.add_argument('--paravirt', default='default')
+    t.add_argument('--vm-dir', required=True); t.add_argument('--minutes', type=float, default=8)
+    t.add_argument('--try-cpus', default='1,4'); t.add_argument('--try-paravirt', default='default')
     a = ap.parse_args()
-    (cmd_build if a.cmd == 'build' else cmd_batch)(a)
+    VM = getattr(a, 'vm_name', VM) or VM
+    {'build': cmd_build, 'batch': cmd_batch, 'boottest': cmd_boottest}[a.cmd](a)
 
 
 if __name__ == '__main__':
