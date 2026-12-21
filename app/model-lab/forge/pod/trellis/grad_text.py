@@ -37,7 +37,8 @@ def main():
     sp = json.load(open(a.spans, encoding="utf-8")) if a.spans and os.path.exists(a.spans) else None
     if not sp or sp.get("chars") != len(text):
         open(a.out, "w", encoding="utf-8").write(text)
-        print(f"grad_text: no spans for this text ({'none' if not sp else str(sp.get("chars")) + ' characters in the spans, ' + str(len(text)) + ' in the text'}); every word counts")
+        why = "none" if not sp else f"{sp.get('chars')} characters in the spans, {len(text)} in the text"
+        print(f"grad_text: no spans for this text ({why}); every word counts")
         return
     m, share = marked(text, sp["spans"], a.open, a.close)
     open(a.out, "w", encoding="utf-8").write(m)

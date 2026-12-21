@@ -32,8 +32,8 @@ Each step below says what we did and why we chose it.
    choose with is our own, masked to the model's own answers and weighted by kind of job. No experts were cut: every
    expert is kept. The cost of cutting each expert was measured and saved for a later trimmed build.
 7. **Plain files.** llama-quantize writes the final file from the BF16 weights with the plan's type for each tensor.
-   Every type in it is a standard llama.cpp type, so the file runs in llama.cpp and the apps built on it, at normal
-   speed, with no patches.
+   Every type in it is a standard llama.cpp type, so llama.cpp and the apps built on it should load the file at normal
+   speed with no patches, once they support the model (unproven in our lab, as we have yet to test outside Lamplight).
 8. **Size check and gate.** Each file is checked against its budget, then measured against the full model on
    wikitext-2 (KLD and same-top-word rate) and, where shown, on the model's own answers in held-back tool work. A file
    is published only if it drifts less than the standard file of the same size, or is smaller than it. The table above

@@ -48,9 +48,10 @@ KLD is the mean KL divergence of the next-word odds from the full BF16 model (lo
 
 ## How to run
 
-Plain GGUF with standard llama.cpp types (Q2_0, MXFP4, IQ4_NL, Q5_0, Q8_0). It runs in llama.cpp and the apps built on
-it once their copy knows Q2_0, MXFP4 and Nemotron-H MoE, and in [Lamplight](https://github.com/MouseWurX/lamplight)
-(commit `{ENGINE}` or newer, where it was measured):
+These files are plain GGUF with standard llama.cpp types only (Q2_0, MXFP4, IQ4_NL, Q5_0, Q8_0), no new kernels. So
+llama.cpp and the apps built on it should load them once their copy knows Q2_0, MXFP4 and Nemotron-H MoE (unproven in
+our lab, as we have yet to test outside Lamplight). We measured them in
+[Lamplight](https://github.com/MouseWurX/lamplight) at commit `{ENGINE}`:
 
     ./build/bin/llama-server -m {FIRST_FILE} --jinja -ngl 99 -c 262144
 

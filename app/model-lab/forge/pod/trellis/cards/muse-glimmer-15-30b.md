@@ -43,8 +43,9 @@ unproven in our lab, as we have yet to test.
 
 ## How to run
 
-Plain GGUF: it runs in llama.cpp and the apps built on it once they support Muse Glimmer 1.5, and in
-[Lamplight](https://github.com/MouseWurX/lamplight) (commit `{ENGINE}` or newer, where it was measured):
+These files are plain GGUF: every tensor is a standard llama.cpp type, with no new kernels. So llama.cpp and the apps
+built on it should load them once they support Muse Glimmer 1.5 (unproven in our lab, as we have yet to test outside
+Lamplight). We measured them in [Lamplight](https://github.com/MouseWurX/lamplight) at commit `{ENGINE}`:
 
     ./build/bin/llama-server -m {FIRST_FILE} --jinja -ngl 99 -c 131072
 

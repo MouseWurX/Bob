@@ -452,7 +452,7 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
   const k = read('model-lab/forge/pod/trellis/wick-moe.sh'), card = read('model-lab/forge/pod/trellis/cards/qwen4-35b-a3b-uncensored.md');
   check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, work repo first, release only on a gate win, plain-GGUF how-to card',
     k.includes('--keep-fracs 1') && !/--keep-fracs [^1]/.test(k) && k.includes('never edit.pt') && k.includes('rm -rf "$HG"; touch "$mk"')
-    && k.includes('api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public"') && k.includes('PUBLISH_VERDICTS') && /runs in llama\.cpp and the apps built on it/.test(card)
+    && k.includes('api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public"') && k.includes('PUBLISH_VERDICTS') && /llama\.cpp and the apps\s+built on it \(LM Studio/.test(card)
     && k.includes('export BOB_TRC_TOK=$TRC_TOK') && k.includes('TRC_TOK=${TRC_TOK:-1}'));
   const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
   check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);

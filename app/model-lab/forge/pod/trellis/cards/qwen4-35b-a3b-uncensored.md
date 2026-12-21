@@ -47,8 +47,10 @@ home cards and job scores: unproven in our lab, as we have yet to test.
 
 ## How to run
 
-Plain GGUF: it runs in llama.cpp and the apps built on it (LM Studio, Ollama, koboldcpp and others) once they support
-Qwen 4, and in [Lamplight](https://github.com/MouseWurX/lamplight) (commit `{ENGINE}` or newer, where it was measured):
+These files are plain GGUF: every tensor is a standard llama.cpp type, with no new kernels. So llama.cpp and the apps
+built on it (LM Studio, Ollama, koboldcpp and others) should load them once they support Qwen 4 (unproven in our lab, as
+we have yet to test outside Lamplight). We measured them in [Lamplight](https://github.com/MouseWurX/lamplight) at
+commit `{ENGINE}`:
 
     ./build/bin/llama-server -m {FIRST_FILE} --jinja -ngl 99 -c 32768 -ot per_layer_token_embd=CPU
 
