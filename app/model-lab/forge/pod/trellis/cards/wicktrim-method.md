@@ -29,7 +29,7 @@ Each step below says what we did and why we chose it.
    budget is spent exactly. No experts were cut from these files: every expert is kept. The cost of cutting each expert
    was measured and saved for a later trimmed build.
 7. **Size check and gate.** Each file is checked against its budget, then measured against the full model on
-   wikitext-2 (KLD and same-top-word rate) and on held-back tool work. A file is published only if it drifts less than
+   wikitext-2 (KLD and same-top-word rate) and, where shown, on the model's own answers in held-back tool work. A file is published only if it drifts less than
    the standard file of the same size, or is smaller than it; the table above shows both numbers either way.
 8. **Not done yet.** No healing pass (it needs checked lessons), and job-level scores for these files: unproven in our
    lab, as we have yet to test them.

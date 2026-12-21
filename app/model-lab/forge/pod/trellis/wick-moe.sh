@@ -13,7 +13,7 @@
 #   - sizes at the coded bytes of stock IQ2_XXS, IQ3_XXS and IQ4_XS; the rest of every file is that stock file's own
 #   - no job rounds here (Bob's 65 held-out jobs run on the home PC after, at no rental cost); drift, speed and a smoke
 #     answer are measured here. No heal by default (needs ~1,500 checked lessons: HEAL_LESSONS)
-#   - files that pass their gate (less drift than stock, or smaller) go to the release repo with their card, made private (owner flips it)
+#   - files that pass their gate (less drift than stock, or smaller) go to the public release repo with their card
 # Unproven in our lab, as we have yet to test it on this brain.
 #   CANARY=1 bash wick-moe.sh   -> the first and fourth coded layers (0 and 3 on Qwen 4), few chunks, size 2 only, nothing public (~1 h)
 #   bash wick-moe.sh            -> the whole brain, three sizes
@@ -55,10 +55,14 @@ HF_REV=${HF_REV:-}
 # the Hub). Files go up when their gate says pass (less drift than stock) or smaller (smaller than stock); fail stays private
 PUB_STEM=${PUB_STEM:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo Qwen4-35B-A3B-Uncensored || echo "$REPO_STEM")}
 PUBLIC_REPO=${PUBLIC_REPO:-MouseWurX/$PUB_STEM-WickTrim-GGUF}; # Dec 21 (laptop runner): the canary writes to its own repo, so its two layers' codes never pass for the full run's
-RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-private}; PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}
+RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-public}; PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}
 CARD=${CARD:-$([ "$REPO_STEM" = Qwen4-35B-A3B ] && echo cards/qwen4-35b-a3b-uncensored.md || echo "")}
 VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=YjzOfGeNTpk}; PAPER_URL=${PAPER_URL:-}   # Dec 21: the WickTrim paper on HF (owner: "so we can link to it on the model cards")
-PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-$([ "$CANARY" = 1 ] && echo canary-)private}
+# Dec 21 (owner: "the full runs upload straight to public"; the free plan caps private storage at 100 GB, a full run
+# saves ~150 GB of codes): the work repo is public too. It gets codes, cut costs (field names only), GGUFs and results,
+# never calibration text or job texts. Canaries upload nothing (owner: no test files on HF): OFFPOD=0
+PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-work}; export WORK_VISIBILITY=${WORK_VISIBILITY:-public}
+OFFPOD=${OFFPOD:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
 # The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
 CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
@@ -74,7 +78,11 @@ FIT_BYTES=${FIT_BYTES:-}
 case " $SIZES " in *" F "*) [[ "$FIT_BYTES" =~ ^[0-9]+$ ]] || { echo "size F needs FIT_BYTES (the coded linears' bytes)"; exit 1; };; esac
 # off-pod saves: the ladder codes of each finished group of layers, each size's file and the results go to the private repo
 # as they are made (sha256 beside each), and a restarted pod takes finished groups back from there instead of redoing them
-save_off() { local i; for i in 1 2 3 4 5; do python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" >> "$OUT/offpod.log" 2>&1 && return 0; echo "off-pod try $i failed" >> "$OUT/offpod.log"; sleep $((i * 30)); done; return 1; }
+save_off() { local i; [ "$OFFPOD" = 1 ] || return 0
+  for i in 1 2 3 4 5; do python3 "$TP/wick_offpod.py" "$@" --repo "$PRIVATE_REPO" --visibility "$WORK_VISIBILITY" >> "$OUT/offpod.log" 2>&1 && return 0; echo "off-pod try $i failed" >> "$OUT/offpod.log"; sleep $((i * 30)); done; return 1; }
+# Dec 21 (runner): a failed upload (a full repo, the Hub down) never ends the run: the files stay on the pod, the run goes
+# on, and it ends "WICK DONE, UPLOADS PENDING" so the driver keeps the pod until someone copies them off
+PENDING=(); miss() { PENDING+=("$1"); say "upload pending: $1 (offpod.log); the file stays on the pod"; }
 rows_for() { echo "STOCK-$(stock_type "$1") WICK-$1"; }
 
 if [ "${PRELAUNCH:-0}" = 1 ]; then
@@ -83,7 +91,7 @@ if [ "${PRELAUNCH:-0}" = 1 ]; then
   want() { grep -E "^$1=" "$I" | head -1 | cut -d= -f2- | sed 's/ *#.*//'; }
   echo "brain: $HF_MODEL @ ${HF_REV:-unpinned}   ladder: $LADDER bits   canary: $CANARY   cap: \$$CAP_USD at \$$RATE_USD_H/h   sizes: $SIZES   Hessian text: $CHUNKS x $CTX   layers: $LAYERS"
   for s in $SIZES; do echo "  size $s: $(rows_for "$s")"; done
-  echo "uploads: $PUBLISH_VERDICTS files -> $PUBLIC_REPO (PUBLIC=$PUBLIC, $RELEASE_VISIBILITY, card ${CARD:-none}), every file -> $PRIVATE_REPO (private)"
+  echo "uploads: $PUBLISH_VERDICTS files -> $PUBLIC_REPO (PUBLIC=$PUBLIC, $RELEASE_VISIBILITY, card ${CARD:-none}), every file -> $PRIVATE_REPO ($WORK_VISIBILITY, off-pod saves $([ "$OFFPOD" = 1 ] && echo on || echo off))"
   [ "$HF_MODEL" = "$(want model)" ] || bad+=("model is $HF_MODEL, the kit says $(want model)")
   python3 -c "import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]))" "$CAP_USD" "$(want $([ "$CANARY" = 1 ] && echo canary_cap_usd || echo cap_usd))" || bad+=("cap \$$CAP_USD is over the kit's")
   [[ "$BOB_SHA" =~ ^[0-9a-f]{40}$ ]] || bad+=("BOB_SHA is not a full commit")
@@ -287,7 +295,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   timeout $((STEP_MIN * 60)) python3 "$TP/wick_cut_cost.py" --weights "$REF" --hess "$HG" --out "$OUT/cuts/cuts-$G.tsv" --match "^blk\.($grp)\.[a-z_]*_exps\.weight\$" >> "$OUT/cuts.log" 2>&1 &&
     save_off push-file --file "$OUT/cuts/cuts-$G.tsv" --file "$OUT/cuts/cuts-$G.kinds.tsv" || say "cut costs for layers $grp not saved (cuts.log); the 3/4-bit plans don't need them"
   rm -rf "$HG"; touch "$mk"
-  save_off push-group --ladder "$W" --group "$(basename "$mk")" || fail "off-pod save of layers $grp (offpod.log)"
+  save_off push-group --ladder "$W" --group "$(basename "$mk")" || miss "layers $grp"
   say "layers $grp: coded at 1-4 bits ($(du -sh "$W"/codes-yaqa-* | awk '{print $1}' | tr '\n' ' '))"
 done
 for k in $LADDER; do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
@@ -313,7 +321,7 @@ say "imatrix: $(head -1 "$OUT/imatrix-gaps.txt" | cut -c1-200)"
 for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   if [ "$s" = F ]; then TT=(--tensor-type "$CODED=q2_0"); QT=Q8_0; else TT=(); QT=$T; fi
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" "${TT[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$QT" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
-  save_off push-file --file "$F" || fail "off-pod save of $(basename "$F") (offpod.log)"
+  save_off push-file --file "$F" || miss "$(basename "$F")"
   # Dec 21: the smallest of the stock bytes, the stock type's own bits and what the top ladder rung spends (wick_budget.py)
   BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" --top "$W/codes-yaqa-${LADDER##* }" ${FIT_BYTES:+--fixed "$FIT_BYTES"} 2>>"$S") || fail "budget $s"
   say "size $s: every file of this size spends ${BUDGET[$s]} bytes on the coded linears"
@@ -351,7 +359,7 @@ for nc in "${NC[@]}"; do N=${nc%%=*}; BASEF=$KEEP/STOCK-$(stock_type "${N##*-}")
   [ "$(cat "$KEEP/$N.base" 2>/dev/null)" = "$(basename "$BASEF")" ] || rm -f "$KEEP/$N.gguf"
   [ -s "$KEEP/$N.gguf" ] || python3 "$TP/trl_write.py" --base "$BASEF" --codes "$W/${nc#*=}" --out "$KEEP/$N.gguf" >> "$OUT/write.log" 2>&1 || fail "write $N"
   echo "$(basename "$BASEF")" > "$KEEP/$N.base"
-  save_off push-file --file "$KEEP/$N.gguf" || fail "off-pod save of $N (offpod.log)"
+  save_off push-file --file "$KEEP/$N.gguf" || miss "$N"
   ROWS+=("$N=$KEEP/$N.gguf")
 done
 # 1 Dec (canary 4: NARIQ-1.6 was 1.7% under its budget and stopped the run): with few coded tensors (the canary's 11) the
@@ -371,7 +379,11 @@ step "KLD against BF16 (recorded, decides nothing)"
 KLD_BASE="$W/kld-base-wiki.kld" bash "$P/kld_check.sh" "$REF" "$TE" "$OUT/kld" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld.log" 2>&1 || fail kld
 tee -a "$S" < "$OUT/kld/kld.tsv"
 if [ -s "$OUT/calib-test.txt" ]; then
-  KLD_BASE="$W/kld-base-tools.kld" bash "$P/kld_check.sh" "$REF" "$OUT/calib-test.txt" "$OUT/kld-tools" "$B/llama-perplexity" "${ROWS[@]}" > "$OUT/kld-tools.log" 2>&1 && sed 's/^/tools: /' "$OUT/kld-tools/kld.tsv" | tee -a "$S" || say "tool-work KLD did not run"
+  # Dec 21 (runner, Qwen 4 canaries): the whole-chat tool-work KLD scored Bob's prompt, tool lists and tool output, which
+  # the brain only reads; WickTrim aims at the words it writes. Scored on the brain's own answers only (all.tsv keeps the
+  # whole-chat number beside it)
+  LP="$B/llama-perplexity" TEXT="$OUT/calib-test.txt" REF="$REF" BASE="$W/kld-base-tools.kld" OUT="$OUT/kld-answers" \
+    bash "$TP/wick-kld-answers.sh" "${ROWS[@]}" > "$OUT/kld-answers.log" 2>&1 && sed 's/^/answers: /' "$OUT/kld-answers/answers.tsv" | tee -a "$S" || say "answers KLD did not run (kld-answers.log)"
 fi
 step "speed of every file (Fable review: a smaller file that is slower is not a win)"
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}
@@ -386,22 +398,22 @@ step "home and the repos: every file private first (keep the models we make), th
 # pass: lower KLD at no more bytes; smaller: a smaller file (the budget fell under the stock bytes) with its KLD ratio
 python3 "$TP/wick_budget.py" gate --kld "$OUT/kld/kld.tsv" --sizes "$SIZES" --keep "$KEEP" > "$OUT/gate.txt" || fail gate
 tee -a "$S" < "$OUT/gate.txt"
-python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" <<'PY' 2>&1 | tee -a "$S" || fail upload
+python3 - "$KEEP" "$OUT" "$PRIVATE_REPO" "$PUBLIC_REPO" "$PUBLIC" "$HF_MODEL" "$ENGINE_SHA" "$TP" "$PUB_STEM" "$CARD" "$HF_REV" "$VIDEO_URL" "$PUBLISH_VERDICTS" "$RELEASE_VISIBILITY" "$PAPER_URL" <<'PY' 2>&1 | tee -a "$S" || miss "home and release repos (upload step)"
 import os, subprocess, sys
 from huggingface_hub import HfApi
 tp = sys.argv[8]; sys.path.insert(0, tp); from wick_offpod import hf_name
 keep, out, priv, pub, public, base, eng = sys.argv[1:8]; stem, card, rev, video, verdicts, vis, paper = sys.argv[9:16]
 api = HfApi()
-api.create_repo(priv, private=True, exist_ok=True)
+api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public", exist_ok=True)
 sha = {l.split()[1]: l.split()[0] for l in open(os.path.join(out, "keep-sha256.txt"))}
 for f in sorted(os.listdir(keep)):
     if not f.endswith(".gguf"): continue
     api.upload_file(path_or_fileobj=os.path.join(keep, f), path_in_repo=hf_name(f), repo_id=priv)
     print(f"upload: {f} -> {priv} (private), sha256 {sha.get(f, '?')[:16]}")
 readme = os.path.join(out, "README.md")
-tools = os.path.join(out, "kld-tools", "kld.tsv")
+tools = os.path.join(out, "kld-answers", "answers.tsv")
 cmd = [sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, card) if card else "", "--kld", os.path.join(out, "kld", "kld.tsv"),
-       "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"), "--tools-kld", tools,
+       "--gate", os.path.join(out, "gate.txt"), "--keep", keep, "--sha", os.path.join(out, "keep-sha256.txt"), "--answers-kld", tools,
        "--stem", stem, "--repo", pub, "--base", base, "--base-rev", rev, "--engine", eng, "--video", video, "--publish", verdicts, "--paper", paper, "--out", readme]
 go = subprocess.run(cmd, capture_output=True, text=True) if card else None
 if card and go.returncode:
@@ -416,8 +428,9 @@ if public == "1" and files:
         api.upload_file(path_or_fileobj=os.path.join(keep, n + ".gguf"), path_in_repo=hf_name(f"{stem}-{n}.gguf"), repo_id=pub)
         print(f"upload: {n} -> {pub} as {hf_name(f'{stem}-{n}.gguf')} ({vis})")
     api.upload_file(path_or_fileobj=readme, path_in_repo="README.md", repo_id=pub)
-    print(f"upload: card -> {pub}/README.md ({vis}; the owner makes it public)")
+    print(f"upload: card -> {pub}/README.md ({vis})")
 elif public == "1": print(f"upload: nothing passed its gate, so nothing goes to {pub}")
 PY
 save_off push-file --file "$S" --file "$OUT/kld/kld.tsv" --file "$OUT/gate.txt" $([ -s "$OUT/README.md" ] && echo --file "$OUT/README.md") || say "off-pod: results copy failed (offpod.log)"
-step done; say "WICK DONE (files in $KEEP and $PRIVATE_REPO)"
+step done
+if [ ${#PENDING[@]} -gt 0 ]; then say "WICK DONE, UPLOADS PENDING: ${PENDING[*]} (files in $KEEP and $W; keep the pod)"; else say "WICK DONE (files in $KEEP and $PRIVATE_REPO)"; fi

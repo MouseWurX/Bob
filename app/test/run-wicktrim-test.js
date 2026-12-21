@@ -450,9 +450,9 @@ print(ty["blk.0.ffn_down_exps"], s.plan_split(counts, shapes, {}, 10) is None)`,
 // file privately first and only files that beat their stock file publicly, and the card says stock llama.cpp can't load them
 {
   const k = read('model-lab/forge/pod/trellis/wick-moe.sh'), card = read('model-lab/forge/pod/trellis/cards/qwen4-35b-a3b-uncensored.md');
-  check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, private first, public only on a drift win, how-to card',
+  check('the Qwen 4 35B kit: no REAP, no pickle, Hessians streamed, work repo first, release only on a gate win, how-to card',
     k.includes('--keep-fracs 1') && !/--keep-fracs [^1]/.test(k) && k.includes('never edit.pt') && k.includes('rm -rf "$HG"; touch "$mk"')
-    && k.includes('api.create_repo(priv, private=True') && k.includes('PUBLISH_VERDICTS') && /Stock llama\.cpp cannot load them/.test(card)
+    && k.includes('api.create_repo(priv, private=os.environ.get("WORK_VISIBILITY", "public") != "public"') && k.includes('PUBLISH_VERDICTS') && /Stock llama\.cpp cannot load them/.test(card)
     && k.includes('export BOB_TRC_TOK=$TRC_TOK') && k.includes('TRC_TOK=${TRC_TOK:-1}'));
   const r = spawnSync('bash', ['-n', path.join(dir, 'wick-moe.sh')], { encoding: 'utf8' });
   check('the Qwen 4 35B kit parses', r.status === 0, r.stderr);
@@ -601,8 +601,8 @@ print(v.check(v.expected(good), d)[0])`, dir);
   // Dec 21: model cards. wick_card.py fills a card from cards/ with the run's numbers and names the files to publish
   // (pass and smaller); the release repo is made private until the owner makes it public
   const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
-  check('wick-moe.sh: release repo private by default, card filled by wick_card.py, pass and smaller published',
-    m.includes('RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-private}') && m.includes('private=(vis != "public")') &&
+  check('wick-moe.sh: release repo public (owner, Dec 21), card filled by wick_card.py, pass and smaller published',
+    m.includes('RELEASE_VISIBILITY=${RELEASE_VISIBILITY:-public}') && m.includes('private=(vis != "public")') &&
     m.includes('wick_card.py') && m.includes('PUBLISH_VERDICTS=${PUBLISH_VERDICTS:-"pass smaller"}') && !m.includes('Heretic-GGUF'));
   const r = py(`
 import os, subprocess, sys, tempfile
@@ -619,6 +619,68 @@ for card, stem in (("qwen4-35b-a3b-uncensored.md", "Qwen4-35B-A3B-Uncensored"), 
           "youtube.com/watch?v=YjzOfGeNTpk" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t and t.count("huggingface.co/papers/x") == 2 and all(e in t for e in ("Strata-HotRod", "Basalt", "llama.cpp (ggml-org)", "ExLlamaV3")))`, dir);
   check('wick_card: both cards fill with no placeholder left, list only published files, link the video, credit the research, explain live ablation',
     r.stdout.trim() === Array(2).fill("['WICK-3'] True True True True True True").join('\n'), r.stdout + r.stderr);
+}
+
+{
+  // Dec 21 (runner, Qwen 4 canaries): tool-work KLD scored every word of the chats; it now counts only the brain's
+  // own answers (assistant turns), and the cards drop the whole-chat column
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
+  check('wick-moe.sh measures KLD on answers (wick-kld-answers.sh) and gives the card answers.tsv, not the whole-chat text',
+    m.includes('wick-kld-answers.sh') && m.includes('"--answers-kld", tools') && !m.includes('"$OUT/kld-tools"'));
+  const r = py(`
+import json, os, struct, subprocess, sys, tempfile
+import numpy as np
+tp = sys.argv[1]; sys.path.insert(0, tp); import wick_kld_answers as W
+d = tempfile.mkdtemp()
+pieces = ["<|im_start|>", "<|im_end|>", "assistant", "user", "\\u010a", "<think>", "</think>", "\\u010a\\u010a", "hi", "ok", "yes", "no"]
+json.dump(pieces, open(os.path.join(d, "v.json"), "w")); I = {p: i for i, p in enumerate(pieces)}
+seq = ["<|im_start|>", "user", "\\u010a", "hi", "hi", "<|im_end|>", "\\u010a", "<|im_start|>", "assistant", "\\u010a", "<think>", "\\u010a\\u010a", "</think>", "\\u010a\\u010a", "ok", "yes", "<|im_end|>", "\\u010a"]
+toks = [I[p] for p in seq] * 2
+m, turns = W.answer_mask(toks, pieces)
+nctx, nvoc = 18, len(pieces); nv = 2 * ((nvoc + 1) // 2) + 4; per = nctx - 1 - nctx // 2
+rng = np.random.default_rng(0); base_lg = []
+def write(path, noise):
+    with open(path, "wb") as f:
+        f.write(b"_logits_"); f.write(struct.pack("<Iii", nctx, nvoc, 2)); f.write(np.array(toks, dtype=np.int32).tobytes())
+        for i in range(2 * per):
+            lg = rng.normal(size=nvoc) if noise is None else base_lg[i] + noise * rng.normal(size=nvoc)
+            if noise is None: base_lg.append(lg)
+            mx = lg.max(); mn = max(lg.min(), mx - 16); lse = np.log(np.exp(lg - mx).sum()); sc = (mx - mn) / 65535
+            rec = np.zeros(nv, dtype=np.uint16); rec[:4] = np.frombuffer(np.array([sc, mn - mx - lse], dtype=np.float32).tobytes(), dtype=np.uint16)
+            rec[4:4 + nvoc] = np.where(lg > mn, np.rint((lg - mn) / sc), 0); f.write(rec.tobytes())
+for n, z in (("base", None), ("same", 0.0), ("noisy", 0.5)): write(os.path.join(d, n + ".kld"), z)
+p = subprocess.run([sys.executable, os.path.join(tp, "wick_kld_answers.py"), "--vocab", os.path.join(d, "v.json"), "--base", os.path.join(d, "base.kld"),
+    "--cand", "SAME=" + os.path.join(d, "same.kld"), "--cand", "NOISY=" + os.path.join(d, "noisy.kld"), "--out", os.path.join(d, "a.tsv"), "--all-out", os.path.join(d, "b.tsv")], capture_output=True, text=True)
+a = [l.split("\\t") for l in open(os.path.join(d, "a.tsv")) if not l.startswith("#")]; b = [l.split("\\t") for l in open(os.path.join(d, "b.tsv")) if not l.startswith("#")]
+print(turns == 2, m[:18].tolist() == [False] * 14 + [True] * 3 + [False], a[0][0] == "SAME" and float(a[0][1]) < 1e-6, a[1][5].strip() == "6" and b[1][5].strip() == "16" and float(a[1][1]) > 0, p.returncode == 0)
+kt = os.path.join(d, "kld.tsv"); open(kt, "w").write("WICK-3\\t0.09\\t0\\t88\\t1\\nSTOCK-IQ3_XXS\\t0.1\\t0\\t88\\t1\\n"); open(os.path.join(d, "g.txt"), "w").write("WICK-3\\tpass\\n")
+out = []
+for extra in ([], ["--answers-kld", os.path.join(d, "a.tsv")]):
+    o = os.path.join(d, "c.md"); subprocess.run([sys.executable, os.path.join(tp, "wick_card.py"), "--template", os.path.join(tp, "cards", "qwen4-35b-a3b-uncensored.md"), "--kld", kt,
+        "--gate", os.path.join(d, "g.txt"), "--stem", "S", "--repo", "o/r", "--base", "o/b", "--base-rev", "a", "--engine", "e", "--out", o] + extra, check=True, capture_output=True)
+    t = open(o).read(); out.append(("| KLD on its own answers" in t, "on its own answers\\" is measured" in t, "{ANSWERS_NOTE}" in t))
+print(out == [(False, False, False), (True, True, False)])`, dir);
+  check('wick_kld_answers: scores only assistant words (skips the forced empty think), matches zero on the same file, cards show it only when measured',
+    r.stdout.trim() === 'True True True True True\nTrue', r.stdout + r.stderr);
+}
+
+{
+  // Dec 21 (owner: no test files on HF; full runs straight to public): canaries upload nothing, the work repo is public,
+  // and a failed upload never ends a run: it ends "WICK DONE, UPLOADS PENDING" with the files kept on the pod
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
+  check('wick-moe.sh: canary off-pod saves off, work repo public, upload failures do not end the run',
+    m.includes('OFFPOD=${OFFPOD:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}') && m.includes('export WORK_VISIBILITY=${WORK_VISIBILITY:-public}') &&
+    !/save_off[^\n]*\|\| fail/.test(m) && !m.includes('|| fail upload') && m.includes('WICK DONE, UPLOADS PENDING'));
+  const start = m.indexOf('save_off() {'), end = m.indexOf('rows_for()');
+  const r = spawnSync('bash', ['-c', `set -uo pipefail
+T=$(mktemp -d); TP=$T; OUT=$T; S=$T/summary.txt; PRIVATE_REPO=x; WORK_VISIBILITY=public
+printf 'import sys\\nsys.exit(1)\\n' > $T/wick_offpod.py
+sleep() { :; }; say() { echo "$*" >> "$S"; }
+${m.slice(start, end)}
+OFFPOD=0; save_off push-file --file a && echo canary-skip
+OFFPOD=1; save_off push-file --file a || miss "a.gguf"; echo "after ${'$'}{#PENDING[@]}"
+grep -c "off-pod try" $T/offpod.log`], { encoding: 'utf8' });
+  check('save_off: skipped on canaries, five tries then marked pending (run goes on)', r.stdout.trim() === 'canary-skip\nafter 1\n5', r.stdout + r.stderr);
 }
 
 {

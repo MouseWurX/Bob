@@ -26,8 +26,7 @@ WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}
 {TABLE}
 
 KLD is the mean KL divergence of the next-word odds from the full BF16 model (lower is better; 0 is identical).
-"Same top word" is how often both pick the same most likely next word. "Tool work" is held-back text of the same kinds
-as the calibration. Each WickTrim file has the same coded bytes as the stock llama.cpp file on its row (made from the
+"Same top word" is how often both pick the same most likely next word. {ANSWERS_NOTE} Each WickTrim file has the same coded bytes as the stock llama.cpp file on its row (made from the
 same BF16 weights with an importance matrix), and everything we don't code is identical to that stock file. Speed on
 home cards and job scores: unproven in our lab, as we have yet to test.
 

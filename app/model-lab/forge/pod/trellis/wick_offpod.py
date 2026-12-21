@@ -54,11 +54,12 @@ def main():
     ap.add_argument("cmd", choices=["push-group", "push-file", "pull"])
     ap.add_argument("--repo", required=True); ap.add_argument("--ladder"); ap.add_argument("--group")
     ap.add_argument("--file", action="append", default=[])
+    ap.add_argument("--visibility", default="private", choices=["private", "public"], help="for a new repo only (an existing one keeps its own)")
     a = ap.parse_args()
     from huggingface_hub import HfApi, CommitOperationAdd, hf_hub_download
     api = HfApi()
     if a.cmd != "pull":
-        api.create_repo(a.repo, private=True, exist_ok=True)
+        api.create_repo(a.repo, private=a.visibility != "public", exist_ok=True)
     if a.cmd == "push-group":
         rel = group_files(a.ladder, a.group)
         if not rel:

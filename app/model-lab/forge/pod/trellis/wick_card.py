@@ -5,7 +5,7 @@ numbers into it, so every published card shows what was measured on the files it
 
     wick_card.py --template cards/qwen4-35b-a3b.md --kld kld.tsv --gate gate.txt --keep KEEP --sha keep-sha256.txt
                  --stem Qwen4-35B-A3B-Uncensored --repo MouseWurX/... --base ORG/NAME --base-rev SHA --engine SHA
-                 [--tools-kld kld-tools/kld.tsv] [--video URL] [--publish "pass smaller"] --out README.md
+                 [--answers-kld kld-answers/answers.tsv] [--video URL] [--publish "pass smaller"] --out README.md
 
 Placeholders: {INCLUDE file.md} (from the template's folder), {BASE} {BASE_REV} {ENGINE} {VIDEO} {REPO} {TABLE} {FIRST_FILE} {DATE} {PAPER_LINE} {PAPER_ITEM}. Prints the files to publish
 (one KEEP name a line, e.g. WICK-3) to stdout; the card goes to --out.
@@ -18,6 +18,10 @@ from wick_budget import STOCK  # noqa: E402
 
 VERDICT = {"pass": "drifts less than the stock file", "smaller": "smaller than the stock file, drifts more",
            "fail": "not published"}
+
+
+ANSWERS_NOTE = ("\"KLD on its own answers\" is measured on held-back tool work of the same kinds as the calibration, counting "
+                "only the words the model itself wrote (its replies and tool calls), not the prompt, tool list or tool output it reads.")
 
 
 def read_kld(path):
@@ -52,9 +56,14 @@ def pct(x):
     return "?" if x is None else f"{x:.1f}%"
 
 
-def table(stem, gate, kld, tools, keep, sha, publish):
-    rows = ["| file | size | KLD vs BF16 (wikitext-2) | same top word | KLD on tool work | stock file of that size | its size | its KLD | its KLD on tool work | verdict | sha256 |",
-            "|---|---|---|---|---|---|---|---|---|---|---|"]
+def table(stem, gate, kld, answers, keep, sha, publish):
+    """Dec 21: the old whole-chat "tool work" column is gone (it scored Bob's prompt, the tool list and pasted tool output,
+    which the brain only reads). With --answers-kld the table gets KLD on the brain's own answers instead
+    (wick_kld_answers.py); without it, no tool-work column at all."""
+    a = bool(answers)
+    head = ["file", "size", "KLD vs BF16 (wikitext-2)", "same top word"] + (["KLD on its own answers (tool work)"] if a else []) + \
+           ["stock file of that size", "its size", "its KLD"] + (["its KLD on answers"] if a else []) + ["verdict", "sha256"]
+    rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for n, v in gate:
         if v not in publish:
             continue
@@ -62,10 +71,11 @@ def table(stem, gate, kld, tools, keep, sha, publish):
         st = f"STOCK-{STOCK[s]}"
         size = lambda x: os.path.getsize(os.path.join(keep, x + ".gguf")) if keep and os.path.exists(os.path.join(keep, x + ".gguf")) else None
         w, b = kld.get(n, (None, None, None)), kld.get(st, (None, None, None))
-        tw, tb = tools.get(n, (None,))[0], tools.get(st, (None,))[0]
+        tw, tb = answers.get(n, (None,))[0], answers.get(st, (None,))[0]
         stock_name = "experts Q2_0, the rest Q8_0" if s == "F" else STOCK[s]
-        rows.append(f"| `{hf_name(f'{stem}-{n}.gguf')}` | {gb(size(n))} | {f3(w[0])} | {pct(w[1])} | {f3(tw)} | {stock_name} | "
-                    f"{gb(size(st))} | {f3(b[0])} | {f3(tb)} | {VERDICT.get(v, v)} | `{sha.get(n + '.gguf', '?')[:16]}` |")
+        cells = [f"`{hf_name(f'{stem}-{n}.gguf')}`", gb(size(n)), f3(w[0]), pct(w[1])] + ([f3(tw)] if a else []) + \
+                [stock_name, gb(size(st)), f3(b[0])] + ([f3(tb)] if a else []) + [VERDICT.get(v, v), f"`{sha.get(n + '.gguf', '?')[:16]}`"]
+        rows.append("| " + " | ".join(cells) + " |")
     return "\n".join(rows)
 
 
@@ -75,7 +85,8 @@ def main():
         ap.add_argument("--" + k, required=True)
     ap.add_argument("--keep", default="")
     ap.add_argument("--sha", default="")
-    ap.add_argument("--tools-kld", default="")
+    ap.add_argument("--tools-kld", default="", help="ignored (Dec 21: whole-chat text scored words the brain only reads)")
+    ap.add_argument("--answers-kld", default="", help="wick_kld_answers.py's answers.tsv: KLD on the brain's own answers")
     ap.add_argument("--video", default="https://www.youtube.com/watch?v=YjzOfGeNTpk")
     ap.add_argument("--publish", default="pass smaller")
     ap.add_argument("--paper", default="", help="the WickTrim paper's URL (empty: the paper line is left out)")
@@ -93,7 +104,7 @@ def main():
     card = open(a.template, encoding="utf-8").read()
     # shared parts (how WickTrim works, live ablation, credits) live in cards/ beside the template: {INCLUDE name.md}
     card = re.sub(r"\{INCLUDE ([\w.-]+)\}", lambda m: open(os.path.join(os.path.dirname(a.template), m[1]), encoding="utf-8").read().rstrip("\n"), card)
-    for k, v in {"{TABLE}": table(a.stem, gate, read_kld(a.kld), read_kld(a.tools_kld), a.keep, sha, publish),
+    for k, v in {"{TABLE}": table(a.stem, gate, read_kld(a.kld), read_kld(a.answers_kld), a.keep, sha, publish),
                  "{BASE}": a.base, "{BASE_REV}": a.base_rev, "{ENGINE}": a.engine, "{VIDEO}": a.video,
                  "{REPO}": a.repo, "{FIRST_FILE}": first,
                  "{PAPER_LINE}": f"**[Read the WickTrim paper]({a.paper})**" if a.paper else "",
@@ -103,6 +114,9 @@ def main():
     left = [p for p in ("{TABLE}", "{BASE}", "{ENGINE}", "{REPO}") if p in card]
     if left:
         sys.exit(f"card still has {left}")
+    if not a.answers_kld:  # no tool-work column, so its explanation goes too
+        card = re.sub(r" ?\{ANSWERS_NOTE\}", "", card)
+    card = card.replace("{ANSWERS_NOTE}", ANSWERS_NOTE)
     open(a.out, "w", encoding="utf-8").write(card)
     print("\n".join(pub))
 
