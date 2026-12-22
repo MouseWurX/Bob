@@ -331,7 +331,7 @@ check('writer: doctored lessons get 12 steps', /idea\.note \|\| idea\.prior \|\|
 
 // ---- the heal masks a failed try ----
 const dp = read('model-lab/forge/pod/data.py');
-check('heal: a lesson for another brain family is never learned', /lesson for another family/.test(read('model-lab/forge/pod/data.py')) && /fam != \("gpt-oss" if harmony else "qwen"\)/.test(read('model-lab/forge/pod/data.py')));
+check('heal: a lesson for another brain family is never learned', /lesson for another family/.test(read('model-lab/forge/pod/data.py')) && /fam != \("gpt-oss" if harmony else "nemochonk" if is_mistral\(tok\) else "qwen"\)/.test(read('model-lab/forge/pod/data.py')));
 check('heal: a step-thinking lesson is learned one part per level, and the pod self-test proves it on Bob\'s GPT-OSS template', /def render_steps/.test(read('model-lab/forge/pod/data.py')) && /a step-thinking lesson is learned in two parts/.test(read('model-lab/forge/pod/selftest_gptoss.py')) && /the low part does not learn the planning step again/.test(read('model-lab/forge/pod/selftest_gptoss.py')));
 check('heal: a guided lesson is left out of GPT-OSS rather than learning the failed try', /harmony and any\(skip\)/.test(read('model-lab/forge/pod/data.py')));
 check('heal: train: false turns are masked out of the loss', /m\.get\("train"\) is False/.test(dp) && /skip\[turn\]/.test(dp));

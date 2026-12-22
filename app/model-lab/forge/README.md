@@ -377,3 +377,25 @@ v2's answers back into what the Forge reads. What changed:
 - The pod's own self-delete (normal end and the time cap, `pod/run.sh`) uses the v2 address too.
 - Where cards and storage are (`--places`) still asks RunPod's GraphQL door, which still answers.
 Test: `test/run-forge-runpod-v2-test.js`. Unproven in our lab on a real rental, as we have yet to rent through it.
+
+## Build 26 (22 December 2026, CPU self-test only, untested on a card): NemoChonk in the Forge
+
+Mistral 5 Nano (`mistralai/NemoChonk-Nano-95B-A7B-Preview`) can be trained, healed and measured in PyTorch. `pod/nemochonk.py`
+loads Mistral's own files into the layers of Hugging Face's draft class (transformers PR 52217 by vasqu, Apache-2.0,
+pinned by commit) and adds what the draft lacks:
+
+- **Experts stay packed.** They are shipped in MXFP4 and stay that way in memory, about 48 GB instead of 180. Each use unpacks
+  them, and the backward pass unpacks again instead of keeping a copy (NVIDIA's NeMo Automodel PR 5221 does the same).
+- **LoRA** on every projection and on each of the 512 experts of a layer, with a trainable float32 router.
+- **Saving** in Mistral's layout, which Lamplight's converter reads. The experts are rounded back to MXFP4, which can swallow a
+  small change, so `heal.py` prints the share that survived and measures the held-out lessons again (`after_rounding`).
+  `adapter.pt` keeps the unrounded change.
+- **Lessons** in Mistral's own chat format, written by `mistral-common` (the model ships no chat template).
+
+Checked with `pod/selftest_nemochonk.py` on a made-up tiny model (CPU, about a minute, no downloads), and by hand against Lamplight
+on the same tiny model: answers within 0.00001, loss equal, and the gradient at every weight's output within 0.0004%. Names
+and shapes match the real files' headers. **Not tested:** the real weights, any graphics card, speed, memory, several cards.
+Unproven in our lab, as we have yet to test. Two engines can also differ by a whole pick where two words or experts score almost the
+same; that is the model's design, not an error.
+
+Not built: cutting experts, fold, rebuild, the reward pass, the MTP guesser and pictures (their weights are copied as they are).

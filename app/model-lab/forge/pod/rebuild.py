@@ -16,6 +16,7 @@ def main():
     ap.add_argument("--keep-file", default=None, help="the keep list of a cut Bob; leave out for a no-cut Bob (the adapter goes onto the stock teacher)")
     ap.add_argument("--dst", required=True); ap.add_argument("--name", default="Bob"); ap.add_argument("--device", default="cuda")
     a = ap.parse_args()
+    if FAM.family(a.teacher) == FAM.NEMOCHONK: raise SystemExit("rebuild.py: nemochonk brains are not supported yet (heal.py saves the healed one itself)")
     cut = None; src = a.teacher
     if a.keep_file:
         cut = a.dst + "-cut"; src = cut

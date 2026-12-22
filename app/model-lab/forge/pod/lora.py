@@ -234,6 +234,9 @@ def attach(model, r=32, alpha=64, experts="lora", router=True, linear=True, r_ex
     router=False (16 Nov 2026, heal.py/grpo.py --router frozen) keeps the router exactly as it came in, so the keep list
     and the experts it was chosen for stay valid. Either way the router runs in float32: a BF16 router can tie close
     scores and quietly pick different experts (Tazi, von Werra and Wolf, 2026, section 3.1)."""
+    if type(model).__name__.startswith("Mistral5Nemochonk"):
+        import nemochonk
+        return nemochonk.attach(model, r=r, alpha=alpha, experts=experts, router=router, linear=linear, r_experts=r_experts)
     for p in model.parameters(): p.requires_grad_(False)
     lm = FAM.base(model)
     use_gmm = _gmm_ok(next(model.parameters()).device.type)
@@ -285,6 +288,9 @@ def _returns_tuple(mlp):
 
 def merge_all(model):
     """Fold the LoRA into the weights and put the model back in its plain shape, ready to save."""
+    if type(model).__name__.startswith("Mistral5Nemochonk"):
+        import nemochonk
+        return nemochonk.merge_all(model)
     lm = FAM.base(model)
     for layer in lm.layers:
         for mod in (getattr(layer, "self_attn", None), getattr(layer, "linear_attn", None), getattr(layer.mlp, "shared_expert", None), layer.mlp):

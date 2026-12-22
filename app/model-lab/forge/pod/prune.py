@@ -58,6 +58,8 @@ def main():
     ap.add_argument("--name", default="Bob")
     args = ap.parse_args()
     if not args.keep_file and not (args.counts and args.keep): sys.exit("need --counts and --keep, or --keep-file")
+    if os.path.exists(os.path.join(args.src, "params.json")) and not os.path.exists(os.path.join(args.src, "config.json")):
+        raise SystemExit("prune.py: this brain is in Mistral's own layout (NemoChonk): it can be healed and trained, but cutting its experts is not supported yet")
     cfg = json.load(open(os.path.join(args.src, "config.json")))
     tc = cfg.get("text_config", cfg)
     gpt_oss = cfg.get("model_type") == "gpt_oss"

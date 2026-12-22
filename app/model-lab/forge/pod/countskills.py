@@ -5,7 +5,6 @@ Writes <out-dir>/<prefix>-<skill>.json in count.py's shape for each skill. "gene
 """
 import argparse, json, os, random
 import torch
-from transformers import AutoTokenizer
 import family as FAM
 import data as D
 from reap import Scorer
@@ -18,7 +17,7 @@ def main():
     ap.add_argument("--reap", action="store_true", help="also record the REAP scores (about twice the expert work)")
     a = ap.parse_args()
     skills = json.loads(a.skills); os.makedirs(a.out_dir, exist_ok=True)
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = FAM.tokenizer(a.model)
     data = D.build_all(tok, a.lessons, a.max_len, a.cache, a.general, a.general_tokens)
     rows_all = data["train"]
     jobs = {l["idea"]: l.get("job") for l in D.load_lessons(a.lessons)[0]}

@@ -8,10 +8,10 @@ Also the first real test of the model code on the GPU (same class and forward th
 """
 import argparse, json, os, sys, time
 import torch
-from transformers import AutoTokenizer
 import data as D, family as FAM
 
 def load_model(path, dev):
+    if FAM.family(path) == FAM.NEMOCHONK: return FAM.load(path, dev, teacher=True)
     if FAM.family(path) == FAM.GPT_OSS:  # MXFP4 kept when the card can (the 120B in about 65 GB), see family.py
         m = FAM.load(path, dev, teacher=True)
         print(f"GPT-OSS teacher loaded, {torch.cuda.memory_allocated() / 1e9 if dev == 'cuda' else 0:.1f} GB on the card", flush=True)
@@ -52,7 +52,7 @@ def main():
     ap.add_argument("--general", default=None); ap.add_argument("--general-tokens", type=int, default=0)
     ap.add_argument("--device", default="cuda"); ap.add_argument("--hours", type=float, default=2.0)
     a = ap.parse_args()
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = FAM.tokenizer(a.model)
     data = D.build_all(tok, a.lessons, a.max_len, a.cache, a.general, a.general_tokens)
     rows = data["train"] + data["test"]
     rows.sort(key=lambda r: (not r["id"].startswith("g:"), -len(r["ids"])))  # lessons first (the important ones), long ones first (finds memory trouble early)

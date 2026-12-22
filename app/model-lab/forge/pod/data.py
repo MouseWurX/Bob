@@ -108,6 +108,43 @@ def harmony_mask(tok, ids):
             i += 1
     return mask
 
+def is_mistral(tok):
+    """Mistral's own tokenizer (NemoChonk, 22 Dec 2026). mistral-common writes the conversation; there is no template."""
+    return type(tok).__name__ == "MistralCommonBackend"
+
+def to_mistral(msgs):
+    """Qwen-shaped messages -> what mistral-common takes: thinking as its own piece, arguments as text, and a nine-character
+    id on each call and its answer, paired in order (as to_harmony does)."""
+    out, waiting, n = [], [], 0
+    for m in msgs:
+        if m["role"] == "tool": out.append({"role": "tool", "tool_call_id": waiting.pop(0) if waiting else "0" * 9, "content": m.get("content") or ""}); continue
+        a = {"role": m["role"], "content": m.get("content") or ""}; waiting = []
+        if m.get("reasoning_content"): a["content"] = [{"type": "thinking", "thinking": m["reasoning_content"]}] + ([{"type": "text", "text": a["content"]}] if a["content"] else [])
+        if m.get("tool_calls"):
+            a["tool_calls"] = []
+            for c in m["tool_calls"]:
+                n += 1; waiting.append(f"{n:09d}")
+                a["tool_calls"].append({"id": waiting[-1], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"], ensure_ascii=False)}})
+        out.append(a)
+    return out
+
+MISTRAL_BOXES = ("SYSTEM_PROMPT", "AVAILABLE_TOOLS", "MODEL_SETTINGS", "INST", "TOOL_RESULTS")  # what the brain is given, not what it writes
+
+def mistral_mask(tok, ids, skip=()):
+    """Answer tokens: all that is outside the boxes the brain is given, each turn up to and including its </s>. None when a
+    turn to be skipped can't be told apart (two answers in a row are joined into one)."""
+    opens = {tok.convert_tokens_to_ids(f"[{b}]"): tok.convert_tokens_to_ids(f"[/{b}]") for b in MISTRAL_BOXES}
+    turns = [i for i, t in enumerate(ids) if t == tok.eos_token_id]
+    if any(skip) and len(turns) != len(skip): return None
+    mask, close, turn = [0] * len(ids), None, 0
+    for i, t in enumerate(ids):
+        if close is not None: close = None if t == close else close
+        elif t in opens: close = opens[t]
+        elif t != tok.bos_token_id:
+            mask[i] = 0 if turn < len(skip) and skip[turn] else 1
+            if t == tok.eos_token_id: turn += 1
+    return mask
+
 COT_STOCK = "and not future_final_message.found"
 COT_KEEP = "and ((keep_cot_from is defined and loop.index0 >= keep_cot_from) or not future_final_message.found)"
 
@@ -126,7 +163,7 @@ def render(tok, lesson, sets, max_len):
     if all(skip): return None
     # 15 Nov (the owner): each family learns only its own lessons. A lesson stamped for another family is never rendered.
     fam = lesson.get("family")
-    if fam and fam != ("gpt-oss" if harmony else "qwen"):
+    if fam and fam != ("gpt-oss" if harmony else "nemochonk" if is_mistral(tok) else "qwen"):
         SKIPS.setdefault(f"lesson for another family ({fam})", 0); SKIPS[f"lesson for another family ({fam})"] += 1
         return None
     # a guided lesson's earlier failed try must never be learned; the GPT-OSS (harmony) mask can't skip one turn yet, so such
@@ -135,6 +172,15 @@ def render(tok, lesson, sets, max_len):
         SKIPS.setdefault("guided lesson (GPT-OSS mask can't skip the failed try)", 0); SKIPS["guided lesson (GPT-OSS mask can't skip the failed try)"] += 1
         return None
     levels = [m.pop("_think", None) for m in msgs if m["role"] == "assistant"]
+    if is_mistral(tok):
+        think = any(m.get("reasoning_content") for m in msgs) or bool(lesson.get("think"))
+        try: ids = tok.apply_chat_template(to_mistral(msgs), tools=tools, tokenize=True, reasoning_effort="high" if think else "low")
+        except Exception as e:
+            SKIPS.setdefault(str(e)[:120], 0); SKIPS[str(e)[:120]] += 1
+            return None
+        ids = list(ids["input_ids"] if hasattr(ids, "keys") else ids); mask = mistral_mask(tok, ids, skip)
+        if mask is None or not any(mask[:max_len]): return None
+        return {"id": lesson["idea"], "ids": ids[:max_len], "mask": mask[:max_len], "think": bool(lesson.get("think"))}
     if harmony and len({l for l in levels if l is not None}) > 1:
         return render_steps(tok, lesson, msgs, tools, levels, max_len)
     try:

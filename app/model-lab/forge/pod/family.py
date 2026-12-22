@@ -14,10 +14,14 @@ rebuild.py and export.py stay one script each:
   stop_ids(tok)        the tokens that end an answer (Qwen: <|im_end|>; GPT-OSS harmony: <|return|>, <|call|>, <|end|>).
   clean_saved(dir)     after save_pretrained of an unpacked GPT-OSS: drop the MXFP4 note from config.json, so the GGUF
                        converter reads plain BF16 weights instead of looking for MXFP4 blocks that are not there.
+  tokenizer(dir)       AutoTokenizer, or for NemoChonk Mistral's own tokenizer (mistral-common): it ships no chat template.
+
+NemoChonk (Mistral 5 Nano, 22 Dec 2026) is the third family, "nemochonk": Mistral's own files, loaded by nemochonk.py with
+the experts kept in MXFP4, frozen, and LoRA on top. It is told by its params.json, since it has no config.json.
 """
 import json, os
 
-QWEN, GPT_OSS = "qwen", "gpt-oss"
+QWEN, GPT_OSS, NEMOCHONK = "qwen", "gpt-oss", "nemochonk"
 
 
 def read_config(path):
@@ -25,7 +29,14 @@ def read_config(path):
     except (OSError, ValueError): return {}
 
 
+def is_nemochonk(path):
+    try: p = json.load(open(os.path.join(path, "params.json")))
+    except (OSError, ValueError): return False
+    return isinstance(p, dict) and all(k in p for k in ("hybrid_layer_pattern", "gdp", "moe"))
+
+
 def family(path_or_cfg):
+    if not isinstance(path_or_cfg, dict) and is_nemochonk(path_or_cfg): return NEMOCHONK
     cfg = path_or_cfg if isinstance(path_or_cfg, dict) else read_config(path_or_cfg)
     mt = str(cfg.get("model_type", "")).lower()
     arch = " ".join(cfg.get("architectures") or []).lower()
@@ -63,6 +74,9 @@ def load(path, dev="cuda", teacher=False, **kw):
     """The model in BF16 (a student, or anything trained), or for a GPT-OSS teacher MXFP4 when the card can run it."""
     import torch
     fam = family(path)
+    if fam == NEMOCHONK:
+        import nemochonk
+        return nemochonk.load(path, dev, **kw)
     if fam == QWEN:
         from transformers import Qwen3_5MoeForConditionalGeneration
         return Qwen3_5MoeForConditionalGeneration.from_pretrained(path, dtype=torch.bfloat16, device_map=dev, **kw)
@@ -89,6 +103,14 @@ def load(path, dev="cuda", teacher=False, **kw):
     return AutoModelForCausalLM.from_pretrained(path, dtype=torch.bfloat16, device_map=dev, quantization_config=Mxfp4Config(dequantize=True), **kw)
 
 
+def tokenizer(path):
+    if family(path) != NEMOCHONK:
+        from transformers import AutoTokenizer
+        return AutoTokenizer.from_pretrained(path)
+    from transformers import MistralCommonBackend
+    return MistralCommonBackend.from_pretrained(path, mode="finetuning")  # this mode lets a conversation end with an answer
+
+
 def base(model):
     """The decoder stack: Qwen3.5 MoE nests it under language_model (it is a vision model too)."""
     inner = model.model
@@ -104,6 +126,7 @@ def router(mlp):
 
 
 def stop_ids(tok):
+    if type(tok).__name__ == "MistralCommonBackend": return {tok.eos_token_id}
     names = ("<|im_end|>",) if "<|im_end|>" in tok.get_vocab() else ("<|return|>", "<|call|>", "<|end|>")
     ids = {tok.convert_tokens_to_ids(n) for n in names}
     if isinstance(tok.eos_token_id, int): ids.add(tok.eos_token_id)

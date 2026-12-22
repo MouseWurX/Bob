@@ -5,7 +5,6 @@ Writes expert-counts JSON in the same shape as the lab's count-experts.mjs: {"ex
 """
 import argparse, json, os, random
 import torch
-from transformers import AutoTokenizer
 import data as D, family as FAM
 from reap import Scorer
 
@@ -16,7 +15,7 @@ def main():
     ap.add_argument("--jobs", default=None); ap.add_argument("--general-only", action="store_true"); ap.add_argument("--think", action="store_true"); ap.add_argument("--cache", default="lessons-tok.pt"); ap.add_argument("--general", default=None); ap.add_argument("--general-tokens", type=int, default=0); ap.add_argument("--device", default="cuda")
     ap.add_argument("--reap", action="store_true", help="also record the REAP scores (about twice the expert work)")
     a = ap.parse_args()
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = FAM.tokenizer(a.model)
     data = D.build_all(tok, a.lessons, a.max_len, a.cache, a.general, a.general_tokens)
     rows = data["train"]
     if a.general_only:
