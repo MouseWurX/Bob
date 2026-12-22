@@ -886,5 +886,46 @@ print("blk\\\\.0" not in o, "blk\\\\.1" in o, "blk\\\\.2" in o)`, t, path.join(a
     [m, n].every((s) => s.includes('plain_probe "$REF"') && s.indexOf('plain_probe "$REF"') < s.indexOf('python3 "$TP/plain_plan.py"')), bad.stdout + good.stdout + pick + rx);
   fs.rmSync(t, { recursive: true, force: true });
 }
+// Dec 22 (owner: "I think we build the tool"): iq_round.py lowers the real output error inside the same types and bytes
+{
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'iqround-'));
+  const r = py(`import sys, os, json, re, numpy as np
+sys.path[:0] = [sys.argv[2], sys.argv[3]]
+try:
+    import torch, gguf
+except ImportError as e: print("SKIP", e); sys.exit()
+import iq_round as q
+from gguf.quants import dequantize
+T = gguf.GGMLQuantizationType; g = np.random.default_rng(0); torch.manual_seed(0); t = sys.argv[1]; K, N = 512, 4
+if not hasattr(gguf.quants, "Q2_0") or not hasattr(gguf.quants, "MXFP4"): print("SKIP old gguf"); sys.exit()
+X = torch.randn(3000, 32) @ torch.randn(32, K) + 0.5 * torch.randn(3000, K); H = X.T @ X / 3000
+os.makedirs(t + "/h"); w1 = gguf.GGUFWriter(t + "/ref.gguf", "llama"); w2 = gguf.GGUFWriter(t + "/a.gguf", "llama"); W = {}
+for i, k in enumerate(q.KIND):
+    c = q.KIND[k]; bs = gguf.GGML_QUANT_SIZES[T[k]][1]; raw = g.integers(0, 256, (N * K // c["qk"], bs), dtype=np.uint8)
+    if k == "MXFP4": raw[:, 0] = g.integers(115, 122, len(raw))
+    else: raw[:, :2] = g.uniform(.001, .01, len(raw)).astype(np.float16)[:, None].view(np.uint8)
+    assert (q.pack(k, *q.unpack(k, raw)) == raw).all(), k + " does not round trip"
+    dq = dequantize(raw, T[k]).reshape(N, K); W[k] = (dq + dq.std() * 0.5 * g.standard_normal(dq.shape)).astype(np.float32); n = f"blk.{i}.ffn_up.weight"
+    w1.add_tensor(n, W[k]); w2.add_tensor(n, raw.reshape(N, -1), raw_dtype=T[k]); torch.save({"H_in": H, "n": 3000}, f"{t}/h/{n}.pt")
+for w in (w1, w2): w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+sys.argv = ["x", "--ref", t + "/ref.gguf", "--file", t + "/a.gguf", "--hess", t + "/h", "--out", t + "/b.gguf", "--device", "cpu"]; q.main()
+A, B = ({x.name: x for x in gguf.GGUFReader(f"{t}/{f}.gguf").tensors} for f in "ab")
+loss = lambda x, k: float((((d := torch.from_numpy(dequantize(x.data, x.tensor_type).reshape(N, K) - W[k])) @ H) * d).sum())
+R = {k: loss(B[f"blk.{i}.ffn_up.weight"], k) / loss(A[f"blk.{i}.ffn_up.weight"], k) for i, k in enumerate(q.KIND)}
+same = all(A[n].tensor_type == B[n].tensor_type and A[n].n_bytes == B[n].n_bytes for n in A) and os.path.getsize(t + "/a.gguf") == os.path.getsize(t + "/b.gguf")
+# experts: a well-read one is rounded, one seen on 20 words and one never picked keep the file's own bytes
+E, n, nm = 3, [3000, 20, 0], "blk.0.ffn_up_exps.weight"; os.makedirs(t + "/m"); c = T.IQ2_S; bs = gguf.GGML_QUANT_SIZES[c][1]
+raw = g.integers(0, 256, (E * N * K // 256, bs), dtype=np.uint8); raw[:, :2] = g.uniform(.001, .01, len(raw)).astype(np.float16)[:, None].view(np.uint8)
+dq = dequantize(raw, c).reshape(E, N, K); w3 = (dq + dq.std() * 0.5 * g.standard_normal(dq.shape)).astype(np.float32)
+for f, d, k in (("ref", w3, None), ("a", raw.reshape(E, N, -1), c)):
+    w = gguf.GGUFWriter(f"{t}/m/{f}.gguf", "llama"); w.add_tensor(nm, d, **({"raw_dtype": k} if k is not None else {})); w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+torch.save({"H_in": torch.stack([H, H, H * 0]).bfloat16(), "n": torch.tensor(n, dtype=torch.float64)}, f"{t}/m/{nm}.pt")
+sys.argv = ["x", "--ref", t + "/m/ref.gguf", "--file", t + "/m/a.gguf", "--hess", t + "/m", "--out", t + "/m/b.gguf", "--device", "cpu"]; q.main()
+b = np.array(gguf.GGUFReader(t + "/m/b.gguf").tensors[0].data).reshape(E, -1); a0 = raw.reshape(E, -1); ex = [bool((b[e] == a0[e]).all()) for e in range(E)]
+print("OK" if same and len(R) == 9 and max(R.values()) < 0.2 and ex == [False, True, True] else "BAD", R, ex)`, t, dir, process.env.GGUF_PY || '');
+  const o = r.stdout + r.stderr;
+  check('learned rounding: every type reads back as written, same types and bytes, less output error', /^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o), o);
+  fs.rmSync(t, { recursive: true, force: true });
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
