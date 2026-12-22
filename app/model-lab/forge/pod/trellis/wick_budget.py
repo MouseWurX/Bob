@@ -115,12 +115,14 @@ SANITY = {"The capital of France is": "paris", "Two plus two equals": ("4", "fou
 
 
 def _sane(path):
-    """True/False when complete-<name>.txt exists (every prompt's answer holds its word), else None"""
+    """True/False when complete-<name>.txt holds any sanity prompt (every one asked has its word), else None"""
     if not os.path.exists(path): return None
     got = {}
     for l in open(path, encoding="utf-8", errors="replace"):
         q, _, a = l.rstrip("\n").partition("\t"); got[q] = a.lower()
-    return all(q in got and any(w in got[q] for w in ((ws,) if isinstance(ws, str) else ws)) for q, ws in SANITY.items())
+    asked = [(q, ws) for q, ws in SANITY.items() if q in got]  # Dec 22: runs before Bob a643946c asked only the France prompt
+    if not asked: return None
+    return all(any(w in got[q] for w in ((ws,) if isinstance(ws, str) else ws)) for q, ws in asked)
 
 
 def _write_ts(path):
