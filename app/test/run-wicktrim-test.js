@@ -150,7 +150,7 @@ m = types.SimpleNamespace(num_experts=E, act_fn=F.silu, training=False)
 m.gate_up_proj = torch.randn(E, 2 * I, H, device=dev) * .1; m.down_proj = torch.randn(E, H, I, device=dev) * .1
 z = lambda k: torch.zeros(E, k, k, device=dev)
 m._rec = {"gate_up_proj": {"H_in": z(H), "H_out": z(2 * I)}, "down_proj": {"H_in": z(I), "H_out": z(H)}, "n": torch.zeros(E, dtype=torch.float64),
-          "n_out": torch.zeros(E, dtype=torch.float64), "out": True, "kind": {p: torch.zeros(E, C, dtype=torch.float64, device=dev) for p in ("gate_up_proj", "down_proj")}}
+          "n_out": torch.zeros(E, dtype=torch.float64), "out": True, "parts": ["gate_up_proj", "down_proj"], "kind": {p: torch.zeros(E, C, dtype=torch.float64, device=dev) for p in ("gate_up_proj", "down_proj")}}
 for c in range(C):
     ns["ROW_KIND"][0] = torch.full((T,), c)  # set before the forward, on the processor, as hess_hf.py does
     x = torch.randn(T, H, device=dev).requires_grad_(True); w, i = torch.randn(T, E, device=dev).softmax(-1).topk(2)
@@ -160,7 +160,7 @@ print(dev, "".join(str(int(v > 0)) for v in k))`, path.join(dir, 'hess_hf.py'));
     check('per-type tally: every chunk credits its own type (types set before the forward, card or processor)', /^(cpu|cuda) 111$/.test(rk.stdout.trim()), rk.stderr.slice(-400) || rk.stdout);
     { const hh = read('model-lab/forge/pod/trellis/hess_hf.py'), rt = hh.slice(hh.indexOf('def read_text'));
       check('per-type tally: the chunk\'s types are set before its forward pass, and hooks hold detached outputs',
-        rt.indexOf('ROW_KIND[0] = kk') > 0 && rt.indexOf('ROW_KIND[0] = kk') < rt.indexOf('logits = m(inputs_embeds') && hh.includes('hk("down_proj", y.detach())') && hh.includes('ROW_KIND[0].to(tok.device)[tok]')); }
+        rt.indexOf('ROW_KIND[0] = kk') > 0 && rt.indexOf('ROW_KIND[0] = kk') < rt.indexOf('logits = m(inputs_embeds') && hh.includes('v.register_hook(hk(part, v.detach()))') && hh.includes('ROW_KIND[0].to(tok.device)[tok]')); }
     check('job types ride from the calibration to the Hessian pass and the cut costs', c.includes('"kind_names": names, "kinds": kinds') && h.includes('out["kind_cost"]') && read('model-lab/forge/pod/trellis/wick_cut_cost.py').includes('.kinds.tsv'));
   }
   {
@@ -1021,7 +1021,7 @@ for f, d, k in (("ref", w3, None), ("a", raw.reshape(E, N, -1), c)):
 torch.save({"H_in": torch.stack([H, H, H * 0]).bfloat16(), "n": torch.tensor(n, dtype=torch.float64)}, f"{t}/m/{nm}.pt")
 sys.argv = ["x", "--ref", t + "/m/ref.gguf", "--file", t + "/m/a.gguf", "--hess", t + "/m", "--out", t + "/m/b.gguf", "--device", "cpu"]; q.main()
 b = np.array(gguf.GGUFReader(t + "/m/b.gguf").tensors[0].data).reshape(E, -1); a0 = raw.reshape(E, -1); ex = [bool((b[e] == a0[e]).all()) for e in range(E)]
-print("OK" if same and len(R) == 12 and max(R.values()) < 0.2 and ex == [False, True, True] else "BAD", R, ex)`, t, dir, process.env.GGUF_PY || '');
+print("OK" if same and len(R) == 13 and max(R.values()) < 0.2 and ex == [False, True, True] else "BAD", R, ex)`, t, dir, process.env.GGUF_PY || '');
   const o = r.stdout + r.stderr;
   check('learned rounding: every type reads back as written, same types and bytes, less output error', /^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o), o);
   fs.rmSync(t, { recursive: true, force: true });

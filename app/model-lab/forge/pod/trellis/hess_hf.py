@@ -59,14 +59,17 @@ def match_names(model, base, log=print):
     by_blk = {}
     for t in r.tensors:
         m = re.match(r"blk\.(\d+)\.", t.name)
-        if m and len(t.shape) in (2, 3): by_blk.setdefault(int(m[1]), []).append(t)
+        if m and sum(int(x) > 1 for x in t.shape) in (2, 3): by_blk.setdefault(int(m[1]), []).append(t)
     def rows(t, n=64, start=0):  # n rows from start (expert 0 for 3D) as float32, without reading the whole tensor
         ne = [int(x) for x in t.shape]; K = ne[0]
         raw = np.asarray(t.data)
         per_row = raw.size // (int(np.prod(ne[1:])))
         flat = raw.reshape(-1, per_row)[start:start + n]
         return np.array(dequantize(flat, t.tensor_type), np.float32).reshape(-1, K)
-    def lshape(t): return tuple(int(x) for x in reversed(t.shape))
+    def lshape(t):
+        s = [int(x) for x in reversed(t.shape)]
+        while len(s) > 2 and s[0] == 1: s.pop(0)  # newer llama-quantize writes four sizes for every tensor
+        return tuple(s)
     def cos(a, b): a, b = a.ravel().astype(np.float64), b.ravel().astype(np.float64); return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-30))
     lin, exp, used = {}, {}, set()
     def find(blk, shape, sample):
@@ -286,7 +289,8 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
             xf, hf = x.detach().float(), h.detach().float()
             ok = torch.isfinite(xf).all(1) & torch.isfinite(hf).all(1)  # rows past a non-finite value are left out
             if not ok.all(): xf, hf = xf[ok], hf[ok]
-            rec["gate_up_proj"]["H_in"][e].addmm_(xf.T, xf); rec["down_proj"]["H_in"][e].addmm_(hf.T, hf)
+            for part, v in (("gate_up_proj", xf), ("down_proj", hf)):
+                if part in rec["parts"]: rec[part]["H_in"][e].addmm_(v.T, v)
             rec["n"][e] += xf.shape[0]
             if rec["out"] and gu.requires_grad:
                 kd = ROW_KIND[0].to(tok.device)[tok].to(gu.device) if ROW_KIND[0] is not None and "kind" in rec else None
@@ -298,9 +302,10 @@ def recording_forward(self, hidden_states, top_k_index, top_k_weights):
                             rec["kind"][part][e].index_add_(0, kd, sc.to(rec["kind"][part].dtype).to(rec["kind"][part].device))
                         g = g[torch.isfinite(g).all(1)]
                         rec[part]["H_out"][e].addmm_(g.T, g)
-                        if part == "down_proj": rec["n_out"][e] += g.shape[0]
+                        if part == rec["parts"][-1]: rec["n_out"][e] += g.shape[0]
                     return f
-                gu.register_hook(hk("gate_up_proj", gu.detach())); y.register_hook(hk("down_proj", y.detach()))
+                for part, v in (("gate_up_proj", gu), ("down_proj", y)):
+                    if part in rec["parts"]: v.register_hook(hk(part, v.detach()))
         y = y * top_k_weights[tok, pos, None]
         final.index_add_(0, tok, y.to(final.dtype))
     if hope is not None: hope_add(hope, top_k_index, top_k_weights, norms, self.num_experts)
@@ -715,8 +720,8 @@ def main():
     def start_rec(name):
         mod = expert_modules_cache[name]; E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]; dv = upw(mod).device
         z = lambda k: torch.zeros(E, k, k, device=dv)
-        mod._rec = {"gate_up_proj": {"H_in": z(H), "H_out": None if a.no_out else z(I2)},
-                    "down_proj": {"H_in": z(I), "H_out": None if a.no_out else z(H)},
+        parts = [p for p in ("gate_up_proj", "down_proj") if p in exps[name]]  # 22 Dec: only the parts --only asks for (NemoChonk: 36 GB each, 71 together)
+        mod._rec = {**{p: {"H_in": z(i), "H_out": None if a.no_out else z(o)} for p, i, o in (("gate_up_proj", H, I2), ("down_proj", I, H)) if p in parts}, "parts": parts,
                     "n": torch.zeros(E, dtype=torch.float64), "n_out": torch.zeros(E, dtype=torch.float64), "out": not a.no_out,
                     "hope": {**{k: torch.zeros(E, E, dtype=torch.float64, device=dv) for k in ("norm_prod_sums", "coselect_counts")},
                              **{k: torch.zeros(E, dtype=torch.float64, device=dv) for k in ("gate_sums", "norm_sums", "norm_square_sums", "gate_norm_sums", "gate_norm_square_sums")},
@@ -758,9 +763,9 @@ def main():
             torch.save({"H_in": h.bfloat16().cpu().contiguous(), "n": d["n"]}, os.path.join(a.out, names[name] + ".pt")); acc[name] = None
 
     # expert layers in groups that fit --expert-gb per card
-    def need(mod):
-        E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]
-        return 4 * E * (H * H + I * I + (0 if a.no_out else I2 * I2 + H * H)) / 1e9
+    def need(name):
+        mod = expert_modules_cache[name]; E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]
+        return 4 * E * sum(i * i + (0 if a.no_out else o * o) for p, i, o in (("gate_up_proj", H, I2), ("down_proj", I, H)) if p in exps[name]) / 1e9
     def cap(dev):  # --expert-gb, or (0) half of what the card has free once the brain is on it (the rest: the backward pass)
         if a.expert_gb > 0: return a.expert_gb
         return 0.5 * torch.cuda.mem_get_info(dev)[0] / 1e9 if dev.type == "cuda" else float("inf")
@@ -768,7 +773,7 @@ def main():
     while todo:
         used, g = {}, []
         for name in list(todo):
-            dev = upw(expert_modules_cache[name]).device; gb = need(expert_modules_cache[name])
+            dev = upw(expert_modules_cache[name]).device; gb = need(name)
             if dev not in caps: caps[dev] = cap(dev)
             if g and used.get(dev, 0) + gb > caps[dev]: continue
             used[dev] = used.get(dev, 0) + gb; g.append(name); todo.remove(name)
