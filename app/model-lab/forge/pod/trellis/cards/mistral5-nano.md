@@ -8,13 +8,15 @@ tags: [mistral, nemochonk, moe, gguf, wicktrim, imatrix, mixed-precision, llama.
 ---
 # Mistral 5 Nano (NemoChonk 95B-A7B Preview), WickTrim GGUF
 
-## Trimming the wick burns brighter on less
+## Trimming the wick lets it burn brighter with less
 
 WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), made by MouseWurX.
 
 **[Watch how WickTrim works (video)]({VIDEO})**
 
 {PAPER_LINE}
+
+**[Get WickTrim on GitHub](https://github.com/MouseWurX/WickTrim)**
 
 - **The model is Mistral's.** Mistral 5 Nano Preview, of the NemoChonk family, was pretrained by Mistral with NVIDIA
   through the Nemotron Coalition: a mixture of experts with 95.2B weights in all and 6.7B used for each word, a 1M

@@ -7,13 +7,15 @@ tags: [qwen4, qwen4_moe, moe, gguf, wicktrim, imatrix, mixed-precision, uncensor
 ---
 # Qwen4 35B-A3B Uncensored, WickTrim GGUF
 
-## Trimming the wick burns brighter on less
+## Trimming the wick lets it burn brighter with less
 
 WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), made by MouseWurX.
 
 **[Watch how WickTrim works (video)]({VIDEO})**
 
 {PAPER_LINE}
+
+**[Get WickTrim on GitHub](https://github.com/MouseWurX/WickTrim)**
 
 - **The model is Qwen's.** [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) is by the Qwen team at
   Alibaba: a 35B mixture of experts (256 experts, 8 used a word, about 3B active), 40 layers mixing gated delta-net and

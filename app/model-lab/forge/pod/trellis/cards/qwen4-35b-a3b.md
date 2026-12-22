@@ -7,7 +7,7 @@ tags: [qwen4, qwen4_moe, moe, gguf, wicktrim, imatrix, mixed-precision, llama.cp
 ---
 # Qwen4 35B-A3B, WickTrim GGUF
 
-## Trimming the wick burns brighter on less
+## Trimming the wick lets it burn brighter with less
 
 Qwen's own [Qwen4-35B-A3B](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), just quantized, by MouseWurX. Every file here
 is the size of a stock llama.cpp file and stays closer to the full model. Text model only.
@@ -15,6 +15,8 @@ is the size of a stock llama.cpp file and stays closer to the full model. Text m
 **[Watch how WickTrim works (video)]({VIDEO})**
 
 {PAPER_LINE}
+
+**[Get WickTrim on GitHub](https://github.com/MouseWurX/WickTrim)**
 
 {GRAPH}
 

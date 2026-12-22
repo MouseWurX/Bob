@@ -3,12 +3,13 @@
 - **[Lamplight](https://github.com/MouseWurX/lamplight)**: our engine, llama.cpp plus our own patches (the refusal dial,
   live expert switching, memory planning and more). These files were measured on it, and run on stock llama.cpp too.
 - **[Bob](https://github.com/MouseWurX/Bob)**: a local AI agent for PC, Mac, Linux and phone, with tools, long context,
-  code, research, pictures and voice, and a Lab for cutting and testing models. WickTrim's code lives in Bob
-  (`app/model-lab/forge/pod/trellis/`).
+  code, research, pictures and voice, and a Lab for cutting and testing models. The scripts that made these files are in
+  Bob (`app/model-lab/forge/pod/trellis/`).
 - **[Lightsmith](https://github.com/MouseWurX/Lightsmith)**: the Rust rewrite of Bob, a simple but powerful local agent
   harness, with a Lab for cutting, quantizing and testing models.
 - **[WickTrim explained (video)]({VIDEO})**.
 {PAPER_ITEM}
+- **[WickTrim](https://github.com/MouseWurX/WickTrim)**: WickTrim as a program of its own, to use on your own models.
 
 ## What we stand on, and who made it
 

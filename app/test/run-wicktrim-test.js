@@ -626,8 +626,8 @@ for card, stem in (("qwen4-35b-a3b-uncensored.md", "Qwen4-35B-A3B-Uncensored"), 
         "--gate", os.path.join(d, "gate.txt"), "--keep", k, "--stem", stem, "--repo", "o/r", "--base", "o/b", "--base-rev", "abc", "--engine", "e" * 40, "--paper", "https://huggingface.co/papers/x", "--out", o], capture_output=True, text=True)
     t = open(o).read()
     print(p.stdout.split(), not __import__("re").search(r"\\{[A-Z_]+\\}|\\{INCLUDE", t), f"{stem}-WICK-3-IQ3_XXS.gguf" in t, "WICK-4" not in t.split("## The files")[1].split("KLD is")[0],
-          "youtube.com/watch?v=-PIdIcnToFA" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t and t.count("huggingface.co/papers/x") == 2 and all(e in t for e in ("Strata-HotRod", "Basalt", "llama.cpp (ggml-org)", "ExLlamaV3")))`, dir);
-  check('wick_card: both cards fill with no placeholder left, list only published files, link the video, credit the research, explain live ablation',
+          "youtube.com/watch?v=-PIdIcnToFA" in t, "Tseng" in t and "ISTA-DASLab" in t and "Gerganov" in t, "refusal-dial" in t and t.count("huggingface.co/papers/x") == 2 and t.count("(https://github.com/MouseWurX/WickTrim)") == 2 and all(e in t for e in ("Strata-HotRod", "Basalt", "llama.cpp (ggml-org)", "ExLlamaV3")))`, dir);
+  check('wick_card: both cards fill with no placeholder left, list only published files, link the video, the paper and the WickTrim repo, credit the research, explain live ablation',
     r.stdout.trim() === Array(2).fill("['WICK-3'] True True True True True True").join('\n'), r.stdout + r.stderr);
 }
 
@@ -882,12 +882,12 @@ print(all(torch.allclose(st[q], ref[q], atol=1e-5) for q in ref), st["total_toke
     lp.includes('reasoning_effort: process.env.CALIB_EFFORT') && lp.includes('CALIB_IDEAS_MAX_TOKENS || 12000') &&
     m.includes('GOAL_EFFORT="${CALIB_EFFORT:-off}"') && n.includes('GOAL_EFFORT="${CALIB_EFFORT:-low}"') && n.includes('--effort "${CALIB_EFFORT:-low}"'));
 }
-// Dec 21 (owner): "Trimming the wick burns brighter on less" is a heading under each model card's title
+// Dec 21, reworded Dec 22 (owner): "Trimming the wick lets it burn brighter with less" is a heading under each model card's title
 {
   const cd = path.join(dir, 'cards');
   const cards = ['muse-glimmer-15-30b.md', 'qwen4-35b-a3b-uncensored.md', 'nemotron-cascade-3.md', 'mistral5-nano.md'];
-  check('every model card has the heading "Trimming the wick burns brighter on less" under its title',
-    cards.every((c) => /^# .*WickTrim GGUF\r?\n\r?\n## Trimming the wick burns brighter on less\r?$/m.test(fs.readFileSync(path.join(cd, c), 'utf8'))));
+  check('every model card has the heading "Trimming the wick lets it burn brighter with less" under its title',
+    cards.every((c) => /^# .*WickTrim GGUF\r?\n\r?\n## Trimming the wick lets it burn brighter with less\r?$/m.test(fs.readFileSync(path.join(cd, c), 'utf8'))));
 }
 // Dec 21 (Qwen 4 canary: "0 assistant turns" because llama-perplexity read chat markers as plain text; the canary
 // also uploaded): the pod patches parse_special on, imatrix gets --parse-special, canaries upload nothing

@@ -6,13 +6,15 @@ tags: [muse-glimmer, gguf, wicktrim, imatrix, mixed-precision, llama.cpp, 16gb]
 ---
 # Muse Glimmer 1.5 30B, WickTrim GGUF
 
-## Trimming the wick burns brighter on less
+## Trimming the wick lets it burn brighter with less
 
 WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), made by MouseWurX.
 
 **[Watch how WickTrim works (video)]({VIDEO})**
 
 {PAPER_LINE}
+
+**[Get WickTrim on GitHub](https://github.com/MouseWurX/WickTrim)**
 
 - **The model is Meta's.** Muse Glimmer 1.5 30B is a dense model from Meta (about 27.9B text weights plus a 1.8B
   vision tower). It has 52 layers (three sliding-window layers to each global one), grouped-query attention (32 query

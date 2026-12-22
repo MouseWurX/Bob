@@ -8,13 +8,15 @@ tags: [nemotron, nemotron_h, nemotron-labs-cascade-3, moe, gguf, wicktrim, imatr
 ---
 # Nemotron-Labs Cascade-3 30B-A3B, WickTrim GGUF
 
-## Trimming the wick burns brighter on less
+## Trimming the wick lets it burn brighter with less
 
 WickTrim quants of [{BASE}](https://huggingface.co/{BASE}) (revision `{BASE_REV}`), made by MouseWurX.
 
 **[Watch how WickTrim works (video)]({VIDEO})**
 
 {PAPER_LINE}
+
+**[Get WickTrim on GitHub](https://github.com/MouseWurX/WickTrim)**
 
 - **The model is NVIDIA's.** Nemotron-Labs Cascade-3 is NVIDIA's open 30B mixture of experts (3B active), post-trained
   from Nemotron-3-Nano-30B-A3B-Base with Cascade RL and multi-domain on-policy distillation over nearly a million
