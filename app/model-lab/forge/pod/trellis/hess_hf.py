@@ -324,9 +324,25 @@ def hope_add(st, idx, gates, norms, E):
         st["total_tokens"] += ti.shape[0]
 
 
+def load_native(path, kw, attn):
+    """NemoChonk (Mistral 5 Nano) from Mistral's own folder, experts packed, through our class in ../nemochonk.py; None for any other brain"""
+    try: p = json.load(open(os.path.join(path, "params.json")))
+    except (OSError, ValueError): return None
+    if not isinstance(p, dict) or "hybrid_layer_pattern" not in p: return None
+    sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try: import nemochonk
+    except ModuleNotFoundError as e:
+        if e.name != "nemochonk": raise
+        raise SystemExit("hess_hf: this is Mistral's NemoChonk folder and forge/pod/nemochonk.py (its class) is not here")
+    if not nemochonk.is_native(path): return None
+    return nemochonk.load(path, "cuda" if torch.cuda.is_available() else "cpu", next((v for k, v in kw.items() if "dtype" in k), None), devices=len(kw.get("max_memory", [0])), attn=attn)
+
+
 def load_model(path, kw, attn="sdpa"):
     """the brain with torch's fused attention (sdpa) where the model has it: eager attention keeps every layer's full
     tokens x tokens score matrix for the backward pass (Inkling 2 Mini, 2 x L40S, 2048 tokens: out of card memory)"""
+    m = load_native(path, kw, attn)
+    if m is not None: return m
     from transformers import AutoModelForCausalLM
     try:
         return load_model_as(AutoModelForCausalLM, path, kw, attn)

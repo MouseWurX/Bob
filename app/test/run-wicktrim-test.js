@@ -758,6 +758,19 @@ print(list(r) == ["l0"] and len(r["l0"]["gate_up_proj"]) == 2 and r["l0"]["down_
       H.even_layers([41, 3, 3, 3, 3, 3, 3, 3], 2) == [0, 1, 1, 1, 1, 1, 1, 1], H.even_layers([1, 1, 1, 1], 2) == [0, 0, 1, 1])`, dir);
   check('hess_hf: a split expert part keeps both halves under a ^...$ pattern, and a big first layer gets a card to itself',
     r.stdout.startsWith('skip') || r.stdout.trim() === 'True True True True', r.stdout + r.stderr);
+  const n = py(`
+import json, os, sys, tempfile, types; sys.path.insert(0, sys.argv[1])
+try:
+    import hess_hf as H
+except ImportError as e:
+    print("skip", e); sys.exit(0)
+d = tempfile.mkdtemp(); plain = H.load_native(d, {}, "sdpa") is None
+json.dump({"dim": 8}, open(os.path.join(d, "params.json"), "w")); other = H.load_native(d, {}, "sdpa") is None
+json.dump({"hybrid_layer_pattern": "x", "gdp": {}, "moe": {}}, open(os.path.join(d, "params.json"), "w")); got = []
+sys.modules["nemochonk"] = types.SimpleNamespace(is_native=lambda p: True, load=lambda p, dev, dtype, devices, attn: got.append((p == d, dtype, devices, attn)) or "brain")
+print(plain, other, H.load_model(d, {"dtype": "bf16", "max_memory": {0: 1, 1: 1}}) == "brain", got == [(True, "bf16", 2, "sdpa")])`, dir);
+  check("hess_hf: Mistral's NemoChonk folder loads through our own class, any other folder as before",
+    n.stdout.startsWith('skip') || n.stdout.trim() === 'True True True True', n.stdout + n.stderr);
 }
 
 // Dec 21 (the Qwen 4 rounding run stopped on an H200 before a word was read): hess_hf.py --by-layer reads the whole text in one
