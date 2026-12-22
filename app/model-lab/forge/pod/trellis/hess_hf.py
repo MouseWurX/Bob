@@ -57,19 +57,20 @@ def match_names(model, base, log=print):
     from gguf.quants import dequantize
     r = gguf.GGUFReader(base)
     by_blk = {}
+    def dims(t):  # 22 Dec (NemoChonk): some files write every weight with 4 dimensions, 1s at the end
+        ne = [int(x) for x in t.shape]
+        while len(ne) > 1 and ne[-1] == 1: ne.pop()
+        return ne
     for t in r.tensors:
         m = re.match(r"blk\.(\d+)\.", t.name)
-        if m and sum(int(x) > 1 for x in t.shape) in (2, 3): by_blk.setdefault(int(m[1]), []).append(t)
+        if m and len(dims(t)) in (2, 3): by_blk.setdefault(int(m[1]), []).append(t)
     def rows(t, n=64, start=0):  # n rows from start (expert 0 for 3D) as float32, without reading the whole tensor
-        ne = [int(x) for x in t.shape]; K = ne[0]
+        ne = dims(t); K = ne[0]
         raw = np.asarray(t.data)
         per_row = raw.size // (int(np.prod(ne[1:])))
         flat = raw.reshape(-1, per_row)[start:start + n]
         return np.array(dequantize(flat, t.tensor_type), np.float32).reshape(-1, K)
-    def lshape(t):
-        s = [int(x) for x in reversed(t.shape)]
-        while len(s) > 2 and s[0] == 1: s.pop(0)  # newer llama-quantize writes four sizes for every tensor
-        return tuple(s)
+    def lshape(t): return tuple(reversed(dims(t)))
     def cos(a, b): a, b = a.ravel().astype(np.float64), b.ravel().astype(np.float64); return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-30))
     lin, exp, used = {}, {}, set()
     def find(blk, shape, sample):
@@ -575,6 +576,17 @@ def main():
         if name in names or name in seg_hf:
             hooks.append(mod.register_forward_hook(fwd(name)))
             if not a.no_out: hooks.append(mod.register_full_backward_hook(bwd(name)))
+    # 22 Dec (NemoChonk: 128 GB for one 2048-word chunk of a 60 GB brain): with --only, the backward pass starts at the
+    # first measured layer. Nothing before it is measured, so the sums stay the same and those layers keep no memory
+    late = None
+    if (a.only or a.group_names is not None) and not a.no_out and not a.by_layer:
+        at = [re.search(r"layers\.(\d+)\.", k + ".") for k in (*names, *exps, *seg_hf)]
+        first = min(int(x[1]) for x in at) if all(at) else 0
+        late = next((mod for nm, mod in m.named_modules() if re.search(rf"(^|\.)layers\.{first}$", nm)), None) if first else None
+    if late is not None:
+        def begin(mod, args):
+            if args and torch.is_tensor(args[0]) and torch.is_grad_enabled(): return (args[0].detach().requires_grad_(True), *args[1:])
+        hooks.append(late.register_forward_pre_hook(begin)); print(f"hess_hf: backward from layer {first} on", flush=True)
     text = open(a.text, encoding="utf-8").read()
     if a.spans:  # WickTrim: each predicted word weighs by what the brain could get wrong there (wick_mask.py)
         import wick_mask
@@ -659,7 +671,7 @@ def main():
                     kk = torch.zeros(a.ctx, dtype=torch.long); sk = tkind[c * a.ctx + 1:(c + 1) * a.ctx + 1]; kk[:len(sk)] = sk
                     if len(sk) < a.ctx and len(sk): kk[len(sk):] = sk[-1]
                     ROW_KIND[0] = kk
-                e = emb(x).detach().requires_grad_(True)  # a leaf that needs grad, so the backward hooks fire
+                e = emb(x).detach().requires_grad_(late is None)  # a leaf that needs grad, so the backward hooks fire
                 logits = m(inputs_embeds=e, **ple_kw(x)).logits.float()
                 if not torch.isfinite(logits).all():
                     first = int((~torch.isfinite(logits)).any(-1)[0].nonzero()[0])
@@ -694,7 +706,7 @@ def main():
                 if a.no_out:
                     with torch.no_grad(): m(input_ids=x)
                 else:
-                    e = emb(x).detach().requires_grad_(True); lg = m(inputs_embeds=e, **ple_kw(x)).logits.float()
+                    e = emb(x).detach().requires_grad_(late is None); lg = m(inputs_embeds=e, **ple_kw(x)).logits.float()
                     if not torch.isfinite(lg).any():  # a brain that reads wrong (every odd NaN: weights not loaded right)
                         raise SystemExit("hess_hf: none of the brain's next-word odds are finite on the first chunk: its weights did not load right")
                     lg.logsumexp(-1).sum().backward(); del lg, e

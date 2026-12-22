@@ -81,7 +81,9 @@ def main():
             Wt = torch.from_numpy(np.array(ts[name].data, dtype=np.float32)).reshape(E, ne[1], ne[0])[:n]
             raw = np.random.default_rng(0).integers(0, 256, (Wt.numel() // q, bs), dtype=np.uint8)  # random codes: the longest search
             at = [208] if kind == "Q6_K" else [0, 2] if kind in iq_round.KQ else [0]  # where the type keeps its block scales
-            for o in at: raw[:, o:o + 2] = np.full((len(raw), 1), float(Wt.std()) / (512 if kind in iq_round.KQ else 32), np.float16).view(np.uint8)
+            if kind == "MXFP4": raw[:, 0] = int(np.clip(round(float(np.log2(max(float(Wt.std()), 1e-30)))) + 126, 1, 254))  # its scale is one byte, a power of two; a random one can overflow
+            else:
+                for o in at: raw[:, o:o + 2] = np.full((len(raw), 1), float(Wt.std()) / (512 if kind in iq_round.KQ else 32), np.float16).view(np.uint8)
             t = time.time(); iq_round._read.clear(); Hs, _ = iq_round.hessians(argparse.Namespace(hess=W + "/hess", device=dev), name, None); H = Hs(list(range(n)))
             if dev == "cuda": torch.cuda.synchronize()
             load += time.time() - t
