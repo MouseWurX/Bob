@@ -401,7 +401,7 @@ def p2p_check(n=20, mb=64):
 class _Done(Exception): pass
 
 
-def by_layer(m, x, rows, exps, start_rec, save_rec, acc, log=print):
+def by_layer(m, x, rows, exps, start_rec, save_rec, acc, log=print, flush=None, mapped=()):
     """Dec 21 (the Qwen 4 rounding run stopped on an H200: the brain and 4 layers' expert sums are 121 of its 140 GiB, over
     probe()'s 85% before a word was read, at any chunk size; and it would have read the text 10 times). Here the whole text
     goes through the brain once as one batch. Each layer runs it `rows` chunks at a time and writes its output over its
@@ -409,7 +409,7 @@ def by_layer(m, x, rows, exps, start_rec, save_rec, acc, log=print):
     saved when it ends. The final norm and the odds are never made. Out of card memory: half the rows, from the start.
     Returns the seconds each layer took"""
     lists = [(len(mod), name, mod) for name, mod in m.named_modules() if isinstance(mod, torch.nn.ModuleList) and re.search(r"(^|\.)layers$", name)
-             and any(k.startswith(name + ".") for k in exps or [name + "."])]
+             and any(k.startswith(name + ".") for k in list(exps) or list(mapped) or [name + "."])]  # not a picture tower's
     if not lists: raise SystemExit("hess_hf: --by-layer found no layer list")
     _, lname, layers = max(lists, key=lambda t: t[0]); B = x.shape[0]; cuda = next(m.parameters()).is_cuda
     mine = [[k for k in exps if k.startswith(f"{lname}.{i}.")] for i in range(len(layers))]
@@ -433,6 +433,7 @@ def by_layer(m, x, rows, exps, start_rec, save_rec, acc, log=print):
                     if len(sick) > max(1, B // 4): raise SystemExit(f"hess_hf: {len(sick)} of {B} chunks not finite: too many")
                 hidden_states[r:r + rows] = y; del y
             for k in mine[i]: save_rec(k)
+            if flush: flush(f"{lname}.{i}.")
             if cuda: torch.cuda.synchronize()
             took.append(time.time() - t)
             log(f"hess_hf: layer {i + 1}/{len(layers)}: {took[-1]:.1f} s, {B} chunks of {x.shape[1]}, {rows} at a time"
@@ -731,6 +732,15 @@ def main():
                 torch.save(o, dstp)
         mod._rec = None; del rec
 
+    def flush_dense(prefix):
+        """--by-layer: a finished layer's dense sums leave the card (Glimmer: 2.6 GB a layer, 52 layers), in 16 bits as the experts'"""
+        for name in [k for k in acc if k.startswith(prefix) and acc[k] is not None and acc[k]["H_in"] is not None]:
+            d = acc[name]
+            if name in seg_hf or name not in names: d["H_in"] = d["H_in"].cpu(); continue
+            h = d["H_in"] / d["n"]; idx = COL_PERM.get(name)
+            if idx is not None: h = h[idx][:, idx]
+            torch.save({"H_in": h.bfloat16().cpu().contiguous(), "n": d["n"]}, os.path.join(a.out, names[name] + ".pt")); acc[name] = None
+
     # expert layers in groups that fit --expert-gb per card
     def need(mod):
         E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]
@@ -751,7 +761,7 @@ def main():
     if a.group_names is not None: groups = [list(exps)]  # this process does one pass, chosen by the first process
     later = [] if a.same_process or a.group_names is not None else groups[1:]
     if later: groups = groups[:1]
-    if a.by_layer: groups = later = []; by_layer(m, ids[:n * a.ctx].reshape(n, a.ctx), a.by_layer, exps, start_rec, save_rec, acc)
+    if a.by_layer: groups = later = []; by_layer(m, ids[:n * a.ctx].reshape(n, a.ctx), a.by_layer, exps, start_rec, save_rec, acc, flush=flush_dense, mapped=[*names, *seg_hf])
     if not a.by_layer: print(f"hess_hf: experts read in {len(groups)} pass(es) of the text (room for expert sums: "
           f"{', '.join(f'{d} {c:.1f} GB' for d, c in caps.items())})", flush=True)
     for gi, g in enumerate(groups):
@@ -773,7 +783,7 @@ def main():
             out["H_out"] = torch.block_diag(*[(cut(d["H_out"], r0, r1, o) / max(d["n_out"], 1)).cpu() for d, (_, r0, r1, o) in zip(ds, segs)])
         torch.save(out, os.path.join(a.out, gname + ".pt"))
     for name, d in acc.items():
-        if name not in names: continue
+        if name not in names or d is None: continue
         out = {"H_in": (d["H_in"] / d["n"]).cpu(), "n": d["n"]}
         if name in COL_PERM: idx = COL_PERM[name]; out["H_in"] = out["H_in"][idx][:, idx].contiguous()
         if d["H_out"] is not None: out["H_out"] = (d["H_out"] / max(d["n_out"], 1)).cpu()

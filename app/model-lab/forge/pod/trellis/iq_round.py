@@ -18,7 +18,10 @@ Types: IQ2_XXS IQ2_XS IQ2_S IQ3_XXS IQ3_S IQ4_XS Q2_0 IQ4_NL MXFP4. Any other ty
 First check (Dec 22, Qwen3 0.6B, layers 4 10 16 22 at one type, the rest Q8_0; H_in and imatrix from wikitext-2 train, KLD vs
 BF16 on wikitext-2 test through llama-perplexity, 8 x 512 tokens), llama-quantize -> this:
   IQ3_XXS 0.071 -> 0.041   IQ2_XXS 0.273 -> 0.138   Q2_0 2.199 -> 0.157
-On a full-size brain, and against GSQ itself: unproven in our lab, as we have yet to test.
+Qwen 4 35B-A3B, our planned 3-bit file, wikitext KLD 0.180 -> 0.162, code 0.192 -> 0.184 (Dec 22, --damp 0.01, 262K words read).
+The error it reports is on the words it read; on new words the gain is smaller. Qwen3 0.6B, one matrix, IQ3_XXS, new-text error against
+stock's: 4 words read a column: x0.42 at --damp 0.01, x0.37 at 0.3, x0.40 at 1.0; 8 words: x0.40 at 0.01. Hence 0.3, and more text
+is better. Against GSQ itself: unproven in our lab, as we have yet to test.
 """
 import argparse, json, os, re, shutil, sys, time
 
@@ -245,7 +248,7 @@ class Mat:
                     f((self.sg < 0).to(torch.uint8), QK))
 
 
-def improve(kind, raw, W, H, dev="cpu", sweeps=4, damp=0.01, tol=0.002):
+def improve(kind, raw, W, H, dev="cpu", sweeps=4, damp=0.3, tol=0.002):
     """raw blocks of matrices W [B, N, K] with input Hessians H [B, K, K] -> (new raw blocks, loss before [B], after [B])"""
     m = Mat(kind, raw, W, H, dev, damp); first = last = m.loss(); keep = raw
     if KIND[kind]["flat"]: m.restart(); last = m.loss().clamp_min(first)  # the start is chosen on the diagonal; the sweeps must still win
@@ -286,7 +289,7 @@ def hessians(a, name, W):
 def main():
     ap = argparse.ArgumentParser()
     for k in ("ref", "file", "hess", "out"): ap.add_argument("--" + k, required=True)
-    ap.add_argument("--match", default=r"^blk\."); ap.add_argument("--sweeps", type=int, default=4); ap.add_argument("--damp", type=float, default=0.01)
+    ap.add_argument("--match", default=r"^blk\."); ap.add_argument("--sweeps", type=int, default=4); ap.add_argument("--damp", type=float, default=0.3)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu"); ap.add_argument("--batch", type=int, default=8, help="experts at a time")
     ap.add_argument("--min-rows", type=int, default=128); ap.add_argument("--report", default="")
     a = ap.parse_args()

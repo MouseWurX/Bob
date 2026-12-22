@@ -15,16 +15,20 @@ import torch
 def make(cfg_path, tok_dir, out, n_layers, seed=0, small=None):
     """a random brain of the config's widths at out/hf and its weights as out/ref.gguf (names blk.N.*). Returns its bytes"""
     import gguf
-    from transformers import AutoConfig, AutoModelForCausalLM
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText
     os.makedirs(out + "/cfg", exist_ok=True); shutil.copyfile(cfg_path, out + "/cfg/config.json")
-    c = AutoConfig.from_pretrained(out + "/cfg"); c = getattr(c, "text_config", None) or c
-    c.num_hidden_layers = n_layers; c.layer_types = list(c.layer_types)[:n_layers]
+    whole = AutoConfig.from_pretrained(out + "/cfg"); c = getattr(whole, "text_config", None) or whole
+    full = c.num_hidden_layers; c.num_hidden_layers = n_layers
+    for k, v in list(vars(c).items()):  # one entry a layer (layer types, rope per layer): the first few
+        if isinstance(v, list) and len(v) == full: setattr(c, k, v[:n_layers])
     if getattr(c, "ngram_vocab_size_base", None): c.ngram_vocab_size_base = 5000
     for k, v in (small or {}).items(): setattr(c, k, v)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(seed); torch.set_default_dtype(torch.bfloat16)
     try:
-        with torch.device(dev): m = AutoModelForCausalLM.from_config(c)
+        with torch.device(dev):
+            try: m = AutoModelForCausalLM.from_config(c)
+            except ValueError: m = AutoModelForImageTextToText.from_config(whole)  # Glimmer: no text-only class
     finally: torch.set_default_dtype(torch.float32)
     m = m.to(torch.bfloat16); m.save_pretrained(out + "/hf")
     skip = lambda d, fs: [f for f in fs if f == "config.json" or f.startswith(".") or f.endswith((".safetensors", ".index.json"))]
@@ -32,7 +36,7 @@ def make(cfg_path, tok_dir, out, n_layers, seed=0, small=None):
     w = gguf.GGUFWriter(out + "/ref.gguf", "llama")
     for name, p in m.named_parameters():
         g = re.search(r"layers\.(\d+)\.(.+)$", name)
-        if not g or p.dim() not in (2, 3): continue
+        if not g or p.dim() not in (2, 3) or re.search(r"visi|visual|image", name): continue
         nm = g[2].replace(".weight", "").replace(".", "_")
         v = p.detach().float().cpu().numpy().astype(np.float16)
         if nm.endswith("experts_gate_up_proj"):  # as the converters do: two tensors
@@ -61,22 +65,30 @@ def main():
     if len(ls) != a.layers: sys.exit(f"REHEARSAL FAILED: {len(ls)} layers timed, not {a.layers}")
     hess_h = sum(t for t, _ in ls) / a.layers * total / 3600
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    # one batch of experts' gates (up is the same work, down about it) through the rounding, on Hessians the pass just made
+    # through the rounding, on sums the pass just made: one batch of experts' gates (up is the same work, down about it), or, for
+    # a brain without experts, every matrix of one layer
     import gguf, iq_round
-    ex = [t for t in gguf.GGUFReader(W + "/ref.gguf").tensors if t.name.endswith("ffn_gate_exps.weight")][0]; ne = [int(x) for x in ex.shape]
-    n = min(a.round_batch, ne[2]); Wt = torch.from_numpy(np.array(ex.data, dtype=np.float32)).reshape(ne[::-1])[:n]
+    ts = {t.name: t for t in gguf.GGUFReader(W + "/ref.gguf").tensors}; moe = [n for n in ts if n.endswith("ffn_gate_exps.weight")]
+    last = f"blk.{a.layers - 1}."
+    use = moe[:1] or [n for n in ts if n.startswith(last) and len(ts[n].shape) == 2 and int(ts[n].shape[0]) % 256 == 0 and os.path.exists(f"{W}/hess/{n}.pt")]
+    if not use: sys.exit("REHEARSAL FAILED: no matrix to round")
     q, bs = gguf.GGML_QUANT_SIZES[getattr(gguf.GGMLQuantizationType, a.kind)]
-    raw = np.random.default_rng(0).integers(0, 256, (Wt.numel() // q, bs), dtype=np.uint8)  # random codes: the longest search
-    raw[:, :2] = np.full((len(raw), 1), float(Wt.std()) / 32, np.float16).view(np.uint8)
-    t = time.time(); Hs, _ = iq_round.hessians(argparse.Namespace(hess=W + "/hess", device=dev), ex.name, None); H = Hs(list(range(n)))
-    if dev == "cuda": torch.cuda.synchronize()
-    load = time.time() - t  # gate and up share theirs; down's are a sixteenth of the size
     for sweeps in (4, 3, 2):  # fewer sweeps when four would take too long: most of the gain comes in the first
-        t = time.time(); _, e0, e1 = iq_round.improve(a.kind, raw, Wt, H, dev, sweeps); dt = time.time() - t
-        if not float(e1.sum()) < float(e0.sum()): sys.exit("REHEARSAL FAILED: the rounding did not lower the error")
-        round_h = (3 * ne[2] / n * dt + 1.1 * load) * total / 3600
-        print(f"rehearsal: H_in {sum(t for t, _ in ls) / a.layers:.1f} s a layer, {hess_h:.2f} h for {total}; rounding {dt:.1f} s for {n} experts at {sweeps} sweeps, "
-              f"{load:.1f} s to read a tensor's sums, {round_h:.2f} h for the brain")
+        load = dt = 0.0
+        for name in use:
+            ne = [int(x) for x in ts[name].shape]; E = ne[2] if moe else 1; n = min(a.round_batch, E)
+            Wt = torch.from_numpy(np.array(ts[name].data, dtype=np.float32)).reshape(E, ne[1], ne[0])[:n]
+            raw = np.random.default_rng(0).integers(0, 256, (Wt.numel() // q, bs), dtype=np.uint8)  # random codes: the longest search
+            raw[:, :2] = np.full((len(raw), 1), float(Wt.std()) / 32, np.float16).view(np.uint8)
+            t = time.time(); iq_round._read.clear(); Hs, _ = iq_round.hessians(argparse.Namespace(hess=W + "/hess", device=dev), name, None); H = Hs(list(range(n)))
+            if dev == "cuda": torch.cuda.synchronize()
+            load += time.time() - t
+            t = time.time(); _, e0, e1 = iq_round.improve(a.kind, raw, Wt, H, dev, sweeps); dt += time.time() - t; del H, Hs
+            if not float(e1.sum()) < float(e0.sum()): sys.exit(f"REHEARSAL FAILED: the rounding did not lower the error ({name})")
+        # experts: three tensors a layer, gate and up share their sums, down's are a sixteenth of the size
+        round_h = ((3 * E / n * dt + 1.1 * load) if moe else dt + load) * total / 3600
+        print(f"rehearsal: H_in {sum(t for t, _ in ls) / a.layers:.1f} s a layer, {hess_h:.2f} h for {total}; rounding {dt:.1f} s for {f'{n} experts' if moe else f'{len(use)} matrices'} at {sweeps} sweeps, "
+              f"{load:.1f} s to read their sums, {round_h:.2f} h for the brain", flush=True)
         if hess_h + round_h <= a.max_hours: break
     if torch.cuda.is_available():
         card = torch.cuda.mem_get_info()[1]; extra = max(g for _, g in ls) * 2**30 - held; need = a.brain_bytes + extra

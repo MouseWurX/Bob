@@ -788,6 +788,27 @@ print(same, len(ins["b"]) == 9, seen == ["start 0", "save 0", "start 1", "save 1
     h.includes('will not fit this card') && h.includes('is over --max-hours'));
 }
 
+// Dec 22 (Glimmer's probe: the tables fell 100x front to back, the real cost rose 5x): plain_correct.py puts each layer's drifts on
+// the scale of the layers measured for real, keeps what the tables say inside a layer, and predicts a file's KLD gain
+{
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-correct-'));
+  const rows = []; for (let L = 0; L < 5; L++) for (const [x, k] of [['attn_q', 1], ['ffn_up', 3]]) for (const [ty, b, d] of [['IQ2_XXS', 10, 8], ['IQ4_XS', 20, 2], ['Q8_0', 40, 0]]) rows.push(`blk.${L}.${x}.weight\t${ty}\t${b}\t${d * k * 10 ** -L}`);
+  fs.writeFileSync(path.join(t, 'err-0.tsv'), rows.join('\n') + '\n');
+  fs.writeFileSync(path.join(t, 'kld.tsv'), '# name\tmean_kld\tkld_pm\nFRAME\t0.001\t0.00001\nPROBE-0\t0.002\t0.00001\nPROBE-2\t0.005\t0.00001\nPROBE-4\t0.017\t0.00001\n');
+  fs.writeFileSync(path.join(t, 'ty.tsv'), [0, 1, 2, 3, 4].map(L => `blk.${L}.attn_q.weight\tIQ2_XXS\nblk.${L}.ffn_up.weight\tIQ2_XXS`).join('\n'));
+  const r = py(`
+import subprocess, sys, os
+t, d = sys.argv[1], sys.argv[2]
+r = subprocess.run([sys.executable, os.path.join(d, "plain_correct.py"), "--err", t + "/err-0.tsv", "--kld", t + "/kld.tsv", "--out", t + "/o", "--check", f"x={t}/ty.tsv=0.03"], capture_output=True, text=True)
+e = {}
+for l in open(t + "/o/err-0.tsv"): n, ty, b, v = l.split(); e[(int(n.split(".")[1]), n.split(".")[2], ty)] = float(v)
+tot = [e[(L, "attn_q", "IQ2_XXS")] + e[(L, "ffn_up", "IQ2_XXS")] for L in range(5)]
+want = [.001, .002, .004, .008, .016]
+print(all(abs(a / b - 1) < 1e-3 for a, b in zip(tot, want)), all(abs(e[(L, "ffn_up", "IQ4_XS")] / e[(L, "attn_q", "IQ2_XXS")] - .75) < 1e-3 for L in range(5)), "predicted 0.0310, measured 0.03" in r.stdout, r.stderr)`, t, dir);
+  check('plain_correct.py: layers take their measured cost (in between: between the neighbours), the order inside a layer stays', r.stdout.trim() === 'True True True', r.stdout + r.stderr);
+  fs.rmSync(t, { recursive: true, force: true });
+}
+
 // Dec 21 (owner: HOPE + REAP later, "start counting now"): hess_hf.py keeps HOPE's calibration sums (arXiv 2609.18916,
 // awslabs/HOPE calibrate.py) and wick_cut_cost.py saves them once a layer as cuts-<layers>.hope.npz in HOPE's names
 {
