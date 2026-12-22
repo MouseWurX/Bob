@@ -35,7 +35,8 @@ Nothing here would exist without these people and their open work. Thank you.
   [IST-DASLab/GSQ](https://github.com/IST-DASLab/GSQ)), learned rounding; **RCO**, Model Compression with Exact Budget
   Constraints (Helcig and Alistarh; [arXiv 2605.00649](https://arxiv.org/abs/2605.00649)), choosing a type per tensor
   under an exact byte budget, which is the shape of our planner; and their GSQ-RCO GGUF files, which are our bar to
-  beat and our live-ablation test model. These files use standard llama.cpp rounding, not GSQ's learned rounding.
+  beat and our live-ablation test model. Files with -R in their name use
+  our own learned rounding, not GSQ's code; the others use standard llama.cpp rounding.
 - **REAP** (Mike Lasby, Ivan Lazarevich, Nish Sinnadurai, Sean Lie, Yani Ioannou, Vithursan Thangarasa; Cerebras and
   the University of Calgary; [arXiv 2510.13999](https://arxiv.org/abs/2510.13999)): router-weighted expert pruning. These
   files cut no experts, but our saved cut costs follow its lesson that pruning beats merging.
