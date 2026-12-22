@@ -809,6 +809,34 @@ print(all(abs(a / b - 1) < 1e-3 for a, b in zip(tot, want)), all(abs(e[(L, "ffn_
   fs.rmSync(t, { recursive: true, force: true });
 }
 
+// Dec 22 (Cascade for 16 GB cards: its experts exist at two types, and every probe, plan and plain mix is a choice between them)
+{
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'bob-mix-'));
+  const r = py(`
+import os, subprocess, sys
+import numpy as np
+t, d = sys.argv[1], sys.argv[2]
+if os.environ.get("GGUF_PY"): sys.path.insert(0, os.environ["GGUF_PY"])
+try: import gguf
+except ImportError: print("no gguf"); sys.exit()
+Q = gguf.GGMLQuantizationType; rng = np.random.default_rng(0)
+def mk(p, ty, w, seed):
+    r = np.random.default_rng(seed); g = gguf.GGUFWriter(p, "llama"); g.add_string("note", "from " + os.path.basename(p))
+    g.add_tensor("token_embd.weight", np.full((3, 5), seed, np.float32))
+    for i in range(3): g.add_tensor(f"blk.{i}.ffn_up_exps.weight", r.integers(0, 255, (2, 3, w), dtype=np.uint8), raw_dtype=ty)
+    g.write_header_to_file(); g.write_kv_data_to_file(); g.write_tensors_to_file(); g.close()
+mk(t + "/a.gguf", Q.MXFP4, 34, 1); mk(t + "/b.gguf", Q.Q2_0, 18, 2)
+run = lambda *x: subprocess.run([sys.executable, os.path.join(d, "gguf_mix.py"), *x], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": os.environ.get("GGUF_PY", "")})
+x = run(t + "/a.gguf", t + "/m.gguf", "--take", t + "/b.gguf=^blk[.]1[.]"); y = run(t + "/a.gguf", t + "/n.gguf", "--take", t + "/b.gguf=^nothing$")
+R = lambda p: {q.name: q for q in gguf.GGUFReader(p).tensors}
+a, b, m = R(t + "/a.gguf"), R(t + "/b.gguf"), R(t + "/m.gguf")
+print(all(np.array_equal(m[n].data, (b if n.startswith("blk.1.") else a)[n].data) and m[n].tensor_type == (b if n.startswith("blk.1.") else a)[n].tensor_type for n in a),
+      list(m) == list(a), bytes(gguf.GGUFReader(t + "/m.gguf").fields["note"].parts[-1]) == b"from a.gguf", y.returncode != 0 and not os.path.exists(t + "/n.gguf"), x.stderr[-300:])`, t, dir);
+  if (r.stdout.trim() === 'no gguf') console.log('SKIP gguf_mix.py: no gguf package here');
+  else check('gguf_mix.py: tensors come from the named file to the byte, the rest and the keys from the base; a pattern that matches nothing stops', r.stdout.trim() === 'True True True True', r.stdout + r.stderr);
+  fs.rmSync(t, { recursive: true, force: true });
+}
+
 // Dec 21 (owner: HOPE + REAP later, "start counting now"): hess_hf.py keeps HOPE's calibration sums (arXiv 2609.18916,
 // awslabs/HOPE calibrate.py) and wick_cut_cost.py saves them once a layer as cuts-<layers>.hope.npz in HOPE's names
 {
