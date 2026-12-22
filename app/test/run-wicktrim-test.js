@@ -1057,5 +1057,23 @@ print("OK" if same and open(t + "/work").read().split() == ["4", "2", "4"] and "
   check('quant_many.py: a tensor two files share is quantized once, and the file is the same to the byte', process.platform === 'win32' || (/^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o)), o);
   fs.rmSync(t, { recursive: true, force: true });
 }
+// Dec 22 (owner: "Is there other parts we didn't look at before?"): plan_guard.py names every squeezed weight that no plan covers
+{
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'planguard-'));
+  const r = py(`import sys, subprocess, numpy as np
+sys.path[:0] = [sys.argv[2], sys.argv[3]]
+try: import gguf
+except ImportError as e: print("SKIP", e); sys.exit()
+t, tp, gp = sys.argv[1:4]; Q = gguf.GGMLQuantizationType; w = gguf.GGUFWriter(t + "/a.gguf", "llama"); d = np.ones((4, 256), dtype=np.float32)
+for n, k in (("blk.0.ffn_up.weight", Q.Q4_0), ("blk.0.join.weight", Q.Q4_0), ("blk.1.join.weight", Q.Q4_0), ("output.weight", Q.Q8_0), ("table.weight", Q.Q4_0)): w.add_tensor(n, gguf.quants.quantize(d, k), raw_dtype=k)
+w.add_tensor("blk.0.norm.weight", d[0]); w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+open(t + "/types.txt", "w").write("^blk\\\\.0\\\\.ffn_up\\\\.weight$=q4_0\\n")
+import os; run = lambda *a: subprocess.run([sys.executable, tp + "/plan_guard.py", t + "/a.gguf", t + "/types.txt", *a], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": gp})
+a, b = run("--ok", "^table=meant"), run("--ok", "^table=meant", "--ok", "join=meant")
+print("OK" if a.returncode == 1 and "NOT PLANNED:    2 x blk.N.join.weight at Q4_0" in a.stdout and "ffn_up" not in a.stdout and "1 unplanned at 8 bits" in a.stdout and b.returncode == 0 else "BAD", a.stdout + a.stderr + b.stdout + b.stderr)`, t, dir, process.env.GGUF_PY || '');
+  const o = r.stdout + r.stderr;
+  check('plan_guard.py: a squeezed weight outside the plan is named and stops the run, unless it is meant', /^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o), o);
+  fs.rmSync(t, { recursive: true, force: true });
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
