@@ -756,6 +756,38 @@ print(list(r) == ["l0"] and len(r["l0"]["gate_up_proj"]) == 2 and r["l0"]["down_
     r.stdout.startsWith('skip') || r.stdout.trim() === 'True True True True', r.stdout + r.stderr);
 }
 
+// Dec 21 (the Qwen 4 rounding run stopped on an H200 before a word was read): hess_hf.py --by-layer reads the whole text in one
+// pass, a few chunks at a time inside each layer, and hess_rehearse.py tries it on random weights before the big downloads
+{
+  const r = py(`
+import sys; sys.path.insert(0, sys.argv[1])
+try:
+    import torch, hess_hf as H
+except ImportError as e:
+    print("skip", e); sys.exit(0)
+torch.manual_seed(0); nn = torch.nn
+class L(nn.Module):
+    def __init__(s): super().__init__(); s.p = nn.Linear(8, 8); s.experts = nn.Linear(8, 8)
+    def forward(s, h, pos=None, mask=None): return h + torch.tanh(s.p(h) * pos[0]) + s.experts(h) * (1 if mask is None else mask)
+class M(nn.Module):
+    def __init__(s): super().__init__(); s.e = nn.Embedding(50, 8); s.layers = nn.ModuleList([L() for _ in range(3)])
+    def forward(s, input_ids, use_cache=None):
+        h = s.e(input_ids).clone(); pos = (torch.arange(len(input_ids)).float()[:, None, None] + 1, torch.ones(1)); mask = torch.rand(1, 4, 1, generator=torch.Generator().manual_seed(1))
+        for l in s.layers: h = l(h, pos=pos, mask=mask)
+        return h
+m = M(); x = torch.randint(0, 50, (7, 4)); ins = {"a": [], "b": []}; k = ["a"]; seen = []
+hk = [l.p.register_forward_hook(lambda mod, i, o, n=n: ins[k[0]].append((n, i[0].clone()))) for n, l in enumerate(m.layers)]
+m(x); k[0] = "b"; ex = {f"layers.{i}.experts": {} for i in range(3)}; H.expert_modules_cache.update({n: m.get_submodule(n) for n in ex})
+took = H.by_layer(m, x, 3, ex, lambda n: seen.append("start " + n[7]), lambda n: seen.append("save " + n[7]), {}, log=lambda *a, **q: None)
+gap = max(float((torch.cat([v for n, v in ins["a"] if n == i]) - torch.cat([v for n, v in ins["b"] if n == i])).abs().max() / torch.cat([v for n, v in ins["a"] if n == i]).abs().max()) for i in range(3)); same = gap < 1e-5 or gap
+print(same, len(ins["b"]) == 9, seen == ["start 0", "save 0", "start 1", "save 1", "start 2", "save 2"], len(took) == 3, torch.equal(m(x), m(x)))`, dir);
+  check('hess_hf --by-layer: every layer sees the same inputs as the plain read, one expert block\'s sums at a time',
+    r.stdout.startsWith('skip') || r.stdout.trim() === 'True True True True True', r.stdout + r.stderr);
+  const h = read('model-lab/forge/pod/trellis/hess_rehearse.py');
+  check('hess_rehearse.py runs the real pass and rounding, and stops on memory or time', h.includes('"--by-layer", str(a.rows)') && h.includes('iq_round.improve(') &&
+    h.includes('will not fit this card') && h.includes('is over --max-hours'));
+}
+
 // Dec 21 (owner: HOPE + REAP later, "start counting now"): hess_hf.py keeps HOPE's calibration sums (arXiv 2609.18916,
 // awslabs/HOPE calibrate.py) and wick_cut_cost.py saves them once a layer as cuts-<layers>.hope.npz in HOPE's names
 {

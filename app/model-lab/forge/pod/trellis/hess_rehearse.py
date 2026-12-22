@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""hess_rehearse.py CONFIG.json BRAIN_BYTES TOKENIZER_DIR WORKDIR [--layers 4 --chunks 128 --ctx 2048 --rows 8 --round-batch 64 --max-hours 1.5]
+
+Before a kit downloads a big brain: does the H_in pass (hess_hf.py --by-layer) fit this card, and how long will it and
+iq_round.py take? Dec 21: a Qwen 4 run paid for 31 minutes of downloads and conversion before that step said no.
+Makes a brain of the real widths with a few layers of random weights (the n-gram table cut to a small one), runs the real
+hess_hf.py on it, rounds one batch of its experts, and adds up: the real brain's bytes + what the pass held on top of
+its weights must fit the card with 4 GB spare, and the time for every layer must stay under --max-hours."""
+import argparse, json, os, re, shutil, subprocess, sys, time
+
+import numpy as np
+import torch
+
+
+def make(cfg_path, tok_dir, out, n_layers, seed=0, small=None):
+    """a random brain of the config's widths at out/hf and its weights as out/ref.gguf (names blk.N.*). Returns its bytes"""
+    import gguf
+    from transformers import AutoConfig, AutoModelForCausalLM
+    os.makedirs(out + "/cfg", exist_ok=True); shutil.copyfile(cfg_path, out + "/cfg/config.json")
+    c = AutoConfig.from_pretrained(out + "/cfg"); c = getattr(c, "text_config", None) or c
+    c.num_hidden_layers = n_layers; c.layer_types = list(c.layer_types)[:n_layers]
+    if getattr(c, "ngram_vocab_size_base", None): c.ngram_vocab_size_base = 5000
+    for k, v in (small or {}).items(): setattr(c, k, v)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.manual_seed(seed); torch.set_default_dtype(torch.bfloat16)
+    try:
+        with torch.device(dev): m = AutoModelForCausalLM.from_config(c)
+    finally: torch.set_default_dtype(torch.float32)
+    m = m.to(torch.bfloat16); m.save_pretrained(out + "/hf")
+    skip = lambda d, fs: [f for f in fs if f == "config.json" or f.startswith(".") or f.endswith((".safetensors", ".index.json"))]
+    shutil.copytree(tok_dir, out + "/hf", dirs_exist_ok=True, ignore=skip)  # the brain's own tokenizer files, whatever they are
+    w = gguf.GGUFWriter(out + "/ref.gguf", "llama")
+    for name, p in m.named_parameters():
+        g = re.search(r"layers\.(\d+)\.(.+)$", name)
+        if not g or p.dim() not in (2, 3): continue
+        nm = g[2].replace(".weight", "").replace(".", "_")
+        kind = "_exps" if p.dim() == 3 else ""
+        w.add_tensor(f"blk.{g[1]}.{nm}{kind}.weight", p.detach().float().cpu().numpy().astype(np.float16))
+    w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+    b = sum(p.numel() * p.element_size() for p in list(m.parameters()) + list(m.buffers())); n_real = c.num_hidden_layers
+    del m; torch.cuda.empty_cache() if dev == "cuda" else None
+    return b, n_real
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("config"); ap.add_argument("brain_bytes", type=float); ap.add_argument("tok"); ap.add_argument("work")
+    for k, v in (("layers", 4), ("chunks", 128), ("ctx", 2048), ("rows", 8), ("round-batch", 64)): ap.add_argument("--" + k, type=int, default=v)
+    ap.add_argument("--max-hours", type=float, default=1.5); ap.add_argument("--kind", default="IQ3_XXS"); ap.add_argument("--small", default="{}", help="config changes (the test's tiny brain)")
+    a = ap.parse_args(); here = os.path.dirname(os.path.abspath(__file__)); W = a.work; shutil.rmtree(W, ignore_errors=True); os.makedirs(W)
+    c = json.load(open(a.config)); total = c.get("text_config", c)["num_hidden_layers"]
+    held, _ = make(a.config, a.tok, W, a.layers, small=json.loads(a.small))
+    words = [chr(97 + i % 26) + chr(97 + i // 26 % 26) + str(i % 97) for i in range(5000)]; rng = np.random.default_rng(0)
+    open(W + "/text.txt", "w").write(" ".join(words[i] for i in rng.integers(0, len(words), a.chunks * a.ctx)))
+    r = subprocess.run([sys.executable, here + "/hess_hf.py", "--model", W + "/hf", "--text", W + "/text.txt", "--out", W + "/hess", "--chunks", str(a.chunks), "--ctx", str(a.ctx),
+                        "--no-out", "--by-layer", str(a.rows), "--match-gguf", W + "/ref.gguf"], capture_output=True, text=True)
+    open(W + "/hess.log", "w").write(r.stdout + r.stderr)
+    if r.returncode: print(r.stdout[-1500:], r.stderr[-1500:]); sys.exit("REHEARSAL FAILED: hess_hf.py stopped")
+    ls = [(float(x[1]), float(x[2] or 0)) for x in re.findall(r"layer (\d+)/\d+: ([\d.]+) s,.*?(?:peak ([\d.]+) of [\d.]+ GiB)?$", r.stdout, re.M)]
+    if len(ls) != a.layers: sys.exit(f"REHEARSAL FAILED: {len(ls)} layers timed, not {a.layers}")
+    hess_h = sum(t for t, _ in ls) / a.layers * total / 3600
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    # one batch of experts' gate + up (down holds half as many weights) through the rounding, on Hessians the pass just made
+    import gguf, iq_round
+    ex = [t for t in gguf.GGUFReader(W + "/ref.gguf").tensors if len(t.shape) == 3 and "experts" in t.name][0]; ne = [int(x) for x in ex.shape]
+    H = torch.load(f"{W}/hess/{ex.name}.pt")["H_in"].float()
+    n = min(a.round_batch, ne[2]); Wt = torch.from_numpy(np.array(ex.data, dtype=np.float32)).reshape(ne[::-1])[:n]
+    q, bs = gguf.GGML_QUANT_SIZES[getattr(gguf.GGMLQuantizationType, a.kind)]
+    raw = np.random.default_rng(0).integers(0, 256, (Wt.numel() // q, bs), dtype=np.uint8)  # random codes: the longest search
+    raw[:, :2] = np.full((len(raw), 1), float(Wt.std()) / 32, np.float16).view(np.uint8)
+    t = time.time(); iq_round.hessians(argparse.Namespace(hess=W + "/hess", device=dev, min_rows=128), ex.name, torch.from_numpy(np.array(ex.data, dtype=np.float32)).reshape(ne[::-1])); load = time.time() - t
+    for sweeps in (4, 2):  # fewer sweeps when four would take too long: most of the gain comes in the first
+        t = time.time(); _, e0, e1 = iq_round.improve(a.kind, raw, Wt, H[:n], dev, sweeps); dt = time.time() - t
+        if not float(e1.sum()) < float(e0.sum()): sys.exit("REHEARSAL FAILED: the rounding did not lower the error")
+        round_h = (2 * ne[2] / n * dt + 3 * load) * total / 3600
+        print(f"rehearsal: H_in {sum(t for t, _ in ls) / a.layers:.1f} s a layer, {hess_h:.2f} h for {total}; rounding {dt:.1f} s for {n} experts at {sweeps} sweeps, "
+              f"{load:.1f} s to read a tensor's sums, {round_h:.2f} h for the brain")
+        if hess_h + round_h <= a.max_hours: break
+    if torch.cuda.is_available():
+        card = torch.cuda.mem_get_info()[1]; extra = max(g for _, g in ls) * 2**30 - held; need = a.brain_bytes + extra
+        print(f"rehearsal: the brain {a.brain_bytes / 1e9:.0f} GB + {extra / 1e9:.1f} GB for the pass = {need / 1e9:.0f} GB of the card's {card / 1e9:.0f}")
+        if need + 4e9 > card: sys.exit("REHEARSAL FAILED: the pass will not fit this card")
+    if hess_h + round_h > a.max_hours: sys.exit(f"REHEARSAL FAILED: {hess_h + round_h:.1f} h is over --max-hours {a.max_hours}")
+    (None if os.environ.get("KEEP") else shutil.rmtree(W)); print(f"REHEARSAL OK sweeps {sweeps}")
+
+
+if __name__ == "__main__":
+    main()

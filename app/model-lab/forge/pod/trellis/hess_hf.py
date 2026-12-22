@@ -398,6 +398,66 @@ def p2p_check(n=20, mb=64):
     return peer, ok
 
 
+class _Done(Exception): pass
+
+
+def by_layer(m, x, rows, exps, start_rec, save_rec, acc, log=print):
+    """Dec 21 (the Qwen 4 rounding run stopped on an H200: the brain and 4 layers' expert sums are 121 of its 140 GiB, over
+    probe()'s 85% before a word was read, at any chunk size; and it would have read the text 10 times). Here the whole text
+    goes through the brain once as one batch. Each layer runs it `rows` chunks at a time and writes its output over its
+    input, so between layers the card holds only the hidden states; an expert block's sums are made when its layer starts,
+    saved when it ends. The final norm and the odds are never made. Out of card memory: half the rows, from the start.
+    Returns the seconds each layer took"""
+    lists = [(len(mod), name, mod) for name, mod in m.named_modules() if isinstance(mod, torch.nn.ModuleList) and re.search(r"(^|\.)layers$", name)
+             and any(k.startswith(name + ".") for k in exps or [name + "."])]
+    if not lists: raise SystemExit("hess_hf: --by-layer found no layer list")
+    _, lname, layers = max(lists, key=lambda t: t[0]); B = x.shape[0]; cuda = next(m.parameters()).is_cuda
+    mine = [[k for k in exps if k.startswith(f"{lname}.{i}.")] for i in range(len(layers))]
+    lost = [k for k in exps if not any(k in v for v in mine)]
+    if lost: raise SystemExit(f"hess_hf: --by-layer: {len(lost)} expert blocks sit outside {lname}, e.g. {lost[0]}")
+    cut = lambda v, i, j: (v[i:j] if torch.is_tensor(v) and v.dim() > 1 and v.shape[0] == B else
+                           type(v)(cut(u, i, j) for u in v) if type(v) in (tuple, list) else v)
+    orig = [L.forward for L in layers]; took = []; sick = set()
+    def wrap(i):
+        def f(hidden_states, *args, **kw):
+            t = time.time()
+            if cuda: torch.cuda.reset_peak_memory_stats()
+            for k in mine[i]: start_rec(k)
+            for r in range(0, B, rows):
+                y = orig[i](hidden_states[r:r + rows], *cut(args, r, r + rows), **{k: cut(v, r, r + rows) for k, v in kw.items()})
+                y = y[0] if isinstance(y, (tuple, list)) else y
+                ok = torch.isfinite(y).reshape(len(y), -1).all(1)  # the sums skip rows that are not finite; many such chunks stop the run
+                if not ok.all():
+                    new = {r + j for j in (~ok).nonzero().flatten().tolist()} - sick; sick.update(new)
+                    if new: log(f"hess_hf: layer {i + 1}: not finite in chunk(s) {sorted(new)}", flush=True)
+                    if len(sick) > max(1, B // 4): raise SystemExit(f"hess_hf: {len(sick)} of {B} chunks not finite: too many")
+                hidden_states[r:r + rows] = y; del y
+            for k in mine[i]: save_rec(k)
+            if cuda: torch.cuda.synchronize()
+            took.append(time.time() - t)
+            log(f"hess_hf: layer {i + 1}/{len(layers)}: {took[-1]:.1f} s, {B} chunks of {x.shape[1]}, {rows} at a time"
+                + (f", peak {torch.cuda.max_memory_allocated() / 2**30:.1f} of {torch.cuda.mem_get_info()[1] / 2**30:.1f} GiB" if cuda else ""), flush=True)
+            if i == len(layers) - 1: raise _Done
+            return hidden_states
+        return f
+    dev = next(m.parameters()).device
+    while True:
+        try:
+            for i, L in enumerate(layers): L.forward = wrap(i)
+            with torch.no_grad(): m(input_ids=x.to(dev), use_cache=False)
+            raise SystemExit("hess_hf: --by-layer: the brain finished without running its last layer")
+        except _Done: break
+        except torch.OutOfMemoryError as e:
+            log(f"hess_hf: {str(e)[:300]}", flush=True)
+            if rows <= 1: raise SystemExit("hess_hf: out of card memory at one chunk at a time")
+        finally:
+            for L, o in zip(layers, orig): L.forward = o
+        for k in exps: expert_modules_cache[k]._rec = None
+        acc.clear(); took.clear(); sick.clear(); rows //= 2; gc.collect(); torch.cuda.empty_cache()
+        log(f"hess_hf: out of card memory, {rows} chunks at a time now, from the start", flush=True)
+    return took
+
+
 _orig_to = torch.Tensor.to
 def host_copies():
     """every card-to-card .to() goes through the processor's memory (slower, but never through peer access)"""
@@ -431,9 +491,12 @@ def main():
     ap.add_argument("--half", default=None, choices=("A", "B"), help="plan stability (6 Dec): read only the even (A) or odd (B) chunks, two disjoint halves of the same text")
     ap.add_argument("--copies", default="auto", choices=["auto", "direct", "host"], help="card-to-card copies: auto = through the processor when the peer test fails")
     ap.add_argument("--same-process", action="store_true", help="every expert pass in this process (default: passes after the first in a fresh one each)")
+    ap.add_argument("--by-layer", type=int, default=0, metavar="ROWS", help="H_in only, one card: every chunk goes through the brain together, ROWS at a time inside each "
+                    "layer, and a layer's expert sums live only while it runs. One read of the text, however small the card's spare room")
     ap.add_argument("--group-names", default=None, help=argparse.SUPPRESS)  # a fresh process for one later pass: these expert blocks only, no dense sums
     a = ap.parse_args()
     if not (a.gguf_arch or a.match_gguf): raise SystemExit("hess_hf: give --gguf-arch or --match-gguf")
+    if a.by_layer and not (a.no_out and a.devices <= 1): raise SystemExit("hess_hf: --by-layer needs --no-out and one card")
     from transformers import AutoTokenizer
     os.makedirs(a.out, exist_ok=True)
     cuda = torch.cuda.is_available()
@@ -632,6 +695,37 @@ def main():
         rec_dense[0] = rd
         if cuda: torch.cuda.empty_cache()
 
+    def start_rec(name):
+        mod = expert_modules_cache[name]; E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]; dv = upw(mod).device
+        z = lambda k: torch.zeros(E, k, k, device=dv)
+        mod._rec = {"gate_up_proj": {"H_in": z(H), "H_out": None if a.no_out else z(I2)},
+                    "down_proj": {"H_in": z(I), "H_out": None if a.no_out else z(H)},
+                    "n": torch.zeros(E, dtype=torch.float64), "n_out": torch.zeros(E, dtype=torch.float64), "out": not a.no_out,
+                    "hope": {**{k: torch.zeros(E, E, dtype=torch.float64, device=dv) for k in ("norm_prod_sums", "coselect_counts")},
+                             **{k: torch.zeros(E, dtype=torch.float64, device=dv) for k in ("gate_sums", "norm_sums", "norm_square_sums", "gate_norm_sums", "gate_norm_square_sums")},
+                             "total_tokens": 0}}
+        if N_KIND[0] and not a.no_out:
+            mod._rec["kind"] = {"gate_up_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv), "down_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv)}
+
+    def save_rec(name):
+        mod = expert_modules_cache[name]; rec = mod._rec; nn_ = rec["n"].clamp(min=1).to(torch.float32)
+        for part in ("gate_up_proj", "down_proj"):
+            if part not in exps[name]: continue
+            # stored as bfloat16 (float32's range, half the disk: Inkling 2 Mini's expert sums are ~210 GB in float32)
+            d = rec[part]; out = {"H_in": (d["H_in"].cpu() / nn_[:, None, None]).bfloat16(), "n": rec["n"].clone()}
+            if d["H_out"] is not None: out["H_out"] = (d["H_out"].cpu() / rec["n_out"].clamp(min=1).to(torch.float32)[:, None, None]).bfloat16()
+            out["hope"] = {k: (v.cpu() if torch.is_tensor(v) else v) for k, v in rec["hope"].items()}  # HOPE's sums, the layer's
+            if "kind" in rec: out["kind_cost"] = rec["kind"][part].cpu().float(); out["kind_names"] = list(KIND_NAMES)
+            dst = exps[name][part]
+            if isinstance(dst, str): torch.save(out, os.path.join(a.out, dst + ".pt")); continue
+            for gname, r0, r1, order in dst:  # split rows (gate_up_proj -> ffn_gate_exps + ffn_up_exps): H_out cut to the span
+                o = dict(out)
+                if "H_out" in o:
+                    h = o["H_out"][:, r0:r1, r0:r1]
+                    o["H_out"] = (h if order is None else h[:, order][:, :, order]).contiguous()
+                torch.save(o, os.path.join(a.out, gname + ".pt"))
+        mod._rec = None; del rec
+
     # expert layers in groups that fit --expert-gb per card
     def need(mod):
         E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]
@@ -652,41 +746,15 @@ def main():
     if a.group_names is not None: groups = [list(exps)]  # this process does one pass, chosen by the first process
     later = [] if a.same_process or a.group_names is not None else groups[1:]
     if later: groups = groups[:1]
-    print(f"hess_hf: experts read in {len(groups)} pass(es) of the text (room for expert sums: "
+    if a.by_layer: groups = later = []; by_layer(m, ids[:n * a.ctx].reshape(n, a.ctx), a.by_layer, exps, start_rec, save_rec, acc)
+    if not a.by_layer: print(f"hess_hf: experts read in {len(groups)} pass(es) of the text (room for expert sums: "
           f"{', '.join(f'{d} {c:.1f} GB' for d, c in caps.items())})", flush=True)
     for gi, g in enumerate(groups):
-        for name in g:
-            mod = expert_modules_cache[name]; E, I2, H = upw(mod).shape; I = mod.down_proj.shape[2]; dv = upw(mod).device
-            z = lambda k: torch.zeros(E, k, k, device=dv)
-            mod._rec = {"gate_up_proj": {"H_in": z(H), "H_out": None if a.no_out else z(I2)},
-                        "down_proj": {"H_in": z(I), "H_out": None if a.no_out else z(H)},
-                        "n": torch.zeros(E, dtype=torch.float64), "n_out": torch.zeros(E, dtype=torch.float64), "out": not a.no_out,
-                        "hope": {**{k: torch.zeros(E, E, dtype=torch.float64, device=dv) for k in ("norm_prod_sums", "coselect_counts")},
-                                 **{k: torch.zeros(E, dtype=torch.float64, device=dv) for k in ("gate_sums", "norm_sums", "norm_square_sums", "gate_norm_sums", "gate_norm_square_sums")},
-                                 "total_tokens": 0}}
-            if N_KIND[0] and not a.no_out:
-                mod._rec["kind"] = {"gate_up_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv), "down_proj": torch.zeros(E, N_KIND[0], dtype=torch.float64, device=dv)}
+        for name in g: start_rec(name)
         if gi == 0: probe(g)
         read_text(f"pass {gi + 1}/{len(groups)}")
         rec_dense[0] = False  # dense linears are summed in the first read only
-        for name in g:
-            mod = expert_modules_cache[name]; rec = mod._rec; nn_ = rec["n"].clamp(min=1).to(torch.float32)
-            for part in ("gate_up_proj", "down_proj"):
-                if part not in exps[name]: continue
-                # stored as bfloat16 (float32's range, half the disk: Inkling 2 Mini's expert sums are ~210 GB in float32)
-                d = rec[part]; out = {"H_in": (d["H_in"].cpu() / nn_[:, None, None]).bfloat16(), "n": rec["n"].clone()}
-                if d["H_out"] is not None: out["H_out"] = (d["H_out"].cpu() / rec["n_out"].clamp(min=1).to(torch.float32)[:, None, None]).bfloat16()
-                out["hope"] = {k: (v.cpu() if torch.is_tensor(v) else v) for k, v in rec["hope"].items()}  # HOPE's sums, the layer's
-                if "kind" in rec: out["kind_cost"] = rec["kind"][part].cpu().float(); out["kind_names"] = list(KIND_NAMES)
-                dst = exps[name][part]
-                if isinstance(dst, str): torch.save(out, os.path.join(a.out, dst + ".pt")); continue
-                for gname, r0, r1, order in dst:  # split rows (gate_up_proj -> ffn_gate_exps + ffn_up_exps): H_out cut to the span
-                    o = dict(out)
-                    if "H_out" in o:
-                        h = o["H_out"][:, r0:r1, r0:r1]
-                        o["H_out"] = (h if order is None else h[:, order][:, :, order]).contiguous()
-                    torch.save(o, os.path.join(a.out, gname + ".pt"))
-            mod._rec = None; del rec
+        for name in g: save_rec(name)
         if cuda: torch.cuda.empty_cache()
     for h in hooks: h.remove()
     if a.group_names is not None:
@@ -717,12 +785,12 @@ def main():
             if r.returncode: raise SystemExit(f"hess_hf: pass {gi} stopped (exit {r.returncode})")
         groups = [None] * (len(later) + 1)
     json.dump({"model": a.model, "chunks": n, "ctx": a.ctx, "half": a.half, "tensors": len(names) + len(SEGS), "expert_tensors": sum(1 if isinstance(g, str) else len(g) for v in exps.values() for g in v.values()),
-               "passes": len(groups), "chunks_left_out": len(bad), "seconds": round(time.time() - t0, 1), "out_factor": not a.no_out,
+               "passes": len(groups) or 1, "chunks_left_out": len(bad), "seconds": round(time.time() - t0, 1), "out_factor": not a.no_out,
                "names": {**names, **{f"{k}.{p}": (v if isinstance(v, str) else ",".join(x[0] for x in v)) for k, d in exps.items() for p, v in d.items()},
                          **{g: "+".join(f"{k}[{r0}:{r1}]" for k, r0, r1, _ in segs) for g, segs in SEGS.items()}}},
               open(os.path.join(a.out, "info.json"), "w"), indent=1)
     print(f"hess_hf: {len(acc)} linears + {sum(1 if isinstance(g, str) else len(g) for v in exps.values() for g in v.values())} expert tensors, {n} chunks of {a.ctx}, "
-          f"{len(groups)} pass(es), {time.time() - t0:.0f} s -> {a.out}")
+          f"{len(groups) or 1} pass(es), {time.time() - t0:.0f} s -> {a.out}")
 
 
 if __name__ == "__main__":
