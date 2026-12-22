@@ -177,13 +177,25 @@ class Mat:
 
     def put(self, a, b, new, take):
         """columns a:b become new where take [B, N]"""
-        dl = torch.where(take[..., None], new - self.Q[..., a:b], torch.zeros((), device=new.device))
-        self.Q[..., a:b] += dl; self.R += dl @ self.H[:, a:b, :]
+        dl = torch.where(take[..., None], new - self.Q[..., a:b], torch.zeros((), device=new.device)); s, e = self.win
+        self.Q[..., a:b] += dl; self.R[..., s:e] += dl @ self.H[:, a:b, s:e]
+
+    def windows(self, step):
+        """the starts of steps of `step` columns, 256 columns at a time. Inside a window put() keeps only the window's own
+        columns of R right; the rest get the window's whole change in one go at its end. The same sums as updating all of R at
+        every step, with far less memory traffic (Dec 22, the Qwen 4 run: that was nearly all of the time)"""
+        K = self.shape[-1]; w = max(256, step)
+        for s in range(0, K, w):
+            e = min(s + w, K); self.win = (s, e); q0 = self.Q[..., s:e].clone()
+            yield from range(s, e, step)
+            dq = self.Q[..., s:e] - q0
+            if s: self.R[..., :s] += dq @ self.H[:, s:e, :s]
+            if e < K: self.R[..., e:] += dq @ self.H[:, s:e, e:]
 
     def codes(self, short=32):
         c = self.c; G = c["group"]; B, N, K = self.shape; grid = self.grid; S = self.scale()
-        for g in range(K // G):
-            a, b = g * G, (g + 1) * G; Hg = self.H[:, a:b, a:b]; q = self.Q[..., a:b]; r = self.R[..., a:b]; s = S[..., a:a + 1]
+        for a in self.windows(G):
+            g, b = a // G, a + G; Hg = self.H[:, a:b, a:b]; q = self.Q[..., a:b]; r = self.R[..., a:b]; s = S[..., a:a + 1]
             if G == 1:
                 x = s * grid[:, 0]; dl = x - q; cost = dl * dl * Hg + 2 * dl * r
                 m, k = cost.min(-1); take = (m < -1e-9) & (k != self.idx[..., a])
@@ -212,14 +224,14 @@ class Mat:
     def scales(self):
         c = self.c; K = self.shape[-1]; QK = self.qk; per = QK // c["sub"]
         lv = c["a"] + c["b"] * torch.arange(64 if self.kind == "IQ4_XS" else 16, device=self.Q.device)
-        for i in range(0 if c["flat"] else K // c["sub"]):
-            a, b = i * c["sub"], (i + 1) * c["sub"]; u = self.unit[..., a:b]; d = self.d[..., i // per]
+        for a in () if c["flat"] else self.windows(c["sub"]):
+            i, b = a // c["sub"], a + c["sub"]; u = self.unit[..., a:b]; d = self.d[..., i // per]
             uu = ((u @ self.H[:, a:b, a:b]) * u).sum(-1); ur = (u * self.R[..., a:b]).sum(-1)
             ds = d[..., None] * (lv - lv[self.ls[..., i]][..., None])
             m, k = (ds * ds * uu[..., None] + 2 * ds * ur[..., None]).min(-1); take = m < -1e-9
             self.put(a, b, u * (d * lv[k])[..., None], take); self.ls[..., i] = torch.where(take, k, self.ls[..., i])
-        for i in range(self.nb):  # the block's own scale, at the f16 value (MXFP4: the power of two) it is stored as
-            a, b = i * QK, (i + 1) * QK; q = self.Q[..., a:b]
+        for a in self.windows(QK):  # the block's own scale, at the f16 value (MXFP4: the power of two) it is stored as
+            i, b = a // QK, a + QK; q = self.Q[..., a:b]
             qq = ((q @ self.H[:, a:b, a:b]) * q).sum(-1); qr = (q * self.R[..., a:b]).sum(-1); d = self.d[..., i]
             nd = d * (1 - qr / qq.clamp_min(1e-30))
             nd = torch.exp2(torch.round(torch.log2(nd.clamp_min(1e-30)))) if c["pow2"] else nd.half().float(); f = torch.where(d != 0, nd / d, torch.ones_like(d)) - 1
@@ -248,16 +260,27 @@ def improve(kind, raw, W, H, dev="cpu", sweeps=4, damp=0.01, tol=0.002):
     return keep, first.cpu(), torch.minimum(first, last).cpu()
 
 
+_read = {}  # the last two tensors' sums: gate and up read the same inputs, so theirs are read from disk once
+
+
 def hessians(a, name, W):
-    p = os.path.join(a.hess, name + ".pt")
-    if W.dim() == 3:
-        from trl_run import expert_hessians
-        a.x = None; Hi, _, ns = expert_hessians(a, name, W.shape[2], W.shape[1], W.shape[0])
-        # an expert seen on few words has a poor picture of its own inputs, and an exact search would fit the noise: lean on
-        # the average of all experts, evenly at as many words as the matrix has columns, less as it saw more
-        n = torch.tensor([float(x) for x in ns]); w = n / (n + W.shape[2]); pool = torch.einsum("e,eij->ij", n / n.sum().clamp(min=1), Hi)
-        return [torch.lerp(pool, Hi[e], w[e]) for e in range(W.shape[0])], n.tolist()
-    h = torch.load(p); return [h["H_in"].float()], [float(h["n"])]
+    """-> (f, rows): f(es) gives the input Hessians of matrices es, on the device. The sums stay in the 16 bits they are stored in
+    and only a batch is opened up (Dec 22: on the processor this took 23 s a tensor for Qwen 4, over half of the run)"""
+    key = re.sub(r"ffn_(gate|up)_", "ffn_gate_up_", name)
+    if key not in _read:
+        while len(_read) > 1: del _read[next(iter(_read))]
+        h = torch.load(os.path.join(a.hess, name + ".pt"), map_location="cpu"); Hi = h["H_in"].to(a.device); pool = None
+        n = torch.as_tensor(h["n"], dtype=torch.float32).reshape(-1)
+        if Hi.dim() == 3:
+            # an expert seen on few words has a poor picture of its own inputs, and an exact search would fit the noise: lean on
+            # the average of all experts, evenly at as many words as the matrix has columns, less as it saw more
+            share = (n / n.sum().clamp(min=1)).to(a.device); pool = torch.zeros(Hi.shape[1:], device=a.device)
+            for i in range(0, len(n), 32): pool += torch.einsum("e,eij->ij", share[i:i + 32], Hi[i:i + 32].float())
+        _read[key] = (Hi, n, pool)
+    Hi, n, pool = _read[key]
+    if pool is None: return (lambda es: Hi.float()[None]), n.tolist()
+    w = (n / (n + Hi.shape[-1])).to(a.device)
+    return (lambda es: torch.lerp(pool[None], Hi[es].float(), w[es][:, None, None])), n.tolist()
 
 
 def main():
@@ -289,7 +312,7 @@ def main():
             live = [e for e in range(len(W)) if ns[e] >= a.min_rows]; few += len(W) - len(live)
             for i in range(0, len(live), a.batch):
                 es = live[i:i + a.batch]; bl = raw[es]
-                new, x0, x1 = improve(kind, bl.reshape(-1, bl.shape[-1]), W[es], torch.stack([Hs[e] for e in es]), a.device, a.sweeps, a.damp)
+                new, x0, x1 = improve(kind, bl.reshape(-1, bl.shape[-1]), W[es], Hs(es), a.device, a.sweeps, a.damp)
                 raw[es] = new.reshape(bl.shape); nn = torch.tensor([ns[e] for e in es]); b0 += float((x0.cpu() * nn).sum()); b1 += float((x1.cpu() * nn).sum())
             f.seek(int(t.data_offset)); f.write(raw.tobytes())
             rows.append({"name": t.name, "type": kind, "before": b0, "after": b1}); print(f"iq_round: {t.name} {kind} error x{b1 / max(b0, 1e-30):.3f}, {time.time() - t0:.1f} s", flush=True)

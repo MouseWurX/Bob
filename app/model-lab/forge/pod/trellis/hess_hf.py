@@ -723,7 +723,12 @@ def main():
                 if "H_out" in o:
                     h = o["H_out"][:, r0:r1, r0:r1]
                     o["H_out"] = (h if order is None else h[:, order][:, :, order]).contiguous()
-                torch.save(o, os.path.join(a.out, gname + ".pt"))
+                dstp = os.path.join(a.out, gname + ".pt")
+                if "H_out" not in o and gname != dst[0][0]:  # the same sums as the part's first tensor: one copy on disk
+                    if os.path.exists(dstp): os.remove(dstp)
+                    try: os.link(os.path.join(a.out, dst[0][0] + ".pt"), dstp); continue
+                    except OSError: pass  # a disk without links: a second copy
+                torch.save(o, dstp)
         mod._rec = None; del rec
 
     # expert layers in groups that fit --expert-gb per card

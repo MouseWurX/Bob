@@ -34,8 +34,10 @@ def make(cfg_path, tok_dir, out, n_layers, seed=0, small=None):
         g = re.search(r"layers\.(\d+)\.(.+)$", name)
         if not g or p.dim() not in (2, 3): continue
         nm = g[2].replace(".weight", "").replace(".", "_")
-        kind = "_exps" if p.dim() == 3 else ""
-        w.add_tensor(f"blk.{g[1]}.{nm}{kind}.weight", p.detach().float().cpu().numpy().astype(np.float16))
+        v = p.detach().float().cpu().numpy().astype(np.float16)
+        if nm.endswith("experts_gate_up_proj"):  # as the converters do: two tensors
+            for x, h in zip(("gate", "up"), np.split(v, 2, axis=1)): w.add_tensor(f"blk.{g[1]}.ffn_{x}_exps.weight", np.ascontiguousarray(h))
+        else: w.add_tensor(f"blk.{g[1]}." + ("ffn_down_exps" if nm.endswith("experts_down_proj") else nm) + ".weight", v)
     w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
     b = sum(p.numel() * p.element_size() for p in list(m.parameters()) + list(m.buffers())); n_real = c.num_hidden_layers
     del m; torch.cuda.empty_cache() if dev == "cuda" else None
@@ -59,19 +61,20 @@ def main():
     if len(ls) != a.layers: sys.exit(f"REHEARSAL FAILED: {len(ls)} layers timed, not {a.layers}")
     hess_h = sum(t for t, _ in ls) / a.layers * total / 3600
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    # one batch of experts' gate + up (down holds half as many weights) through the rounding, on Hessians the pass just made
+    # one batch of experts' gates (up is the same work, down about it) through the rounding, on Hessians the pass just made
     import gguf, iq_round
-    ex = [t for t in gguf.GGUFReader(W + "/ref.gguf").tensors if len(t.shape) == 3 and "experts" in t.name][0]; ne = [int(x) for x in ex.shape]
-    H = torch.load(f"{W}/hess/{ex.name}.pt")["H_in"].float()
+    ex = [t for t in gguf.GGUFReader(W + "/ref.gguf").tensors if t.name.endswith("ffn_gate_exps.weight")][0]; ne = [int(x) for x in ex.shape]
     n = min(a.round_batch, ne[2]); Wt = torch.from_numpy(np.array(ex.data, dtype=np.float32)).reshape(ne[::-1])[:n]
     q, bs = gguf.GGML_QUANT_SIZES[getattr(gguf.GGMLQuantizationType, a.kind)]
     raw = np.random.default_rng(0).integers(0, 256, (Wt.numel() // q, bs), dtype=np.uint8)  # random codes: the longest search
     raw[:, :2] = np.full((len(raw), 1), float(Wt.std()) / 32, np.float16).view(np.uint8)
-    t = time.time(); iq_round.hessians(argparse.Namespace(hess=W + "/hess", device=dev, min_rows=128), ex.name, torch.from_numpy(np.array(ex.data, dtype=np.float32)).reshape(ne[::-1])); load = time.time() - t
-    for sweeps in (4, 2):  # fewer sweeps when four would take too long: most of the gain comes in the first
-        t = time.time(); _, e0, e1 = iq_round.improve(a.kind, raw, Wt, H[:n], dev, sweeps); dt = time.time() - t
+    t = time.time(); Hs, _ = iq_round.hessians(argparse.Namespace(hess=W + "/hess", device=dev), ex.name, None); H = Hs(list(range(n)))
+    if dev == "cuda": torch.cuda.synchronize()
+    load = time.time() - t  # gate and up share theirs; down's are a sixteenth of the size
+    for sweeps in (4, 3, 2):  # fewer sweeps when four would take too long: most of the gain comes in the first
+        t = time.time(); _, e0, e1 = iq_round.improve(a.kind, raw, Wt, H, dev, sweeps); dt = time.time() - t
         if not float(e1.sum()) < float(e0.sum()): sys.exit("REHEARSAL FAILED: the rounding did not lower the error")
-        round_h = (2 * ne[2] / n * dt + 3 * load) * total / 3600
+        round_h = (3 * ne[2] / n * dt + 1.1 * load) * total / 3600
         print(f"rehearsal: H_in {sum(t for t, _ in ls) / a.layers:.1f} s a layer, {hess_h:.2f} h for {total}; rounding {dt:.1f} s for {n} experts at {sweeps} sweeps, "
               f"{load:.1f} s to read a tensor's sums, {round_h:.2f} h for the brain")
         if hess_h + round_h <= a.max_hours: break
