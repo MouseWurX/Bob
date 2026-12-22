@@ -39,6 +39,7 @@ def main():
     ap.add_argument("--x", required=True); ap.add_argument("--out", required=True); ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--block", type=int, default=65536, help="rows a card step adds at once")
     ap.add_argument("--grads", default="", help="llama-grad-stats output (.gguf): adds each expert's diagonal H_out")
+    ap.add_argument("--bf16", action="store_true", help="store the sums in 16 bits, as hess_hf.py does: half the disk and memory (iq_round.py reads both)")
     a = ap.parse_args()
     dev = a.device if torch.cuda.is_available() or not a.device.startswith("cuda") else "cpu"
     info = json.load(open(os.path.join(a.x, "info.json"), encoding="utf-8"))
@@ -49,15 +50,15 @@ def main():
         rec = np.dtype([("e", "<i4"), ("x", "<f2", (K,))])
         data = np.memmap(os.path.join(a.x, name + ".x"), dtype=rec, mode="r")
         ex = np.asarray(data["e"]); order = np.argsort(ex, kind="stable"); cut = np.searchsorted(ex[order], np.arange(E + 1))
-        H = torch.zeros(E, K, K, dtype=torch.float32); rows = [0] * E
+        H = torch.zeros(E, K, K, dtype=torch.bfloat16 if a.bf16 else torch.float32); rows = [0] * E
         for e in range(E):
             idx = order[cut[e]:cut[e + 1]]
             if not len(idx): continue
             acc = torch.zeros(K, K, dtype=torch.float64, device=dev)
             for i in range(0, len(idx), a.block):
-                X = torch.from_numpy(np.asarray(data["x"][np.sort(idx[i:i + a.block])], dtype=np.float32)).to(dev, torch.float64)
+                X = torch.from_numpy(data["x"][np.sort(idx[i:i + a.block])]).to(dev).to(torch.float64)  # widened on the card
                 acc += X.T @ X
-            rows[e] = len(idx); H[e] = (acc / len(idx)).float().cpu()
+            rows[e] = len(idx); H[e] = (acc / len(idx)).to(H.dtype).cpu()
         routed = t.get("routed") or rows
         rec = {"H_in": H, "n": torch.tensor([float(r) for r in routed], dtype=torch.float64), "rows": torch.tensor(rows)}
         if grads is not None:

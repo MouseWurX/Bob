@@ -81,13 +81,17 @@ json.dump({"chunks": 4, "ctx": 512, "max_rows": 512, "tensors": {"blk.0.ffn_up_e
 env = dict(os.environ, PYTHONPATH=sys.argv[3])
 run = lambda *c: subprocess.run([sys.executable, *c], env=env, capture_output=True, text=True, check=True)
 run(os.path.join(here, "x_to_hess.py"), "--x", "x", "--out", "h", "--device", "cpu")
+run(os.path.join(here, "x_to_hess.py"), "--x", "x", "--out", "h16", "--device", "cpu", "--bf16"); run(os.path.join(here, "hess_imatrix.py"), "h16", "im.gguf")
+import torch
+H, H16 = (torch.load(p + "/blk.0.ffn_up_exps.weight.pt")["H_in"] for p in ("h", "h16")); im = {q.name: np.array(q.data) for q in gguf.GGUFReader("im.gguf").tensors}; nm = "blk.0.ffn_up_exps.weight."
+near = H16.dtype == torch.bfloat16 and torch.allclose(H, H16.float(), rtol=.01, atol=1e-6) and im[nm + "counts"].ravel().tolist() == routed and np.allclose(im[nm + "in_sum2"], H.diagonal(dim1=1, dim2=2).numpy() * np.array(routed)[:, None], rtol=.01)
 for k in (2, 3): run(os.path.join(here, "trl_run.py"), "--weights", "tiny.gguf", "--hess", "h", "--drift-in", "--out", f"c{k}", "--bits", str(k), "--mode", "ldlq", "--devices", "1", "--min-rows", "100", "--match", "ffn_up_exps")
 dr = {k: float(open(f"c{k}/report.tsv").read().split("\\t")[5]) for k in (2, 3)}
 ex = [l.split("\\t") for l in open("c2/experts.tsv")]
 run(os.path.join(here, "wick_plan.py"), "--codes", "c2", "c3", "--keep-fracs", "1", "--budget-bytes", "26000", "--out", "plan.tsv", "--report", "r.json")
-print(int(dr[2] == dr[2] and dr[3] < dr[2]), int(float(ex[3][3]) == 0 and float(ex[0][2]) == 3000), int(open("plan.tsv").read().count("ffn_up_exps") == 1))
+print(int(dr[2] == dr[2] and dr[3] < dr[2]), int(float(ex[3][3]) == 0 and float(ex[0][2]) == 3000), int(open("plan.tsv").read().count("ffn_up_exps") == 1), int(near))
 `, t, dir, gg], { encoding: 'utf8' });
-    check('Nano path: input-side drift is a number, falls with more bits, weighs experts by routed rows; the plan runs with no cuts', r.stdout.trim() === '1 1 1', r.stderr.slice(-400) || r.stdout);
+    check('Nano path: input-side drift is a number, falls with more bits, weighs experts by routed rows; the plan runs with no cuts; sums in 16 bits agree, and their diagonal is the importance matrix', r.stdout.trim() === '1 1 1 1', r.stderr.slice(-400) || r.stdout);
   } else console.log('SKIP Nano input-side path (needs torch and GGUF_PY=<Lamplight gguf-py>)');
   // Dec 21 (laptop runner, Cascade: 2688x1856 experts fall back to IQ4_NL, so "STOCK-IQ3_XXS" is ~4.5 bits, and the
   // ladder tops out under 4.25): the budget is the smallest of stock bytes, the type's own bits and the top rung
@@ -820,20 +824,20 @@ if os.environ.get("GGUF_PY"): sys.path.insert(0, os.environ["GGUF_PY"])
 try: import gguf
 except ImportError: print("no gguf"); sys.exit()
 Q = gguf.GGMLQuantizationType; rng = np.random.default_rng(0)
-def mk(p, ty, w, seed):
+def mk(p, ty, w, seed, lead=()):
     r = np.random.default_rng(seed); g = gguf.GGUFWriter(p, "llama"); g.add_string("note", "from " + os.path.basename(p))
     g.add_tensor("token_embd.weight", np.full((3, 5), seed, np.float32))
-    for i in range(3): g.add_tensor(f"blk.{i}.ffn_up_exps.weight", r.integers(0, 255, (2, 3, w), dtype=np.uint8), raw_dtype=ty)
+    for i in range(3): g.add_tensor(f"blk.{i}.ffn_up_exps.weight", r.integers(0, 255, (*lead, 2, 3, w), dtype=np.uint8), raw_dtype=ty)
     g.write_header_to_file(); g.write_kv_data_to_file(); g.write_tensors_to_file(); g.close()
-mk(t + "/a.gguf", Q.MXFP4, 34, 1); mk(t + "/b.gguf", Q.Q2_0, 18, 2)
+mk(t + "/a.gguf", Q.MXFP4, 34, 1, (1,)); mk(t + "/b.gguf", Q.Q2_0, 18, 2)
 run = lambda *x: subprocess.run([sys.executable, os.path.join(d, "gguf_mix.py"), *x], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": os.environ.get("GGUF_PY", "")})
 x = run(t + "/a.gguf", t + "/m.gguf", "--take", t + "/b.gguf=^blk[.]1[.]"); y = run(t + "/a.gguf", t + "/n.gguf", "--take", t + "/b.gguf=^nothing$")
 R = lambda p: {q.name: q for q in gguf.GGUFReader(p).tensors}
 a, b, m = R(t + "/a.gguf"), R(t + "/b.gguf"), R(t + "/m.gguf")
-print(all(np.array_equal(m[n].data, (b if n.startswith("blk.1.") else a)[n].data) and m[n].tensor_type == (b if n.startswith("blk.1.") else a)[n].tensor_type for n in a),
+print(all(np.array_equal(np.ravel(m[n].data), np.ravel((b if n.startswith("blk.1.") else a)[n].data)) and m[n].tensor_type == (b if n.startswith("blk.1.") else a)[n].tensor_type for n in a),
       list(m) == list(a), bytes(gguf.GGUFReader(t + "/m.gguf").fields["note"].parts[-1]) == b"from a.gguf", y.returncode != 0 and not os.path.exists(t + "/n.gguf"), x.stderr[-300:])`, t, dir);
   if (r.stdout.trim() === 'no gguf') console.log('SKIP gguf_mix.py: no gguf package here');
-  else check('gguf_mix.py: tensors come from the named file to the byte, the rest and the keys from the base; a pattern that matches nothing stops', r.stdout.trim() === 'True True True True', r.stdout + r.stderr);
+  else check('gguf_mix.py (one file with a trailing size of 1, as a downloaded NemoChonk has): tensors come from the named file to the byte, the rest and the keys from the base; a pattern that matches nothing stops', r.stdout.trim() === 'True True True True', r.stdout + r.stderr);
   fs.rmSync(t, { recursive: true, force: true });
 }
 

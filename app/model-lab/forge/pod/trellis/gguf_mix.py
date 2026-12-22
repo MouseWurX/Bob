@@ -12,6 +12,14 @@ import argparse, os, re, sys
 import numpy as np
 
 
+def shape(t):
+    """the sizes without trailing ones: llama-quantize drops them, other writers keep them (Dec 22: a downloaded NemoChonk file
+    says 4096 x 768 x 512 x 1, its quantized copy 4096 x 768 x 512, and a paid run stopped on that)"""
+    n = [int(x) for x in t.shape]
+    while len(n) > 1 and n[-1] == 1: n.pop()
+    return n
+
+
 def mix(base, out, takes):
     """-> {tensor name: type}. takes: [(path, regex)]"""
     import gguf
@@ -23,7 +31,7 @@ def mix(base, out, takes):
             if not rx.search(t.name): continue
             if t.name not in ts: sys.exit(f"gguf_mix: {p} has no {t.name}")
             s = ts[t.name]; hit[i] += 1
-            if [int(x) for x in s.shape] != [int(x) for x in t.shape]: sys.exit(f"gguf_mix: {t.name} has another shape in {p}")
+            if shape(s) != shape(t): sys.exit(f"gguf_mix: {t.name} has another shape in {p}")
         use.append(s)
     for n, (p, rx) in zip(hit, takes):
         if not n: sys.exit(f"gguf_mix: no tensor matches {rx}")
