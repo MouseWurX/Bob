@@ -52,7 +52,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("config"); ap.add_argument("brain_bytes", type=float); ap.add_argument("tok"); ap.add_argument("work")
     for k, v in (("layers", 4), ("chunks", 128), ("ctx", 2048), ("rows", 8), ("round-batch", 64)): ap.add_argument("--" + k, type=int, default=v)
     ap.add_argument("--moe-layers", type=int, default=0, help="layers with experts, when not all of them have some"); ap.add_argument("--round-times", type=float, default=1.0, help="files' worth of rounding")
-    ap.add_argument("--max-hours", type=float, default=1.5); ap.add_argument("--kind", default="IQ3_XXS"); ap.add_argument("--small", default="{}", help="config changes (the test's tiny brain)")
+    ap.add_argument("--max-hours", type=float, default=1.5); ap.add_argument("--kind", default="IQ3_XXS"); ap.add_argument("--also", default="", help="more types to time at the same sweeps, KIND,KIND: files of another size may round slower"); ap.add_argument("--small", default="{}", help="config changes (the test's tiny brain)")
     a = ap.parse_args(); here = os.path.dirname(os.path.abspath(__file__)); W = a.work; shutil.rmtree(W, ignore_errors=True); os.makedirs(W)
     c = json.load(open(a.config)); total = c.get("text_config", c)["num_hidden_layers"]
     held, _ = make(a.config, a.tok, W, a.layers, small=json.loads(a.small))
@@ -74,24 +74,28 @@ def main():
     last = f"blk.{a.layers - 1}."
     use = moe[:2 if per == 1 else 1] or [n for n in ts if n.startswith(last) and len(ts[n].shape) == 2 and int(ts[n].shape[0]) % 256 == 0 and os.path.exists(f"{W}/hess/{n}.pt")]
     if not use: sys.exit("REHEARSAL FAILED: no matrix to round")
-    q, bs = gguf.GGML_QUANT_SIZES[getattr(gguf.GGMLQuantizationType, a.kind)]
-    for sweeps in (4, 3, 2):  # fewer sweeps when four would take too long: most of the gain comes in the first
-        load = dt = 0.0
+    def timed(kind, sweeps):
+        q, bs = gguf.GGML_QUANT_SIZES[getattr(gguf.GGMLQuantizationType, kind)]; load = dt = 0.0
         for name in use:
             ne = [int(x) for x in ts[name].shape]; E = ne[2] if moe else 1; n = min(a.round_batch, E)
             Wt = torch.from_numpy(np.array(ts[name].data, dtype=np.float32)).reshape(E, ne[1], ne[0])[:n]
             raw = np.random.default_rng(0).integers(0, 256, (Wt.numel() // q, bs), dtype=np.uint8)  # random codes: the longest search
-            raw[:, :2] = np.full((len(raw), 1), float(Wt.std()) / 32, np.float16).view(np.uint8)
+            at = [208] if kind == "Q6_K" else [0, 2] if kind in iq_round.KQ else [0]  # where the type keeps its block scales
+            for o in at: raw[:, o:o + 2] = np.full((len(raw), 1), float(Wt.std()) / (512 if kind in iq_round.KQ else 32), np.float16).view(np.uint8)
             t = time.time(); iq_round._read.clear(); Hs, _ = iq_round.hessians(argparse.Namespace(hess=W + "/hess", device=dev), name, None); H = Hs(list(range(n)))
             if dev == "cuda": torch.cuda.synchronize()
             load += time.time() - t
-            t = time.time(); _, e0, e1 = iq_round.improve(a.kind, raw, Wt, H, dev, sweeps); dt += time.time() - t; del H, Hs
+            t = time.time(); _, e0, e1 = iq_round.improve(kind, raw, Wt, H, dev, sweeps); dt += time.time() - t; del H, Hs
             if not float(e1.sum()) < float(e0.sum()): sys.exit(f"REHEARSAL FAILED: the rounding did not lower the error ({name})")
         # experts: with a gate three tensors a layer, gate and up share their sums, down's are a sixteenth of the size
-        round_h = ((per * E / n * dt + (1.1 if per == 3 else 1) * load) if moe else dt + load) * (a.moe_layers or total) * a.round_times / 3600
+        return n, load, dt, ((per * E / n * dt + (1.1 if per == 3 else 1) * load) if moe else dt + load) * (a.moe_layers or total) * a.round_times / 3600
+
+    for sweeps in (4, 3, 2):  # fewer sweeps when four would take too long: most of the gain comes in the first
+        n, load, dt, round_h = timed(a.kind, sweeps)
         print(f"rehearsal: H_in {sum(t for t, _ in ls) / a.layers:.1f} s a layer, {hess_h:.2f} h for {total}; rounding {dt:.1f} s for {f'{n} experts' if moe else f'{len(use)} matrices'} at {sweeps} sweeps, "
               f"{load:.1f} s to read their sums, {round_h:.2f} h for the brain", flush=True)
         if hess_h + round_h <= a.max_hours: break
+    for kind in [k for k in a.also.split(",") if k]: print(f"rehearsal: {kind} rounds in {timed(kind, sweeps)[3] / a.round_times:.2f} h a file at {sweeps} sweeps", flush=True)
     if torch.cuda.is_available():
         card = torch.cuda.mem_get_info()[1]; extra = max(g for _, g in ls) * 2**30 - held; need = a.brain_bytes + extra
         print(f"rehearsal: the brain {a.brain_bytes / 1e9:.0f} GB + {extra / 1e9:.1f} GB for the pass = {need / 1e9:.0f} GB of the card's {card / 1e9:.0f}")

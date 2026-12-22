@@ -984,8 +984,9 @@ os.makedirs(t + "/h"); w1 = gguf.GGUFWriter(t + "/ref.gguf", "llama"); w2 = gguf
 for i, k in enumerate(q.KIND):
     c = q.KIND[k]; bs = gguf.GGML_QUANT_SIZES[T[k]][1]; raw = g.integers(0, 256, (N * K // c["qk"], bs), dtype=np.uint8)
     if k == "MXFP4": raw[:, 0] = g.integers(115, 122, len(raw))
-    else: raw[:, :2] = g.uniform(.001, .01, len(raw)).astype(np.float16)[:, None].view(np.uint8)
-    assert (q.pack(k, *q.unpack(k, raw)) == raw).all(), k + " does not round trip"
+    else:
+        for o in [208] if k == "Q6_K" else [0, 2] if k in q.KQ else [0]: raw[:, o:o + 2] = g.uniform(.001, .01, len(raw)).astype(np.float16)[:, None].view(np.uint8)
+    assert ((q.pack_k(k, *q.unpack_k(k, raw)) if k in q.KQ else q.pack(k, *q.unpack(k, raw))) == raw).all(), k + " does not round trip"
     dq = dequantize(raw, T[k]).reshape(N, K); W[k] = (dq + dq.std() * 0.5 * g.standard_normal(dq.shape)).astype(np.float32); n = f"blk.{i}.ffn_up.weight"
     w1.add_tensor(n, W[k]); w2.add_tensor(n, raw.reshape(N, -1), raw_dtype=T[k]); torch.save({"H_in": H, "n": 3000}, f"{t}/h/{n}.pt")
 for w in (w1, w2): w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
@@ -1003,9 +1004,40 @@ for f, d, k in (("ref", w3, None), ("a", raw.reshape(E, N, -1), c)):
 torch.save({"H_in": torch.stack([H, H, H * 0]).bfloat16(), "n": torch.tensor(n, dtype=torch.float64)}, f"{t}/m/{nm}.pt")
 sys.argv = ["x", "--ref", t + "/m/ref.gguf", "--file", t + "/m/a.gguf", "--hess", t + "/m", "--out", t + "/m/b.gguf", "--device", "cpu"]; q.main()
 b = np.array(gguf.GGUFReader(t + "/m/b.gguf").tensors[0].data).reshape(E, -1); a0 = raw.reshape(E, -1); ex = [bool((b[e] == a0[e]).all()) for e in range(E)]
-print("OK" if same and len(R) == 9 and max(R.values()) < 0.2 and ex == [False, True, True] else "BAD", R, ex)`, t, dir, process.env.GGUF_PY || '');
+print("OK" if same and len(R) == 12 and max(R.values()) < 0.2 and ex == [False, True, True] else "BAD", R, ex)`, t, dir, process.env.GGUF_PY || '');
   const o = r.stdout + r.stderr;
   check('learned rounding: every type reads back as written, same types and bytes, less output error', /^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o), o);
+  fs.rmSync(t, { recursive: true, force: true });
+}
+// Dec 22 (three files at 31 minutes each spent a rental's cap): a tensor several files hold at one type is quantized once
+{
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'quantmany-'));
+  const r = py(`import sys, os, re, subprocess, numpy as np
+sys.path[:0] = [sys.argv[2], sys.argv[3]]
+try: import gguf
+except ImportError as e: print("SKIP", e); sys.exit()
+t, tp, gp = sys.argv[1:4]; g = np.random.default_rng(0); w = gguf.GGUFWriter(t + "/ref.gguf", "llama")
+for i in range(4): w.add_tensor(f"blk.{i}.ffn_up.weight", g.standard_normal((4, 256)).astype(np.float16))
+w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+# a stand-in for llama-quantize: writes the asked types and counts the tensors it had to work on
+open(t + "/quant", "w").write(f"""#!{sys.executable}
+import sys, re; sys.path.insert(0, {gp!r}); import gguf, numpy as np
+a = sys.argv; ty = [l.strip().split("=") for l in open(a[a.index("--tensor-type-file") + 1])]; ref, out = a[-4], a[-3]; w = gguf.GGUFWriter(out, "llama"); n = 0
+for x in gguf.GGUFReader(ref).tensors:
+    k = next(v for r, v in ty if re.search(r, x.name)); q = gguf.GGMLQuantizationType[k.upper()]; d = np.array(x.data)
+    if k == "f16": w.add_tensor(x.name, d)
+    else: n += 1; w.add_tensor(x.name, gguf.quants.quantize(d.astype(np.float32), q), raw_dtype=q)
+w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close(); open({t!r} + "/work", "a").write(f"{{n}} ")
+""")
+os.chmod(t + "/quant", 0o755)
+P = {"A": ["q8_0", "q8_0", "q4_0", "q4_0"], "B": ["q8_0", "q4_0", "q4_0", "q8_0"]}
+for f, ks in P.items(): open(f"{t}/{f}.txt", "w").write("".join(f"^blk\\\\.{i}\\\\.ffn_up\\\\.weight$={k}\\n" for i, k in enumerate(ks)))
+os.makedirs(t + "/many"); os.makedirs(t + "/alone"); run = lambda d, *fs: subprocess.run([sys.executable, tp + "/quant_many.py", t + "/ref.gguf", "im", f"{t}/{d}", t + "/quant", "2"] + [x for f in fs for x in ("--file", f"{f}={t}/{f}.txt")],
+    capture_output=True, text=True, env={**os.environ, "PYTHONPATH": gp})
+a = run("many", "A", "B"); b = run("alone", "B"); same = open(t + "/many/B.gguf", "rb").read() == open(t + "/alone/B.gguf", "rb").read()
+print("OK" if same and open(t + "/work").read().split() == ["4", "2", "4"] and "2 reused" in a.stdout else "BAD", a.stdout + a.stderr + b.stderr)`, t, dir, process.env.GGUF_PY || '');
+  const o = r.stdout + r.stderr;
+  check('quant_many.py: a tensor two files share is quantized once, and the file is the same to the byte', process.platform === 'win32' || (/^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o)), o);
   fs.rmSync(t, { recursive: true, force: true });
 }
 console.log(`\n${pass} passed, ${fail} failed`);
