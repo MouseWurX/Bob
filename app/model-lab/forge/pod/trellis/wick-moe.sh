@@ -368,6 +368,9 @@ for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
 done
 
 
+# Dec 22 (Glimmer full run: the tables under-priced layers 27-51 ~100x and the plan came out 3.3x worse than stock): a few
+# single-layer probes check the tables against real KLD before any plan is made (plain_probe.sh)
+if [ "$QUANT" = plain ]; then source "$TP/plain_probe.sh"; KLD_PROBE_BASE="$W/kld-base-wiki.kld" plain_probe "$REF" "$FRAME" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE"; fi
 NC=(); PW=()
 for s in $SIZES; do
   b=${BUDGET[$s]}

@@ -354,6 +354,15 @@ for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
 done
 
 ROWS=()
+# Dec 22 (Glimmer full run: the tables under-priced its back layers ~100x and the plan came out 3.3x worse than stock): a
+# few single-layer probes check the tables against real KLD before any plan (plain_probe.sh). The frame is the shipped
+# brain at Q8_0, made here for the probes and deleted after
+source "$TP/plain_probe.sh"; PF=$W/probe-frame.gguf
+if [ "${PROBE:-1}" != 0 ] && ! grep -q "^PROBE-" "$OUT/probe/kld.tsv" 2>/dev/null; then
+  [ -s "$PF" ] || "$B/llama-quantize" --allow-requantize --imatrix "$IM" "${GAPS[@]}" "$REF" "$PF" Q8_0 "$JOBS" > "$OUT/probe-frame.log" 2>&1 || fail "probe: frame"
+fi
+KLD_PROBE_BASE="$KLD_BASE" plain_probe "$REF" "$PF"; rm -f "$PF"
+
 for s in $SIZES; do b=${BUDGET[$s]}; T=$(stock_type "$s"); N=WICK-$s
   if [ "$QUANT" = plain ]; then
     step "size $s: WickTrim plan on plain types in $b bytes (every expert kept)"

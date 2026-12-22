@@ -868,5 +868,23 @@ print("blk\\\\.0" not in o, "blk\\\\.1" in o, "blk\\\\.2" in o)`, t, path.join(a
     return a > 0 && c > a && z > c && t.includes('before-upload.sh') && t.indexOf('"$W/HOLD"') < t.indexOf('api.create_repo(pub'); });
   check('release repo stays private until files and card are in; a before-upload hook and a HOLD file sit between gate and uploads', ok);
 }
+// Dec 22 (Glimmer full run: the drift tables under-priced layers 27-51 ~100x; the plan came out 3.3x worse than stock):
+// single-layer probes check the tables against real KLD before any plan
+{
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-'));
+  let err = '';
+  for (const [L, d] of [[5, 0.2], [20, 0.1], [35, 0.002], [48, 0.001]]) for (const [ty, m] of [['IQ2_XXS', 1], ['Q8_0', 0.001]]) err += `blk.${L}.ffn_up.weight\t${ty}\t100\t${d * m}\n`;
+  fs.writeFileSync(path.join(t, 'err-a.tsv'), err);
+  fs.writeFileSync(path.join(t, 'k.tsv'), 'FRAME\t0.005\t0.0005\nPROBE-5\t0.025\t0.001\nPROBE-20\t0.015\t0.001\nPROBE-35\t0.02\t0.001\nPROBE-48\t0.02\t0.001\n');
+  fs.writeFileSync(path.join(t, 'ok.tsv'), 'FRAME\t0.005\t0.0005\nPROBE-5\t0.205\t0.001\nPROBE-20\t0.105\t0.001\nPROBE-35\t0.007\t0.001\nPROBE-48\t0.006\t0.001\n');
+  const pp = (...a) => spawnSync('python3', [path.join(dir, 'plain_probe.py'), '--err', path.join(t, 'err-a.tsv'), ...a], { encoding: 'utf8' });
+  const bad = pp('--kld', path.join(t, 'k.tsv'), '--layers', '5 20 35 48'), good = pp('--kld', path.join(t, 'ok.tsv'), '--layers', '5 20 35 48');
+  const pick = pp('--pick', '2').stdout.trim(), rx = pp('--regex', '20').stdout.trim();
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh'), n = read('model-lab/forge/pod/trellis/wick-nano.sh');
+  check('probes: tables that under-price back layers stop the plan; matching ones pass; both kits probe before planning',
+    bad.status === 2 && good.status === 0 && pick === '20 35' && rx === '^(blk\\.20\\.ffn_up\\.weight)$' &&
+    [m, n].every((s) => s.includes('plain_probe "$REF"') && s.indexOf('plain_probe "$REF"') < s.indexOf('python3 "$TP/plain_plan.py"')), bad.stdout + good.stdout + pick + rx);
+  fs.rmSync(t, { recursive: true, force: true });
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
