@@ -1,7 +1,10 @@
 /* oldcalls: run a command without the file calls that proot 5.1 (the one Ubuntu packages) does not know (Dec 23 2026).
    proot turns paths inside a box into paths on the machine, call by call. A call it does not know goes to the machine's own
    folders instead: Node could not find its own files, and a program could look outside its box. "Not implemented" makes
-   every program fall back to the older call, which proot does turn. Usage: oldcalls CMD [ARGS...] */
+   every program fall back to the older call, which proot does turn.
+   The heap goes too. proot turns brk into an mremap without flags, and that can say the heap grew when the memory is not
+   there: programs that need more than 16 MB of heap (rustc, swift, PHP) crashed in malloc in the Dec 23 pilot. Refusing
+   that one form of mremap means "not grown", and malloc takes its memory from mmap instead. Usage: oldcalls CMD [ARGS...] */
 #include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -18,6 +21,10 @@ int main(int argc, char **argv) {
     NO(332),            /* statx */
     NO(428), NO(437),   /* open_tree, openat2 */
     NO(439), NO(452),   /* faccessat2, fchmodat2 */
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 25, 0, 3),   /* mremap: */
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[3])),
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1),    /* without flags, which is proot's own */
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOMEM),
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
   };
   struct sock_fprog p = { (unsigned short)(sizeof f / sizeof f[0]), f };

@@ -36,4 +36,12 @@ Jobs come from SWE-rebench V2.1 and V2 (Nebius, CC-BY-4.0; its scripts MIT). `bu
 
 Limits: no network at all, so projects whose tests or build tools need even local connections are left out (Gradle, .NET's test runner, web servers). Docker Hub gives one address 100 images in 6 hours, so a part holds at most 95 jobs.
 
-`oldcalls.c`: Ubuntu's proot (5.1) does not know some newer file calls such as statx, so those looked at the pod's own folders instead of the box's. Node could not find its own files that way. `oldcalls` answers "not implemented", and programs fall back to calls that proot does turn. `term.py` uses it when `OLDCALLS` names the built program; the other kits don't set it yet.
+The boxes run on proot 5.4 (from Ubuntu's archive, needs 24.04) with `oldcalls.c` in front, and the setup step tests them with `heap.c` before anything else. Three faults came out of the first runs:
+
+- proot 5.1 does not know some newer file calls such as statx, so those looked at the pod's own folders. Node could not find its own files. `oldcalls` answers "not implemented" and programs use the older call.
+- proot can say a program's heap grew when the memory is not there. Rust, Swift and PHP crashed in malloc. `oldcalls` refuses that one call, and malloc takes its memory another way.
+- proot 5.4's fast mode turned no paths at all when we tried it, so `term.py` sets `PROOT_NO_SECCOMP=1`. Test a box with a root of its own, never with `-r /`, or this doesn't show.
+
+`term.py` uses these when `OLDCALLS` and `PROOT` name the built programs. The other kits don't set them yet.
+
+In the pilot 13 of 13 jobs that could be set up were fixed on the first try, for about one cent each.

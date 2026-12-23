@@ -11,7 +11,7 @@ say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 fail() { say "BUG LESSONS FAILED $1"; exit 1; }
 WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); NC=${NC:-$(( JOBS > 8 ? JOBS * 3 / 2 : 4 ))}
-export NONET=$W/bin/nonet OLDCALLS=$W/bin/oldcalls JOBS_DIR=${JOBS_DIR:-/srv/nl-jobs} TERM_DIR=${TERM_DIR:-/srv/nl-term} CPU_SLOTS=$(( JOBS > 4 ? JOBS - 2 : JOBS )) PREP_SLOTS=${PREP_SLOTS:-$(( JOBS > 8 ? JOBS / 2 - 1 : 2 ))}
+export NONET=$W/bin/nonet OLDCALLS=$W/bin/oldcalls PROOT=$W/bin/proot JOBS_DIR=${JOBS_DIR:-/srv/nl-jobs} TERM_DIR=${TERM_DIR:-/srv/nl-term} CPU_SLOTS=$(( JOBS > 4 ? JOBS - 2 : JOBS )) PREP_SLOTS=${PREP_SLOTS:-$(( JOBS > 8 ? JOBS / 2 - 1 : 2 ))}
 kc_plan setup="${SETUP_SECS:-300}" writing="$WRITE_SECS"; kc_plan_wrap report=60
 
 step tools; kc_begin setup
@@ -23,6 +23,12 @@ fi
 mkdir -p "$W/bin" "$W/data" "$JOBS_DIR" "$TERM_DIR"; chmod 755 "$W" "$W/bin" "$JOBS_DIR" "$TERM_DIR"; chmod 700 "$K/data" "$W/data" "$OUT"   # the model's code can't read the answers
 gcc -O2 -o "$NONET" "$K/nonet.c" > "$OUT/nonet.log" 2>&1 && chmod 755 "$NONET" || fail "nonet (nonet.log)"
 gcc -O2 -o "$OLDCALLS" "$K/oldcalls.c" >> "$OUT/nonet.log" 2>&1 && chmod 755 "$OLDCALLS" || fail "oldcalls (nonet.log)"
+# proot 5.4 from Ubuntu's archive (needs 24.04): with the 5.1 that 24.04 installs, Swift can't find its own /tmp. PROOT_NO_SECCOMP=1 (term.py) because its fast mode turned no paths at all when we tried it
+PDEB=proot_5.4.0-3_amd64.deb; PSHA=8520a33632dc721ec9404eb8bb0079834dcced02f6e861510238bf636cc629e7
+[ -x "$PROOT" ] || { kc_download "$W" curl -fsSL --retry 5 -o "$W/$PDEB" "http://archive.ubuntu.com/ubuntu/pool/universe/p/proot/$PDEB" && echo "$PSHA  $W/$PDEB" | sha256sum -c - && dpkg-deb -x "$W/$PDEB" "$W/proot5" && cp "$W/proot5/usr/bin/proot" "$PROOT" && chmod 755 "$PROOT"; } >> "$OUT/nonet.log" 2>&1 || fail "proot (nonet.log)"
+rm -rf "$W/boxtest"; mkdir -p "$W/boxtest"; gcc -O2 -static -o "$W/boxtest/heap" "$K/heap.c" >> "$OUT/nonet.log" 2>&1 && chmod -R a+rX "$W/boxtest" || fail "heap (nonet.log)"
+H=$(PROOT_NO_SECCOMP=1 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" "$OLDCALLS" "$PROOT" -r "$W/boxtest" -0 -w / /heap 2>&1 | tail -1)   # /heap exists only inside the box, so this also shows that paths are turned
+[ "$H" = "heap ok" ] || fail "the boxes don't work here: $H"
 "$NONET" python3 -c "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5)" 2>/dev/null && fail "nonet let a program reach the network"
 setpriv --reuid 30001 --regid 30001 --clear-groups cat "$K/data/bug-$SHARD.jsonl" >/dev/null 2>&1 && fail "the model's user can read the answers"
 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" true || fail "the model's user can't run $NONET (is $W readable?)"

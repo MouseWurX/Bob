@@ -1,5 +1,5 @@
 """pack_bugs.py GAP.jsonl[,..] PROVEN.jsonl[,..] TASKS DATA PER_PART [PILOT]: the kit's data: bug-1.jsonl ... and one small folder a job. Part 1 is a pilot of PILOT jobs proven
-on our own machine, spread over the languages. The other parts hold the rest: every job except those that failed the proof. The pod proves each one again before anything is paid"""
+on our own machine, spread over the languages (0: no pilot). The other parts hold the rest: every job except those that failed the proof. The pod proves each one again before anything is paid"""
 import collections, json, os, random, re, shutil, sys
 gap, out, tasks, D, per = sys.argv[1:6]; per = int(per); pilot = int(sys.argv[6]) if len(sys.argv) > 6 else 24; rd = lambda fs: [json.loads(l) for f in fs.split(',') for l in open(f, encoding='utf-8')]
 J = {r['instance_id']: r for r in rd(gap)}; P = {r['id']: r for r in rd(out)}; R = random.Random(9); rows = []
@@ -12,7 +12,7 @@ for k, r in J.items():
                  'source': f"SWE-rebench V2{'.1' if r['tags'] else ''} {k} (Nebius, CC-BY-4.0); code: github.com/{r['repo']} at {r['base_commit']}", 'licence': r['license'], 'check': {'type': 'tests'}})
 R.shuffle(rows); by = collections.defaultdict(list); [by[r['level']].append(r) for r in rows if r['proven_before']]; first = []
 while len(first) < pilot and any(by.values()): first += [v.pop() for v in by.values() if v]
-first = first[:pilot]; ids = {r['id'] for r in first}; rest = sorted((r for r in rows if r['id'] not in ids), key=lambda r: r['level']); k = max(1, -(-len(rest) // per)); parts = [first] + [rest[i::k] for i in range(k)]
+first = first[:pilot]; ids = {r['id'] for r in first}; rest = sorted((r for r in rows if r['id'] not in ids), key=lambda r: r['level']); k = max(1, -(-len(rest) // per)); parts = ([first] if first else []) + [rest[i::k] for i in range(k)]
 shutil.rmtree(D, ignore_errors=True); os.makedirs(D + '/tasks')
 for i, v in enumerate(parts): open(f'{D}/bug-{i + 1}.jsonl', 'w', encoding='utf-8').write(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in v))
 for r in rows: shutil.copytree(f"{tasks}/{r['key']}", f"{D}/tasks/{r['key']}")
