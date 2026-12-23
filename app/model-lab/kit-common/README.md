@@ -83,3 +83,12 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * Long processor work (converting, llama-quantize) goes on a cheap processor pod that saves to a work repo; the big card is
     rented only for what needs it. Test files leave private Hugging Face repos once their numbers are logged.
   * safety_check.py refuses a kit with no plan, an untimed llama-quantize, or nproc. Proof: bash kit-common/test-budget.sh.
+- gate.sh (Dec 23; the owner, after a full Glimmer run came out behind another maker's file of the same size: "the planner
+  needs to prevent that shit before it goes full send with the model"). kc_gate runs WickTrim's plan_gate.py in three calls:
+  * run: is the price table right about every group of weights (it is corrected and the plan made again if not), and does our
+    plan beat the best rival's types at the same bytes, both with ordinary rounding, on every text?
+  * trial: does our rounding help on three layers alone, on every text?
+  * require: right before the full rounding; only the exact plan that passed goes on.
+  * The judge texts must be text nothing was planned, priced or rounded on; it refuses text that overlaps.
+  * A stop ends the kit with everything saved in $OUT/gate. GATE_OVERRIDE='why' goes on in spite of it: the owner's call.
+  * safety_check.py refuses a kit that calls iq_round.py without the three. `# kc-no-gate: why` in the kit is the way out.

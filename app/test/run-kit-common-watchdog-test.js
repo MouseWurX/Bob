@@ -37,5 +37,10 @@ check('the kit check refuses a kit with no plan, an untimed llama-quantize, or n
 check('the budget dry run covers tiny caps, a stuck step and extras', ['run stuck', 'run extra'].every((c) => dryb.includes(c)) && /nothing is left running/.test(dryb));
 check('the README explains the Dec 22 budget', /Dec 22/.test(readme) && /kc_check_fit/.test(readme) && /RATE_USD_H/.test(readme));
 
+// Dec 23 (the owner: "the planner needs to prevent that shit before it goes full send with the model"): a plan that would lose stops first
+const gate = read('gate.sh');
+check('a kit that rounds a model without the three gate calls is refused', /kc_gate/.test(chk) && /'run', 'trial', 'require'/.test(chk) && /kc-no-gate/.test(chk));
+check('a stopped gate ends the kit, saves what was measured, and only GATE_OVERRIDE goes past it', /GATE STOPPED THE RUN/.test(gate) && /\$OUT\/gate/.test(gate) && /GATE_OVERRIDE/.test(gate));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

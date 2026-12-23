@@ -75,6 +75,11 @@ for fn, why in (('kc_plan ', 'has no plan of its steps and their seconds'), ('kc
     if not re.search(r'(^|[\s;&|])' + re.escape(fn.strip()) + r'(\s|$)', kit, re.M): bad.append(f'{fn.strip()} is missing: the kit {why} (kit-common/budget.sh)')
 if any(re.search(r'llama-quantize"?\s', l) and '--target' not in l for l in kit.split('\n')) and 'kc_quant_trial' not in kit:
     bad.append('runs llama-quantize without kc_quant_trial (nobody has timed it on this pod)')
+# Dec 23 (owner, after a full Glimmer run came out behind another maker's file): no full rounding without the planner's gate (gate.sh).
+# Leaving it out takes the owner's word, in a comment in the kit:  # kc-no-gate: why
+if re.search(r'\biq_round\.py\b', kit) and not any(re.search(r'#\s*kc-no-gate:\s*\S+\s+\S+', open(p, encoding='utf-8', errors='replace').read()) for p in scripts):
+    for what in ('run', 'trial', 'require'):
+        if not re.search(r'\bkc_gate\s+\S+\s+' + what + r'\b', kit): bad.append(f"rounds a model without 'kc_gate DIR {what}' (kit-common/gate.sh): a plan that loses must stop before the full run")
 if re.search(r'\bnproc\b', kit): bad.append("uses nproc, which counts the whole machine; kc_threads gives the pod's own share")
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
