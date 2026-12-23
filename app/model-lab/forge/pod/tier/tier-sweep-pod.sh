@@ -47,7 +47,7 @@ EXTRA=${EXTRA:-1}; EXTRA_MIN_GB=${EXTRA_MIN_GB:-16}; EXTRA_REPO=${EXTRA_REPO:-IS
 # Dec 23: part 2 is the word table, kept once in the repo's ngram/ folder (split.no 1 of 2, checked from its header);
 # saved beside part 1 under the name part 1's split metadata looks for. "<repo path>=<saved as>".
 EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf=Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf}
-EXTRA_SPARE_GB=${EXTRA_SPARE_GB:-45}   # disk kept free beside the extra brain for Bob's own brain and engines
+EXTRA_SPARE_GB=${EXTRA_SPARE_GB:-28}   # disk kept free beside the extra brain: Bob's biggest pick (23.3 GB) + engines, Bob, Node
 EXTRA_NAME=${EXTRA_NAME:-Qwen 4 35B-A3B GSQ-RCO IQ3_XXS}; EXTRA_TAG=${EXTRA_TAG:-qwen4}
 BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
 HARNESS_SHA=${HARNESS_SHA:-dae0fb408f9ce7d22696b4e5a1cb0891c70955c1}  # Lab harness with Qwen 4 effort (handoffs #66)
