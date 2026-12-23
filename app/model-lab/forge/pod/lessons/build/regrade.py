@@ -5,7 +5,7 @@ import json, os, re, sys
 import checks
 a, d, o = sys.argv[1:4]; J = {}; os.makedirs(o, exist_ok=True); rows = [json.loads(l) for l in open(a, encoding='utf-8')]
 for n in ('lookup', 'math'):
-    for l in open(f'{d}/{n}.jsonl', encoding='utf-8'): j = json.loads(l); J[j['id']] = j
+    for l in (open(f'{d}/{n}.jsonl', encoding='utf-8') if os.path.exists(f'{d}/{n}.jsonl') else []): j = json.loads(l); J[j['id']] = j
 CODE = {}   # coding too, where the sandbox is set up (root, NONET=the built nonet): the program runs again with the same tests
 if os.environ.get('NONET') and os.path.exists(f'{d}/code.jsonl'):
     import sandbox

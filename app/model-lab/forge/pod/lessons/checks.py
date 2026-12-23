@@ -154,7 +154,8 @@ def norm(s): return ' '.join(re.sub(r'[^\w\s]', ' ', re.sub(r'\b(a|an|the)\b', '
 def says(f, want, q=''):
     """the answer line gives this answer and commits to it: the same words, or those words with a short plain addition ("1999, when Auburn beat LSU")"""
     hedge = lambda x: re.search(r"\b(or|either|not|never|except|possibly|maybe|perhaps|unclear|unknown|unsure|between|versus|vs|instead)\b|n't\b|\?|/", x, re.I)
-    if not hedge(f) and re.search(r'\w', re.sub(r'\([^()]*\)', '', f)): f = re.sub(r'\s*\([^()]*\)', '', f)   # "2,913,123 (2017 estimate)"
+    inner = lambda x: re.search(r"\b(or|either|possibly|maybe|perhaps|unclear|unknown|unsure|between|versus|vs|instead|otherwise|if|unless|probably|likely)\b|\?", ' '.join(re.findall(r'\(([^()]*)\)', x)), re.I)   # "Melih Gökçek (mayor since 1994; not at ...)": a "not" inside the note is no hedge
+    if not hedge(re.sub(r'\([^()]*\)', '', f)) and not inner(f) and re.search(r'\w', re.sub(r'\([^()]*\)', '', f)): f = re.sub(r'\s*\([^()]*\)?', '', f)   # "2,913,123 (2017 estimate)"
     if not hedge(f) and re.match(re.escape(want) + r', (when|where|after|in|as)\b', f, re.I): return True   # "1999, when Auburn beat LSU 41-7"
     a, w = norm(f).split(), norm(want).split()
     if a == w: return True
