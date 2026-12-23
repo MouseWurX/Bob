@@ -48,10 +48,11 @@ import { readAll as measuredReadAll, speedsFor as measuredSpeedsFor } from './me
 import { wholeAtLoad, placeWholeArgs, dropMtpArgs, devicesFree } from './guppi-whole.js'; // Nov 30 every layer on the card when GUPPI measured it fits
 import { profileFor as guppiProfileFor, pcNow as guppiPcNow, calibrateSpeeds as guppiCalSpeeds } from './guppi-profile.js'; // Nov 26 GUPPI calibrates this PC (Settings, Engine tuning)
 import { readerOnDemandOn, liveLayersOn, liveDialsFit, LIVE_DIALS_FROM_BE, wantsPictures, readerChange, pickCardLayers, cardLayersFrom } from './live-dials.js'; // off unless ticked
-import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, condCacheFor, noFillFor, maskStepCap, tableEnv, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
+import { readerSpareEnv, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, condCacheFor, noFillFor, maskStepCap, tableEnv, TABLE_ARCH, tableSizes, FILL_FROM_BE as COND_FILL_FROM_BE, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, noteSwitch, planLine, CHAT_STEP, switchGuess, expectOut, cacheGrow, freeFrom, MIN_NEW, CACHE_FLIP_MAX, CACHE_FLIP_MIN_OUT, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, fillEnv, loadAtStep, readStepFor, mtpBlocksSwitch, APU_MAX_STEP, apuStepOk, mtpSpareEnv, loadStepBySpeed, cleanSpeeds } from './conductor.js'; // off unless picked
 import { guppiSwitch, guppiStop } from './guppi-notes.js'; // Nov 23: GUPPI's records in the chat, display only
 import { tuningArgs, doorbellEnv, registerRamEnv } from './engine-tuning.js';
-import { adapterArgs, streamOn, STREAM_ENV } from './moe-fit.js'; // Dec 8 Fit a big brain: the adapter slot and SSD streaming
+import { adapterArgs, streamOn, STREAM_ENV, brainParts } from './moe-fit.js'; // Dec 8 Fit a big brain: the adapter slot and SSD streaming
+import { readGguf } from './lab-gguf.js'; // Dec 23 2026: the phrase table's size (conductor.js tableSizes)
 import { turboStandins, STANDIN_ENV, turboDriveStandins, DRIVE_STANDIN_ENV, keepGuessesArgs, keepGuessesEnv, helpHasSink, sinkEnv } from './engine-extras.js'; // Turbo: stand-ins (0043), keep more guesses (0120), sharp start (0122); off unless switched on
 import { helpHasQ3, helpHasQ2, helpHasTiers, tiersEnv, q3CardOk, vulkanFeatures, vulkanCaps, turboExperts, turboPerWord, memArgs, copyGuessArgs, draftNumArgs, laptopThreads, readingArgs, readingChoice, dropReading, everydayTurboArgs, tableGuesses, specGateEnv, mtpArgs, lockMemoryArgs, lockRoom, containerThreads, vulkanMarginEnv } from './engine-extras.js'; // list items 94-103
 import { firstWordMs, learnReadSpeed, replyEnd, EARLY_END, loadDeadline } from './hang-guard.js'; // timeouts and hangs, items 208-217
@@ -815,7 +816,12 @@ export class LlamaCpp {
     // until the switch sends it a direction, and an engine without it ignores the variable
     if (this.role !== BESIDE) this.tuneEnv = { ...(this.tuneEnv || {}), ...DIAL_ENV };
     // Dec 6: Qwen 4's phrase table stays on the drive (conductor.js tableEnv), unless set by hand
-    { const te = tableEnv(ggufInfo(gguf)?.arch); if (Object.keys(te).length && !(tune.env && 'LLAMA_TABLE_DIRECT' in tune.env)) { this.tuneEnv = { ...(this.tuneEnv || {}), ...te }; if (this.tableSaid !== model) { this.tableSaid = model; this.log?.('engine', `${model}: its phrase table is read from the drive through a 512 MiB window, so it stays out of RAM`); } } }
+    // Dec 23 2026: only when RAM is short (conductor.js tableWindowNeeded); with room, the table is read from RAM
+    { const arch = ggufInfo(gguf)?.arch, sz = TABLE_ARCH.test(String(arch || '')) ? tableSizes(gguf, { read: readGguf, parts: brainParts }) : null;
+      const sizes = sz ? { ...sz, cardBytes: cpu ? 0 : cardGB(this.cfg) * 1024 ** 3, ramBytes: this.totalRam ? this.totalRam() : os.totalmem() } : null;
+      const te = tableEnv(arch, sizes);
+      if (Object.keys(te).length && !(tune.env && 'LLAMA_TABLE_DIRECT' in tune.env)) { this.tuneEnv = { ...(this.tuneEnv || {}), ...te }; if (this.tableSaid !== model) { this.tableSaid = model; this.log?.('engine', `${model}: its phrase table is read from the drive through a 512 MiB window, so it stays out of RAM (RAM is short for it)`); } }
+      else if (sizes && TABLE_ARCH.test(String(arch || '')) && this.tableSaid !== model) { this.tableSaid = model; this.log?.('engine', `${model}: its phrase table (${(sizes.tableBytes / 1024 ** 3).toFixed(1)} GB) fits in RAM with room to spare, so it is read from RAM (faster)`); } }
     const tunedStep = tune.taken.includes('-ub') || Number.isInteger(lc.batch) || Number.isInteger(lc.ubatch);
     const args = [
       ...(lc.preArgs || []),
