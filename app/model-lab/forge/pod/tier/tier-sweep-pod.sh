@@ -50,7 +50,7 @@ EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,ngr
 EXTRA_SPARE_GB=${EXTRA_SPARE_GB:-28}   # disk kept free beside the extra brain: Bob's biggest pick (23.3 GB) + engines, Bob, Node
 EXTRA_NAME=${EXTRA_NAME:-Qwen 4 35B-A3B GSQ-RCO IQ3_XXS}; EXTRA_TAG=${EXTRA_TAG:-qwen4}
 BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
-HARNESS_SHA=${HARNESS_SHA:-dae0fb408f9ce7d22696b4e5a1cb0891c70955c1}  # Lab harness with Qwen 4 effort (handoffs #66)
+HARNESS_SHA=${HARNESS_SHA:-5bc0a9c5dcb3dc7101c23dca836df87ec7ca8271}  # Lab harness: Qwen 4 effort (handoffs #66) + Gemma 4 family (Dec 23)
 NODE_V=${NODE_V:-v22.23.5}; BOB_PORT=${BOB_PORT:-7811}
 # progress, not heartbeats: the 1-second card log and Bob's idle chatter don't count as progress for the quiet stop
 export KC_STALL_IGNORE="safety.log:stray-files.txt*:*beat*:*heartbeat*:card.csv:bob.log:download-rate.log"

@@ -337,7 +337,10 @@ await coolDown('tool_job');
   const dir = `tier-${row.tier}`;
   const j0 = Date.now();
   const r = await new Promise((res) => {
-    const c = spawn(process.execPath, ['do-jobs.mjs', '--url', `http://127.0.0.1:${eng.port}`, '--bob', '..', '--jobs', jobs, '--dir', dir, '--out', OUT, '--count', '1', '--effort', 'medium', '--solo-effort', '--parallel', '1', '--want-shapes', '4', '--max', 'bob', '--job-minutes', '0', '--hours', '0', '--world-stop', 'off', '--search-stop', 'off'], { cwd: lab, stdio: ['ignore', fs.openSync(path.join(OUT, 'tool-job.log'), 'a'), fs.openSync(path.join(OUT, 'tool-job.log'), 'a')] });
+    // Dec 23 2026 (step 1): the tool job ran Bob's turn loop from the harness's own copy of Bob (1.5.244), not the Bob
+    // under test, and the harness was never told the brain, so Gemma and Qwen 4 rows were asked the Qwen 3.6 way. It now
+    // uses the tested Bob's own src (--bob <rel>) and names the brain (LAB_MODEL_NAME), so the harness picks its family.
+    const c = spawn(process.execPath, ['do-jobs.mjs', '--url', `http://127.0.0.1:${eng.port}`, '--bob', A.rel && A.rel !== true ? path.resolve(A.rel) : '..', '--jobs', jobs, '--dir', dir, '--out', OUT, '--count', '1', '--effort', 'medium', '--solo-effort', '--parallel', '1', '--want-shapes', '4', '--max', 'bob', '--job-minutes', '0', '--hours', '0', '--world-stop', 'off', '--search-stop', 'off'], { cwd: lab, env: { ...process.env, LAB_MODEL_NAME: [row.brain?.name, row.brain?.file, path.basename(eng.model || '')].filter(Boolean).join(' ') }, stdio: ['ignore', fs.openSync(path.join(OUT, 'tool-job.log'), 'a'), fs.openSync(path.join(OUT, 'tool-job.log'), 'a')] });
     c.on('exit', (code) => res(code));
   });
   const runs = path.join(OUT, dir, 'runs.jsonl');
@@ -363,8 +366,10 @@ await coolDown('tool_job');
     tj.fault_kinds = Object.fromEntries(Object.entries(k).filter(([, v]) => v));
     tj.shape_mismatch = tf.sets?.[0]?.shape_mismatch ?? null;
   } catch (e) { tj.faults_error = String(e.message).slice(0, 200); }
+  // which family the harness asked the brain as, and whose Bob ran the turn loop (must be the Bob under test)
+  if (lines[0]) { tj.family = lines[0].family; tj.bob_src = lines[0].bob_src; tj.brain_named = lines[0].brain; }
   row.steps.tool_job = { ...(row.steps.tool_job || {}), ...tj };
-  say(`tool job ${tj.job}: ${tj.runs} run, ${calls} calls, pass ${tj.pass}, bad calls ${tj.bad_calls}`);
+  say(`tool job ${tj.job}: ${tj.runs} run, ${calls} calls, pass ${tj.pass}, bad calls ${tj.bad_calls}, asked as ${tj.family || "?"} by Bob ${tj.bob_src?.version || "?"}`);
   checkEngine('tool job'); save();
 }
 
