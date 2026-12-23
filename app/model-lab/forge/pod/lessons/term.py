@@ -37,6 +37,7 @@ def image(ref):
     return d + '/tree', json.load(open(d + '/config.json'))
 FROM = json.load(open(os.environ['IMAGES'])) if os.path.exists(os.environ.get('IMAGES', '')) else {}
 def user(uid): return ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups']
+DEEP = ('root/.rustup/toolchains', 'root/.sdkman/candidates', 'root/.nvm/versions', 'root/.pyenv/versions')   # big toolchains outside /usr and /opt: shared like those
 class Box:
     """what write.py's tools need: real(), cmd(), shown, root, uid"""
     shown = ''
@@ -76,18 +77,24 @@ class Box:
     def cmd(self, cmd, cwd=None, limit=120, env=None):
         w = cwd[len(self.root):] or '/' if cwd and cwd.startswith(self.root) else cwd or self.cwd
         e = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LANG': 'C.UTF-8', 'TMPDIR': '/tmp', 'PROOT_TMP_DIR': self.top + '/tmp', **self.env, **(env or {})}
-        rc, o = sandbox.run(['proot', '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000)
+        rc, o = sandbox.run([*OLDCALLS, 'proot', '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000)
         return rc, '\n'.join(l for l in o.splitlines() if not re.match(r"proot (info|warning): |tcsetpgrp|bash: (cannot set terminal|no job control)", l))
     def clone(self, tree):
         """a copy of a saved folder. /usr and /opt, nearly all of the size, share their files with the saved one: those stay root's, so the box can replace or
         delete them (its folders are its own) but never write into them. The rest is copied and belongs to the box's user"""
-        me = f'{self.uid}:{self.uid}'; big = [x for x in ('usr', 'opt') if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}')]
-        for c in (['cp', '-a', *[f'{tree}/{x}' for x in os.listdir(tree) if x not in big], self.root], *[['cp', '-al', f'{tree}/{x}', self.root] for x in big]):
+        me = f'{self.uid}:{self.uid}'; big = [x for x in ('usr', 'opt', *DEEP) if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}') and not any(os.path.islink(f'{tree}/' + '/'.join(x.split('/')[:i])) for i in range(1, x.count('/') + 1))]
+        def part(x):
+            s, t = f'{tree}/{x}', f'{self.root}/{x}'
+            if x in big: c = ['cp', '-al', s, t]
+            elif any(y.startswith(x + '/') for y in big): os.mkdir(t); shutil.copystat(s, t); os.chown(t, self.uid, self.uid); [part(f'{x}/{y}') for y in os.listdir(s)]; return
+            else: c = ['cp', '-a', s, t]
             r = sh(*c)
             if r.returncode: raise RuntimeError('clone: ' + r.stderr[-200:])
+            if x not in big: sh('chown', '-hR', me, t)
+        for x in os.listdir(tree): part(x)
         for x in (open(tree + '.own', encoding='utf-8', errors='surrogateescape').read().split('\0') if big and os.path.exists(tree + '.own') else []):   # what the task's own setup put there is the box's to change, as it is for root in Docker
             if x: t = f'{self.root}/{x}'; sh('rm', '-f', t); sh('cp', '-a', f'{tree}/{x}', t); sh('chown', '-h', me, t)
-        sh('chown', '-hR', me, *[f'{self.root}/{x}' for x in os.listdir(self.root) if x not in big]); sh('find', *[f'{self.root}/{x}' for x in big], '-type', 'd', '-exec', 'chown', me, '{}', '+')
+        if big: sh('find', *[f'{self.root}/{x}' for x in big], '-type', 'd', '-exec', 'chown', me, '{}', '+')
     def put(self, src, dst):
         """COPY: from the pod into the box. The copy itself runs as the box's user, so a link inside the box can't lead it anywhere else"""
         t = self.top + '/stage'; sh('rm', '-rf', t); sh('cp', '-rT', src, t); sh('chown', '-hR', f'{self.uid}:{self.uid}', t); p = self.real(dst); d = os.path.isdir(src)
@@ -99,8 +106,9 @@ class Box:
         if own:   # the image's files have a second name (the saved image); a file with one name was made by the task's setup
             o = sh('find', *[x for x in ('usr', 'opt') if os.path.isdir(f'{self.root}/{x}') and not os.path.islink(f'{self.root}/{x}')], '-type', 'f', '-links', '1', '-size', '-20M', '-print0', cwd=self.root, errors='surrogateescape').stdout
             open(d + '.own', 'w', encoding='utf-8', errors='surrogateescape').write(o if o.count('\0') < 20000 else '')
-        os.rename(self.root, d); os.makedirs(self.root); sh('chown', '-hR', '0:0', d); sh('chmod', '-R', 'a+rX', *[f'{d}/{x}' for x in ('usr', 'opt') if os.path.isdir(f'{d}/{x}')]); os.chmod(os.path.dirname(d), 0o755)
+        os.rename(self.root, d); os.makedirs(self.root); sh('chown', '-hR', '0:0', d); sh('chmod', '-R', 'a+rX', *[f'{d}/{x}' for x in ('usr', 'opt', *DEEP) if os.path.isdir(f'{d}/{x}')]); os.chmod(os.path.dirname(d), 0o755)
     def close(self): shutil.rmtree(self.top, ignore_errors=True)
+OLDCALLS = [os.environ['OLDCALLS']] if os.environ.get('OLDCALLS') else []   # file calls the packaged proot does not turn (oldcalls.c)
 DEV = ('null', 'zero', 'random', 'urandom', 'full')
 def steps(text):
     """the Dockerfile's steps, with joined lines and heredocs"""

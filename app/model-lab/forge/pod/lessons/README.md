@@ -6,6 +6,7 @@ Two kits share the same questions, tools, checkers and row format. Every attempt
 |---|---|---|
 | `nemolessons-pod.sh` | the full NemoChonk on Lamplight | one A100 80 GB |
 | `deeplessons-pod.sh` | DeepSeek V4.1 Flash 1214, paid API | a CPU pod; the key stays on the owner's computer |
+| `buglessons-pod.sh` | the same, on real bugs in real projects | CPU pods, one for each part (`SHARD`) |
 
 - `write.py` asks many questions at once and runs the tool loop. `checks.py` (math, lookups, YARA, Sigma, hardening, puzzles), `sandbox.py` (Python, Lean) and `term.py` (UltraTerminal tasks without Docker, through proot) decide what passes. CVE jobs run the project's own tests, put back as they were.
 - `nonet.c` cuts the network from everything the model runs. Jobs run as users of their own and can't read the answers.
@@ -26,3 +27,13 @@ DeepSeek sends an empty thinking field for some steps and refuses the next call 
 `build/gen_blue.py` makes ten more kinds of blue-team job (incident timelines, which machine held an address, stolen accounts, patch lists, access reviews, ransomware clean-up). Every answer is exact and compared by code.
 
 Terminal tasks: some checkers call pytest though their image has none, so the kit puts a copy into those images. Files that a task's own setup made under `/usr` or `/opt` can be changed, as in Docker. `IMAGE_MB` skips images over that many MB, and each image is deleted after the last task that needs it.
+
+## Real bug fixes (`buglessons-pod.sh`)
+
+A job is a public project as it was before a bug was fixed, with the tests that came with the fix. `bug.py` proves it on the pod right before its chat: the named tests fail before the project's own fix and pass after it. A job that can't be proven there is left out and no DeepSeek money goes to it (`left-out.tsv`). The model's change is taken out as a diff, without anything it did to tests, and put on a fresh copy, where the tests decide. A change to the build or test setup that the real fix didn't need fails.
+
+Jobs come from SWE-rebench V2.1 and V2 (Nebius, CC-BY-4.0; its scripts MIT). `build/pick_bugs.py` drops repositories and wording found in public tests, our own held-out jobs, unclear reports and licences that aren't permissive. `build/make_bugs.py` writes each job's small folder, `build/prove_bugs.py` proves jobs under Docker, `build/pack_bugs.py` makes the parts, and part 1 is a small pilot. `build/mock_bugs.py` stands in for the teacher in a dry run: one right answer and several wrong or cheating ones.
+
+Limits: no network at all, so projects whose tests or build tools need even local connections are left out (Gradle, .NET's test runner, web servers). Docker Hub gives one address 100 images in 6 hours, so a part holds at most 95 jobs.
+
+`oldcalls.c`: Ubuntu's proot (5.1) does not know some newer file calls such as statx, so those looked at the pod's own folders instead of the box's. Node could not find its own files that way. `oldcalls` answers "not implemented", and programs fall back to calls that proot does turn. `term.py` uses it when `OLDCALLS` names the built program; the other kits don't set it yet.

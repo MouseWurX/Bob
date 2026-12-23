@@ -4,12 +4,12 @@ every attempt is saved, passed or not, the moment it ends.   write.py KIT_DATA O
 First tries go in a mixed order (every type gets its share if the clock stops the run); misses get one more try, 40 jobs later, with thinking on high."""
 import argparse, json, os, queue, random, re, shutil, subprocess, tarfile, threading, time, urllib.request, zlib
 import xml.etree.ElementTree as ET
-import checks, lookup, sandbox, term
+import bug, checks, lookup, sandbox, term
 
 A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders')
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
-TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
-if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
+TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40, 'bug': 60}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
+if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000, 'bug': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
 else: FIRST = None
 f = lambda name, desc, props, req: {'type': 'function', 'function': {'name': name, 'description': desc, 'parameters': {'type': 'object', 'properties': props, 'required': req}}}
 s = lambda d: {'type': 'string', 'description': d}
@@ -27,6 +27,8 @@ SYS = {'lean': 'You prove theorems in Lean 4 with Mathlib. Look lemmas up when y
        'cve': 'You fix security bugs in code on the user\'s computer, with tools. Read the code before you change it, make the smallest change that really closes the hole, run the tests, and finish with a short plain summary: what the hole was, what you changed, what the tests said.',
        'term': 'You do jobs on the user\'s Linux computer with tools. You are root there and it has no internet. Look before you change anything, use run_command with cmd "bash" and args ["-c", "..."] when you need a shell, check your own work, and finish with a short plain summary of what you did. A program you start stops when its command ends.'}
 
+SYS['bug'] = 'You fix bugs in projects on the user\'s Linux computer, with tools. It has no internet. Read the code before you change it, find the real cause, and make the smallest change that fixes it. Use run_command with cmd "bash" and args ["-c", "..."] when you need a shell. Run the tests, then finish with a short plain summary: what was wrong, what you changed, what the tests said.'
+class Out(Exception): pass    # this job can't be judged on this pod: nothing was paid for it
 class Stop(Exception): pass   # the money or the clock ran out: not a miss, the job stays open
 PAID = [0.]
 def log(m): print(time.strftime('%H:%M:%S', time.gmtime()), m, flush=True)
@@ -133,7 +135,7 @@ def use(name, g, ctx):
             while q.startswith(T.root) and os.lstat(q).st_uid != T.uid: os.lchown(q, T.uid, T.uid); q = os.path.dirname(q)
             return 'Done: ' + ('saved.' if name == 'write_file' else 'the text was replaced.')
         if name == 'run_command':
-            C = [str(x) for x in [g['cmd'], *(g.get('args') or [])]]; rc, o = T.cmd(C if not T.shown else [x.replace(T.shown, T.root) for x in C], T.real(g['cwd'])); return (cut(o).strip() or '(It printed nothing.)') + ('\nError: it ran past 120 seconds and was stopped.' if rc is None else f'\n[exit code {rc}]')
+            C = [str(x) for x in [g['cmd'], *(g.get('args') or [])]]; lim = getattr(T, 'limit', 120); rc, o = T.cmd(C if not T.shown else [x.replace(T.shown, T.root) for x in C], T.real(g['cwd']), lim); return (cut(o).strip() or '(It printed nothing.)') + (f'\nError: it ran past {lim} seconds and was stopped.' if rc is None else f'\n[exit code {rc}]')
     except KeyError as e: return f'Error: {name} needs {e}.'
     except (OSError, ValueError, TypeError, re.error) as e: return f'Error: {e}'.replace(ctx['tree'].root, ctx['tree'].shown) if ctx.get('tree') else f'Error: {e}'
 
@@ -142,14 +144,19 @@ def prompt(j):
     if j['type'] == 'cve':
         t = ', '.join(x.split('::')[-1] for x in j['target'][:8]) + (f' and {len(j["target"]) - 8} more' if len(j['target']) > 8 else '')
         return f"/home/you/projects/{j['pkg']} is {j['pkg']} {j['vuln']}. It has this published security problem:\n\n{j['advisory']}\n\nPlease fix it in the source. The tests in {', '.join(j['run'])} already describe the right behaviour; these fail today: {t}. Don't change the tests. Run them when you're done and tell me what was wrong and what you changed."
+    if j['type'] == 'bug': return bug.prompt(j)
     if j['type'] == 'term': return j['prompt'] + f"\n\n(You start in {j['cwd']}.)"
     return j['prompt']
 def attempt(j, effort, uid):
-    k = j['type']; tools = {'lean': [LOOK('Mathlib lemmas and definitions'), RUN], 'lookup': [LOOK('Encyclopedia')], 'cve': FILES, 'term': FILES}.get(k, []); ctx = {'uid': uid, 'found': [], 'names': {t['function']['name'] for t in tools}}; SPENT.usd = 0
+    k = j['type']; tools = {'lean': [LOOK('Mathlib lemmas and definitions'), RUN], 'lookup': [LOOK('Encyclopedia')], 'cve': FILES, 'term': FILES, 'bug': FILES}.get(k, []); ctx = {'uid': uid, 'found': [], 'names': {t['function']['name'] for t in tools}}; SPENT.usd = 0
     if k == 'lean': ctx['index'] = MATHLIB
     if k == 'lookup': ctx['index'] = lookup.Index([tuple(p) for p in j['pages']], 'Encyclopedia')
     if k == 'cve': ctx['tree'] = Tree(j, uid)
     if k == 'term': ctx['tree'] = term.fresh(f"{term.STORE}/prep/{j['key']}", uid)
+    if k == 'bug':
+        at, no = bug.ready(j, a.tasks, uid)
+        if not at: raise Out(no)
+        ctx['tree'] = bug.box(at, uid)
     m = ([{'role': 'system', 'content': SYS[k]}] if k in SYS else []) + [{'role': 'user', 'content': prompt(j)}]; out = calls = read = 0; why = ''; diff = None; cap = BUDGET.get(k, TOK[effort]) * (2 if effort == 'high' and k in BUDGET else 1); t0 = time.time(); c = {}
     for r in range(ROUNDS.get(k, 1)):
         c, fin, n, p = ask(m, tools, effort, min(TOK[effort], max(500, cap - out)), f"{j['id']}|{effort}|{j.get('try', 0)}"); out += n; read = max(read, p)
@@ -171,6 +178,7 @@ def attempt(j, effort, uid):
     final = m[-1].get('content', '') if m[-1]['role'] == 'assistant' else ''
     if k == 'cve' and not why: ok, why, diff = ctx['tree'].judge()
     elif why: ok = False
+    elif k == 'bug': ok, why, diff = bug.judge(ctx['tree'], j, a.tasks, at)
     elif k == 'lean': ok, why = sandbox.lean_answer(j['check'], final, uid)
     elif k == 'lookup': ok, why = checks.lookup_(j['check'], final, ctx['found'], j['prompt'])
     elif k == 'term':
@@ -181,11 +189,11 @@ def attempt(j, effort, uid):
     else: ok, why = checks.check(j['check'], final, j['prompt'])
     if ok and k == 'lookup' and not calls: ok, why = False, 'did not look anything up'
     row = {'source': j['source'], 'id': j['id'], 'licence': j['licence'], 'type': k, 'level': j.get('level') or j['check'].get('type') if k != 'cve' else j['vuln'] + ' -> ' + j['fixed'], 'effort': effort, 'messages': m, **({'tools': sorted(ctx['names'])} if tools else {}),
-           'check': {'kind': {'math': 'answer', 'lookup': 'answer'}.get(k, k), 'passed': bool(ok), 'detail': why}, **({'diff': diff} if diff else {}), 'written_tokens': out, 'chat_tokens': read + out if not calls else read + n, 'tool_calls': calls, 'seconds': round(time.time() - t0, 1), **({'usd': round(SPENT.usd, 6), 'served_by': SPENT.model} if a.door else {}), 'model': a.writer, 'made': time.strftime('%Y-%m-%d', time.gmtime())}
+           'check': {'kind': {'math': 'answer', 'lookup': 'answer'}.get(k, k), 'passed': bool(ok), 'detail': why}, **({'diff': diff} if diff else {}), **({'repo': j['repo'], 'language': j['level']} if k == 'bug' else {}), 'written_tokens': out, 'chat_tokens': read + out if not calls else read + n, 'tool_calls': calls, 'seconds': round(time.time() - t0, 1), **({'usd': round(SPENT.usd, 6), 'served_by': SPENT.model} if a.door else {}), 'model': a.writer, 'made': time.strftime('%Y-%m-%d', time.gmtime())}
     return row
 
 def load(n): p = f'{a.data}/{n}.jsonl'; return [json.loads(l) for l in open(p, encoding='utf-8')] if os.path.exists(p) else []
-sets = {n: load(n) for n in ('cve', 'defend', 'lean', 'math', 'puzzle', 'lookup', 'term', 'code')}
+sets = {n: load(n) for n in ('cve', 'defend', 'lean', 'math', 'puzzle', 'lookup', 'term', 'code', 'bug')}
 if a.no_lean: sets['lean'] = []
 MATHLIB = None; sandbox.LEAN.update(bin=os.environ.get('LEAN_BIN', ''), path=os.environ.get('LEAN_PATHS', ''))
 if sets['lean']: t = time.time(); MATHLIB = lookup.Index(lookup.mathlib(a.mathlib), 'Mathlib'); log(f'Mathlib search ready: {len(MATHLIB.docs)} entries in {time.time() - t:.0f} s')
@@ -220,8 +228,12 @@ def work(w):
         try:
             r = attempt(j, eff, uid)
             with LOCK:
+                if j['type'] == 'bug': bug.drop(j)
                 open(OUTF, 'a', encoding='utf-8').write(json.dumps(r, ensure_ascii=False) + '\n'); s_ = stat.setdefault((r['type'], eff), [0, 0, 0]); s_[0] += 1; s_[1] += r['check']['passed']; s_[2] += r['written_tokens']
                 if not r['check']['passed'] and eff == 'low' and j['type'] != 'code' and (a.door or j['type'] != 'lookup'): Q.put((at + 40 + R.random() / 2, 'high', j))   # not on coding: those misses are tests asking for a name or a message the question never gave, 5 of 60 came right. Any other miss gets its second try 40 jobs later, not after everything else: a run that stops early would never reach it
+        except Out as e:
+            with LOCK: open(f'{a.out}/left-out.tsv', 'a').write(j['id'] + '\t' + str(e).replace('\n', ' ').replace('\t', ' ') + '\n')
+            if bug.TALLY['out'] >= 12 and bug.TALLY['out'] > 3 * bug.TALLY['ok']: log('TOO MANY JOBS DO NOT WORK HERE: ' + str(bug.TALLY)); os._exit(5)
         except Stop as e:
             with LOCK: Q.put((at, eff, j))
             OPEN[0] = False; log(f"HELD {j['id']}: {str(e)[:120]}")

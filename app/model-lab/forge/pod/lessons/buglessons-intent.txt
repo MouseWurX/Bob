@@ -1,0 +1,2 @@
+# buglessons: DeepSeek V4.1 Flash writes bug fix lessons through keydoor.py on the laptop, tools and tests run on a CPU pod, uploads nothing
+cap_usd=4
