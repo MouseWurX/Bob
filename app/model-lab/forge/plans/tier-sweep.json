@@ -1,0 +1,267 @@
+{
+ "run": "tier-sweep",
+ "note": "Card size test (Dec 20 2026 rework of the Nov 24 GPU tier sweep). The owner's go: Dec 20 (run 1 of the dissertation run list, about $5, cap $11), rent only after Lamplight, Models and Lightsmith confirm the engine build. Bob's hardware tiers on rented cards with Bob's DEFAULTS only: fresh Linux pod, Bob at bob_sha (main; no release since 1.5.256), new empty home, Bob's own Get Bob ready pick for that card, Bob's own engine download and arguments. Every NVIDIA tier runs twice: Vulkan (Bob's own installer, the files an AMD or Intel PC gets, through NVIDIA's Vulkan driver) then CUDA (Bob's NVIDIA pick). Pod side: pod/tier/tier-sweep-pod.sh on kit-common/safety.sh (dollar cap only, live pull, download floor, quiet stop, failed check stops the run). The pod request carries only the short start line from --preflight; the pod fetches the kit by commit (the Nov 26 kit went inside the request: 413 too large).",
+ "benchmark_only": true,
+ "tier_sweep": true,
+ "image": "runpod/base:0.6.2-cuda12.4.1",
+ "disk_gb": 60,
+ "direct": true,
+ "dollars_max": 11,
+ "stop_after_failed_in_row": 2,
+ "never_cards": [
+  "NVIDIA H200",
+  "NVIDIA H200 NVL",
+  "NVIDIA B200",
+  "NVIDIA B300"
+ ],
+ "prices_seen": {
+  "note": "RunPod secure prices seen Dec 6 2026 (5090 from Nov 12); the pod's own costPerHr is what counts.",
+  "NVIDIA RTX A5000": {
+   "price": 0.27,
+   "mem": 24
+  },
+  "NVIDIA GeForce RTX 3090": {
+   "price": 0.5,
+   "mem": 24
+  },
+  "NVIDIA GeForce RTX 4090": {
+   "price": 0.89,
+   "mem": 24
+  },
+  "NVIDIA GeForce RTX 5090": {
+   "price": 1.39,
+   "mem": 32
+  },
+  "NVIDIA A40": {
+   "price": 0.59,
+   "mem": 48
+  },
+  "NVIDIA RTX A6000": {
+   "price": 0.69,
+   "mem": 48
+  }
+ },
+ "tiers": [
+  {
+   "id": "t08-sim",
+   "label": "8 GB card (simulated)",
+   "gpus": [
+    "NVIDIA RTX A5000",
+    "NVIDIA GeForce RTX 3090"
+   ],
+   "card_gb": 8,
+   "simulated": true,
+   "why": "RunPod rents no 8 GB card. The shim makes Bob see an 8 GB card and the ballast holds the rest of the card, so the engine has 8 GB too. Fit, pick and spill are real; speed is the bigger card's, so it is reported as fit only."
+  },
+  {
+   "id": "t12-sim",
+   "label": "12 GB card (simulated)",
+   "gpus": [
+    "NVIDIA RTX A5000",
+    "NVIDIA GeForce RTX 3090"
+   ],
+   "card_gb": 12,
+   "simulated": true,
+   "why": "RunPod rents no 12 GB card. Same shim and ballast; checks which set Bob gives a 12 GB card and that it fits."
+  },
+  {
+   "id": "t16-sim",
+   "label": "16 GB card (simulated, the owner's size)",
+   "gpus": [
+    "NVIDIA RTX A5000",
+    "NVIDIA GeForce RTX 3090"
+   ],
+   "card_gb": 16,
+   "simulated": true,
+   "why": "Dec 20: the owner's card size (RunPod rents no 16 GB card). Same shim and ballast. Bob's pick for 16 GB, and the owner's Qwen 4 brain, which only just fits here, so its experts and word table spill to RAM: the case Lamplight 0339 (Vulkan pinned reads) and 0344 (word table read ahead) were made for. Speed is the A5000's, not a 16 GB card's."
+  },
+  {
+   "id": "t24-ampere",
+   "label": "24 GB card, older (RTX A5000)",
+   "gpus": [
+    "NVIDIA RTX A5000",
+    "NVIDIA GeForce RTX 3090"
+   ]
+  },
+  {
+   "id": "t24-ada",
+   "label": "24 GB card, newer (RTX 4090)",
+   "gpus": [
+    "NVIDIA GeForce RTX 4090"
+   ]
+  },
+  {
+   "id": "t32",
+   "label": "32 GB card (RTX 5090)",
+   "gpus": [
+    "NVIDIA GeForce RTX 5090"
+   ]
+  },
+  {
+   "id": "t48",
+   "label": "48 GB card",
+   "gpus": [
+    "NVIDIA A40",
+    "NVIDIA RTX A6000"
+   ]
+  },
+  {
+   "id": "tcpu",
+   "label": "No graphics card (processor only)",
+   "cpu_pod": {
+    "vcpus": 8,
+    "ram_gb": 32
+   },
+   "max_dollars": 1,
+   "why": "A CPU pod: no nvidia-smi, so Bob picks his processor-only set. vCPU/RAM sizes and price are read from RunPod at launch (not on its public price page)."
+  }
+ ],
+ "each_run": {
+  "pod_logs": "nvidia-smi every 1 s (memory used, temperature, SM and memory clocks, power), free RAM every 1 s, Bob's logbook, the engine's own log (loads, reloads, exits, fit lines)",
+  "cool_down": "card under 50 C (up to 4 min) and idle 60 s before each timed step (the owner's speed-test rule)",
+  "jobs": [
+   "warm-up 'hi' through Bob's chat (not timed)",
+   "one short held-out tool job: repo-jobs --held, the first job, Effort medium, through Bob's real turn loop (do-jobs), no time limit, loop guard on",
+   "one long read: the 32K cut of long-text.md plus one question (16K or less when Bob's context is smaller), no token cap",
+   "one everyday answer, 3 rounds, for writing speed, no token cap (a loop guard stops a looping answer, which is then not counted)"
+  ],
+  "records": [
+   "card",
+   "card_gb (real or simulated)",
+   "pod RAM GB",
+   "Bob release",
+   "Brain Engine build",
+   "engine backend (cuda or vulkan) and Lamplight build",
+   "pack Bob picked",
+   "brain + file",
+   "context Bob set",
+   "reading t/s",
+   "writing t/s",
+   "card peak MiB",
+   "card budget = card - 512 MiB, peak under it yes/no",
+   "spill yes/no (engine fit log + peak)",
+   "reloads",
+   "crashes",
+   "tool job pass/fail + bad calls",
+   "GPU temp/clocks min-max",
+   "minutes",
+   "dollars"
+  ],
+  "pass": "loads, peak under card - 512 MiB, no crash, no reload during a job, no broken tool call, tool job right"
+ },
+ "results": "../../bob-model-lab/out/tier-sweep/<tier id>/ on the laptop; summary table tier-sweep.md for the README and the dissertation",
+ "publish": {
+  "user": "MouseWurX",
+  "private": true,
+  "odds": false,
+  "models": [],
+  "note": "Nothing is uploaded from this run."
+ },
+ "bob_sha": "c566ce31253508825d9946d7a8785881e485c286",
+ "pods": [
+  {
+   "id": "A",
+   "tiers": [
+    "t08-sim",
+    "t12-sim",
+    "t16-sim",
+    "t24-ampere"
+   ],
+   "gpus": [
+    "NVIDIA RTX A5000",
+    "NVIDIA GeForce RTX 3090"
+   ],
+   "dollars": 3.0,
+   "why": "four tiers on one 24 GB card (8, 12 and 16 GB simulated, then the real 24 GB), each with Vulkan then CUDA, plus the owner's Qwen 4 brain on 16 and 24 GB: about 12 engine runs"
+  },
+  {
+   "id": "B",
+   "tiers": [
+    "t24-ada"
+   ],
+   "gpus": [
+    "NVIDIA GeForce RTX 4090"
+   ],
+   "dollars": 2.25
+  },
+  {
+   "id": "C",
+   "tiers": [
+    "t32"
+   ],
+   "gpus": [
+    "NVIDIA GeForce RTX 5090"
+   ],
+   "dollars": 3.5
+  },
+  {
+   "id": "D",
+   "tiers": [
+    "t48"
+   ],
+   "gpus": [
+    "NVIDIA A40",
+    "NVIDIA RTX A6000"
+   ],
+   "dollars": 1.75
+  },
+  {
+   "id": "E",
+   "tiers": [
+    "tcpu"
+   ],
+   "cpu_pod": {
+    "vcpus": 8,
+    "ram_gb": 32
+   },
+   "dollars": 0.5,
+   "or_gpus": [
+    "NVIDIA RTX A5000",
+    "NVIDIA GeForce RTX 3090"
+   ],
+   "why": "Nov 26: the laptop's driver rents GPU pods only, so tcpu may run on the cheapest GPU pod instead: tier-run.sh then hides the card from Bob and his engine (nvidia-smi fails, CUDA_VISIBLE_DEVICES=-1) and holds them to 8 cores. Pod RAM is the pod's and is recorded."
+  }
+ ],
+ "image_cpu": "runpod/base:0.6.2-cuda12.4.1",
+ "image_cpu_note": "a CPU pod runs the same image (the CUDA files are just not used); if RunPod refuses it for a CPU pod, any Ubuntu 22.04 image with python3 and curl does",
+ "harness_sha": "dae0fb408f9ce7d22696b4e5a1cb0891c70955c1",
+ "engine": {
+  "repo": "MouseWurX/Lamplight",
+  "tag": "lamplight-54b12359",
+  "linux_sha256": "f553defb16e225973249f83ba8b9bb62b7426008d27e064c8ce863d7af7c2a12",
+  "note": "Dec 23: Lamplight release 54 (pre-release, commit 5c0a722f): 0335, 0338-0342, 0344, 0358-0360, PR 136 Vulkan work and lamplight-next 115a6ff (378be73); its Linux CUDA part now needs the CUDA 12 runtime (#92 fixed). The kit pins it in the pod's copy of Bob (ENGINE_TAG/ENGINE_SHA256); Bob's installer downloads and checks it."
+ },
+ "arms": [
+  "vulkan",
+  "cuda"
+ ],
+ "pod_env": {
+  "NVIDIA_DRIVER_CAPABILITIES": "all",
+  "NVIDIA_VISIBLE_DEVICES": "all"
+ },
+ "safety": {
+  "cap": "CAP_USD per pod (the pod caps below), the only limit",
+  "downloads": "Bob's downloads under 20 MB/s over 5 minutes (from 3 minutes in) stop the run",
+  "quiet": "15 minutes with no new output and no growth in the work folder stop the run (the 1 s card log does not count)",
+  "failed_check": "a failed check (Bob start, hardware, simulation, download, load, engine backend, Vulkan device) stops the run; a wrong answer on the tool job is a result, not a failed check",
+  "self_delete": "never; the launcher deletes after its pull matches .done",
+  "first": "the Vulkan device check and Bob's Vulkan engine run first on each pod (new, unproven)"
+ },
+ "extra_brain": {
+  "on": true,
+  "name": "Qwen 4 35B-A3B GSQ-RCO IQ3_XXS",
+  "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+  "revision": "main (the pod records the commit it got)",
+  "files": [
+   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"
+  ],
+  "min_gb": 16,
+  "download_minutes": 15,
+  "why": "Dec 20: the owner's everyday brain, asked for by the coordinator (Models #90: GSQ-RCO IQ3_XXS, word table as the second shard, GUPPI's own fit). After Bob's default rows, on each engine, on every card of 16 GB or more: added as a brain of his own, Bob picks its settings and fit himself. Fetched once per pod, first."
+ },
+ "launcher": {
+  "how": "Lamplight's stand-in dispatcher (rentals run on Lamplight): one Lamplight commit with the lines tier-preflight prints. Standin-Card (0360) asks one pod per plan pod, at most 3 at once; Standin-Runs kit:pinned (0358) runs pod/tier/standin-run.sh, fetched by pinned URL and sha256. Results land in <run>c1, c2 and so on, in plan pod order.",
+  "budget": "Lamplight arranges it; the plan's pod caps add up to dollars_max."
+ }
+}

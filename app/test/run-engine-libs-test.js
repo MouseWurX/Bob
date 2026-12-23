@@ -35,6 +35,23 @@ check(missingParts(folder(['llama-server.exe', 'ggml.dll', 'ggml-base.dll', 'ggm
 check(JSON.stringify(missingParts(folder(['ggml.dll']), be, 'win')) === '["exe"]', 'no llama-server: missing the engine program');
 const lin = { ...raw('llamacpp'), exe: 'llama-server' };
 check(missingParts(folder(['llama-server', 'libggml-base.so', 'libllama.so']), lin, 'linux').length === 0 && missingParts(folder(['llama-server']), lin, 'linux').includes('llama'), 'Linux: libggml*.so needed');
+// Dec 20 (card size test): a Linux CUDA part names the runtime it needs (Lamplight 51/52: .so.13). Each counts as there
+// when it's in the folder or the system has it; the system list is passed in, never read from this computer.
+{
+  const needs13 = 'ELF\0libcudart.so.13\0libcublas.so.13\0libcublasLt.so.13\0libggml-base.so\0';
+  const lf = (files, cuda = needs13) => { const d = folder(files); fs.writeFileSync(path.join(d, 'libggml-cuda.so'), cuda); return d; };
+  const base = ['llama-server', 'libggml-base.so', 'libllama.so'];
+  const none = { systemLibs: () => '' };
+  check(JSON.stringify(missingParts(lf(base), lin, 'linux', none)) === '["runtime"]', 'Linux CUDA: no runtime in the folder or on the system is missing it');
+  check(missingParts(lf([...base, 'libcudart.so.13', 'libcublas.so.13', 'libcublasLt.so.13']), lin, 'linux', none).length === 0, 'Linux CUDA: the runtime files it names, in the folder, count');
+  check(JSON.stringify(missingParts(lf([...base, 'libcudart.so.12', 'libcublas.so.12', 'libcublasLt.so.12']), lin, 'linux', none)) === '["runtime"]', 'Linux CUDA: a runtime of the wrong version does not count');
+  check(JSON.stringify(missingParts(lf([...base, 'libcudart.so.13']), lin, 'linux', none)) === '["runtime"]', 'Linux CUDA: cudart alone is not enough when it also needs cublas');
+  const sys = { systemLibs: () => '\tlibcublas.so.13 (libc6,x86-64) => /usr/local/cuda/lib64/libcublas.so.13\n\tlibcublasLt.so.13 (libc6,x86-64) => /x\n' };
+  check(missingParts(lf([...base, 'libcudart.so.13']), lin, 'linux', sys).length === 0, 'Linux CUDA: the parts the system already has (a CUDA install) count');
+  let asked = 0; missingParts(lf([...base, 'libcudart.so.13', 'libcublas.so.13', 'libcublasLt.so.13']), lin, 'linux', { systemLibs: () => { asked++; return ''; } });
+  check(asked === 0, 'Linux CUDA: the system is not asked when the folder has everything');
+  check(JSON.stringify(missingParts(lf(base, 'old'), lin, 'linux', none)) === '["runtime"]' && missingParts(lf([...base, 'libcudart.so'], 'old'), lin, 'linux', none).length === 0, 'Linux CUDA: a part that names no runtime falls back to any libcudart in the folder');
+}
 check(missingParts(folder(['llama-server', 'libggml.dylib']), lin, 'mac').length === 0 && missingParts(folder(['llama-server']), lin, 'mac').includes('llama'), 'Mac: libggml*.dylib needed');
 check(missingParts(folder(['sd-cli.exe']), raw('sdcpp'), 'win').length === 0, 'other engines aren\'t held to it');
 check(/llama\.cpp library files \(ggml\) and the CUDA runtime files/.test(partsText(['llama', 'runtime'])), 'what\'s missing, in plain words');

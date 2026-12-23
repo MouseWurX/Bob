@@ -7,6 +7,7 @@
 // node forge.mjs --restart <podId> --plan ...   stop the run on a pod, upload the current code + plan, start it again (finished steps are kept)
 // node forge.mjs --status | --kill               list pods / delete every forge pod
 // node forge.mjs --plan ... --preflight         check the plan's lesson commands on this PC and stop (nothing is rented)
+// node forge.mjs --plan plans/tier-sweep.json --preflight   card size test: check the kit and plan, print each pod's start line (nothing is rented)
 // node forge.mjs --places [cards]               where the wanted cards are in stock with storage (read-only), and your network volumes
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,7 +43,9 @@ function hfToken() {
 }
 const args = Object.fromEntries(process.argv.slice(2).map((a, i, arr) => a.startsWith('--') ? [a.slice(2), arr[i + 1]?.startsWith('--') || arr[i + 1] === undefined ? true : arr[i + 1]] : []).filter((x) => x.length));
 const KEY = process.env.RUNPOD_API_KEY;
-if (!KEY) { console.error('RUNPOD_API_KEY is not set (the "Save RunPod key" step).'); process.exit(1); }
+// Dec 20: a card size test plan rents nothing here, so its pre-flight needs no key
+const tierPlan = (() => { try { return JSON.parse(fs.readFileSync(args.plan, 'utf8')).tier_sweep === true; } catch { return false; } })();
+if (!KEY && !tierPlan) { console.error('RUNPOD_API_KEY is not set (the "Save RunPod key" step).'); process.exit(1); }
 // 16 Nov 2026: RunPod retired rest.runpod.io/v1 (the name stopped resolving mid-rent); v2 at api.runpod.io is its replacement (runpod-v2.mjs)
 const REST = process.env.FORGE_REST || V2; // FORGE_REST / FORGE_OUT: tests only (a made-up RunPod and a temp folder)
 const outDir = process.env.FORGE_OUT || path.join(here, '..', 'out'); fs.mkdirSync(path.join(outDir, 'forge'), { recursive: true });
@@ -141,6 +144,10 @@ if (args.status || args.kill) {
 }
 const planFile = args.plan; if (!planFile) { console.error('--plan <file> is needed'); process.exit(1); }
 const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
+// Build 23 (26 Nov 2026, reworked Dec 20): a card size test plan (plans/tier-sweep.json) is not a training run. Each pod
+// gets a short start line, fetches the kit (pod/tier/) by commit and runs its tiers itself on a fresh Bob; nothing here
+// rents for it. --preflight checks the kit and the plan and prints the start lines; without it this says how to start.
+if (plan.tier_sweep) { const { tierPreflight } = await import('./tier-preflight.mjs'); process.exit(tierPreflight(plan, { here, preflight: args.preflight === true }) ? 0 : 1); }
 // 15 Nov 2026: a plan with "ledger_check" trains only on lessons that passed the lesson ledger (lesson-ledger.mjs): no
 // lesson already taught, and none that copies a held-out test, calib question or quiz item (519 of 534 held-out
 // questions were once found word for word in old lesson files). It runs here on the PC, before anything is rented.
