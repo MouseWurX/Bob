@@ -12,11 +12,11 @@ Three rules from chapter 4 frame every result here:
 - **Whole jobs, not only speeds.** A change is judged on a whole job as well as on reading and writing speed.
 - **No claim that the engine beats llama.cpp.** Most of the gains below come from settings any llama.cpp user can pass. Where Lamplight and stock llama.cpp are both measured, both numbers are given, with their settings.
 
-The chapter runs from the settings anyone can pass (section 5.3), through the engine's own features (5.4), fitting the brain to the machine (5.5), chat memory (5.6), guessing ahead and thread counts (5.7), and the graphics back ends (5.8), a dense 27B on a 16 GB card (5.9), the race against the FLYX engine (5.10) and Qwen 4 35B (5.11), to every speed result in one table (5.12).
+The chapter runs from the settings anyone can pass (section 5.3), through the engine's own features (5.4), fitting the brain to the machine (5.5), chat memory (5.6), guessing ahead and thread counts (5.7), and the graphics back ends (5.8), a dense 27B on a 16 GB card (5.9), the race against the FLYX engine (5.10), Qwen 4 35B (5.11) and what changed for it after 6 December (5.12), to every speed result in one table (5.13).
 
 ## 5.2 What is settled and what is provisional
 
-Before any setting that changes how the brain is served becomes a default, it is timed on MouseWurX's consumer PC against the default. **For every speed result in one table, see section 5.12.** This section gathers every speed result from 4 to 18 November in one place, oldest first, with later tests in sections 5.4.1 to 5.4.5. Section 2.10.1 turns the results into advice for a home machine. Section 3.4.3 covers the cost of the fNRI trace.
+Before any setting that changes how the brain is served becomes a default, it is timed on MouseWurX's consumer PC against the default. **For every speed result in one table, see section 5.13.** This section gathers every speed result from 4 to 18 November in one place, oldest first, with later tests in sections 5.4.1 to 5.4.5. Section 2.10.1 turns the results into advice for a home machine. Section 3.4.3 covers the cost of the fNRI trace.
 
 All speeds are tokens a second. "Read" is prompt reading speed and "write" is writing speed. "First word" is the wait before the first word appears, in seconds. Unless a row says otherwise, the brain is stock Qwen3.6 35B A3B at Q4 (unsloth UD-Q4_K_XL) on a 16 GB card with 32 GB of RAM and an 8-core processor.
 
@@ -1011,9 +1011,87 @@ Qwen 4 is about a fifth slower on the same settings. The likely cause is size: i
 
 **Best on the home PC:** `--fit on --fit-target 600 --moe-cache-mib 8000 --moe-cache-cpu-share 0`, q8_0 chat memory, no MTP: about 90 to 100 tokens a second writing at 64K. Bob runs Qwen 4 with these settings at about 90 tokens a second; the catalog preset should do the same (copy cache on, MTP off when the brain spills). The FLYX race on Qwen 4 and a fair MTP test were put on hold until 6 December and have not run yet.
 
+## 5.12 Qwen 4 after 6 December: past FLYX, the new MTP head, and GUPPI learns to fit it (6 to 19 December)
+
+Section 5.11 ended with Qwen 4 35B at about 90 to 100 tokens a second on the home PC, MTP losing, and the FLYX race on Qwen 4 not yet run. Two weeks later the main brain is a different file (GSQ-RCO IQ3_XXS, section 6.13.3), guessing ahead wins whenever most experts sit on the card, and GUPPI places everything itself. This section tells how, oldest first. Every row is one run on the home PC's RTX 5070 Ti 16 GB unless it says otherwise.
+
+### 5.12.1 Past FLYX on Qwen 4 (6 to 7 December)
+
+MouseWurX's rule of 6 December says that when another engine is faster with a trick, the slower result is our bug. The first fix was the reading step: Bob had been reading in steps of 512 words (llama.cpp's default) on these rows, where FLYX reads in passes of up to 4,096; at `-ub 2048` Lamplight passed FLYX. A leave-one-out run over the keys of Lamplight PR 52 then decided each key, with no token caps, at 64K:
+
+| Brain | Lamplight read / write | FLYX read / write | Lamplight as a share of FLYX |
+|---|---|---|---|
+| Qwen 4 35B | 2,394 / about 98 | 1,920 / 82 | read 125%, write 117% |
+| Qwen3.8 27B (dense) | 1,690 / about 175 | 1,925 / about 175 | read 88%, write about level |
+
+Single runs of the 27B swung from 140 to 390 tokens a second, so its writing tie is loose. Sampling on the card (`--backend-sampling`) became a default: it read a 1,400-word prompt on Qwen 4 about 25% faster. FLYX's row kernels slow reading by about 17%, so they stay writing-only. Three keys were dropped or left off: a leaner chat checkpoint changed the words and slowed the first word, and reserving memory at load and an automatic guess width each cost Qwen 4 2% to 4%.
+
+### 5.12.2 Qwen's new MTP head (7 to 8 December)
+
+Qwen replaced Qwen 4 35B's guessing head on 7 December; the main weights did not change (31 head tensors changed, none of the other 1,238). Lamplight measured both heads on a rented RTX 5090 with the whole brain on the card (UD-Q4_K_XL, greedy, code / explain / summary, tokens a second):
+
+| Head | Draft length | CUDA | Guesses kept | Vulkan |
+|---|---|---|---|---|
+| none (plain) | – | 86 / 119 / 118 | – | 102 / 104 / 101 |
+| old | 2 | 167 / 139 / 153 | 70% | 131 / 117 / 123 |
+| old | 3 | 151 / 123 / 143 | 59% | 114 / 98 / 109 |
+| new | 2 | 186 / 143 / 168 | 72% | 147 / 121 / 131 |
+| **new** | **3** | **196 / 147 / 167** | 64% | 156 / 115 / 131 |
+
+The new head wins at drafts 2 and 3, by up to 30%. No Qwen 4 MTP row writes the same words as plain decoding, on either back end, even with exact rounds; the words do repeat exactly from run to run on the same build, card and draft length. On 8 December MouseWurX accepted that repeatability in place of matching plain decoding for this case, and Qwen 4 MTP went on by default at draft 3. A head carries no name in the file, so Lamplight added a fingerprint tool that reads only the head's four norm tensors (about 30 KB) and tells the two apart.
+
+### 5.12.3 With experts in RAM, guessing ahead loses (13 December)
+
+The fingerprint showed that Bob's uncensored Qwen 4 IQ4_XS still carried the old head. With the new head beside it as a separate file and some experts in RAM, every MTP draft length was 7% to 10% slower than plain even though 80% to 90% of the guesses were kept: plain 25.3, draft 1 22.9, draft 2 23.6, draft 3 22.7 tokens a second (a 64K chat, one coding prompt, thinking off). This matches section 5.11: when the processor must check each guessed word against experts in RAM, the guess costs more than it saves.
+
+GSQ-RCO's IQ3_XXS file is small enough for the whole brain to sit on the card, and there the picture flips. With GUPPI off, at 32K: plain 127, draft 1 121, **draft 2 140**, draft 3 36 tokens a second (the third draft overfilled the card). At 64K, MTP's extra memory overflowed the card instead of moving experts to RAM, and every MTP pass ran at 27 to 32 against 103.5 plain. The in-file head's chat memory also fell back to f16, because the engine applied the draft's memory type only to a separate head file.
+
+### 5.12.4 Teaching GUPPI to fit the head (13 to 18 December)
+
+MouseWurX asked why the card overflowed and why experts were not being moved to RAM, which he counts as GUPPI's job, and added: "obviously we start with the least used experts being offloaded first". His standing rule of 13 December: GUPPI is on by default on every device, uses as much memory as it can for speed without spilling, and when it must spill, spills intelligently and turns on tricks to win the speed back.
+
+| Date | Lamplight | What changed | Result on the home PC |
+|---|---|---|---|
+| 13 Dec | 0324 | GUPPI on by default | Planned a 220K chat beside the expert cache, spilled about 10 GB and crashed at the first reply |
+| 13 Dec | 0328, first try | Counts the head and its chat; chat stops at 64K when experts go to RAM, the cache takes the rest; a load that comes out over the card is planned again | Fitted (14.3 GB used, no spill), then crashed at the first reply on every row, plain too |
+| 13 to 15 Dec | 0328, fixed | A refused upload from part-locked RAM takes a plain bounce copy; the whole brain stays on the card whenever 32K of chat fits | No crash. 64K chat, 7.7 GB expert cache, 123 to 150 tokens a second first pass and 140 to 168 warm; a 48K read at 2,512, writing after it 87 to 109 |
+| 17 Dec | release 51 | The above, shipped; Bob pins it | CUDA writes 73 to 87 after a 48K read; Vulkan only 7 to 13 |
+| 18 Dec | 0335, 0339 | Vulkan parity; a pinned upload ring for experts read from RAM | Vulkan read 643 to 1,143, writes 55.6 to 81.1 (CUDA 2,490 read, 81.4 to 85.1 writes) |
+
+The Vulkan cause was simple once found: it had no pinned upload, so each expert copied from RAM waited for the card. The Dec 13 run of 0328 was first reported as passing because the test script always exited 0; since 14 December the home-PC test scripts exit 1 when any row fails.
+
+**Chat memory steps down before anything else is cut (17 December).** Lightsmith found the dense 27B going 628 to 712 MiB over the card at q8_0 chat memory. MouseWurX had ruled on 6 December that 4-bit chat memory is Turbo-only. On 17 December he lifted that rule for this case ("Change it"), because a q4_0 chat memory had found every planted needle at 128K and 256K (section 5.3.3): GUPPI now steps chat memory from q8_0 to q4_0 by default whenever a load would spill, before it shortens the chat, moves experts or cuts layers.
+
+**Placing experts around hand-set overrides (18 December).** A larger file, the abliterated UD-Q4_K_XL (24.7 GB), cannot sit whole on the card. `--fit` had given up whenever any placement was set by hand, so the file planned about 24 GB for a 16 GB card. Lamplight 0338 to 0342 made GUPPI fit around hand-set placements, keep whole layers of experts on the card from the last layer down when RAM cannot hold the rest, and turn MTP off when under half the expert bytes sit on the card. Same prompt (2,233 words in, 200 out), two slots:
+
+| Setting | Chat per slot | Prompt | Writing |
+|---|---|---|---|
+| Hand-set `--n-cpu-moe 22`, MTP off (the bar) | 45,056 | 57.8 | 54.7 |
+| 0340: every expert to RAM, MTP on | 65,536 | 40.2 | 29.5 |
+| 0341: 6 expert layers kept on the card, MTP on | 65,536 | 32.4 | 39.9 |
+| 0341: 7 layers kept, MTP off | 65,536 | 47.2 | 55.4 |
+| **0342: 6 layers kept, MTP off by itself (42% of experts on the card)** | **65,536** | **45.2** | **50.7** |
+| 0342 on the GSQ IQ3_XXS: 26 layers kept, MTP stays on (78%) | 65,536 | 1,246.7 | 83.3 |
+
+![Figure 5.8: prompt and writing speed of GUPPI's expert placements against the hand-set one, Qwen 4 35B UD-Q4_K_XL on the home PC](figures/guppi-expert-placement.svg)
+
+*Figure 5.8. The first five rows of the table above. The hand-set bar is from the 0342 run (prompt 57.8); in the 0340 and 0341 runs it read 54.2. MTP on with most experts in RAM was the slowest choice.*
+
+GUPPI's own placement now reaches 93% of the hand-set writing speed and 78% of its prompt speed, with 45% more chat a slot and 1.7 GB less of the card; the hand-set setting stays the fallback for this file while the prompt gap is open. On the main brain the same build keeps MTP on and writes at 83 tokens a second where a hand-set `--cpu-moe` wrote at 40.
+
+### 5.12.5 How much one reply can hold (19 December)
+
+With GUPPI's 64K chat on the main brain (release 51 code, nothing hand-set), Lamplight measured how big a tool result and a reply can be. A 32K-word tool result was handled well: all 10 facts planted in it came back at 16K and 32K, read at 1,266 words a second, first word after 25.7 s, writing at 145. Replies ran to 16K words without stopping early, written at 143 to 170 tokens a second, with at most 6% repeated text in any quarter. At 2K, 8K and 64K tool results the brain wrote tokens but no answer, most likely calling the tool again instead of answering; that is model behaviour, now with the Models project. The advice that follows: tool results of 32K or less, the whole chat under GUPPI's 64K, replies of 16K or less.
+
+### 5.12.6 A 95B brain from the drive on the home PC (20 to 21 December)
+
+NemoChonk-Nano 95B (Mistral 5 Nano, MXFP4) ran on the home PC's 16 GB card and 32 GB of RAM, with most experts left on the drive (run 1k, Lamplight patch 0382, greedy, 256 tokens a prompt). Plain CUDA with GUPPI's defaults wrote 9.2 to 9.9 tokens a second and read 66. MTP at two guesses was slower (7.5 to 8.7) and changed the words, so plain is the setting. Writing is held back by drive reads at about 0.9 GB/s. The old memory-map setting stopped at the 700 MB free-RAM guard, as designed; route-ahead fell under the same guard and was fixed (patch 0384 keeps 8 GB free after the load); the Vulkan rows failed and are being rerun after patch 0383.
+
+**What it adds up to.** On a 16 GB card the size of the file decides more than any trick: a 15.5 GB brain that sits whole on the card writes 120 to 168 tokens a second with MTP, and the same brain family at 24.7 GB writes about 50 with experts in RAM. Guessing ahead pays only when most experts are on the card, so GUPPI now switches it by the share of expert bytes it could place there.
+
 <a id="speed-table"></a>
 
-## 5.12 Speed results in one table (updated 6 December)
+## 5.13 Speed results in one table (updated 20 December)
 
 This is every main speed result on the home PC in one place, oldest first, with what it decided. The full runs, with their sources and limits, are in the sections named in the last column. "Same words" compares the words written against plain settings at the same step; "n/a" means the row changes nothing the words depend on, or was not checked.
 
@@ -1060,10 +1138,18 @@ This is every main speed result on the home PC in one place, oldest first, with 
 | 3 Dec | Lamplight lane 3 | Vulkan exact rounds on the 5070 Ti | MTP explain 47.4 to 60.2, summary 47.0 to 70.1 | yes | Merged, off | 5.10 |
 | 4 Dec | Lamplight | Qwen 4 35B against Qwen3.6 35B, 32K tricks | 1,320 / 76.8 against 1,603 / 97.7 read / write | n/a | Qwen 4 about a fifth slower; more experts in RAM | 5.11 |
 | 4 Dec | Lamplight | Qwen 4 35B, copy cache 8,000 MiB, MTP off | About 90 to 100 t/s writing at 64K; MTP 1 level, 3 and 7 slower | n/a | Bob's Qwen 4 settings | 5.11 |
+| 6 to 7 Dec | Lamplight (PR 52 keys), FLYX | Qwen 4 35B and dense 27B at 64K, reading step 2048 | Qwen 4: read 2,394 against 1,920, write about 98 against 82; 27B: write level, read 1,690 against 1,925 | n/a | Lamplight passes FLYX on Qwen 4; sampling on the card on by default | 5.12.1 |
+| 8 Dec | Lamplight, RTX 5090 | Qwen's new MTP head against the old one, whole card | New head at draft 3: 196 / 147 / 167 against plain 86 / 119 / 118 | no (repeatable) | Qwen 4 MTP on by default at draft 3 | 5.12.2 |
+| 13 Dec | 0324, GUPPI off | Uncensored IQ4_XS, experts in RAM, new head beside it | MTP 7% to 10% slower than plain (25.3) at 80% to 90% kept | no | Guessing ahead loses with experts in RAM | 5.12.3 |
+| 13 Dec | 0324, GUPPI off | GSQ-RCO IQ3_XXS whole on the card, 32K | Plain 127, MTP draft 2 140; at 64K MTP overflowed (27 to 32) | no | GUPPI must count the head | 5.12.3 |
+| 15 Dec | 0328 (fixed) | GUPPI on, GSQ-RCO IQ3_XXS with MTP | 64K chat, no spill; 140 to 168 warm; 48K read 2,512, writing after 87 to 109 | no | Release 51; Bob pins it | 5.12.4 |
+| 18 Dec | 0339 | Vulkan pinned upload ring | After a 48K read: Vulkan writes 55.6 to 81.1 (from 7 to 13), CUDA 81.4 to 85.1 | yes | On by default on Vulkan | 5.12.4 |
+| 18 Dec | 0340 to 0342 | GUPPI places experts around hand-set overrides, UD-Q4_K_XL | 50.7 against the hand-set bar's 54.7, with 45% more chat | n/a | Merged; hand-set stays the fallback for this file | 5.12.4 |
+| 19 Dec | release 51 code | Tool-result and reply size, main brain | 32K tool results: 10 of 10 facts, 145 t/s; 16K replies at 143 to 170 | n/a | Keep tool results at 32K or less | 5.12.5 |
 
 **What it adds up to.** On this PC the settings matter more than the engine: the reading step, flash attention, the fit margin and the chat-memory type give most of the gain over stock defaults. The engine's own tricks so far give a few percent each, and the biggest single find of 22 November was a slowdown the engine had caused (patch 0040). Borrowing, the Avalon idea, has not yet passed Gate 1. Flash-Next runs on the home PC only slowly, and only reading gains from borrowing so far.
 
-## 5.13 Threats to validity and limits
+## 5.14 Threats to validity and limits
 
 - **One home PC.** Most settings were tuned on one 16 GB card, one processor and one driver. Other machines may pick differently, which is why GUPPI now measures each PC (section 5.5.2).
 - **Rented cards are not the home PC.** Rows from rented cards show what a setting can do. Only home-PC rows count for Bob's defaults.
@@ -1072,8 +1158,9 @@ This is every main speed result on the home PC in one place, oldest first, with 
 - **Microbenchmarks.** The trellis timings in section 5.8 are per layer, not whole jobs.
 - **One profile run.** The FLYX gap split in section 5.10 rests on one Nsight run per engine and mode; busy and idle shares are safer than per-kernel sums.
 - **Rented 16 GB.** The dense 27B results in section 5.9 come from a 24 GB card with 8 GB held back, not the home PC.
+- **Different files across section 5.12.** The rows there use three Qwen 4 files (uncensored IQ4_XS, GSQ-RCO IQ3_XXS, abliterated UD-Q4_K_XL) and several engine builds; compare rows only within one table. The new-head table is from a rented RTX 5090, not the home PC. MTP rows are repeatable but do not write the same words as plain decoding.
 
-## 5.14 Summary
+## 5.15 Summary
 
 - **Settings matter more than the engine.** The reading step, flash attention, the fit margin and the chat-memory type give most of the gain over stock defaults, and any llama.cpp user can pass them (section 5.3).
 - **The engine's own tricks give a few percent each** on the home PC, and some only pay on bigger cards (section 5.4).
@@ -1083,6 +1170,7 @@ This is every main speed result on the home PC in one place, oldest first, with 
 - **A dense brain must be whole on the card.** The 27B ran 85 to 141 tokens a second whole and 25 to 55 when `--fit` left layers in RAM (section 5.9).
 - **The loop matters more than the kernels.** FLYX's lead over Lamplight is mostly host syncs in the guess-and-check loop and kernel count, not faster maths; porting kernels and the sign head took MTP from 127 / 93 / 110 to 165 / 93 / 143 against FLYX's 226 / 143 / 174 (section 5.10).
 - **Qwen 4 35B wants the copy cache, not guessing ahead,** on a 16 GB card: about 90 to 100 tokens a second writing at 64K with 8,000 MiB of experts cached and MTP off (section 5.11).
+- **A brain that fits whole beats a better one that spills.** At 15.5 GB, GSQ-RCO's Qwen 4 IQ3_XXS writes 140 to 168 tokens a second with MTP on the 16 GB card; Lamplight now passes FLYX on Qwen 4, and GUPPI counts the MTP head, steps chat memory to 4 bits before cutting anything, keeps whole expert layers on the card when RAM is short, and turns MTP off when under half the experts are on the card (section 5.12).
 - **Every feature must work on every back end.** Vulkan now carries Lamplight's own types; trellis is fast on CUDA and still slow on Vulkan for short replies (section 5.8).
 
 

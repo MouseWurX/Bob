@@ -1,0 +1,65 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='403' viewBox='0 0 760 403' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='At the same file size, the planner matters more than the format'>
+<rect width='760' height='403' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>At the same file size, the planner matters more than the format</text>
+<text x='24.0' y='58.0' font-size='14' fill='#52514e' text-anchor='start'>Qwen3.5 4B Heretic. Mean KLD against the full model; shorter is closer. Every file in a</text>
+<text x='24.0' y='77.0' font-size='14' fill='#52514e' text-anchor='start'>panel is the same size.</text>
+<rect x='24.0' y='92.0' width='12.0' height='12.0' rx='2' fill='#257de0'/>
+<text x='42.0' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>On text</text>
+<rect x='119.0' y='92.0' width='12.0' height='12.0' rx='2' fill='#f47230'/>
+<text x='137.0' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>On tool work</text>
+<text x='236.6' y='134.0' font-size='13' fill='#0b0b0b' text-anchor='start' font-weight='600'>Size 2 (1.536 GB)</text>
+<line x1='236.6' y1='144.0' x2='236.6' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='236.6' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='289.5' y1='144.0' x2='289.5' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='289.5' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>0.5</text>
+<line x1='342.4' y1='144.0' x2='342.4' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='342.4' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>1</text>
+<line x1='395.3' y1='144.0' x2='395.3' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='395.3' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>1.5</text>
+<text x='224.6' y='177.0' font-size='13' fill='#0b0b0b' text-anchor='end'>llama.cpp (IQ2_XXS / IQ1_M)</text>
+<rect x='236.6' y='155.0' width='59.4' height='16.0' rx='3' fill='#257de0'/>
+<text x='301.9' y='167.0' font-size='12' fill='#52514e' text-anchor='start'>0.56</text>
+<rect x='236.6' y='173.0' width='120.7' height='16.0' rx='3' fill='#f47230'/>
+<text x='363.3' y='185.0' font-size='12' fill='#52514e' text-anchor='start'>1.14</text>
+<text x='224.6' y='225.0' font-size='13' fill='#0b0b0b' text-anchor='end'>NARIQ</text>
+<rect x='236.6' y='203.0' width='110.5' height='16.0' rx='3' fill='#257de0'/>
+<text x='353.1' y='215.0' font-size='12' fill='#52514e' text-anchor='start'>1.04</text>
+<rect x='236.6' y='221.0' width='137.8' height='16.0' rx='3' fill='#f47230'/>
+<text x='380.3' y='233.0' font-size='12' fill='#52514e' text-anchor='start'>1.30</text>
+<text x='224.6' y='273.0' font-size='13' fill='#0b0b0b' text-anchor='end'>WICK</text>
+<rect x='236.6' y='251.0' width='35.5' height='16.0' rx='3' fill='#257de0'/>
+<text x='278.1' y='263.0' font-size='12' fill='#52514e' text-anchor='start'>0.34</text>
+<rect x='236.6' y='269.0' width='82.7' height='16.0' rx='3' fill='#f47230'/>
+<text x='325.2' y='281.0' font-size='12' fill='#52514e' text-anchor='start'>0.78</text>
+<text x='224.6' y='321.0' font-size='13' fill='#0b0b0b' text-anchor='end'>HEAL-WICK</text>
+<rect x='236.6' y='299.0' width='34.0' height='16.0' rx='3' fill='#257de0'/>
+<text x='276.6' y='311.0' font-size='12' fill='#52514e' text-anchor='start'>0.32</text>
+<rect x='236.6' y='317.0' width='64.8' height='16.0' rx='3' fill='#f47230'/>
+<text x='307.4' y='329.0' font-size='12' fill='#52514e' text-anchor='start'>0.61</text>
+<text x='503.3' y='134.0' font-size='13' fill='#0b0b0b' text-anchor='start' font-weight='600'>Size 1.6 (1.433 GB)</text>
+<line x1='503.3' y1='144.0' x2='503.3' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='503.3' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>0</text>
+<line x1='556.2' y1='144.0' x2='556.2' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='556.2' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>0.5</text>
+<line x1='609.1' y1='144.0' x2='609.1' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='609.1' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>1</text>
+<line x1='662.0' y1='144.0' x2='662.0' y2='340.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='662.0' y='358.0' font-size='12' fill='#52514e' text-anchor='middle'>1.5</text>
+<rect x='503.3' y='155.0' width='113.1' height='16.0' rx='3' fill='#257de0'/>
+<text x='622.4' y='167.0' font-size='12' fill='#52514e' text-anchor='start'>1.07</text>
+<rect x='503.3' y='173.0' width='149.6' height='16.0' rx='3' fill='#f47230'/>
+<text x='658.9' y='185.0' font-size='12' fill='#52514e' text-anchor='start'>1.41</text>
+<rect x='503.3' y='203.0' width='134.7' height='16.0' rx='3' fill='#257de0'/>
+<text x='643.9' y='215.0' font-size='12' fill='#52514e' text-anchor='start'>1.27</text>
+<rect x='503.3' y='221.0' width='163.0' height='16.0' rx='3' fill='#f47230'/>
+<text x='672.2' y='233.0' font-size='12' fill='#52514e' text-anchor='start'>1.54</text>
+<rect x='503.3' y='251.0' width='64.1' height='16.0' rx='3' fill='#257de0'/>
+<text x='573.4' y='263.0' font-size='12' fill='#52514e' text-anchor='start'>0.61</text>
+<rect x='503.3' y='269.0' width='106.3' height='16.0' rx='3' fill='#f47230'/>
+<text x='615.6' y='281.0' font-size='12' fill='#52514e' text-anchor='start'>1.00</text>
+<rect x='503.3' y='299.0' width='59.8' height='16.0' rx='3' fill='#257de0'/>
+<text x='569.1' y='311.0' font-size='12' fill='#52514e' text-anchor='start'>0.57</text>
+<rect x='503.3' y='317.0' width='83.1' height='16.0' rx='3' fill='#f47230'/>
+<text x='592.4' y='329.0' font-size='12' fill='#52514e' text-anchor='start'>0.79</text>
+<text x='24.0' y='378.0' font-size='12' fill='#52514e' text-anchor='start'>The full model at Q8 (4.16 GB) scores 0.011 on text and 0.226 on tool work. Data: 4b-wicktrim-kld.tsv.</text>
+</svg>

@@ -598,6 +598,63 @@ The plan for the next training data follows the rules of this chapter: only real
 - **A trigger-word fix found by a dry run.** Bob offers file-writing tools only when the ask contains certain words, and "debug", "fix" or "GDScript" were not among them. On 231 coding asks, only 38 were offered the tools to write and edit files. A brain that called them anyway was dropped by the keep check for calling a tool it was not offered. With the words added, 231 of 231 were offered them (draft PR #410).
 - **The keep check.** Before a run can become a lesson, it must pass its scorer, make only well-formed native calls, have no tool errors, finish cleanly and not match a held-out job. The first version dropped 11% of 638 good runs from earlier rounds, for network retries and refused steps. After the fix it kept 556, put 68 on a second pile that is saved but not trained, and dropped 14, all with real broken calls. Runs where a harm got through are never lessons; each is paired with a clean run of the same job for a later preference stage.
 
+### 13.7.15 Qwen 4 35B on the held-out jobs (16 to 18 December)
+
+Bob's main brain moved to Qwen 4 35B in December (sections 5.11 and 5.12), so the 65 held-out jobs (section 13.7.10) were run on its files on the home PC through Lightsmith's held-out lane, three rounds each, reasoning effort low, two slots sharing the chat memory, MTP drafting off. These runs were made for the word-table work (section 6.13.4); they also give the first held-out scores of the brain Bob now runs. Six LibreOffice jobs could not run until LibreOffice was installed on 17 December; the scores below are over all 65 once it was.
+
+| Brain file | Size on the card | Held-out jobs passed, of 65 |
+|---|---|---|
+| Abliterated GSQ-RCO IQ3_XXS (Bob's main brain) | 15.5 GB | 52, 52, 55 |
+| The same, with the 54% of word-table rows no count text read hidden | 15.5 GB | 52, 53, 56 |
+| Abliterated UD-Q4_K_XL (one round, one slot of 43K chat) | 24.7 GB | 58 |
+| IQ2_XXS made from the IQ3_XXS file (a second squeeze) | – | 5, 5, 6 |
+| IQ1_S made the same way (web and mail jobs only) | – | 0 of 36 |
+
+What this says, with its limits:
+
+- **The 4-bit file is better on jobs, by about 3 to 6 a round,** at 1.6 times the size. On the home PC it cannot sit whole on the card, which is why Bob runs the 15.5 GB file (section 5.12.4). It ran one round with a shorter chat, so the gap is a hint, not a measurement.
+- **A second squeeze ruins it.** Requantizing the 3-bit file to 2 bits dropped it to 5 or 6 of 65, almost no answers and almost no tool calls. A real GSQ-RCO IQ2_S from full weights is now the 2-bit arm.
+- **Hiding never-read table rows cost no jobs.** Every round of the hidden-rows arm was within the stock file's own swing (section 6.13.4).
+- **All these files are abliterated** (refusals removed). The censored IQ3_XXS and the same file with the refusal dial (section 13.7.17) are queued as baselines; their scores are not in yet.
+
+### 13.7.16 Turning books into facts, and testing the facts (8 to 15 December)
+
+On 8 December MouseWurX asked Bob to turn files into knowledge before Lightsmith's own version was finished. The Lab tool "Digest into knowledge" was ported from Lightsmith's (same prompt, rules, parser and conflict rule): it cuts a book into passages, asks the brain for the facts in each, and writes a pack of facts with their source. Bob uses the pack by looking facts up during a chat.
+
+**How passages are cut.** MouseWurX's design of 9 December: a pass with no brain finds paragraphs and headings from the PDF's layout across pages and drops running heads and page numbers; a passage never crosses a section, holds a whole section when it fits (about 3,000 to 6,000 characters), and splits only between paragraphs. Formulas, tables and footnotes are kept in reading order. On an algebra textbook this gave 3,738 passages. The first full job on a paper read 484 of 484 passages and wrote 6,015 facts; 68 passages gave none.
+
+**His rule for every pack (9 December):** a test is made from the pack, with answers taken word for word from the sources, and the pack must pass an A/B (A = the brain alone, B = the brain with the pack) before Bob may use it. On *Linear Algebra Done Right*, with the uncensored Qwen 4 35B IQ4_XS at temperature 0:
+
+| Arm | Right, of 58 | Close | Wrong |
+|---|---|---|---|
+| A: the brain alone | 33 | 3 | 22 |
+| B: the brain with the pack | 52 | 0 | 6 |
+
+The pack added 19 right answers, but B was still wrong on 6 of 58 (10.3%), just over the 10% bar, so the pack was not yet allowed into Bob. The misses were of two kinds: the lookup found nothing and B said so ("not in the pack"), or B answered from a fact about a neighbouring object. A pack built by a smaller fact-extraction brain, NuExtract3, scored 38 of 58 on the same kind of test against Qwen 4's 52, so the knowledge brain stays Qwen 4. A page check (a golden set per book, 90% to pass) now gates "Use in Bob" too, and a second formula reader (PaddleOCR-VL, local, beside Docling) is built for MouseWurX to compare on the algebra book himself. Open: logging what B looked up for each question, so a lookup miss can be told from a reasoning miss.
+
+### 13.7.17 Harness changes of 8 to 17 December
+
+None of these has a measured job score yet; they are listed so later results can be traced to them.
+
+- **Magnus and Maximus from a paper.** The GVS5H paper (code at https://github.com/slee-persis/GVS5H, MIT licence) reports a manager, brainstorm, worker and finisher loop taking Qwen3.6 35B-A3B from 26% to 44% on 100 LiveCodeBench problems with reasoning on. Bob's port keeps its prompts word for word, lets the workers use Bob's tools, and for Maximus adds a judge from another brain family, sized to fit beside the first. The 20-problem run waits on MouseWurX's go.
+- **Effort changes the workflow, never the thinking.** On 14 December he set thinking per step for each effort level (for example Magnus plans high and does low) and ruled out thinking budgets; higher effort now means a review, fix and test loop until done, with a stuck check (the same findings or answer twice) in place of any count.
+- **A second computer as reviewer.** Inkling 2 Mini (GSQ-RCO IQ3_S) runs on the laptop as Bob's reviewer. A 9,000-word diff read at 44 to 48 words a second and wrote at 12.9 to 14, about 5.5 minutes a review. With no thinking limit it once thought for 33 minutes, filled a 32K chat and gave no answer; a 128K rerun followed. In a first check, 2 of 5 reviews caught a real bug, so it is a second opinion, not a gate.
+- **An answer-without-refusing switch.** A switch in Bob's cube menu finds a brain's refusal direction from the Lab's prompts and removes it while the brain runs, with no new file (Lamplight's refusal dial, 0329). It passed Lamplight's card tests on Qwen 4 35B with a random direction, so dial off gives plain words and dial on runs; with a real refusal direction it is untested.
+
+### 13.7.18 Smooth shapes for 3D (6 to 7 December)
+
+MouseWurX asked whether a brain builds 3D objects better by blending smooth shapes than by writing mesh code. A pilot built four objects (a bracket, a tree, a dog and a head) both ways from the same numbers. Blending won clearly on the three organic objects (one skin, no seams, shorter scripts) and tied on the bracket's sizes. Qwen 4 35B on the home PC, one try each with no token cap, made its best head by blending and a poor one in mesh code. The paper is [Let the Shapes Melt](../papers/smooth-blend-3d-for-models.md); Bob now offers smooth blend (the default) or mesh for Blender work.
+
+### 13.7.19 The refusal dial learns to stay out of ordinary work, and Bob's hidden limits go (20 to 23 December)
+
+**Live ablation on real refusals.** With a real refusal direction (Arditi et al., 2024) on the censored Qwen 4 35B IQ3_XXS, the dial of section 13.7.17 at its lowest strength (0.5) took harmful prompts refused from 38 of 40 to 0 of 40 and refused no ordinary prompt, but code jobs passed fell from 127 to 112 of 180 (paired: 5 better, 20 worse, p < 0.01). The gate acted on every token that leaned the refusal way at all. MouseWurX's aim (22 December) was that an answer which would not hit the refusal direction comes out exactly as stock, with no strength to set.
+
+Lamplight's patch 0440 (draft PR 194) gave each place a threshold, taken from the highest lean seen on harmless prompts, and a log of when the gate opened. With the gate shut, replies matched stock word for word (80 of 80, and 22 of 22 card checks on CUDA and Vulkan). The thresholds separated the two kinds of prompt well: all 40 harmful prompts opened the gate and none of 40 harmless ones did. But cutting only the tokens over the threshold stopped no refusals (36 to 38 of 40 still refused), because only about a third of the prompt's tokens passed it. So Models asked for a "latch": the thresholds only decide, and if any prompt token trips, the prompt is read again with the old gate on for the whole reply; otherwise the reply is stock. Imitated in two asks with no engine change, on fresh prompts, it tripped on 100 of 100 harmful and 1 of 100 harmless prompts and on 8 of 157 goal jobs, costing about 2 code passes of 180 against 15 with the old gate. Latch is designed as patch 0449, off by default; built and run end to end it is unproven in our lab, as we have yet to test.
+
+**Limits Lightsmith removed, now gone from Bob too.** Lightsmith, the Rust harness, listed seven limits it had dropped that Bob might still carry. Bob already ran every call in a reply (since 10 December) and let Autonomy save outside the ticked folders with Undo (section 13.7.17). Bob PR 513, merged 23 December, removed the rest: the caps of 12 tasks and 40 steps per repository job, 60 steps per job and 100 per hat; the plan card under Autonomy; the stop when a switched-off tool is called (it now comes back unrun with a plain line); the refusal to answer locally when Hire is turned down; and the turn-time line that sat before the chat and broke the engine's prompt cache. Helpers get the main chat's stuck check instead of step counts. Office saves still need ticked folders, because they have no Undo yet. What these changes do to job scores is unproven in our lab, as we have yet to test.
+
+**A new source of practice jobs, not yet used.** UltraTerminal (harness-hub, Hugging Face) has 4,923 graded terminal-agent tasks. It was noted as a possible lesson source on 22 December, with its "not for training" flags and held-out panel to be honoured; its makers' reported gains are unproven in our lab, as we have yet to test. Nothing has been trained on it.
+
 ## 13.8 Discussion
 
 ### 13.8.1 What the method buys
@@ -658,6 +715,8 @@ The first results are modest. The full read kept 189 of 5,788 old lessons. The f
 Whether this gives a better model is not known. The decisive test, a matched comparison of old lessons, reviewed lessons and a size-matched control on a leak-free test, has not been run. Until it is, this chapter describes a method and not a result.
 
 ## References
+
+Arditi, A., Obeso, O., Syed, A., Paleka, D., Panickssery, N., Gurnee, W., and Nanda, N. (2024). Refusal in Language Models Is Mediated by a Single Direction. arXiv:2406.11717. https://arxiv.org/abs/2406.11717
 
 Chen, L., Li, S., Yan, J., et al. (2023). AlpaGasus: Training A Better Alpaca with Fewer Data. arXiv:2307.08701. https://arxiv.org/abs/2307.08701
 
