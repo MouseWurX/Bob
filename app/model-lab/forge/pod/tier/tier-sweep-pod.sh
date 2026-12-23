@@ -209,7 +209,9 @@ log_engine() {
   [ -f "$D/llama-server" ] || return 0
   [ -f "$D/llama-server.logged" ] && return 0
   mv "$D/llama-server" "$D/llama-server.logged"
-  printf '#!/bin/bash\nexec -a "$0" "$(dirname "$0")/llama-server.logged" "$@" > >(exec tee -a %q) 2>&1\n' "$W/engine-now.log" > "$D/llama-server"
+  # the keys listed in $W/engine-unset (one row's stand-in, below) are taken out of the engine's environment here, after
+  # Bob has set them, so Bob's own settings stay as they are and only that row's engine runs without them
+  printf '#!/bin/bash\nfor k in $(cat %q 2>/dev/null); do [ -n "${!k+x}" ] && echo "STAND-IN: $k=${!k} taken out of the engine'"'"'s environment by the kit" >> %q; unset "$k"; done\nexec -a "$0" "$(dirname "$0")/llama-server.logged" "$@" > >(exec tee -a %q) 2>&1\n' "$W/engine-unset" "$W/engine-now.log" "$W/engine-now.log" > "$D/llama-server"
   chmod +x "$D/llama-server"
 }
 # STAND-IN, Gemma rows only (Dec 23 2026, Lamplight's ask): Lamplight 54's GUPPI turns on LLAMA_KQ_MASK_POS=1 on CUDA
@@ -220,6 +222,13 @@ log_engine() {
 # NOT one of Bob's defaults: the pod log, the row's notes and the table name it. GEMMA_STANDIN_ENV= (empty) turns it off.
 # Brains added as your own (the Qwen 4 rows) never get it.
 STANDIN_ENV=${GEMMA_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}
+# STAND-IN, Qwen 4 rows only (Dec 23 2026, step 2's A40): Bob reads Qwen 4's phrase table from the drive through a small
+# window (conductor.js tableEnv: LLAMA_TABLE_DIRECT=1, 512 MiB). On Linux, Lamplight 54 then fails at the first prompt
+# ("per_layer_token_embd: could not take 4 KiB of memory for the window"); Lamplight PR 215 / 0479 fixes it. Until a
+# release has that fix, the Qwen 4 rows' engine starts without those keys (the wrapper above takes them out), so GUPPI
+# places the table itself. NOT one of Bob's defaults: the pod log, the engine log, the row's notes and the table name
+# it. TABLE_STANDIN_UNSET= (empty) turns it off.
+TABLE_UNSET=${TABLE_STANDIN_UNSET-LLAMA_TABLE_DIRECT LLAMA_TABLE_DIRECT_MIB}
 tier_brain() { # tier: the brain Bob picked on an earlier run of this tier ('' if none yet)
   local f; for f in "$OUT/$1"-*/get-ready/row.json "$OUT/$1"-*/row.json; do
     [ -f "$f" ] || continue
@@ -230,10 +239,15 @@ tier_brain() { # tier: the brain Bob picked on an earlier run of this tier ('' i
 drive() { # tier arm label out [more drive args]
   local T=$1 ARM=$2 LBL=$3 TO=$4; shift 4
   local OLD_BENV=("${BENV[@]}") SIN=() b
+  : > "$W/engine-unset"
+  if [ -n "$TABLE_UNSET" ] && [[ " $* " == *" --own-brain "* ]] && [[ "$EXTRA_NAME" =~ [Qq]wen[\ _-]?4 ]]; then
+    echo "$TABLE_UNSET" > "$W/engine-unset"; SIN=(--standin "without $TABLE_UNSET" --standin-why "Lamplight 54 fails at the first prompt on Linux when Qwen 4's phrase table is read through a window; fixed in Lamplight PR 215")
+    say "$T $ARM: STAND-IN for this row only (not a Bob default): the engine starts without $TABLE_UNSET (Lamplight 54 Linux table window bug, fixed in PR 215)"
+  fi
   if [ -n "$STANDIN_ENV" ] && [[ " $* " != *" --own-brain "* ]]; then
     b=$(tier_brain "$T"); [ -z "$b" ] && [ "$CPUT" = 1 ] && b=gemma4-e4b
     if [[ "$b" == *gemma* ]]; then
-      for kv in $STANDIN_ENV; do BENV+=("$kv"); done; SIN=(--standin "$STANDIN_ENV")
+      for kv in $STANDIN_ENV; do BENV+=("$kv"); done; SIN=(--standin "$STANDIN_ENV" --standin-why "Lamplight 54 crashes on Gemma 4 with -np 1 on CUDA and the processor; fixed in Lamplight PR 208")
       say "$T $ARM: STAND-IN for this row only (not a Bob default): $STANDIN_ENV on $b (Lamplight 54 Gemma -np 1 crash, fixed in PR 208)"
     fi
   fi
@@ -241,7 +255,7 @@ drive() { # tier arm label out [more drive args]
   start_bob "$TO/bob.log"
   node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" \
     --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "${SIN[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
-  local rc=$?; BENV=("${OLD_BENV[@]}")
+  local rc=$?; BENV=("${OLD_BENV[@]}"); : > "$W/engine-unset"   # the stand-in ends with its row
   find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
   stop_bob; kill "$SAMPLER" 2>/dev/null; SAMPLER=""
   cp "$W/engine-now.log" "$TO/engine.log" 2>/dev/null; say "$(node "$HERE/patches.mjs" "$TO" 2>&1 | tail -1)"
