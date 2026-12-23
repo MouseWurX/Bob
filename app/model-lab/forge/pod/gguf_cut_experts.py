@@ -9,7 +9,7 @@ How it works: every expert tensor in a GGUF has the expert as its outermost dime
 Tensors cut per layer:
   blk.N.ffn_gate_inp.weight          [n_embd, n_expert]      the router (one row per expert)
   blk.N.ffn_{gate,up,down}_exps.weight, blk.N.ffn_gate_up_exps.weight   [.., .., n_expert]
-  blk.N.ffn_exp_probs_b.bias          [n_expert]             if present
+  blk.N.exp_probs_b.bias              [n_expert]             if present (NemoChonk, Cascade; also as ffn_exp_probs_b)
   blk.N.ffn_{gate,up,down}_exps.{scale,bias} and similar      anything else whose outermost size is n_expert
 The shared expert and everything else are copied as they are. <arch>.expert_count becomes the kept count; every layer
 must keep the same number. A layer the keep list doesn't cover (the MTP layer) keeps the experts kept most often across
@@ -25,7 +25,7 @@ from collections import Counter
 import numpy as np
 import gguf
 
-EXP_TENSOR_RE = re.compile(r"^blk\.(\d+)\.(ffn_gate_inp|ffn_gate_exps|ffn_up_exps|ffn_down_exps|ffn_gate_up_exps|ffn_exp_probs_b)\.")
+EXP_TENSOR_RE = re.compile(r"^blk\.(\d+)\.(ffn_gate_inp|ffn_gate_exps|ffn_up_exps|ffn_down_exps|ffn_gate_up_exps|(?:ffn_)?exp_probs_b)\.")
 
 
 def shard_paths(src):
