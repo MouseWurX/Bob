@@ -14,7 +14,7 @@
 # Dec 4 run lost $21 when a download crawled for 3 hours): while downloading, if fewer than CRAWL_MB megabytes arrive in
 # CRAWL_MIN minutes, it stops at once with the reason, so the PC deletes the pod.
 #
-# The PC sends this script, safety.sh and the job (JOB_JSON) gzipped and base64'd in the environment (JOB_KIT); see
+# The PC sends this script, safety.sh, hf_names.py and the job (JOB_JSON) gzipped and base64'd in the environment (JOB_KIT); see
 # rent-job.mjs podCommand. Environment: HF_TOKEN (write), CAP_USD, PRICE_HR (the card's price, for the cost line).
 set -uo pipefail
 KC=${KC:-/workspace/kit/kit-common}
@@ -106,6 +106,9 @@ LL_REF=$(J lamplight); LL_REF=${LL_REF:-lamplight}
 [ -n "$REPO" ] && [ -n "$LEVELS" ] || stop_job "the job is missing the brain or the sizes"
 [ "$KIND" = cut ] || [ -n "$UP" ] || stop_job "the job is missing the upload repo"
 [ -n "${HF_TOKEN:-}" ] || stop_job "no Hugging Face key reached the card"
+# Dec 20 (owner): every GGUF name on Hugging Face carries a standard quant type; check the names before anything costs time.
+[ -z "$UP" ] || kc_hf_name_ok $(for q in $LEVELS; do echo "$NAME-$q.gguf"; done) \
+  || stop_job "a file name has no standard quant type Hugging Face knows (such as Q4_K_M); pick standard sizes"
 export HF_TOKEN HF_HUB_ENABLE_HF_TRANSFER=1 HF_HUB_DISABLE_PROGRESS_BARS=1
 
 # 1. Upload check first, before anything costs time: write and read back one small file in the upload repo. (A cut with
@@ -231,6 +234,7 @@ fi
 # Upload one file (split over 45 GB, Hugging Face's limit is 50 GB), then check every part is there at its size.
 upload() {
   local f=$1 parts=() p tries
+  kc_hf_name_ok "$f" >> "$OUT/job.log" 2>&1 || { say "$(basename "$f") has no standard quant type in its name: not uploaded"; return 1; }
   if [ "$(stat -c %s "$f")" -gt $((45 * 1024 * 1024 * 1024)) ]; then
     "$B/llama-gguf-split" --split --split-max-size 45G "$f" "${f%.gguf}" >> "$OUT/job.log" 2>&1 || return 1
     rm -f "$f"; mapfile -t parts < <(ls "${f%.gguf}"-*-of-*.gguf)

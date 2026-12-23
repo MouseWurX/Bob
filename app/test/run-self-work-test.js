@@ -176,7 +176,7 @@ check('remixes and smaller brains don\'t', !['qwen3.6-35b-a3b-heretic', 'qwen3.6
   const tasks = parseTasks(plan);
   check('the plan becomes tasks: kind, title, files (unknown kinds dropped)', tasks.length === 3 && tasks[0].kind === 'research' && tasks[1].files === 'src/list.js, src/view.js' && tasks[2].kind === 'check' && tasks[2].files === '', JSON.stringify(tasks));
   check('no task list: none (the job then runs as one task)', parseTasks('just did it').length === 0);
-  check(`at most ${MAX_TASKS} tasks`, parseTasks(`TASKS\n${Array.from({ length: 20 }, (_, i) => `${i + 1}. [edit] t${i}`).join('\n')}\nEND TASKS`).length === MAX_TASKS);
+  check('no task cap: all 20 tasks are kept (Dec 21, Lightsmith #100)', MAX_TASKS === Infinity && parseTasks(`TASKS\n${Array.from({ length: 20 }, (_, i) => `${i + 1}. [edit] t${i}`).join('\n')}\nEND TASKS`).length === 20);
   check('planning reads only, and asks for the exact block', /don't edit, write or run anything yet/.test(planTask('B')) && /END TASKS/.test(planTask('B')));
   const brief = taskBrief('BRIEF', 'NOTES', tasks[1]);
   check('each task starts fresh: the brief, the notes and only its own task', brief.startsWith('BRIEF') && brief.includes('NOTES') && brief.includes('Your task now: 2. [edit] Guard the empty list') && /Do this task only/.test(brief));

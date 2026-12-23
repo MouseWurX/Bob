@@ -20,11 +20,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { codeCopyRoot, codeCopyDir, bigBrainOk, repoSlug, runGit } from './self-work.js';
 import { giveIds, toolMessage } from './tool-kinds.js';
+import { hatRepeats, HAT_REPEAT_STOP } from './hat-repeat.js';
 
 export const NOTES_MAX = 24000; // characters (~6K tokens); past this the notes are compressed
 export const NOTES_TARGET = 9000;
-export const MAX_TASKS = 12;
-export const TASK_STEPS = 40;
+// Dec 21 2026 (Lightsmith handoffs #100; the owner's no-caps rule): no task count and no step count per task. The plan
+// keeps every task it lists, and a task runs until it's done; the hat's own repeat stop (brain-hats.js) ends a stuck one.
+export const MAX_TASKS = Infinity;
+export const TASK_STEPS = Infinity;
 export const READ_TOOLS = ['list_folder', 'code_map', 'read_file', 'search_files', 'git_look', 'web_search', 'fetch_page'];
 export const helpersOn = (cfg) => cfg?.selfWork?.helpers === true;
 export const EDIT_TOOLS = [...READ_TOOLS, 'edit_file', 'write_file'];
@@ -85,7 +88,7 @@ Read and search only: don't edit, write or run anything yet. Look until you know
 - [research] reading or looking something up, no changes (another Bob may do these at the same time as you);
 - [edit] changing files;
 - [check] running the tests or a build and fixing what fails.
-Don't add the final commit and patch: that comes by itself at the end. At most ${MAX_TASKS} tasks; one is fine for a small job.
+Don't add the final commit and patch: that comes by itself at the end. One task is fine for a small job.
 
 End your answer with exactly this block:
 TASKS
@@ -106,7 +109,7 @@ export function parseTasks(text) {
   const body = t.slice(start, end < 0 ? undefined : end);
   const out = [];
   for (const line of body.split(/\r?\n/)) {
-    const m = line.match(/^\s*(\d{1,2})[.)]\s*\[(research|edit|check)\]\s*(.+?)\s*$/i);
+    const m = line.match(/^\s*(\d{1,4})[.)]\s*\[(research|edit|check)\]\s*(.+?)\s*$/i);
     if (!m) continue;
     const [title, files = ''] = m[3].split(/\s*\|\s*files?:\s*/i);
     if (!title.trim()) continue;
@@ -146,7 +149,7 @@ export function taskBrief(brief, notes, task, { runOn = true, steps = TASK_STEPS
 ${notes}
 
 ## Your task now: ${task.n}. [${task.kind}] ${task.title}${task.files ? `\nFiles: ${task.files}` : ''}
-${how} Do this task only; the notes say what the others are. You have about ${steps} steps for it.`;
+${how} Do this task only; the notes say what the others are.${Number.isFinite(steps) ? ` You have about ${steps} steps for it.` : ''}`;
 }
 
 // ---- Inside one task: keep the conversation inside the brain's memory ----
@@ -194,17 +197,24 @@ export async function helperTask(brain, helper, brief, ctx, { steps = 20, tools 
     { role: 'user', content: brief }
   ];
   let final = '';
+  const repeats = hatRepeats((n) => READ_TOOLS.includes(n));
   for (let i = 0; i < steps; i++) {
     const reply = await brain.lenders.chat(helper, { messages, tools: schemas, signal: ctx.signal, from: brain.cfg.windowsName || 'Bob' });
     messages.push(reply);
     final = reply.content || final;
     if (!reply.tool_calls) break;
     giveIds(reply.tool_calls); // item 165: each result names its call
+    let stuck = false;
     for (const call of reply.tool_calls) {
       const name = call.function?.name;
-      const res = tools.includes(name) ? await brain.runTool(name, call.function?.arguments, ctx) : { text: `Error: only ${tools === READ_TOOLS ? 'reading tools' : 'reading and editing tools'} on this task.` };
+      const rep = tools.includes(name) ? repeats.check(name, call.function?.arguments) : null;
+      if (rep?.said === 'stop') stuck = true;
+      const res = !tools.includes(name) ? { text: `Error: only ${tools === READ_TOOLS ? 'reading tools' : 'reading and editing tools'} on this task.` }
+        : rep.said !== 'new' ? { text: rep.note } : await brain.runTool(name, call.function?.arguments, ctx);
+      if (rep?.said === 'new') repeats.ran(name, call.function?.arguments, rep.key, res.text);
       messages.push(toolMessage(call, String(res.text || ''), res.ok));
     }
+    if (stuck) { final = `${final}\n\n${HAT_REPEAT_STOP}`.trim(); break; }
     compactMessages(messages, charsFor(helper.ctx || 32768));
   }
   return final || '(No answer.)';

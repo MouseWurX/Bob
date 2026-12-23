@@ -116,6 +116,9 @@ width used) -> cloud dry run of the whole kit at real data type -> canary rental
 full run with the publish gate -> 3 job rounds on the owner's PC -> private upload -> public only on his OK.
 
 **Names**
+- Every GGUF on Hugging Face carries a standard quant type Hugging Face knows (Q4_K_M, IQ2_XXS, Q8_0, MXFP4, BF16 ...) in
+  its name, with our own tags beside it, never instead of it: `WICK-2-IQ2_XXS.gguf`, not `WICK-2.gguf` (owner, 20 Dec).
+  Pick the stock type the file is sized against. `kit-common/hf_names.py` checks names, audits repos and renames.
 - WickTrim files: `WQH<level>_<size>`, each a bits target for the squeezed weights. WQH1 L 1.7 / XL 1.8 / XXL 1.9
   (27B+ or MoE only); WQH2 XXS 2.0 / XS 2.2 / S 2.4 / M 2.6 / L 2.8; WQH3 S 3.0 / M 3.3 / L 3.6 / XL 3.8;
   WQH4 S 4.0 / M 4.4 / L 4.8 / XL 5.2 (L and XL need a 5-bit ladder, not built). A phone 4B starts at WQH2.

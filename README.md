@@ -543,7 +543,7 @@ Community builds with the refusals taken out (heretic, abliterated and the like)
 | LFM3 1.7B Uncensored (AtomicChat) | Q4_K_M | 1.1 GB | Any computer, even processor only | LFM Open License v1.0 (limits commercial use: read it first) | Unproven in our lab, as we have yet to test |
 | Qwen3.5 2B Abliterated (huihui) | Q4_K_M | 1.6 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Qwen3.5 2B Heretic | Q4_K_M | 1.6 GB | Any computer, even processor only | Apache 2.0 | Unproven in our lab, as we have yet to test |
-| WickTrim 4B HEAL-WICK-2 |  | 1.54 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
+| WickTrim 4B HEAL-WICK-2 | IQ2_XXS | 1.54 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Raon-1 nano Abliterated (alexwkleung) | Q4_K_M | 2.1 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |
 | Josiefied Qwen3 4B Instruct 2507 | Q4_K_M | 2.5 GB | 6 GB card or built-in graphics | Not stated on its page (Qwen3 underneath is Apache 2.0) | Unproven in our lab, as we have yet to test |
 | Qwen3.5 4B Abliterated (huihui) | Q4_K_M | 3.1 GB | 6 GB card or built-in graphics | Apache 2.0 | Unproven in our lab, as we have yet to test |

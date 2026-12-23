@@ -45,6 +45,7 @@ const until = async (f, ms = 4000) => { for (let i = 0; i < ms / 20; i++) { if (
 }
 { // Nov 23: refusals by a safety rule in a row
   check('a folder refusal is a refusal', isRefusal("Error: I'm not allowed to look in C:\\x. Allowed: C:\\y") && isRefusal('Error: That file is outside the folders Bob may open.'));
+  check('a switched-off Hand is not a refusal (the turn carries on)', !isRefusal('The "Files" Hand is off. Sam can turn it on in Settings, Hands.') && !isRefusal('Hands are off in Settings. Sam can turn on "Let Bob use Hands".') && !isRefusal('Hands are stopped with the Hands switch on the chat page.'));
   check('a plain failure is not', !isRefusal('Error: no such file') && !isRefusal('Found 3 files'));
   const g = new Progress();
   for (let i = 0; i < REFUSED_IN_A_ROW; i++) g.refusal("Error: I'm not allowed to look in C:\\x");

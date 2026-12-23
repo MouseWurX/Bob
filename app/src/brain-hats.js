@@ -13,7 +13,8 @@ import { isGuestId } from './guest-chat.js';
 import { personalityPrompt } from '../public/personality.js';
 import { LAST_ROUND_NOTE, onTrackNote, errorHint } from './loop-help.js';
 import { waitedFor, pastCeiling, ceilingMs, ALWAYS_ON_CEILING } from './loop-guard.js';
-import { giveIds, toolMessage } from './tool-kinds.js';
+import { giveIds, toolMessage, riskOf } from './tool-kinds.js';
+import { hatRepeats, HAT_REPEAT_STOP } from './hat-repeat.js';
 import { askTogether } from './together.js';
 import { compactMessages, charsFor } from './self-work-plan.js';
 import { sidePick, mootBesideOk, ggufGB } from './brain-lanes.js';
@@ -193,7 +194,9 @@ export const hatParts = {
       // Effort on one brain (solo-effort.js): his own review can also check facts on the web, when web search is on.
       reviewer: ['list_folder', 'read_file', 'search_files', ...(web ? ['web_search', 'fetch_page'] : [])]
     }[hat] || [];
-    const maxSteps = Number(steps) > 0 ? Math.min(Number(steps), 100) : MAX_STEPS; // Nov 23: no cap by hat either (was tinker 30, reviewer 15)
+    const maxSteps = Number(steps) > 0 ? Number(steps) : MAX_STEPS; // Nov 23: no cap by hat either (was tinker 30, reviewer 15); Dec 21: nor 100
+    const repeats = hatRepeats((n) => riskOf(n, this.tools[n]) === 'look');
+    let stuck = false;
     const packet = this.handoff(ctx, via?.check?.ctx ? Math.min(brainCtx || via.check.ctx, via.check.ctx) : brainCtx); // sized for his room when he checks
     const userMsg = { role: 'user', content: `${packet}## The job\n${task}${ctx.picNote ? `\n\n${ctx.picNote}` : ''}` };
     // Raw pictures only go to a brain that can see; any brain still gets the Eyes descriptions above.
@@ -260,7 +263,10 @@ export const hatParts = {
       const early = await this.lookTogether(reply.tool_calls, ctx);
       for (const call of reply.tool_calls) {
         if (ctx.signal?.aborted) throw new Error('Stopped.'); // Reliability 151: Stop is checked before every call
-        let res = call.bounce ? { text: call.bounce } : early.get(call) || await this.runTool(call.function?.name, call.function?.arguments, ctx);
+        const rep = call.bounce || early.has(call) ? null : repeats.check(call.function?.name, call.function?.arguments);
+        if (rep?.said === 'stop') stuck = true;
+        let res = call.bounce ? { text: call.bounce } : early.get(call) || (rep && rep.said !== 'new' ? { text: rep.note } : await this.runTool(call.function?.name, call.function?.arguments, ctx));
+        if (rep?.said === 'new') repeats.ran(call.function?.name, call.function?.arguments, rep.key, res.text);
         if (!this.helpOff('hint') && /^Error:/.test(String(res.text))) res = { ...res, text: String(res.text) + errorHint(call.function?.name, res.text) };
         messages.push(toolMessage(call, res.text, call.bounce ? false : res.ok));
         let a = call.function?.arguments; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
@@ -271,6 +277,7 @@ export const hatParts = {
       // A repository job (self-work.js) on a long memory: older tool results are cut down before it overflows.
       if (compact) compactMessages(messages, charsFor(brainCtx));
       ctx.emit({ type: 'token', text: '\n\n' });
+      if (stuck) { ctx.emit({ type: 'announce', text: HAT_REPEAT_STOP }); this.log('warn', `${copy} (${hat}) asked for the same call three times with nothing changed; stopped its steps`); final += `\n\n${HAT_REPEAT_STOP}`; break; }
     }
     // The return trip: the main conversation learns what the helper did, so the next turn (and the next
     // handoff) can build on it. Kept in the tool result, which the user's chat view doesn't show.

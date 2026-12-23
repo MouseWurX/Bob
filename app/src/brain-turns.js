@@ -1,5 +1,6 @@
 // A turn from start to finish: starting it, a look at the screen, running it, and the honesty and how-to checks after.
 // Methods of the Brain class. Split out of brain.js.
+import { freeOn } from './hands-settings.js';
 import crypto from 'node:crypto';
 import { currentSession } from './sessions.js';
 import { carryOnLine, carryOnPlan, finishedSteps, slimHandoff } from './handoff.js';
@@ -225,7 +226,9 @@ export const turnParts = {
         const review = (task, o = {}) => this.runHat('reviewer', task, out.ctx, soloBrain(this.cfg, o));
         // "Plan before big jobs" on (plan.js): Max's checked plan goes on the same plan card, and the jobs after Go ahead
         // don't ask for another one.
-        const card = solo === 'max' && planOn(this.cfg) ? async (steps) => {
+        // Dec 21 2026 (Lightsmith handoffs #100): with Autonomy on (no approvals) the plan card doesn't hold the job, as in
+        // plan.js planGate: Max's plan goes ahead.
+        const card = solo === 'max' && planOn(this.cfg) && !freeOn(this.cfg) ? async (steps) => {
           const c = out.ctx;
           if (!c) return { go: true };
           Object.assign(c, { planShown: false, planDeclined: false, planChange: '' });
