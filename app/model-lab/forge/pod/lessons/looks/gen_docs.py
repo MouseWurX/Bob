@@ -90,6 +90,8 @@ def mk(kind, i):
         o = [x for x in ALL if x['fam'] == n['fam'] and x.get('ver') == n.get('ver') and x['t'] != n['t'] and held(x['n']) == a.test and 'default' in x['F'] and x['F']['default'][0]['kind'] == 'num' and len(set(x['n'].split('_')) & set(n['n'].split('_'))) > (len(n['n'].split('_')) > 2)]
         if k != 'default' or p['kind'] != 'num' or p['any'][0][0] <= 0: return None
         o = [x for x in o if x['F']['default'][0]['any'][0][1] == p['any'][0][1] and x['F']['default'][0]['any'][0][0] not in (p['any'][0][0], -1, 0)]
+        beside = lambda x: (m := re.search(r'default(?: value| setting)? is (?:typically )?[\d.]+(?: (?:thousand|million|billion))? ?([A-Za-z]*)', x['text'])) and m[1].lower().rstrip('s')
+        o = [x for x in o if beside(x) == beside(n)]   # 1 GB against 10 processes, or 2 ms against 1000 rows, is no comparison
         if not o: return None
         x = R.choice(o); big = n if p['any'][0][0] > x['F']['default'][0]['any'][0][0] else x; gold = [n, x]; q = f"Which PostgreSQL {n['ver']} setting has the larger default, {n['n']} or {x['n']}?"; parts = [{'kind': 'name', 'any': [big['n'], big['t']]}]
     if base == 'part':
