@@ -645,6 +645,16 @@ None of these has a measured job score yet; they are listed so later results can
 
 MouseWurX asked whether a brain builds 3D objects better by blending smooth shapes than by writing mesh code. A pilot built four objects (a bracket, a tree, a dog and a head) both ways from the same numbers. Blending won clearly on the three organic objects (one skin, no seams, shorter scripts) and tied on the bracket's sizes. Qwen 4 35B on the home PC, one try each with no token cap, made its best head by blending and a poor one in mesh code. The paper is [Let the Shapes Melt](../papers/smooth-blend-3d-for-models.md); Bob now offers smooth blend (the default) or mesh for Blender work.
 
+### 13.7.19 The refusal dial learns to stay out of ordinary work, and Bob's hidden limits go (20 to 23 December)
+
+**Live ablation on real refusals.** With a real refusal direction (Arditi et al., 2024) on the censored Qwen 4 35B IQ3_XXS, the dial of section 13.7.17 at its lowest strength (0.5) took harmful prompts refused from 38 of 40 to 0 of 40 and refused no ordinary prompt, but code jobs passed fell from 127 to 112 of 180 (paired: 5 better, 20 worse, p < 0.01). The gate acted on every token that leaned the refusal way at all. MouseWurX's aim (22 December) was that an answer which would not hit the refusal direction comes out exactly as stock, with no strength to set.
+
+Lamplight's patch 0440 (draft PR 194) gave each place a threshold, taken from the highest lean seen on harmless prompts, and a log of when the gate opened. With the gate shut, replies matched stock word for word (80 of 80, and 22 of 22 card checks on CUDA and Vulkan). The thresholds separated the two kinds of prompt well: all 40 harmful prompts opened the gate and none of 40 harmless ones did. But cutting only the tokens over the threshold stopped no refusals (36 to 38 of 40 still refused), because only about a third of the prompt's tokens passed it. So Models asked for a "latch": the thresholds only decide, and if any prompt token trips, the prompt is read again with the old gate on for the whole reply; otherwise the reply is stock. Imitated in two asks with no engine change, on fresh prompts, it tripped on 100 of 100 harmful and 1 of 100 harmless prompts and on 8 of 157 goal jobs, costing about 2 code passes of 180 against 15 with the old gate. Latch is designed as patch 0449, off by default; built and run end to end it is unproven in our lab, as we have yet to test.
+
+**Limits Lightsmith removed, now gone from Bob too.** Lightsmith, the Rust harness, listed seven limits it had dropped that Bob might still carry. Bob already ran every call in a reply (since 10 December) and let Autonomy save outside the ticked folders with Undo (section 13.7.17). Bob PR 513, merged 23 December, removed the rest: the caps of 12 tasks and 40 steps per repository job, 60 steps per job and 100 per hat; the plan card under Autonomy; the stop when a switched-off tool is called (it now comes back unrun with a plain line); the refusal to answer locally when Hire is turned down; and the turn-time line that sat before the chat and broke the engine's prompt cache. Helpers get the main chat's stuck check instead of step counts. Office saves still need ticked folders, because they have no Undo yet. What these changes do to job scores is unproven in our lab, as we have yet to test.
+
+**A new source of practice jobs, not yet used.** UltraTerminal (harness-hub, Hugging Face) has 4,923 graded terminal-agent tasks. It was noted as a possible lesson source on 22 December, with its "not for training" flags and held-out panel to be honoured; its makers' reported gains are unproven in our lab, as we have yet to test. Nothing has been trained on it.
+
 ## 13.8 Discussion
 
 ### 13.8.1 What the method buys
@@ -705,6 +715,8 @@ The first results are modest. The full read kept 189 of 5,788 old lessons. The f
 Whether this gives a better model is not known. The decisive test, a matched comparison of old lessons, reviewed lessons and a size-matched control on a leak-free test, has not been run. Until it is, this chapter describes a method and not a result.
 
 ## References
+
+Arditi, A., Obeso, O., Syed, A., Paleka, D., Panickssery, N., Gurnee, W., and Nanda, N. (2024). Refusal in Language Models Is Mediated by a Single Direction. arXiv:2406.11717. https://arxiv.org/abs/2406.11717
 
 Chen, L., Li, S., Yan, J., et al. (2023). AlpaGasus: Training A Better Alpaca with Fewer Data. arXiv:2307.08701. https://arxiv.org/abs/2307.08701
 

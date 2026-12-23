@@ -1083,6 +1083,10 @@ GUPPI's own placement now reaches 93% of the hand-set writing speed and 78% of i
 
 With GUPPI's 64K chat on the main brain (release 51 code, nothing hand-set), Lamplight measured how big a tool result and a reply can be. A 32K-word tool result was handled well: all 10 facts planted in it came back at 16K and 32K, read at 1,266 words a second, first word after 25.7 s, writing at 145. Replies ran to 16K words without stopping early, written at 143 to 170 tokens a second, with at most 6% repeated text in any quarter. At 2K, 8K and 64K tool results the brain wrote tokens but no answer, most likely calling the tool again instead of answering; that is model behaviour, now with the Models project. The advice that follows: tool results of 32K or less, the whole chat under GUPPI's 64K, replies of 16K or less.
 
+### 5.12.6 A 95B brain from the drive on the home PC (20 to 21 December)
+
+NemoChonk-Nano 95B (Mistral 5 Nano, MXFP4) ran on the home PC's 16 GB card and 32 GB of RAM, with most experts left on the drive (run 1k, Lamplight patch 0382, greedy, 256 tokens a prompt). Plain CUDA with GUPPI's defaults wrote 9.2 to 9.9 tokens a second and read 66. MTP at two guesses was slower (7.5 to 8.7) and changed the words, so plain is the setting. Writing is held back by drive reads at about 0.9 GB/s. The old memory-map setting stopped at the 700 MB free-RAM guard, as designed; route-ahead fell under the same guard and was fixed (patch 0384 keeps 8 GB free after the load); the Vulkan rows failed and are being rerun after patch 0383.
+
 **What it adds up to.** On a 16 GB card the size of the file decides more than any trick: a 15.5 GB brain that sits whole on the card writes 120 to 168 tokens a second with MTP, and the same brain family at 24.7 GB writes about 50 with experts in RAM. Guessing ahead pays only when most experts are on the card, so GUPPI now switches it by the share of expert bytes it could place there.
 
 <a id="speed-table"></a>

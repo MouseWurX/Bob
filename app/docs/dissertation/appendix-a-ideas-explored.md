@@ -1,6 +1,6 @@
 # Appendix A. Concepts and ideas we explored
 
-This appendix lists the ideas tried or designed while building Bob, Lamplight and Lightsmith, in plain words, with where each one stands on 20 December 2026 (rows added or changed on 20 December cite sections 5.12, 6.13 and 13.7.15 to 13.7.18). "Tested" means measured in our lab; "built" means the code exists but has not yet shown a gain; "designed" means planned only. Every result here is in the chapter named; nothing new is claimed. Ideas still unproven are unproven in our lab, as we have yet to test.
+This appendix lists the ideas tried or designed while building Bob, Lamplight and Lightsmith, in plain words, with where each one stands on 23 December 2026 (rows added or changed on 20 December cite sections 5.12, 6.13 and 13.7.15 to 13.7.18; on 23 December, sections 6.14 and 13.7.19). "Tested" means measured in our lab; "built" means the code exists but has not yet shown a gain; "designed" means planned only. Every result here is in the chapter named; nothing new is claimed. Ideas still unproven are unproven in our lab, as we have yet to test.
 
 ## A.1 Running brains fast
 
@@ -44,7 +44,7 @@ This appendix lists the ideas tried or designed while building Bob, Lamplight an
 | Trellis codes (LDLQ, YAQA) | Code runs of weights as a path | Tested: about 4 times closer than llama.cpp's IQ2_XXS (importance matrix, same size) at 0.6B; 40% closer than IQ2_XXS at 4B | 6.6, 6.11 |
 | Bits by part and by word | More bits where drift is high | Tested: closer, but not better on jobs | 6.7 |
 | Healing | Short training after squeezing | Tested: small gains, inside the noise | 6.8 |
-| WickTrim | Cut experts and pick bits under one budget | Built; 4B test half the drift of stock | 6.10, 6.11 |
+| WickTrim | Pick a standard type per tensor to an exact byte budget, by a job-weighted price, then re-round; expert cuts as the 0-bit rung | Tested: on Qwen 4 35B 29% to 59% less drift than stock and about level with GSQ-RCO; trellis dropped 21 December; job scores still to run | 6.10, 6.11, 6.14 |
 | A cut is a 0-bit squeeze | One solver gives experts 0, 2, 3 or 4 bits | Built in the planner | 6.10 |
 | One file, many sizes | A 2-bit base plus layers GUPPI adds or drops | Designed only | – |
 | Training while squeezed (QAT) | What Ternary Bonsai likely does | Designed only | 6.10 |
@@ -53,6 +53,8 @@ This appendix lists the ideas tried or designed while building Bob, Lamplight an
 | Folding cut experts into twins | Merge each cut expert into its closest kept one | Tested: worse than a plain cut at every width; out | 6.13.2 |
 | Every expert at fewer bits | Keep all experts at 2 bits instead of half at 4 | Tested: about a third of the cut's drift at the same bytes | 6.13.2 |
 | GSQ-RCO as the default | IST's exact-budget planner plus learned rounding, written as stock types | Default since 8 December; same-size test against stock still to run | 6.13.3 |
+| Checking the price on real layers | Squeeze a few single layers for real and rescale the estimate before planning | Tested: fixed Glimmer, where the estimate was off by up to 702 times | 6.14 |
+| Keeping the joining matrices at 8 bits | Small tensors every layer passes through, kept at Q8_0 or BF16 | Tested: 10% to 32% less drift in our files, 8% to 11% in stock's | 6.14 |
 | Hide never-read word-table rows | Skip the hash-table rows Latin text never reads | Tested: 54% hidden, no jobs lost | 6.13.4 |
 | Train only the word table | Teach the rows the lessons read; or give a small brain its own small taught table | Built in the Lab; no finished run | 6.13.4 |
 
@@ -73,5 +75,5 @@ This appendix lists the ideas tried or designed while building Bob, Lamplight an
 | A test for every pack | Each pack is tested A/B against the brain alone before use | Rule from 9 December | 13.7.16 |
 | Magnus and Maximus from GVS5H | A paper's manager, worker and finisher loop, with a judge from another family | Built; first run waits | 13.7.17 |
 | A reviewer on another computer | A second brain on the laptop reviews Bob's diffs | Built; 2 of 5 reviews caught a real bug | 13.7.17 |
-| Refusal dial | Remove a brain's refusal direction while it runs, no new file | Built; real direction untested | 13.7.17 |
+| Refusal dial | Remove a brain's refusal direction while it runs, no new file | Tested with a real direction: refusals 38 to 0 of 40, but 15 fewer code passes of 180; thresholds keep shut replies stock; "latch" designed, not built | 13.7.17, 13.7.19 |
 | Smooth blend for 3D | Build objects from blended smooth shapes instead of mesh code | Tested in a pilot: better on organic objects; Bob's default for Blender | 13.7.18 |

@@ -271,21 +271,82 @@ IST Austria's GSQ-RCO pairs an exact-budget bit planner (RCO) with learned round
 
 The 15.5 GB file sits whole on a 16 GB card and is inside the 3% perplexity bar, where the 24.7 GB file spills; the 13 times writing gap is partly the pod's server processor, so its size needs the home PC (section 5.12 has those numbers). Unsloth's small word table did as well as IST's large one and saves 29 GB of disk. With the MTP head beside it at 16 GB the file no longer fit and writing fell to 29 tokens a second; section 5.12 tells how GUPPI was taught to fit it.
 
-On these numbers MouseWurX made GSQ-RCO the default quantization path on 8 December, with WickBook kept as research. It is not yet a same-size test of GSQ against stock rounding (unsloth's UD-IQ3_XXS is the planned partner), and IST's I-quant writer for mixtures of experts is not public, so for our own weights the Lab can run RCO's planner over stock types but not yet GSQ's full method. The held-out job scores of this file are in section 13.7.15.
+On these numbers MouseWurX made GSQ-RCO the default quantization path on 8 December, with WickBook kept as research. It is not yet a same-size test of GSQ against stock rounding (unsloth's UD-IQ3_XXS is the planned partner), and IST's I-quant writer for mixtures of experts is not public, so for our own weights the Lab can run RCO's planner over stock types but not yet GSQ's full method. The held-out job scores of this file are in section 13.7.15. Section 6.14 tells what WickTrim built in its place, and how it compares with this file.
 
 ### 6.13.4 Which rows of Qwen 4's word-pair table are ever read (13 to 18 December)
 
 Qwen 4 carries an 11.5 GB word-pair table (section 5.11) that is a hash table: each word reads several of its 160 million rows, picked by hashing the last few words. A count over 10 MB of Latin-script text touched 10.7% of the rows, and fresh text kept touching new ones, so no row "belongs" to a language. On 16 December MouseWurX ruled that KLD is logged for this work but never used to judge it: only the held-out jobs decide. Under that rule, hiding the 54% of rows a larger count never read gave no worse answers on the 65 held-out jobs over three rounds (141 against 143 of 177, every round inside stock's own swing; section 13.7.15), though on text it cost a mean KLD of 0.179, which under that rule is logged, not judged. Training only the rows the lessons read (model 1) and giving a small brain its own taught table (model 1b) are built in the Lab and have not finished a run.
 
-## 6.14 Threats to validity and limits
+## 6.14 WickTrim on standard types: level with GSQ-RCO on Qwen 4 (21 to 23 December)
+
+On 21 December WickTrim stopped writing trellis codes. A two-layer trial on Qwen 4 35B had given trellis only a tie with stock IQ3_XXS (KLD 0.316 against 0.320, 161 against 162 tokens a second), but the reason to stop was another: only Lamplight reads trellis files, and a plain GGUF runs in llama.cpp, LM Studio and Ollama. WickTrim now takes GSQ-RCO's shape (section 6.13.3) and builds it on the NariQ-style planner of sections 6.10 and 6.11, without trellis. The full write-up is the WickTrim technical report, [huggingface.co/spaces/MouseWurX/WickTrim-paper](https://huggingface.co/spaces/MouseWurX/WickTrim-paper) (23 December); the code, runs and raw scores are in [github.com/MouseWurX/WickTrim](https://github.com/MouseWurX/WickTrim). This section gives its main results; the report has every table, all 47 studies and their sources.
+
+**The method in four steps.**
+
+1. **A price for each choice.** Each tensor gets a ladder of standard llama.cpp types (IQ2_XXS up to Q8_0), and each rung a price in drift. The price is the **Masked Job Fisher**: YAQA's two-sided estimate (which inputs are loud, and which outputs the final answer is sensitive to), counted only on words the model chose itself while doing real jobs. Template words get weight 0, as in NariQ, and so do the words a tool call's grammar writes for it. The calibration text is the full model's own replies on the tuning jobs, mixed half and half with wikitext; held-out jobs are never used.
+2. **A check of the price.** A few single layers are squeezed for real first. If measured over estimated cost varies more than 8 times between layers, the prices are rescaled to the measured ones before any plan is made.
+3. **An exact-budget plan.** The planner buys upgrades in order of drift saved per byte until the stock file's byte count is spent, following RCO's exact-budget pick with this price in place of RCO's. An expert cut is the 0-bit rung of the same ladder, but no released file cuts any.
+4. **Learned rounding.** A second pass re-rounds the finished file inside each tensor's type, keeping a change only if it lowers the input-side error. The goal is GSQ's; the search is WickTrim's own coordinate descent using forward passes only, so it is not GSQ. Files with this step carry "-R" in the name.
+
+The file is a plain GGUF written by llama-quantize. No engine change is needed.
+
+**Qwen 4 35B-A3B, Qwen's own weights (22 December).** Released files, wikitext-2 against BF16, one A100:
+
+| File | Size | Wiki KLD | Code KLD | Speed, share of stock |
+|---|---|---|---|---|
+| **WICK-3-R, IQ3_XXS** | 26.09 GB | **0.110** | **0.134** | 106% |
+| stock IQ3_XXS | 25.82 GB | 0.266 | 0.265 | |
+| **WICK-4-R, IQ4_XS** | 31.07 GB | **0.048** | **0.058** | 98% |
+| stock IQ4_XS | 30.85 GB | 0.098 | 0.108 | |
+| **WICK-4-R, Q4_K_M** | 33.74 GB | **0.036** | **0.044** | 104% |
+| stock Q4_K_M | 33.29 GB | 0.082 | 0.093 | |
+| **WICK-5-R, Q5_K_M** | 36.97 GB | **0.031** | **0.036** | 96% |
+| stock Q5_K_M | 36.81 GB | 0.044 | 0.051 | |
+
+Source: WickTrim report, section 5.1 (`q4join-summary.txt`, `q4join-kld.tsv`, `q4join-kld-code.tsv`). The ± margins, 0.0006 to 0.0045, are in the report.
+
+- **59%, 51%, 56% and 29% less drift than stock** on wikitext, and 28% to 53% less on code, for 0.4% to 1.4% more bytes.
+- **The small "joining matrices" were the fix that closed on GSQ-RCO.** These `hc_*` tensors pass every layer's output. The first version kept them at the file's main type, as stock does; ISTA DASLab's file keeps them at Q8_0. Swapping only those into our 3-bit file took its drift from 0.161 to 0.109. The released files now keep them at 8 bits or more; given the same change, stock gains 8% to 11%, and our files still lead it by 23% to 53%.
+- **Each step is worth something.** In the first version, the plan alone took 17% to 35% off stock's drift, and rounding took off another 6% to 12% (on code, 8% or less).
+- **Speed is close.** The four files write at 96% to 106% of stock. Only the Q5_K_M file is under the 97% gate, and speeds varied by about 5% between runs of the same file.
+
+**Against GSQ-RCO files (23 December).** Scored in one run with the same texts, the same BF16 reference and the same 8-bit word table, so only the model parts differ:
+
+| Model part | File | Wiki KLD | Code KLD |
+|---|---|---|---|
+| 14.46 GB | ISTA DASLab Q2_K_XL | 0.154 | 0.165 |
+| 14.46 GB | Xylolabs Q2_K_XL | 0.140 | 0.147 |
+| 14.57 GB | **WICK-3-R** | **0.107** | 0.131 |
+| 15.54 GB | ISTA DASLab IQ3_XXS | 0.117 | 0.128 |
+| 15.54 GB | Xylolabs IQ3_XXS | **0.105** | **0.117** |
+| 19.55 GB | **WICK-4-R, IQ4_XS size** | 0.046 | 0.053 |
+| 20.92 GB | ISTA DASLab Q4_K_S | 0.044 | 0.051 |
+
+Source: WickTrim report, section 5.6 (`q4gsq-summary.txt`, `q4gsq-kld-wiki.tsv`, `q4gsq-kld-code.tsv`).
+
+- **At the same size of model part, WickTrim wins**: 23% less drift than Xylolabs' file and 30% less than ISTA DASLab's on wikitext.
+- **Against ISTA DASLab's IQ3_XXS, the file tested in section 6.13.3, it is about level**: with its own 4-bit word table WickTrim is 6% lower on wikitext and ISTA's 4% lower on code, just past the error. WickTrim's download is 26.1 GB against 37.3 GB.
+- **Xylolabs' IQ3_XXS, 1.0 GB larger, beats it on code** (13% less drift) and is level on wikitext. It is the closer 3-bit file where it fits.
+- **At 4 bits, about level** with ISTA DASLab's Q4_K_S, in a model part 1.4 GB smaller.
+- **On Glimmer 1.5 30B**, with the same room on the card, WickTrim beats ISTA DASLab's file (8% less drift on wikitext, 6% on code) and loses to Xylolabs' (6% and 12% more). The two GSQ-RCO makers differ by 13% at that size, so a method's name does not settle the result.
+
+**Two more models, and the failures.**
+
+- **Glimmer 1.5 30B (dense).** The first plans drifted 3.3 and 5.7 times as much as stock, because the price was wrong by up to 702 times between layers and starved the back layers. Correcting the prices with six measured layers (step 2 above) fixed it: the released files drift 35%, 31%, 52% and 37% less than stock IQ3_XXS, IQ4_XS, Q4_K_M and Q5_K_M, at 99% to 104% of stock's speed. A first IQ4_XS file wrote at 89% of stock and was held back; a plan that kept more tensors at the fast type replaced it.
+- **Cascade 3 30B (mixture of experts).** Its experts fit only five types, so the first 18 GB plan tied stock and a 12 GB file could not finish "The capital of France is"; it was published, caught and removed. Learned rounding made 2-bit experts usable: a 14.3 GB file for 16 GB cards drifts 78% less than a plain mix of the same bytes. Rounding alone, at stock's own types, took 30% off an 18 GB file and 2% (within the error) off a 22.6 GB one. Plain IQ4_NL experts, 0.9 GB more, beat the rounded 18 GB file by 23%.
+
+**What this does and does not show.** Every result is drift, a distance from the full model on text. None of the released files has run Bob's held-out jobs, and section 6.7 showed closeness need not become jobs; on 16 December MouseWurX ruled that the jobs decide (section 6.13.4). ISTA DASLab have tested their files on real tasks; WickTrim's job scores, its speed on the home 16 GB card and a file with experts cut are unproven in our lab, as we have yet to test. Each result is one run. The full runs cost about $90 for Qwen 4 and $37 for Cascade, rented.
+
+## 6.15 Threats to validity and limits
 
 - **Small brains.** Most results are on 0.6B to 4B brains, and small brains react to squeezing differently from big ones.
 - **Screens are not jobs.** KLD on wikitext measures closeness on general text. Section 6.7 shows it need not predict Bob's jobs.
 - **Single runs.** Nearly every row is one run. The YAQA dampings in section 6.6 do not rank smoothly, which says the noise between runs is not small.
 - **Our implementations.** GPTQ, LDLQ, YAQA and the trellis codes are our own builds from the papers. A gap to a paper's numbers may be ours.
-- **Rented stand-ins.** WickBook's kernel speeds came from an A40 and an RTX PRO 6000, and the GSQ-RCO test held an L40S to 16 GB; a server processor is slower than the home PC's for experts in RAM (section 6.13).
+- **Rented stand-ins.** WickBook's kernel speeds came from an A40 and an RTX PRO 6000, and the GSQ-RCO test held an L40S to 16 GB; a server processor is slower than the home PC's for experts in RAM (section 6.13). WickTrim's December files were timed on A100 and H200 cards (section 6.14).
+- **Drift only, for the big files.** WickTrim's results on Qwen 4, Glimmer and Cascade are KLD on text, not jobs (section 6.14).
 
-## 6.15 Summary
+## 6.16 Summary
 
 - Stock 2-bit types did not fit Flash-Next's shapes; Q2_0 for the 640-wide experts and mixed bits for the mixers fixed the sizes and the screens (section 6.4).
 - Better rounding is free in size and is the biggest lever measured: GPTQ gives Bill at 51.93 GB what stock rounding needs 58.68 GB for (section 6.5).
@@ -299,14 +360,18 @@ Qwen 4 carries an 11.5 GB word-pair table (section 5.11) that is a hash table: e
 - Folding cut experts into their twins loses to a plain cut, and both lose badly to keeping every expert at fewer bits: at about 11.3 GB, all 256 experts at 2 bits drift 0.18 against 0.51 for half of them at 4 bits (section 6.13.2).
 - GSQ-RCO is now the default squeeze: its Qwen 4 35B IQ3_XXS fits whole on a 16 GB card at +1.4% perplexity and writes about 121 tokens a second where the 4-bit file spills (section 6.13.3).
 - Over half of Qwen 4's word-pair table is never read by Latin text, and hiding it cost nothing on the held-out jobs (section 6.13.4).
+- WickTrim left trellis on 21 December and now plans standard GGUF types to an exact budget, with learned rounding, in GSQ-RCO's shape on its own planner. On Qwen 4 35B its files drift 29% to 59% less than stock at four sizes, and its 3-bit file is about level with ISTA DASLab's GSQ-RCO file (6% lower on wikitext, 4% higher on code) in a 26.1 GB download against 37.3 GB. Job scores are not yet run (section 6.14).
 
 ## References
 
 - Chee, J., Cai, Y., Kuleshov, V. and De Sa, C. (2023). QuIP: 2-Bit Quantization of Large Language Models With Guarantees. https://arxiv.org/abs/2307.13304
+- Dadgarnia, A. et al. (2026). GSQ. https://arxiv.org/abs/2604.18556
 - Frantar, E., Ashkboos, S., Hoefler, T. and Alistarh, D. (2022). GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. https://arxiv.org/abs/2210.17323
 - Lasby, M., Lazarevich, I., Sinnadurai, N., Lie, S., Ioannou, Y., and Thangarasa, V. (2025). REAP the Experts: Why Pruning Prevails for One-Shot MoE Compression. arXiv:2510.13999. https://arxiv.org/abs/2510.13999
+- Helcig, M. and Alistarh, D. (2026). RCO. https://arxiv.org/abs/2605.00649
 - Kim, D. (2026). NariQ: Sub-3-Bit Quantization for Long-Horizon Agentic Tasks. https://arxiv.org/abs/2611.26157
 - Tseng, A., Chee, J., Sun, Q., Kuleshov, V. and De Sa, C. (2024). QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks. https://arxiv.org/abs/2402.04396
 - Tseng, A., Sun, Q., Hou, D. and De Sa, C. (2024). QTIP: Quantization with Trellises and Incoherence Processing. NeurIPS 2024. https://arxiv.org/abs/2406.11235
 - Tseng, A. et al. (2025). Model-Preserving Adaptive Rounding (YAQA). https://arxiv.org/abs/2505.22988
+- MouseWurX (2026). WickTrim technical report: planning standard GGUF types, and expert cuts, to an exact file size. 23 December. https://huggingface.co/spaces/MouseWurX/WickTrim-paper
 - llama.cpp. https://github.com/ggml-org/llama.cpp

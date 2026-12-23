@@ -1,0 +1,64 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='597' viewBox='0 0 760 597' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='At the same size, better rounding beats more bits'>
+<rect width='760' height='597' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>At the same size, better rounding beats more bits</text>
+<text x='24.0' y='58.0' font-size='14' fill='#52514e' text-anchor='start'>Qwen3 0.6B. Lower is closer to the full model (mean KLD, log scale). Trellis is the</text>
+<text x='24.0' y='77.0' font-size='14' fill='#52514e' text-anchor='start'>closest file at each bit level.</text>
+<rect x='24.0' y='92.0' width='12.0' height='12.0' rx='2' fill='#257de0'/>
+<text x='42.0' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>llama.cpp types, importance matrix</text>
+<rect x='315.5' y='92.0' width='12.0' height='12.0' rx='2' fill='#f47230'/>
+<text x='333.5' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Trellis (YAQA, damping 1)</text>
+<rect x='541.5' y='92.0' width='12.0' height='12.0' rx='2' fill='#00b894'/>
+<text x='559.5' y='102.0' font-size='13' fill='#0b0b0b' text-anchor='start'>Q2_0 with GPTQ rounding</text>
+<line x1='86.0' y1='447.5' x2='720.0' y2='447.5' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='451.5' font-size='12' fill='#52514e' text-anchor='end'>0.2</text>
+<line x1='86.0' y1='363.0' x2='720.0' y2='363.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='367.0' font-size='12' fill='#52514e' text-anchor='end'>0.5</text>
+<line x1='86.0' y1='299.1' x2='720.0' y2='299.1' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='303.1' font-size='12' fill='#52514e' text-anchor='end'>1</text>
+<line x1='86.0' y1='235.3' x2='720.0' y2='235.3' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='239.3' font-size='12' fill='#52514e' text-anchor='end'>2</text>
+<line x1='86.0' y1='150.8' x2='720.0' y2='150.8' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='154.8' font-size='12' fill='#52514e' text-anchor='end'>5</text>
+<line x1='116.2' y1='474.0' x2='116.2' y2='479.0' stroke='#52514e' stroke-width='1'/>
+<text x='116.2' y='494.0' font-size='12' fill='#52514e' text-anchor='middle'>2</text>
+<line x1='267.1' y1='474.0' x2='267.1' y2='479.0' stroke='#52514e' stroke-width='1'/>
+<text x='267.1' y='494.0' font-size='12' fill='#52514e' text-anchor='middle'>2.5</text>
+<line x1='418.1' y1='474.0' x2='418.1' y2='479.0' stroke='#52514e' stroke-width='1'/>
+<text x='418.1' y='494.0' font-size='12' fill='#52514e' text-anchor='middle'>3</text>
+<line x1='569.0' y1='474.0' x2='569.0' y2='479.0' stroke='#52514e' stroke-width='1'/>
+<text x='569.0' y='494.0' font-size='12' fill='#52514e' text-anchor='middle'>3.5</text>
+<line x1='720.0' y1='474.0' x2='720.0' y2='479.0' stroke='#52514e' stroke-width='1'/>
+<text x='720.0' y='494.0' font-size='12' fill='#52514e' text-anchor='middle'>4</text>
+<line x1='86.0' y1='474.0' x2='720.0' y2='474.0' stroke='#52514e' stroke-width='1'/>
+<text x='403.0' y='516.0' font-size='13' fill='#52514e' text-anchor='middle'>Bits a weight in the linear layers</text>
+<text transform='translate(32,304.0) rotate(-90)' font-size='13' fill='#52514e' text-anchor='middle'>Mean KLD (log)</text>
+<circle cx='150.0' cy='177.0' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='134.9' cy='179.9' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='218.8' cy='225.7' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='285.9' cy='264.8' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='304.9' cy='277.8' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='403.0' cy='330.5' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='422.0' cy='325.8' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='550.3' cy='389.1' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='550.3' cy='403.5' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='682.0' cy='440.3' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<text x='158.0' y='169.0' font-size='12' fill='#0b0b0b' text-anchor='start'>IQ2_XXS</text>
+<text x='226.8' y='217.7' font-size='12' fill='#0b0b0b' text-anchor='start'>IQ2_XS</text>
+<text x='293.9' y='256.8' font-size='12' fill='#0b0b0b' text-anchor='start'>IQ2_S</text>
+<text x='312.9' y='291.8' font-size='12' fill='#0b0b0b' text-anchor='start'>Q2_K</text>
+<text x='395.0' y='320.5' font-size='12' fill='#0b0b0b' text-anchor='end'>Q2_K mix</text>
+<text x='430.0' y='317.8' font-size='12' fill='#0b0b0b' text-anchor='start'>IQ3_XXS</text>
+<text x='558.3' y='383.1' font-size='12' fill='#0b0b0b' text-anchor='start'>Q3_K_S</text>
+<text x='558.3' y='417.5' font-size='12' fill='#0b0b0b' text-anchor='start'>IQ3_S</text>
+<text x='674.0' y='430.3' font-size='12' fill='#0b0b0b' text-anchor='end'>Q3_K_M</text>
+<path d='M130.1,307.5 L432.0,456.4' fill='none' stroke='#f47230' stroke-width='2'/>
+<circle cx='130.1' cy='307.5' r='5' fill='#f47230' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='432.0' cy='456.4' r='5' fill='#f47230' stroke='#fcfcfb' stroke-width='2'/>
+<text x='138.1' y='323.5' font-size='12' fill='#0b0b0b' text-anchor='start'>Trellis 2-bit</text>
+<text x='440.0' y='446.4' font-size='12' fill='#0b0b0b' text-anchor='start'>Trellis 3-bit</text>
+<circle cx='191.7' cy='252.9' r='5' fill='#00b894' stroke='#fcfcfb' stroke-width='2'/>
+<text x='199.7' y='268.9' font-size='12' fill='#0b0b0b' text-anchor='start'>Q2_0 + GPTQ</text>
+<text x='24.0' y='538.0' font-size='12' fill='#52514e' text-anchor='start'>Left out, off the scale: stock rounding with no importance matrix (Q2_0 14.98, Q2_K 9.22). Two-bit rows</text>
+<text x='24.0' y='555.0' font-size='12' fill='#52514e' text-anchor='start'>from sweep 3 (seed 0), three-bit rows from the 3-bit run. Data: 0.6b-sweep3-kld.tsv, 0.6b-3bit-kld.tsv,</text>
+<text x='24.0' y='572.0' font-size='12' fill='#52514e' text-anchor='start'>0.6b-sizes.txt.</text>
+</svg>

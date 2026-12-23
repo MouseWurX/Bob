@@ -1,0 +1,39 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='482' viewBox='0 0 760 482' font-family='Helvetica, Arial, sans-serif' role='img' aria-label='At 4 bits, the closest file did not pass the most jobs'>
+<rect width='760' height='482' fill='#fcfcfb'/>
+<text x='24.0' y='34.0' font-size='19' fill='#0b0b0b' text-anchor='start' font-weight='600'>At 4 bits, the closest file did not pass the most jobs</text>
+<text x='24.0' y='58.0' font-size='14' fill='#52514e' text-anchor='start'>Qwen3-4B, four files of the same size (2.50 GB). Closeness on text (left is closer)</text>
+<text x='24.0' y='77.0' font-size='14' fill='#52514e' text-anchor='start'>against Bob&#39;s 65 held-out jobs passed.</text>
+<line x1='86.0' y1='376.0' x2='720.0' y2='376.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='380.0' font-size='12' fill='#52514e' text-anchor='end'>6</text>
+<line x1='86.0' y1='311.0' x2='720.0' y2='311.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='315.0' font-size='12' fill='#52514e' text-anchor='end'>8</text>
+<line x1='86.0' y1='246.0' x2='720.0' y2='246.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='250.0' font-size='12' fill='#52514e' text-anchor='end'>10</text>
+<line x1='86.0' y1='181.0' x2='720.0' y2='181.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='185.0' font-size='12' fill='#52514e' text-anchor='end'>12</text>
+<line x1='86.0' y1='116.0' x2='720.0' y2='116.0' stroke='#e4e3df' stroke-width='1'/>
+<text x='78.0' y='120.0' font-size='12' fill='#52514e' text-anchor='end'>14</text>
+<line x1='143.6' y1='376.0' x2='143.6' y2='381.0' stroke='#52514e' stroke-width='1'/>
+<text x='143.6' y='396.0' font-size='12' fill='#52514e' text-anchor='middle'>0.030</text>
+<line x1='287.7' y1='376.0' x2='287.7' y2='381.0' stroke='#52514e' stroke-width='1'/>
+<text x='287.7' y='396.0' font-size='12' fill='#52514e' text-anchor='middle'>0.035</text>
+<line x1='431.8' y1='376.0' x2='431.8' y2='381.0' stroke='#52514e' stroke-width='1'/>
+<text x='431.8' y='396.0' font-size='12' fill='#52514e' text-anchor='middle'>0.040</text>
+<line x1='575.9' y1='376.0' x2='575.9' y2='381.0' stroke='#52514e' stroke-width='1'/>
+<text x='575.9' y='396.0' font-size='12' fill='#52514e' text-anchor='middle'>0.045</text>
+<line x1='720.0' y1='376.0' x2='720.0' y2='381.0' stroke='#52514e' stroke-width='1'/>
+<text x='720.0' y='396.0' font-size='12' fill='#52514e' text-anchor='middle'>0.050</text>
+<line x1='86.0' y1='376.0' x2='720.0' y2='376.0' stroke='#52514e' stroke-width='1'/>
+<text x='403.0' y='418.0' font-size='13' fill='#52514e' text-anchor='middle'>Mean KLD on text (lower is closer)</text>
+<text transform='translate(32,246.0) rotate(-90)' font-size='13' fill='#52514e' text-anchor='middle'>Jobs passed, of 65</text>
+<circle cx='624.8' cy='246.0' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='203.8' cy='311.0' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='332.0' cy='148.5' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<circle cx='559.0' cy='148.5' r='5' fill='#257de0' stroke='#fcfcfb' stroke-width='2'/>
+<text x='632.8' y='238.0' font-size='12' fill='#0b0b0b' text-anchor='start'>Stock Q4_K_M</text>
+<text x='211.8' y='327.0' font-size='12' fill='#0b0b0b' text-anchor='start'>Bits by part</text>
+<text x='340.0' y='140.5' font-size='12' fill='#0b0b0b' text-anchor='start'>Healed on text</text>
+<text x='551.0' y='168.5' font-size='12' fill='#0b0b0b' text-anchor='end'>Healed on agent sessions</text>
+<text x='24.0' y='440.0' font-size='12' fill='#52514e' text-anchor='start'>One run per file, so these gaps are inside the noise. Data: 4b-bits-jobs-files-kld.tsv,</text>
+<text x='24.0' y='457.0' font-size='12' fill='#52514e' text-anchor='start'>4b-bits-jobs-results.md.</text>
+</svg>
