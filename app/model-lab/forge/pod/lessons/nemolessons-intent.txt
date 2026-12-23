@@ -1,0 +1,2 @@
+# nemolessons: the full NemoChonk writes healing lessons for its cut specialist, every answer checked by code. One A100 80 GB, uploads nothing
+cap_usd=4
