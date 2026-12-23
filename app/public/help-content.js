@@ -4358,7 +4358,7 @@ export const FOLD = {
   // The Lab
   'lab-playground': 'lab-challenges', 'lab-longer': 'lab-challenges', 'lab-faster': 'lab-challenges', 'lab-taste': 'lab-challenges',
   'lab-best': 'lab-teach', 'lab-diffusion': 'lab-learn', 'lab-lessons': 'lab-learn', 'faq-lab-lessons': 'lab-learn', 'faq-lab-lesson-sources': 'lab-learn', 'faq-lab-reviewer': 'lab-learn', 'lab-senses': 'lab-forge',
-  'lab-best-practice': 'lab', 'lab-bench': 'lab', 'faq-lab-rent-quants': 'lab', 'faq-lab-rent-cut': 'lab', 'faq-lab-rent-chat': 'lab', 'faq-lab-council': 'lab', 'faq-lab-knowledge': 'lab', 'faq-lab-moefit': 'lab', 'faq-rent-pick': 'lab', 'lab-extras': 'lab', 'lab-recipes': 'lab',
+  'lab-best-practice': 'lab', 'lab-bench': 'lab', 'faq-lab-rent-quants': 'lab', 'faq-lab-rent-cut': 'lab', 'faq-lab-rent-chat': 'lab', 'faq-lab-council': 'lab', 'faq-lab-knowledge': 'lab', 'faq-lab-maths-reader': 'lab', 'faq-lab-moefit': 'lab', 'faq-rent-pick': 'lab', 'lab-extras': 'lab', 'lab-recipes': 'lab',
   // Troubleshooting
   'engine-care': 'trouble', 'smart-app-control': 'trouble', 'help-bundle': 'trouble',
 
