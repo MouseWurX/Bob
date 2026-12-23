@@ -4,7 +4,8 @@ every attempt is saved, passed or not, the moment it ends.   write.py KIT_DATA O
 First tries go in a mixed order (every type gets its share if the clock stops the run); misses get one more try, 40 jobs later, with thinking on high."""
 import argparse, json, os, queue, random, re, shutil, subprocess, tarfile, threading, time, urllib.request, zlib
 import xml.etree.ElementTree as ET
-import checks, lookup, sandbox, term
+import sys; sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'looks'))
+import checks, lookup, looks, sandbox, term
 
 A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders')
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
@@ -101,7 +102,7 @@ def use(name, g, ctx):
     """one tool call; the answer the model reads"""
     try:
         if name not in ctx['names']: return f'There is no tool called {name}.'
-        if name == 'lookup': t, h = ctx['index'].answer(str(g['query'])); ctx['found'] += h; return t
+        if name == 'lookup': ctx['asked'].append(str(g['query'])); t, h = ctx['index'].answer(str(g['query'])); ctx['found'] += h; return t
         if name == 'run_code':
             code = str(g['code']) + ('\n\n' + str(g['tests']) if g.get('tests') else '')
             return sandbox.lean(code, ctx['uid'])[1] if g['language'] == 'lean' else sandbox.python(code, ctx['uid']) if g['language'] == 'python' else "Error: Node.js isn't installed on this computer."
@@ -145,12 +146,12 @@ def prompt(j):
     if j['type'] == 'term': return j['prompt'] + f"\n\n(You start in {j['cwd']}.)"
     return j['prompt']
 def attempt(j, effort, uid):
-    k = j['type']; tools = {'lean': [LOOK('Mathlib lemmas and definitions'), RUN], 'lookup': [LOOK('Encyclopedia')], 'cve': FILES, 'term': FILES}.get(k, []); ctx = {'uid': uid, 'found': [], 'names': {t['function']['name'] for t in tools}}; SPENT.usd = 0
+    k = j['type']; tools = {'lean': [LOOK('Mathlib lemmas and definitions'), RUN], 'lookup': [LOOK(j.get('pack', 'Encyclopedia'))], 'cve': FILES, 'term': FILES}.get(k, []); ctx = {'uid': uid, 'found': [], 'asked': [], 'names': {t['function']['name'] for t in tools}}; SPENT.usd = 0
     if k == 'lean': ctx['index'] = MATHLIB
-    if k == 'lookup': ctx['index'] = lookup.Index([tuple(p) for p in j['pages']], 'Encyclopedia')
+    if k == 'lookup': ctx['index'] = (looks if 'cover' in j else lookup).Index([tuple(p) for p in j['pages']], j.get('pack', 'Encyclopedia'))
     if k == 'cve': ctx['tree'] = Tree(j, uid)
     if k == 'term': ctx['tree'] = term.fresh(f"{term.STORE}/prep/{j['key']}", uid)
-    m = ([{'role': 'system', 'content': SYS[k]}] if k in SYS else []) + [{'role': 'user', 'content': prompt(j)}]; out = calls = read = 0; why = ''; diff = None; cap = BUDGET.get(k, TOK[effort]) * (2 if effort == 'high' and k in BUDGET else 1); t0 = time.time(); c = {}
+    m = ([{'role': 'system', 'content': j.get('system') or SYS[k]}] if k in SYS else []) + [{'role': 'user', 'content': prompt(j)}]; out = calls = read = 0; why = ''; diff = None; cap = BUDGET.get(k, TOK[effort]) * (2 if effort == 'high' and k in BUDGET else 1); t0 = time.time(); c = {}
     for r in range(ROUNDS.get(k, 1)):
         c, fin, n, p = ask(m, tools, effort, min(TOK[effort], max(500, cap - out)), f"{j['id']}|{effort}|{j.get('try', 0)}"); out += n; read = max(read, p)
         x = {'role': 'assistant', 'content': c.get('content') or ''}
@@ -172,6 +173,7 @@ def attempt(j, effort, uid):
     if k == 'cve' and not why: ok, why, diff = ctx['tree'].judge()
     elif why: ok = False
     elif k == 'lean': ok, why = sandbox.lean_answer(j['check'], final, uid)
+    elif k == 'lookup' and 'cover' in j: ok, why = looks.grade(j['check'], final, ctx['found'], calls, ctx['asked'])
     elif k == 'lookup': ok, why = checks.lookup_(j['check'], final, ctx['found'], j['prompt'])
     elif k == 'term':
         if re.search(r'/logs/verifier|/opt/verifier_venv|/tests/test_outputs', json.dumps([x.get('tool_calls') for x in m if x['role'] == 'assistant'])): ok, why = False, 'went near the checker'
@@ -180,7 +182,8 @@ def attempt(j, effort, uid):
         b = checks.block(final, ('python', 'py', 'python3')); ok, why = sandbox.tests(b, j['check']['tests'], uid) if b else (False, 'no python block')
     else: ok, why = checks.check(j['check'], final, j['prompt'])
     if ok and k == 'lookup' and not calls: ok, why = False, 'did not look anything up'
-    row = {'source': j['source'], 'id': j['id'], 'licence': j['licence'], 'type': k, 'level': j.get('level') or j['check'].get('type') if k != 'cve' else j['vuln'] + ' -> ' + j['fixed'], 'effort': effort, 'messages': m, **({'tools': sorted(ctx['names'])} if tools else {}),
+    seen = set(ctx['found']); more = {'cover': j['cover'], 'pack': j['pack'], 'steps': j['steps'], **({'entries': [e for e in j['entries'] if e['title'] in seen]} if 'entries' in j else {}), **({'changed': j['changed']} if 'changed' in j else {})} if 'cover' in j else {}   # the Wikipedia entries it was shown, by title and revision: CC BY-SA wants them named
+    row = {'source': j['source'], 'id': j['id'], 'licence': j['licence'], 'type': k, 'level': j.get('level') or j['check'].get('type') if k != 'cve' else j['vuln'] + ' -> ' + j['fixed'], **more, 'effort': effort, 'messages': m, **({'tools': sorted(ctx['names'])} if tools else {}),
            'check': {'kind': {'math': 'answer', 'lookup': 'answer'}.get(k, k), 'passed': bool(ok), 'detail': why}, **({'diff': diff} if diff else {}), 'written_tokens': out, 'chat_tokens': read + out if not calls else read + n, 'tool_calls': calls, 'seconds': round(time.time() - t0, 1), **({'usd': round(SPENT.usd, 6), 'served_by': SPENT.model} if a.door else {}), 'model': a.writer, 'made': time.strftime('%Y-%m-%d', time.gmtime())}
     return row
 
@@ -191,7 +194,7 @@ MATHLIB = None; sandbox.LEAN.update(bin=os.environ.get('LEAN_BIN', ''), path=os.
 if sets['lean']: t = time.time(); MATHLIB = lookup.Index(lookup.mathlib(a.mathlib), 'Mathlib'); log(f'Mathlib search ready: {len(MATHLIB.docs)} entries in {time.time() - t:.0f} s')
 OUTF = f'{a.out}/answers.jsonl'; done = {}
 if os.path.exists(OUTF):
-    for l in open(OUTF): r = json.loads(l); done.setdefault(r['id'], []).append(r)
+    for l in open(OUTF, encoding='utf-8'): r = json.loads(l); done.setdefault(r['id'], []).append(r)
 R = random.Random(a.seed); order = []
 for n, v in sets.items():
     R.shuffle(v)
