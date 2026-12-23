@@ -30,7 +30,8 @@
 #   FAKE_CARD           MOCK only: "name,MiB" of the made-up card ("none" = processor-only pod)
 #   EXTRA=1             (default on) also run the owner's everyday brain on every NVIDIA tier of EXTRA_MIN_GB (16) GB or
 #                       more, after Bob's default rows, on each engine: added as a brain of his own, Bob's own settings
-#                       and fit. EXTRA_REPO, EXTRA_REV, EXTRA_FILES (comma list, first = the file Bob is given; the
+#                       and fit. EXTRA_REPO, EXTRA_REV (a commit), EXTRA_FILES (comma list of <repo path>[=<saved as>],
+#                       first = the file Bob is given; the
 #                       other shards sit beside it), EXTRA_NAME. Downloaded once per pod, first, under the speed floor.
 #   ENGINE_TAG, ENGINE_SHA256  a Lamplight release to pin in this pod's Bob in place of Bob's own pin (linux-x64 sha256)
 #   GH_API_STANDIN=1    MOCK only: release look-ups answered by tier/gh-api-standin.mjs (real files, real checksums)
@@ -42,8 +43,11 @@ KIT=$(cd "$HERE/../../../../.." && pwd)        # the kit's own Bob checkout (app
 KC=$KIT/app/model-lab/kit-common
 W=${W:-/workspace/tier-work}; OUT=${OUT:-/workspace/tier-sweep}; MOCK=${MOCK:-0}
 PLAN=${PLAN:-$HERE/../../plans/tier-sweep.json}; TIERS=${TIERS:?set TIERS, e.g. TIERS=t24-ada}; ARMS=${ARMS:-vulkan,cuda}
-EXTRA=${EXTRA:-1}; EXTRA_MIN_GB=${EXTRA_MIN_GB:-16}; EXTRA_REPO=${EXTRA_REPO:-ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF}; EXTRA_REV=${EXTRA_REV:-main}
-EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf}
+EXTRA=${EXTRA:-1}; EXTRA_MIN_GB=${EXTRA_MIN_GB:-16}; EXTRA_REPO=${EXTRA_REPO:-ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF}; EXTRA_REV=${EXTRA_REV:-5b8788d17dd22efd7ba0b78c05ac2d02ce35a121}
+# Dec 23: part 2 is the word table, kept once in the repo's ngram/ folder (split.no 1 of 2, checked from its header);
+# saved beside part 1 under the name part 1's split metadata looks for. "<repo path>=<saved as>".
+EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf=Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf}
+EXTRA_SPARE_GB=${EXTRA_SPARE_GB:-45}   # disk kept free beside the extra brain for Bob's own brain and engines
 EXTRA_NAME=${EXTRA_NAME:-Qwen 4 35B-A3B GSQ-RCO IQ3_XXS}; EXTRA_TAG=${EXTRA_TAG:-qwen4}
 BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
 HARNESS_SHA=${HARNESS_SHA:-dae0fb408f9ce7d22696b4e5a1cb0891c70955c1}  # Lab harness with Qwen 4 effort (handoffs #66)
@@ -260,9 +264,26 @@ EX_GGUF=""
 if [ -n "$EX_TIERS" ]; then
   step "extra brain: $EXTRA_NAME for $EX_TIERS"
   EXD=$W/extra/$EXTRA_TAG; mkdir -p "$EXD"
-  for f in $(echo "$EXTRA_FILES" | tr ',' ' '); do
+  # every file is looked up first (it must exist at that commit, with its size), then the disk is checked, and only
+  # then is anything downloaded: a wrong name or a full disk costs seconds
+  declare -A EX_SIZE=(); EX_TOTAL=0
+  for spec in $(echo "$EXTRA_FILES" | tr ',' ' '); do
+    src=${spec%%=*}; as=${spec#*=}; as=$(basename "$as")
+    [ "$MOCK" = 1 ] && { EX_SIZE[$as]=0; continue; }
+    U="https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$src"
+    WANT=$(curl -fsSI "$U" | tr -d '\r' | awk 'tolower($1)=="x-linked-size:"{print $2}' | tail -1)
+    [ -n "$WANT" ] || fail "extra brain: $src is not on $EXTRA_REPO at $EXTRA_REV"
+    EX_SIZE[$as]=$WANT; EX_TOTAL=$((EX_TOTAL + WANT))
+  done
+  if [ "$MOCK" != 1 ]; then
+    FREE=$(df -B1 --output=avail "$W" | tail -1 | tr -d ' '); NEED=$((EX_TOTAL + EXTRA_SPARE_GB * 1073741824))
+    [ "$FREE" -ge "$NEED" ] || fail "extra brain: the pod has $((FREE >> 30)) GB free, the extra brain needs $((EX_TOTAL >> 30)) GB plus $EXTRA_SPARE_GB GB for Bob's own"
+    say "extra brain: $(( EX_TOTAL >> 30 )) GB to fetch, $((FREE >> 30)) GB free"
+  fi
+  for spec in $(echo "$EXTRA_FILES" | tr ',' ' '); do
+    src=${spec%%=*}; as=${spec#*=}; as=$(basename "$as")
     if [ "$MOCK" = 1 ]; then # a real (empty) GGUF header, so Bob reads it as a brain the way he reads the real file
-      python3 - "$EXD/$f" "$EXTRA_NAME" <<'PY'
+      python3 - "$EXD/$as" "$EXTRA_NAME" <<'PY'
 import struct, sys
 def s(x): b = x.encode(); return struct.pack('<Q', len(b)) + b
 kv = [('general.architecture', 'qwen35moe'), ('general.name', sys.argv[2])]
@@ -270,14 +291,12 @@ open(sys.argv[1], 'wb').write(b'GGUF' + struct.pack('<IQQ', 3, 0, len(kv)) + b''
 PY
       continue
     fi
-    U="https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$f"
-    WANT=$(curl -fsSIL "$U" | tr -d '\r' | awk 'tolower($1)=="x-linked-size:"{print $2}' | tail -1)
-    [ -n "$WANT" ] || fail "extra brain: $f is not on $EXTRA_REPO ($EXTRA_REV)"
-    kc_download "$EXD" curl -fL --retry 3 -C - -o "$EXD/$f" "$U" > "$OUT/extra-download.log" 2>&1 || fail "extra brain: download of $f"
-    [ "$(stat -c %s "$EXD/$f")" = "$WANT" ] || fail "extra brain: $f is $(stat -c %s "$EXD/$f") bytes, Hugging Face says $WANT"
+    U="https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$src"
+    kc_download "$EXD" curl -fL --retry 3 -C - -o "$EXD/$as" "$U" >> "$OUT/extra-download.log" 2>&1 || fail "extra brain: download of $src"
+    [ "$(stat -c %s "$EXD/$as")" = "${EX_SIZE[$as]}" ] || fail "extra brain: $as is $(stat -c %s "$EXD/$as") bytes, Hugging Face says ${EX_SIZE[$as]}"
   done
-  REV=$(curl -fsSI "https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$(echo "$EXTRA_FILES" | cut -d, -f1)" | tr -d '\r' | awk 'tolower($1)=="x-repo-commit:"{print $2}' | tail -1)
-  EX_GGUF="$EXD/$(echo "$EXTRA_FILES" | cut -d, -f1)"
+  REV=$(curl -fsSI "https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$(echo "$EXTRA_FILES" | cut -d, -f1 | cut -d= -f1)" | tr -d '\r' | awk 'tolower($1)=="x-repo-commit:"{print $2}' | tail -1)
+  EX_GGUF="$EXD/$(basename "$(echo "$EXTRA_FILES" | cut -d, -f1 | sed 's/.*=//')")"
   say "extra brain: $EXTRA_NAME, $EXTRA_REPO ${REV:-$EXTRA_REV}, $(du -sh "$EXD" | cut -f1) ($EXTRA_FILES)"
 fi
 
