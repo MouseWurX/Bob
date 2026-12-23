@@ -46,13 +46,14 @@ else:
 PY
 )
 [ "$POD" = NONE ] && check "no plan pod for card '${CARD:-none}'"
-status "card size test: pod $POD, card ${CARD:-none}, tiers $TIERS, cap \$$CAP, kit $KIT_SHA${ENGINE_TAG:+, engine $ENGINE_TAG}"
+status "card size test: pod $POD, card ${CARD:-none}, tiers $TIERS, cap \$$CAP, kit and Bob $KIT_SHA${ENGINE_TAG:+, engine $ENGINE_TAG}"
 
 # the run, in the foreground; summary lines go to STATUS as they come
 tick() { [ -f "$SUB/summary.txt" ] || return 0; local n s; n=$(wc -l < "$SUB/summary.txt"); s=$(cat "$OUT/.status-seen" 2>/dev/null || echo 0)
   [ "$n" -gt "$s" ] && { sed -n "$((s + 1)),${n}p" "$SUB/summary.txt" >> "$OUT/STATUS"; echo "$n" > "$OUT/.status-seen"; }; return 0; }
 ( while sleep 20; do tick; done ) & TICK=$!
-OUT=$SUB W=${W:-/workspace/tier-work} CAP_USD=$CAP TIERS=$TIERS ENGINE_TAG=$ENGINE_TAG ENGINE_SHA256=$ENGINE_SHA256 \
+# Bob under test = the kit commit itself (main with the kit, so it has the Linux CUDA runtime check, Bob PR 510)
+OUT=$SUB W=${W:-/workspace/tier-work} CAP_USD=$CAP TIERS=$TIERS BOB_SHA=$KIT_SHA ENGINE_TAG=$ENGINE_TAG ENGINE_SHA256=$ENGINE_SHA256 \
   bash "$T/tier-sweep-pod.sh" > "$OUT/tier-run.log" 2>&1
 rc=$?; kill "$TICK" 2>/dev/null; tick
 # the pod script's live pack ($SUB.live/, $SUB.done) sits inside $OUT, which the stand-in pulls
