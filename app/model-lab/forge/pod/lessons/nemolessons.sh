@@ -13,7 +13,7 @@ say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 stop_server() { [ -n "$SRV" ] && kill "$SRV" 2>/dev/null && wait "$SRV" 2>/dev/null; SRV=; }
 fail() { say "NEMO LESSONS FAILED $1"; stop_server; exit 1; }
-ENGINE_SHA=${ENGINE_SHA:-57d81b408243b808358ccfc7cb0db289322abdc4}; WRITE_SECS=${WRITE_SECS:-3300}; JOBS=$(kc_threads)
+ENGINE_SHA=${ENGINE_SHA:-57d81b408243b808358ccfc7cb0db289322abdc4}; WRITE_SECS=${WRITE_SECS:-4500}; JOBS=$(kc_threads)
 export HF_HUB_ENABLE_HF_TRANSFER=1 LLAMA_GUPPI=0 NONET=$W/bin/nonet JOBS_DIR=${JOBS_DIR:-/srv/nl-jobs} VENVS=${VENVS:-/srv/nl-venvs} CPU_SLOTS=$(( JOBS > 6 ? JOBS - 3 : JOBS ))
 kc_plan setup=1080 checks=720 writing="$WRITE_SECS"; kc_plan_wrap report=60
 
@@ -83,6 +83,7 @@ for t in ${SPEED_TRY:-24: 16: 32:}; do
   [ "$v" -le "$BEST" ] || { BEST=$v; PICK=$t; }
 done
 [ -n "$PICK" ] || { tail -15 "$OUT"/server*.log >> "$S"; fail "the server (server-*.log, speed.log)"; }
+[ "$BEST" -ge "${MIN_TPS:-170}" ] || fail "TOO SLOW: at best $BEST tokens a second with grown-up chats, wanted ${MIN_TPS:-170}. Nothing written yet"
 NP=${PICK%%:*}; serve "$NP" "${PICK#*:}" || fail "the server did not start again"
 python3 "$K/smoke.py" "http://127.0.0.1:$PORT" "$NP" | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "the first answers"
 kc_check_fit
@@ -90,7 +91,7 @@ kc_check_fit
 step writing; kc_begin writing
 STOP=$(( $(date +%s) + WRITE_SECS )); LATEST=$(( KC_CAP_AT - $(kc_reserve) - 60 )); [ "$STOP" -le "$LATEST" ] || STOP=$LATEST
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NP chats at once"; T0=$(date +%s)
-"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "http://127.0.0.1:$PORT" --stop-at "$STOP" --clients "$NP" --venvs "$VENVS" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
+"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "http://127.0.0.1:$PORT" --stop-at "$STOP" --clients "$NP" --min-rate "${MIN_RATE:-80}" --venvs "$VENVS" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
 SECS=$(( $(date +%s) - T0 )); stop_server; kc_job_saved "$OUT" writing
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }
 kc_begin report; step report
