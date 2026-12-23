@@ -139,7 +139,7 @@ function cardSummary() {
   const rows = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n').split('\n').slice(1).filter(Boolean).map((l) => l.split(',').map((s) => s.trim()));
   const n = (i) => rows.map((r) => (r[i] === undefined || r[i] === '' ? NaN : Number(r[i]))).filter(Number.isFinite);
   const held = Number(ballastInfo()?.held_mib) || 0;
-  const used = n(1).map((v) => v - held), ram = n(8), temp = n(3), sm = n(4);
+  const used = n(1).map((v) => v - held), ram = n(8), temp = n(3), sm = n(4), util = n(7);
   const total = row.simulated ? row.card_gb_sim * 1024 : A['no-card'] ? 0 : Math.max(0, ...n(2));
   if (!used.length && !ram.length) return null;
   const masks = rows.map((r) => r[9]).filter((x) => x && /^0x[0-9a-f]+$/i.test(x)).map((x) => parseInt(x, 16));
@@ -148,7 +148,7 @@ function cardSummary() {
   const peak = used.length ? Math.max(...used) : null, budget = total ? total - 512 : null;
   return { samples: rows.length, card_mib: total || null, ballast_mib: held || 0, peak_mib: peak, budget_mib: budget, peak_under_budget: peak === null || budget === null ? null : peak < budget,
     temp_c: temp.length ? [Math.min(...temp), Math.max(...temp)] : null, sm_mhz: sm.length ? [Math.min(...sm), Math.max(...sm)] : null, ram_free_min_mib: ram.length ? Math.min(...ram) : null,
-    throttle_field: A['reasons-field'] && A['reasons-field'] !== true ? A['reasons-field'] : null, throttle_seconds: throttle, slowed_seconds: masks.length ? slowed : null };
+    busy_pct: util.length ? Math.round(100 * util.filter((u) => u >= 50).length / util.length) : null, throttle_field: A['reasons-field'] && A['reasons-field'] !== true ? A['reasons-field'] : null, throttle_seconds: throttle, slowed_seconds: masks.length ? slowed : null };
 }
 function ballastInfo() { try { return JSON.parse(fs.readFileSync(A['ballast-file'], 'utf8')); } catch { return null; } }
 function rowMd(r) {
