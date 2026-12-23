@@ -341,6 +341,16 @@ PY
       say "$T: card hidden from Bob and his engine (processor only on a GPU pod), ${PIN:+cores 0-$((NC - 1)) of }$(nproc) cores"
     fi
   fi
+  # STAND-IN, processor-only tier only (Dec 23 2026, Lamplight's ask): Lamplight 54's GUPPI turns on LLAMA_KQ_MASK_POS=1
+  # on the processor, and Gemma 4's one-chat row pruning then reads mask rows that mode doesn't build: the engine aborts
+  # at warm-up whenever Bob starts it with -np 1 (Lamplight PR 208 / 0469 fixes it). Until a release has that fix, the
+  # no-card row starts with LLAMA_KQ_MASK_POS=0 (GUPPI still on). This is NOT one of Bob's defaults: the row and the
+  # table name it. CPU_STANDIN_ENV= (empty) runs it without; it never applies to a card tier.
+  if [ "$CPUT" = 1 ] && [ -n "${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}" ]; then
+    for kv in ${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}; do BENV+=("$kv"); done
+    DRV+=(--standin "${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}")
+    say "$T: STAND-IN for this row only (not a Bob default): ${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0} (Lamplight 54 -np 1 crash, fixed in PR 208)"
+  fi
   FIRST=1; ENG_ARM=""
   for ARM in $(echo "$TARMS" | tr ',' ' '); do
     TO="$OUT/$T-$ARM"
