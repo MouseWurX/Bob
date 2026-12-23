@@ -48,11 +48,13 @@ def dates(s):
         if 1 <= d[1] <= 12 and 1 <= d[2] <= 31: o.append(d)
     return o
 WORDNUM = {w: i for i, w in enumerate('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
+SCALE = {'thousand': 1e3, 'million': 1e6, 'billion': 1e9}
 def numbers(s):
     s = re.sub(r'(?<=\d)[,\u202f\u00a0](?=\d{3}(?!\d))', '', s.replace('−', '-').replace('–', ' - ')); s = re.sub(r'(?<=\d) (?=\d{3}(?!\d))', '', s)
-    v = [float(x) for x in re.findall(r'(?<![\w.])-?\d+(?:\.\d+)?', s)]
+    v = [round(float(x) * SCALE.get(w.lower(), 1), 6) for x, w in re.findall(r'(?<![\w.])(-?\d+(?:\.\d+)?)(?:\s*(thousand|million|billion)\b)?', s, re.I)]
     return v or [float(WORDNUM[w]) for w in re.findall(r'[a-z]+', s.lower()) if w in WORDNUM]
 UNITS = {'km2': r'km²|square kilomet(?:er|re)s?|sq\.? ?km', 'sq mi': r'sq\.? ?mi(?:les?)?|square miles?|mi²', 'm': 'm|met(?:er|re)s?', 'ft': 'ft|feet|foot', 'km': 'km|kilomet(?:er|re)s?', 'mi': 'mi|miles?', 'cm': 'cm|centimet(?:er|re)s?', 'mm': 'mm|millimet(?:er|re)s?', 'kg': 'kg|kilograms?', 'g': 'g|grams?', 'min': 'min(?:ute)?s?', 'ms': 'ms|milliseconds?', 's': 's|sec(?:ond)?s?', 'kW': 'kw|kilowatts?', 'MB': 'mb|megabytes?', 'kB': 'kb|kilobytes?', 'GB': 'gb|gigabytes?', 'C': r'°\s*c|c|degrees? c(?:elsius)?|celsius', 'bar': 'bars?', 'V': 'v|volts?', 'nm': 'nm|nanomet(?:er|re)s?', 'h': 'h|hours?|hrs?', 'days': 'days?', 'years': 'years?', 'percent': r'%|per ?cent', 'GPa': 'gpa|gigapascals?', 'L': r'l|lit(?:er|re)s?', 't': r't|tonnes?', 'Hz': 'hz|hertz', 'kHz': 'khz|kilohertz', 'd': 'd|days?', 'acres': 'acres?', 'ha': 'ha|hectares?', 'mol': 'mol', 'kDa': 'kda|kilodaltons?', 'MPa': 'mpa|megapascals?', 'rpm': 'rpm|revolutions per minute', 'mK': 'mk|millikelvins?', 'us': 'µs|μs|us|microseconds?', 'L/min': r'l/min|lit(?:er|re)s? per minute', 'W': 'w|watts?', 'A': 'a|amps?|amperes?', 'g/cm3': r'g/cm\^?[3³]|grams? per cubic cent\w+', 'g/mol': 'g/mol|grams? per mole', 'km/h': r'km/h|kilomet(?:er|re)s? per hour', 'hectares': 'ha|hectares?'}
+CONVERT = {('m', 'ft'): 3.28084, ('ft', 'm'): .3048, ('km', 'mi'): .621371, ('mi', 'km'): 1.609344, ('km²', 'mi²'): .386102, ('mi²', 'km²'): 2.589988}
 EVERY = '|'.join(UNITS.values())
 plain = lambda s: ' '.join(re.sub(r'[^\w\s]', ' ', re.sub(r"['’`.]", '', ''.join(c for c in unicodedata.normalize('NFKD', s) if not unicodedata.combining(c)).lower().replace('&', ' and '))).split())
 name = lambda s: re.sub(r'^(the|a|an) ', '', plain(s))
@@ -62,7 +64,7 @@ MISS = re.compile(r'not found(?: in (?:the )?(?:lookup|library|knowledge library
 def part(p, s):
     """does s give this one wanted thing, and only it"""
     s = re.sub(r'\*+|`|"|“|”', '', re.sub(r'\[[^\[\]]*\]', '', s)).strip().rstrip('.').strip(); s = re.sub(r'\b(km|mi)\s?\^?[2²](?!\d)', r'\1²', s); k = p['kind']
-    if k == 'none': return bool(MISS.fullmatch(note(s) if note(s) else s))
+    if k == 'none': return bool(MISS.fullmatch(note(s) if note(s) else s) or re.fullmatch(r"(?:[A-Za-z']+ ){1,4}not found", s) and not re.search(r'\b(or|and|but|if|conflict)\b', s, re.I))   # "founding year not found"
     if MISS.search(s): return False
     if k == 'clash':
         m = re.match(r'conflict\w*\s*:\s*(.+)$', s, re.I); v = [x.strip() for x in re.split(r'\s+/\s+|\s+(?:vs\.?|versus|or|and)\s+|\s*;\s*', m.group(1))] if m else []
@@ -72,12 +74,14 @@ def part(p, s):
     if k == 'year':
         d = dates(s); t = re.sub(r'\b(ce|ad)\b', '', s, flags=re.I); return d[0][0] == p['value'] if len(d) == 1 else [int(x) for x in re.findall(r'\d+', t)] == [p['value']] and not re.search(r'\bbce?\b|\d0s\b|century', s, re.I)
     if k == 'num':
+        m = re.fullmatch(r'([^()]*\d[^()]*?)\s*\(([\d.,]+)\s*(m|ft|km|mi|km²|mi²|sq mi)\)', s)   # "800 m (2,620 ft)": the same figure in another unit, when it does convert
+        if m and len(a := numbers(m[1])) == 1 and (b := numbers(m[2])) and (u := re.search(r'\d\s*(m|ft|km|mi|km²|mi²|sq mi)$', m[1])) and (f := CONVERT.get((u[1].replace('sq mi', 'mi²'), m[3].replace('sq mi', 'mi²')))) and abs(a[0] * f - b[0]) <= max(1, .01 * b[0]): s = m[1]
         n = numbers(s); ok = {}; [ok.setdefault(round(v, 6), []).append(u) for v, u in p['any']]
         if not n or any(round(x, 6) not in ok for x in n) or len(n) > len(p['any']): return False
         for x in n:   # a unit beside the number has to be that value's own unit
             u = ok[round(x, 6)]; m = re.search(rf'{re.escape(f"{x:.10g}" if abs(x) < 1e6 else str(int(x)))}(?:\.0+)?\s*({EVERY})(?![a-z/²³])', re.sub(r'(?<=\d)[, ](?=\d{3}(?!\d))', '', s), re.I)
             if m and all(u) and not any(re.fullmatch(UNITS.get(x, re.escape(x)), m.group(1), re.I) for x in u): return False
-        return not re.search(r'\b(thousand|million|billion)\b', s, re.I)
+        return True
     if k == 'name':
         A = {name(a) for a in p['any']}; t = name(s)
         if t in A or name(note(s)) in A: return True

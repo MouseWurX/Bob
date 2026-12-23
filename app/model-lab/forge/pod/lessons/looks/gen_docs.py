@@ -6,7 +6,7 @@ import compose, looks
 A = argparse.ArgumentParser(); A.add_argument('src'); A.add_argument('out'); A.add_argument('--counts', required=True); A.add_argument('--seed', type=int, default=1); A.add_argument('--test', action='store_true'); A.add_argument('--tag', default='')
 a = A.parse_args(); R = random.Random(a.seed); held = lambda t: zlib.crc32(('looks' + t).encode()) % 11 == 0
 UNIT = {'milliseconds': 'ms', 'seconds': 's', 'minutes': 'min', 'kilobytes': 'kB', 'megabytes': 'MB', 'bytes': 'bytes', 'blocks': 'blocks', 'hours': 'h', 'days': 'd', 'microseconds': 'us'}
-strip = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', s.replace('&mdash;', ' - ').replace('&ndash;', '-').replace('<xref linkend="guc-', '<x>').replace('"/>', '')))).strip()
+strip = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', s.replace('&mdash;', ' - ').replace('&ndash;', '-')))).strip()
 def cut(t, n, *must):
     """whole sentences up to about n letters, and always the ones that state a fact"""
     s = re.split(r'(?<=[.:)])\s+(?=[A-Z(])', t); o = []; k = 0
@@ -15,7 +15,8 @@ def cut(t, n, *must):
     return ' '.join(o)
 def literal(v):
     """a default as the manual prints it: a word, or a number with its unit written in the ways people write it"""
-    v = v.strip().strip("'\""); m = re.fullmatch(r'(-?\d+(?:\.\d+)?)\s*(ms|s|min|h|d|kB|MB|GB|B|us)?', v)
+    v = v.strip().strip("'\""); m = re.fullmatch(r'(-?\d+(?:\.\d+)?)\s*(ms|s|min|h|d|kB|MB|GB|B|us)?', v); big = re.fullmatch(r'(\d+(?:\.\d+)?) (thousand|million|billion)', v)
+    if big: return {'kind': 'num', 'any': [[looks.numbers(v)[0], '']]}
     if m: return {'kind': 'num', 'any': [[float(m[1]), {'B': 'bytes'}.get(m[2], m[2]) or '']]}
     return {'kind': 'name', 'any': [v]} if re.fullmatch(r'[\w./:%$-]{2,40}', v) else None
 N = {}   # title -> node
@@ -23,11 +24,11 @@ def pg(ver, f):
     t = re.sub(r'<!--.*?-->|<indexterm>.*?</indexterm>', '', open(f, encoding='utf-8').read(), flags=re.S)
     for m in re.finditer(r'<varlistentry id="guc-[^"]+"[^>]*>\s*<term><varname>(\w+)</varname>\s*\(<type>([\w ]+)</type>\)(.*?)</term>(.*?)</varlistentry>', t, re.S):
         nm, ty, _, b = m.groups(); b = re.split(r'<(?:variablelist|itemizedlist|table|informaltable|programlisting|screen)\b', b)[0]
-        b = re.sub(r'<xref linkend="guc-([^"]+)"/?>(?:</xref>)?', lambda x: x[1].replace('-', '_'), b); b = re.sub(r'<xref linkend="[^"]+"/?>', 'the manual', b); raw = re.sub(r'\s+', ' ', b); txt = strip(b); F = {'type': ({'kind': 'name', 'any': [ty] + ({'integer': ['int'], 'boolean': ['bool'], 'enum': ['enumeration', 'enumerated'], 'floating point': ['float', 'floating-point']}.get(ty, []))}, None)}
+        b = re.sub(r'<xref\s+linkend="guc-([^"]+)"\s*/?>(?:</xref>)?', lambda x: x[1].replace('-', '_'), b); b = re.sub(r'<xref\s+linkend="[^"]+"(?:\s+\w+="[^"]*")*\s*/?>', 'the manual', b); raw = re.sub(r'\s+', ' ', b); txt = strip(b); F = {'type': ({'kind': 'name', 'any': [ty] + ({'integer': ['int'], 'boolean': ['bool'], 'enum': ['enumeration', 'enumerated'], 'floating point': ['float', 'floating-point']}.get(ty, []))}, None)}
         d = re.findall(r'(?:The|Its|the) default(?: value| setting)? is (?:typically |to use |also )?(?:(-?[\d.]+|one|two|three|five|ten) ?([a-z]*) ?\()?<(?:literal|symbol)>([^<]+)</(?:literal|symbol)>', raw)
         if len(d) == 1 and len(re.findall(r'\bdefaults?\b', txt)) <= 2 and (p := literal(d[0][2])):
             w = strip(d[0][2]); F['default'] = (p, w)
-        d2 = re.findall(r'The default(?: value)? is (?:typically )?(-?\d[\d.]*)(?=[ .,;])(?! ?%)', txt)
+        d2 = re.findall(r'The default(?: value)? is (?:typically )?(-?\d[\d.]*(?: (?:thousand|million|billion))?)(?=[ .,;])(?! ?%)', txt)
         if 'default' not in F and len(d2) == 1 and len(re.findall(r'\bdefaults?\b', txt)) <= 2: v = d2[0].rstrip('.'); F['default'] = (literal(v), f'is {v}' if f'is {v}' in txt else v)
         u = re.search(r'specified without units, it is taken as (\w+)', txt)
         if u and u[1] in UNIT: F['unit'] = ({'kind': 'name', 'any': [u[1], u[1].rstrip('s'), UNIT[u[1]]]}, 'without units')
