@@ -39,10 +39,13 @@ lean() {   # the same Lean and Mathlib as the Dec 8 trial (it took about 9 minut
   lake env printenv LEAN_PATH > "$W/lean-path.tmp" && elan which lean > "$W/lean-bin" && chmod -R a+rX "$W/elan" "$L" && mv "$W/lean-path.tmp" "$W/lean-path"
 }
 venvs() { python3 "$K/venvs.py" "$K/data/cve.jsonl" "$VENVS"; }
+# some terminal tasks' checkers call pytest though their image has none: this copy goes into those images
+uv pip install -q -p "$W/py" --target "$W/pt" --no-deps pytest==8.4.2 pluggy==1.6.0 iniconfig==2.1.0 packaging==25.0 pygments==2.19.2 tomli==2.0.1 exceptiongroup==1.3.0 typing_extensions==4.15.0 >> "$OUT/uv.log" 2>&1 || fail "pytest for the terminal tasks (uv.log)"
+chmod -R a+rX "$W/pt"; export PYTEST_DIR=$W/pt IMAGES=$K/data/images.json IMAGE_MB=${IMAGE_MB:-0}
 chmod 755 "$W"; mkdir -p "$TERM_DIR"; chmod 755 "$TERM_DIR"
 venvs > "$OUT/venvs.log" 2>&1 & P1=$!; P2=
 [ "$MOCK" = 1 ] || { lean > "$OUT/lean-setup.log" 2>&1 & P2=$!; }
-{ [ -f "$W/term.jsonl" ] || CPU_SLOTS=$(( CPU_SLOTS > 8 ? 8 : CPU_SLOTS )) python3 "$K/term.py" prep "$K/data/tasks" "$K/data/term.jsonl" "$W/term.jsonl" > "$OUT/term-prep.log" 2>&1; } & P3=$!
+{ [ -f "$W/term.jsonl" ] || CPU_SLOTS=$(( CPU_SLOTS > ${TERM_SLOTS:-8} ? ${TERM_SLOTS:-8} : CPU_SLOTS )) python3 "$K/term.py" prep "$K/data/tasks" "$K/data/term.jsonl" "$W/term.jsonl" > "$OUT/term-prep.log" 2>&1; } & P3=$!
 [ -z "$P2" ] || wait "$P2" || { tail -5 "$OUT/lean-setup.log" >> "$S"; say "LEAN IS NOT THERE: the other types go on without it (lean-setup.log)"; }
 wait "$P1" || fail "the CVE environments (venvs.log)"; tail -1 "$OUT/venvs.log" | tee -a "$S"
 

@@ -1,26 +1,41 @@
 """term.py: UltraTerminal tasks without Docker (a rented pod can't run it). The task's public image is unpacked to a folder, its Dockerfile steps are replayed
 there, and everything runs in that folder through proot: it looks like root on the task's own Linux, but it is a plain user of the pod with no network
 (sandbox.py, nonet.c). A task is kept only if its checker says 0 before and 1 after the task's own solution, in this box.   term.py prep TASKS_DIR JOBS.jsonl OUT"""
-import json, os, re, shlex, shutil, subprocess, sys, tarfile, threading, time
+import itertools, json, os, re, shlex, shutil, subprocess, sys, tarfile, threading, time
 import sandbox
-STORE = os.environ.get('TERM_DIR', '/srv/nl-term'); LOCKS = {}; GUARD = threading.Lock()
+STORE = os.environ.get('TERM_DIR', '/srv/nl-term'); PYTEST = os.environ.get('PYTEST_DIR', ''); LOCKS = {}; UIDS = itertools.count(20000); GUARD = threading.Lock()   # PYTEST_DIR: pytest and what it needs, plain Python files
 sh = lambda *c, **k: subprocess.run(c, capture_output=True, text=True, **k)
 def lock(n):
     with GUARD: return LOCKS.setdefault(n, threading.Lock())
+BIGGEST = float(os.environ.get('IMAGE_MB', 0)); USES = {}   # how many tasks still need an image: the last one deletes it (a prepared task keeps its own names for the files)
+def size(ref):
+    r = sh('skopeo', 'inspect', '--raw', '--override-os', 'linux', '--override-arch', 'amd64', ref)
+    try: return sum(l['size'] for l in json.loads(r.stdout).get('layers', [])) / 1e6
+    except (ValueError, KeyError): return 0
+def ref_of(task): return next((re.sub(r'--platform=\S+\s*', '', v.strip()).split()[0] for k, v, _ in steps(open(task + '/environment/Dockerfile').read()) if k == 'FROM'), '')
+def done_with(ref):
+    with GUARD: USES[ref] = USES.get(ref, 1) - 1; last = USES[ref] <= 0
+    if last: shutil.rmtree(f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}", ignore_errors=True)
 def image(ref):
     """pulls and unpacks an image once; gives (its folder, its config)"""
     d = f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}"
     with lock(d):
         if not os.path.exists(d + '/ok'):
-            shutil.rmtree(d, ignore_errors=True); os.makedirs(d); os.makedirs(f'{STORE}/blobs', exist_ok=True)
-            for k in range(4):
-                r = sh('skopeo', 'copy', '--quiet', '--override-os', 'linux', '--override-arch', 'amd64', '--dest-shared-blob-dir', f'{STORE}/blobs', ref if ':/' in ref else 'docker://' + ref, f'oci:{d}/i:x')
+            shutil.rmtree(d, ignore_errors=True); os.makedirs(d); B = d + '/blobs' if BIGGEST else f'{STORE}/blobs'; os.makedirs(B, exist_ok=True)
+            for k in range(6):   # the copy on Hugging Face's registry first, then the image it was copied from
+                o = re.sub(r':[^/:@]+@', '@', FROM.get(ref) or '') if k % 2 or os.environ.get('IMAGES_AT_SOURCE') else None; src = o or ref
+                ref_ = src if ':/' in src else 'docker://' + src
+                if BIGGEST and (mb := size(ref_)) > BIGGEST: raise RuntimeError(f'image: {mb:.0f} MB, over the {BIGGEST} MB this pod takes')
+                if shutil.disk_usage(STORE).free < 30e9: raise RuntimeError('image: under 30 GB of disk left')
+                r = sh('skopeo', 'copy', '--quiet', '--override-os', 'linux', '--override-arch', 'amd64', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
                 if r.returncode == 0: break
                 time.sleep(5 * (k + 1))
             else: raise RuntimeError('image: ' + r.stderr[-300:])
-            b = lambda h: f"{STORE}/blobs/{h.replace(':', '/')}"; m = json.load(open(b(json.load(open(f'{d}/i/index.json'))['manifests'][0]['digest']))); json.dump(json.load(open(b(m['config']['digest'])))['config'], open(d + '/config.json', 'w'))
-            x = Box(29000 + abs(hash(d)) % 900); x.layers([b(y['digest']) for y in m['layers']]); x.save(d + '/tree'); x.close(); open(d + '/ok', 'w').close()
+            b = lambda h: f"{B}/{h.replace(':', '/')}"; m = json.load(open(b(json.load(open(f'{d}/i/index.json'))['manifests'][0]['digest']))); json.dump(json.load(open(b(m['config']['digest'])))['config'], open(d + '/config.json', 'w'))
+            x = Box(next(UIDS)); x.layers([b(y['digest']) for y in m['layers']]); x.save(d + '/tree'); x.close(); open(d + '/ok', 'w').close()
+            if BIGGEST: shutil.rmtree(B, ignore_errors=True)   # unpacked: the packed copy is only disk
     return d + '/tree', json.load(open(d + '/config.json'))
+FROM = json.load(open(os.environ['IMAGES'])) if os.path.exists(os.environ.get('IMAGES', '')) else {}
 def user(uid): return ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups']
 class Box:
     """what write.py's tools need: real(), cmd(), shown, root, uid"""
@@ -70,6 +85,8 @@ class Box:
         for c in (['cp', '-a', *[f'{tree}/{x}' for x in os.listdir(tree) if x not in big], self.root], *[['cp', '-al', f'{tree}/{x}', self.root] for x in big]):
             r = sh(*c)
             if r.returncode: raise RuntimeError('clone: ' + r.stderr[-200:])
+        for x in (open(tree + '.own', encoding='utf-8', errors='surrogateescape').read().split('\0') if big and os.path.exists(tree + '.own') else []):   # what the task's own setup put there is the box's to change, as it is for root in Docker
+            if x: t = f'{self.root}/{x}'; sh('rm', '-f', t); sh('cp', '-a', f'{tree}/{x}', t); sh('chown', '-h', me, t)
         sh('chown', '-hR', me, *[f'{self.root}/{x}' for x in os.listdir(self.root) if x not in big]); sh('find', *[f'{self.root}/{x}' for x in big], '-type', 'd', '-exec', 'chown', me, '{}', '+')
     def put(self, src, dst):
         """COPY: from the pod into the box. The copy itself runs as the box's user, so a link inside the box can't lead it anywhere else"""
@@ -77,7 +94,12 @@ class Box:
         if not d and os.path.isdir(p): p += '/' + os.path.basename(src)
         self.plain('mkdir', '-p', p if d else os.path.dirname(p)); r = self.plain('cp', '-rT', '--preserve=mode', t, p); sh('rm', '-rf', t)
         if r.returncode: raise RuntimeError('copy: ' + r.stderr[-200:])
-    def save(self, d): shutil.rmtree(d, ignore_errors=True); os.rename(self.root, d); os.makedirs(self.root); sh('chown', '-hR', '0:0', d); sh('chmod', '-R', 'a+rX', *[f'{d}/{x}' for x in ('usr', 'opt') if os.path.isdir(f'{d}/{x}')]); os.chmod(os.path.dirname(d), 0o755)
+    def save(self, d, own=False):
+        shutil.rmtree(d, ignore_errors=True)
+        if own:   # the image's files have a second name (the saved image); a file with one name was made by the task's setup
+            o = sh('find', *[x for x in ('usr', 'opt') if os.path.isdir(f'{self.root}/{x}') and not os.path.islink(f'{self.root}/{x}')], '-type', 'f', '-links', '1', '-size', '-20M', '-print0', cwd=self.root, errors='surrogateescape').stdout
+            open(d + '.own', 'w', encoding='utf-8', errors='surrogateescape').write(o if o.count('\0') < 20000 else '')
+        os.rename(self.root, d); os.makedirs(self.root); sh('chown', '-hR', '0:0', d); sh('chmod', '-R', 'a+rX', *[f'{d}/{x}' for x in ('usr', 'opt') if os.path.isdir(f'{d}/{x}')]); os.chmod(os.path.dirname(d), 0o755)
     def close(self): shutil.rmtree(self.top, ignore_errors=True)
 DEV = ('null', 'zero', 'random', 'urandom', 'full')
 def steps(text):
@@ -120,7 +142,12 @@ def build(task, uid):
             else: c = ['bash', '-c', v]
             rc, o = b.cmd(c, limit=300)
             if rc: note.append(f'{v[:60]!r} gave {rc}: {o[-120:]}')
-    b.plain('mkdir', '-p', b.root + '/logs/verifier', b.root + '/logs/artifacts'); return b, note
+    b.plain('mkdir', '-p', b.root + '/logs/verifier', b.root + '/logs/artifacts')
+    if PYTEST and re.search(r'python3?( -\w)* -m pytest', open(task + '/tests/test.sh', errors='replace').read()) and b.cmd(['python3', '-I', '-c', 'import pytest'])[0]:   # the checker calls pytest and the image has none
+        rc, o = b.cmd(['python3', '-I', '-c', 'import site; print(site.getsitepackages()[0])'])
+        if rc == 0 and o.strip().startswith('/'):
+            for x in os.listdir(PYTEST): b.put(f'{PYTEST}/{x}', o.strip() + '/' + x)
+    return b, note
 def fresh(prep, uid):
     b = Box(uid); m = json.load(open(prep + '.json')); b.env, b.cwd = m['env'], m['cwd']; b.clone(prep); return b
 def judge(b, task, limit=600, prep=None):
@@ -138,16 +165,18 @@ def prep(task, name, sep, uid):
     """the row for a task that works here, or the reason it does not"""
     t0 = time.time(); p = f'{STORE}/prep/{name}'; os.makedirs(f'{STORE}/prep', exist_ok=True); b = None
     try:
-        b, note = build(task, uid); json.dump({'env': b.env, 'cwd': b.cwd, 'notes': note}, open(p + '.json', 'w')); b.save(p); b = fresh(p, uid)
+        b, note = build(task, uid); json.dump({'env': b.env, 'cwd': b.cwd, 'notes': note}, open(p + '.json', 'w')); b.save(p, own=True); b = fresh(p, uid)
         if not sep and judge(b, task)[0]: return None, 'passes with nothing done'
         b = fresh(p, uid); b.put(task + '/solution', '/solution'); rc, o = b.cmd(['bash', '/solution/solve.sh'], limit=600); b.plain('rm', '-rf', b.root + '/solution'); ok, why = judge(b, task, prep=p if sep else None)
         return (p, f'{time.time() - t0:.0f} s') if ok else (None, f'its own solution does not pass here ({rc}): {why} {o[-150:]} {note[:2]}'.replace('\n', ' '))
     except Exception as e: return None, f'{type(e).__name__} {str(e)[:250]}'
     finally:
         if b: b.close()
+        if USES: done_with(ref_of(task))
 if __name__ == '__main__':
     from concurrent.futures import ThreadPoolExecutor
     tasks, jobs, out = sys.argv[2:5]; J = [json.loads(l) for l in open(jobs, encoding='utf-8')]; kept = []; tag = 45000
+    for j in J: x = ref_of(f"{tasks}/{j['key']}"); USES[x] = USES.get(x, 0) + 1
     def one(x):
         i, j = x; p, why = prep(f"{tasks}/{j['key']}", j['key'], j['separate'], tag + i); print('ok ' if p else 'out', j['pool'], j['key'], why, flush=True)
         if not p: shutil.rmtree(f"{STORE}/prep/{j['key']}", ignore_errors=True)

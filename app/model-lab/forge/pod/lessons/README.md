@@ -22,3 +22,7 @@ The question files are not in this repository. Sources: DeepMath-103K (MIT), Pol
 `keydoor.py --at-once N` is how many calls run at the same time for every pod together; writing a number in `OUT/at-once.txt` changes it while it runs. One door with one `OUT` holds the whole spend, so two pods can't pass the cap between them. A pod ends by itself about 10 minutes before the double-price hours and says how many questions still wait; the same commands with the same output folder carry on.
 
 DeepSeek sends an empty thinking field for some steps and refuses the next call when that field is not sent back, so `write.py` always sends it back to DeepSeek.
+
+`build/gen_blue.py` makes ten more kinds of blue-team job (incident timelines, which machine held an address, stolen accounts, patch lists, access reviews, ransomware clean-up). Every answer is exact and compared by code.
+
+Terminal tasks: some checkers call pytest though their image has none, so the kit puts a copy into those images. Files that a task's own setup made under `/usr` or `/opt` can be changed, as in Docker. `IMAGE_MB` skips images over that many MB, and each image is deleted after the last task that needs it.

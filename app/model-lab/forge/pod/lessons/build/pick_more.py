@@ -3,7 +3,7 @@
 import argparse, json, os, random, re, signal, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import checks, pyarrow.parquet as pq
-A = argparse.ArgumentParser(); A.add_argument('out'); A.add_argument('taken'); A.add_argument('src', nargs='+'); A.add_argument('--deep', type=int, default=1500); A.add_argument('--polaris', type=int, default=1500); a = A.parse_args()
+A = argparse.ArgumentParser(); A.add_argument('out'); A.add_argument('taken'); A.add_argument('src', nargs='+'); A.add_argument('--deep', type=int, default=1500); A.add_argument('--polaris', type=int, default=1500); A.add_argument('--near'); A.add_argument('--min-level', type=float, default=7); a = A.parse_args()
 taken = {l.rstrip('\n').split('\t')[-1] for l in open(a.taken, encoding='utf-8')}; seen = {}; rows = []; R = random.Random(20261224)
 SKIP = r'\b(figure|diagram|graph below|shown below|as shown|picture|table below|true or false|verify|prove|proof|show that|justify|sketch|\(A\)|\(B\)|which of the following|AIME|AMC|HMMT|IMO|Putnam|Olympiad|hint)\b|\\text\{\(A\)|!\[|http|\basy\b'
 def guessable(x):
@@ -25,10 +25,13 @@ def add(id_, q, ans, lv, topic, src, lic):
     if any(n > .3 * len(g) for n in hit.values()) or not reads(ans): return False
     for x in g: seen.setdefault(x, []).append(id_)
     rows.append({'id': id_, 'type': 'math', 'level': lv, 'prompt': q + '\n\nGive the exact value. Put the final answer in \\boxed{}.', 'check': {'type': 'math', 'answer': ans}, 'topic': topic, 'source': src, 'licence': lic}); return True
+for l in open(a.near, encoding='utf-8') if a.near else ():   # an earlier pool: nothing here may share its wording
+    j = json.loads(l); w = re.findall(r'[a-z0-9]+', j['prompt'].split('\n\nGive the exact value')[0].lower())
+    for i in range(max(1, len(w) - 5)): seen.setdefault(' '.join(w[i:i + 6]), []).append(j['id'])
 D = []
 for p in a.src:
     if p.endswith('.parquet'):
-        k = re.search(r'dm(\d+)', p).group(1); t = pq.read_table(p, columns=['question', 'final_answer', 'difficulty', 'topic']).to_pylist(); D += [(r['difficulty'], f'deepmath-{k}-{i}', r) for i, r in enumerate(t) if r['difficulty'] >= 7]
+        k = re.search(r'dm(\d+)', p).group(1); t = pq.read_table(p, columns=['question', 'final_answer', 'difficulty', 'topic']).to_pylist(); D += [(r['difficulty'], f'deepmath-{k}-{i}', r) for i, r in enumerate(t) if r['difficulty'] >= a.min_level]
 R.shuffle(D); n = 0
 for _, i, r in D:
     n += n < a.deep and add(i, r['question'], r['final_answer'], 'hard', r['topic'], 'zwhe99/DeepMath-103K@5cf055d1fe3d7a2eb19719ac020211469736ae44', 'MIT')
