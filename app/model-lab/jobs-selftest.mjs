@@ -178,7 +178,11 @@ export function brainServer(jobs) {
 
 export async function selfTest({ bob = path.resolve(here, '..'), office = '', log = console.log, keep = false } = {}) {
   // the office tools' check needs LibreOffice: without --office the run has no Office Hand, so that check is not run
-  const JOBS = ALL_JOBS.filter((j) => (!j.needsOffice || office) && (!j.needsRepo || REPO));
+  // Dec 23 2026: the mail catalog (src/mail-catalog.js) lives only on the Lab's own Bob branch. A run against another
+  // Bob (the card size test hands it the Bob under test) without it leaves that check out and says so.
+  const catalog = fs.existsSync(path.join(bob, 'src', 'mail-catalog.js')) || fs.existsSync(path.join(bob, 'app', 'src', 'mail-catalog.js'));
+  const JOBS = ALL_JOBS.filter((j) => (!j.needsOffice || office) && (!j.needsRepo || REPO) && (j.kind !== 'mail_catalog' || catalog));
+  if (!catalog) log(`self-test: the mail catalog check is left out (this Bob, ${bob}, has no mail catalog)`);
   if (!REPO) log(`self-test: the repository checks are left out (${REPO_WHY || 'no repository jobs'})`);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jobs-selftest-'));
   const { srv, seen } = brainServer(JOBS);
