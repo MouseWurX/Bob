@@ -1075,5 +1075,76 @@ print("OK" if a.returncode == 1 and "NOT PLANNED:    2 x blk.N.join.weight at Q4
   check('plan_guard.py: a squeezed weight outside the plan is named and stops the run, unless it is meant', /^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o), o);
   fs.rmSync(t, { recursive: true, force: true });
 }
+// Dec 22 (owner: "Is there other parts we didn't look at before?"): every weight in the layers is planned, the head and the embeddings get a price
+{
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'partsdrift-'));
+  const r = py(`import sys, os, json, subprocess, numpy as np
+sys.path[:0] = [sys.argv[2], sys.argv[3]]
+try: import gguf, torch
+except ImportError as e: print("SKIP", e); sys.exit()
+t, tp, gp = sys.argv[1:4]; Q = gguf.GGMLQuantizationType; rng = np.random.default_rng(0); env = {**os.environ, "PYTHONPATH": gp}
+def write(p, ws):
+    w = gguf.GGUFWriter(p, "llama")
+    for n, d, k in ws: w.add_tensor(n, d if k is None else gguf.quants.quantize(d, k), raw_dtype=k)
+    w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+f = lambda *s: rng.normal(size=s).astype(np.float32)
+W = {"token_embd.weight": f(50, 64), "output.weight": f(50, 64) * 0.3, "blk.0.ffn_up.weight": f(64, 64)}
+write(t + "/ref.gguf", [(n, d, None) for n, d in W.items()])
+# a brain of one layer in PyTorch: the class in hess_hf.py collects the rows
+import hess_hf as H, parts_drift as P
+class Net(torch.nn.Module):
+    def __init__(s):
+        super().__init__(); s.e = torch.nn.Embedding(50, 64); s.l = torch.nn.Linear(64, 64, bias=False); s.o = torch.nn.Linear(64, 50, bias=False)
+        for m, n in ((s.e, "token_embd.weight"), (s.l, "blk.0.ffn_up.weight"), (s.o, "output.weight")): m.weight = torch.nn.Parameter(torch.tensor(W[n]), requires_grad=False)
+    def get_input_embeddings(s): return s.e
+    def get_output_embeddings(s): return s.o
+    def forward(s, e): return s.o(torch.tanh(s.l(e) / 8))
+m = Net(); part = H.Parts(m); torch.manual_seed(0); T = 512; w = (torch.arange(T) % 4 > 0).float(); ids = [torch.randint(0, 50, (T,)) for _ in range(40)]
+for x in ids:
+    e = m.e(x)[None].detach().requires_grad_(True); part.on = True; lg = m(e); part.on = False
+    y = torch.distributions.Categorical(logits=lg.detach()).sample(); (torch.nn.functional.cross_entropy(lg[0], y[0], reduction="none") * w).sum().backward(); part.keep(x, e, lg[0], w)
+part.save(t + "/parts.pt", 40 * T)
+open(t + "/quant.py", "w").write("#!" + sys.executable + """
+import sys, numpy as np; sys.path.insert(0, %r); import gguf
+a = sys.argv; k = gguf.GGMLQuantizationType[a[a.index("--token-embedding-type") + 1].upper()]; r = gguf.GGUFReader(a[-4]); w = gguf.GGUFWriter(a[-3], "llama")
+for x in r.tensors: w.add_tensor(x.name, gguf.quants.quantize(np.array(x.data), k), raw_dtype=k)
+w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+""" % gp); os.chmod(t + "/quant.py", 0o755)
+p = subprocess.run([sys.executable, tp + "/parts_drift.py", "--ref", t + "/ref.gguf", "--parts", t + "/parts.pt", "--quantize", t + "/quant.py", "--types", "IQ4_XS Q4_0 Q8_0", "--work", t + "/w", "--out", t + "/parts.tsv"], capture_output=True, text=True, env=env)
+rows = {tuple(l.split("\\t")[:2]): float(l.split("\\t")[3]) for l in open(t + "/parts.tsv")} if p.returncode == 0 else {}
+def real(name, mod):  # the KLD itself with only that part squeezed, on the words with weight
+    old = mod.weight.data; q = gguf.quants.dequantize(gguf.quants.quantize(W[name], Q.Q4_0), Q.Q4_0); s = 0.0
+    with torch.no_grad():
+        for x in ids:
+            a = torch.log_softmax(m(m.e(x)), -1); mod.weight.data = torch.tensor(q); b = torch.log_softmax(m(m.e(x)), -1); mod.weight.data = old; s += float(((a.exp() * (a - b)).sum(-1) * w).sum())
+    return s / (40 * T)
+hd, em = rows.get(("output.weight", "Q4_0"), 0) / real("output.weight", m.o), rows.get(("token_embd.weight", "Q4_0"), 0) / real("token_embd.weight", m.e)
+print("PRICE " + ("OK" if len(rows) == 4 and abs(hd - 1) < 0.02 and abs(em - 1) < 0.15 and "IQ4_XS does not fit" in p.stdout else "BAD"), len(rows), hd, em, p.stdout[-300:], p.stderr[-300:])
+# a head whose odds are bent afterwards has no price
+b = H.Parts(m); b.h = torch.randn(T, 64); e = m.e(ids[0])[None].detach().requires_grad_(True); e.sum().backward(); b.keep(ids[0], e, torch.tanh(m.o(b.h)), w)
+print("BENT " + ("OK" if b.scale["head"] is None and abs(b.scale["embeddings"] - 1) < 1e-6 else "BAD"), b.scale)
+# plain_drift: a weight with no gradient stays at 8 bits, unless it must have one
+os.makedirs(t + "/hess"); json.dump({"chunks": 1, "ctx": 10, "out_factor": True}, open(t + "/hess/info.json", "w"))
+L = {"blk.0.attn_q.weight": f(8, 64), "blk.0.index.weight": f(8, 64), "blk.0.router.weight": f(8, 64)}
+write(t + "/r2.gguf", [(n, d, None) for n, d in L.items()]); write(t + "/t4.gguf", [(n, d, None if "router" in n else Q.Q4_0) for n, d in L.items()])
+torch.save({"H_in": torch.eye(64), "H_out": torch.eye(8), "n": 10}, t + "/hess/blk.0.attn_q.weight.pt"); torch.save({"H_in": torch.eye(64), "n": 10}, t + "/hess/blk.0.index.weight.pt")
+pd = lambda *a: subprocess.run([sys.executable, tp + "/plain_drift.py", "--ref", t + "/r2.gguf", "--hess", t + "/hess", "--type", t + "/t4.gguf", "--match", "^blk", *a], capture_output=True, text=True, env=env)
+stop = pd("--out", t + "/no.tsv"); go = pd("--must", "attn_q", "--out", t + "/e.tsv"); e = {l.split("\\t")[0]: l.split("\\t")[1:3] for l in open(t + "/e.tsv")} if go.returncode == 0 else {}
+print("MUST " + ("OK" if stop.returncode and "no Hessian for 1" in stop.stderr + stop.stdout and e == {"blk.0.attn_q.weight": ["Q4_0", "288"], "blk.0.index.weight": ["Q8_0", "544"], "blk.0.router.weight": ["F32", "2048"]} else "BAD"), e, stop.stderr[-200:], go.stderr[-300:])
+# plan_guard --keep8
+big = f(4096, 256); write(t + "/s.gguf", [("blk.0.ffn_up.weight", big, Q.Q4_0), ("mix.weight", f(8, 64), Q.Q4_0)]); open(t + "/ty.txt", "w").write("^blk\\\\.0\\\\.ffn_up\\\\.weight$=q4_0\\n")
+g = lambda: subprocess.run([sys.executable, tp + "/plan_guard.py", t + "/s.gguf", t + "/ty.txt", "--keep8"], capture_output=True, text=True, env=env)
+a = g(); one = open(t + "/ty.txt").read(); g(); two = open(t + "/ty.txt").read()
+print("KEEP8 " + ("OK" if a.returncode == 0 and one.endswith("^mix\\\\.weight$=q8_0\\n") and one == two else "BAD"), a.stdout, a.stderr[-200:], one)`, t, dir, process.env.GGUF_PY || '');
+  const o = r.stdout + r.stderr, ok = (k) => new RegExp(`^(${k} OK|SKIP)`, 'm').test(o);
+  check('parts_drift.py: the head\'s price is its real KLD and the embeddings\' is close to theirs; a type that does not fit is left out', ok('PRICE'), o);
+  check('hess_hf.py --parts: a head whose odds are changed after it gets no price', ok('BENT'), o);
+  check('plain_drift.py --must: a weight no gradient reaches stays at 8 bits, one that must be priced stops the run', ok('MUST'), o);
+  check('plan_guard.py --keep8: a small weight nobody planned is kept at 8 bits, once', ok('KEEP8'), o);
+  const m = read('model-lab/forge/pod/trellis/wick-moe.sh');
+  check('wick-moe.sh: every weight in the layers is planned on plain types, head and embeddings priced inside the same size', m.includes('echo "[a-z0-9_.]+" || echo "$CODED_MUST"') && m.includes('--must "\\.($CODED_MUST)\\.weight\\$"') &&
+    m.includes('parts_drift.py') && (m.match(/--match "\$PM"/g) || []).length === 2 && m.includes('"${PARTS_ERR[@]}" --budget-bytes') && m.includes('"${GUARD_OK[@]}" --keep8'));
+  fs.rmSync(t, { recursive: true, force: true });
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -39,6 +39,9 @@ export GOAL_JOBS=${GOAL_JOBS:-}; export GOAL_ROUNDS=${GOAL_ROUNDS:-$([ "$CANARY"
 # Dec 4 (run 2 stopped at the frame: GGML_ASSERT, the n-gram table per_layer_token_embd is [128, 160M] and q4_K needs rows
 # of 256): --token-embedding-type also covers that table, so it is q4_0 (blocks of 32). Other 128-wide tensors take
 # llama-quantize's own fallback type; only explicit types like this one assert
+# Dec 22: the word embeddings and the output head are priced and planned with the layers (parts_drift.py), inside the same total size,
+# unless a kit names their types itself or plans only some of the layers' weights. PART_TYPES: what they may become
+PRICE_PARTS=${PRICE_PARTS:-$([ "${QUANT:-plain}" = plain ] && [ -z "${EMB_TYPE:-}${HEAD_TYPE:-}${CODED:-}" ] && echo 1 || echo 0)}; PART_TYPES=${PART_TYPES:-"IQ4_XS Q5_K Q6_K Q8_0"}
 EMB_TYPE=${EMB_TYPE:-q4_0}; HEAD_TYPE=${HEAD_TYPE:-q6_K}
 CAP_USD=${CAP_USD:-$([ "$CANARY" = 1 ] && echo 15 || echo 140)}
 # Dec 21 (laptop runner's checklist): the rate is the rented card's own, set by the runner from the pod it got; no default
@@ -64,8 +67,12 @@ VIDEO_URL=${VIDEO_URL:-https://www.youtube.com/watch?v=-PIdIcnToFA}; PAPER_URL=$
 PRIVATE_REPO=${PRIVATE_REPO:-MouseWurX/$REPO_STEM-WickTrim-work}; export WORK_VISIBILITY=${WORK_VISIBILITY:-public}
 OFFPOD=${OFFPOD:-$([ "$CANARY" = 1 ] && echo 0 || echo 1)}
 # every big linear of a qwen4exp layer: full attention, gated delta-net (fused qkv+gate), shared expert and the 256 experts.
-# The n-gram table, hyper-connections, router, indexer and MTP head stay as the stock file has them
-CODED=${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}
+# Dec 22 (owner: "Is there other parts we didn't look at before? Should we?"): that list was typed by hand, and Qwen 4's joining matrices
+# were not on it, so llama-quantize squeezed them unplanned and they cost a third of the 3-bit file's drift. On plain types every weight
+# in the layers is planned now. One that gets no gradient (a router, an index) stays at 8 bits, unless CODED_MUST names it: then the run
+# stops. The trellis path keeps the old list. The n-gram table and the draft layer stay as the stock file has them
+CODED_MUST=${CODED_MUST:-${CODED:-"attn_(q|k|v|qkv|output|gate|qkv_gate)|ssm_out|ffn_(gate|up|down)(_exps|_shexp)?"}}
+CODED=${CODED:-$([ "${QUANT:-plain}" = plain ] && echo "[a-z0-9_.]+" || echo "$CODED_MUST")}
 # Dec 21 (owner: "i thought we were doing wicktrim with gsq-rco now?", "that way it was more compatible", then "cancel all
 # other runs, and restart them with the proposed method"): QUANT=plain (the default) is WickTrim on stock GGUF types. The
 # same masked two-sided Hessians price every coded tensor at every type in PLAIN_TYPES (plain_drift.py, on files
@@ -234,7 +241,7 @@ print('|'.join(str(i) for i in sorted({int(x[1]) for x in (m.match(t.name) for t
 python3 - "$REF" "$MATCH" <<'PY' | tee -a "$S" || fail "no tensor matches the coded set"
 import collections, re, sys, gguf
 r = gguf.GGUFReader(sys.argv[1]); m = re.compile(sys.argv[2])
-hit = [t for t in r.tensors if m.match(t.name)]
+hit = [t for t in r.tensors if m.match(t.name) and sum(int(x) > 1 for x in t.shape) > 1]
 if not hit: sys.exit(1)
 kinds = collections.Counter(re.sub(r"^blk\.\d+\.", "", t.name) for t in hit)
 left = collections.Counter(re.sub(r"^blk\.\d+\.", "", t.name) for t in r.tensors if t.name.startswith("blk.") and len(t.shape) == 2 and not m.match(t.name) and int(t.n_elements) >= 1 << 20)
@@ -284,7 +291,7 @@ imatrix_and_gaps() {
   # expert tensor with at least one expert seen keeps its asked type (llama-quantize gives unseen experts all-ones weights,
   # the same in stock and WickTrim files); no entry, or no expert seen, still stops the run
   GAPS=(); mapfile -t GAPS < <(PYTHONPATH=$U/gguf-py python3 "$P/imatrix_gaps.py" --model "$REF" --imatrix "$IM" --partial-ok "$MATCH" 2>"$OUT/imatrix-gaps.txt") || fail "imatrix gaps"
-  python3 - "$MATCH" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
+  python3 - "^blk\.($LAYERS)\.($CODED_MUST)\.weight\$" "${GAPS[@]}" <<'PY' >> "$OUT/imatrix-gaps.txt" || { cat "$OUT/imatrix-gaps.txt"; fail "a coded tensor has no importance data"; }
 import re, sys
 m = re.compile(sys.argv[1]); names = [a.split("$=")[0].lstrip("^").replace("\\.", ".") for a in sys.argv[2:] if a != "--tensor-type"]
 bad = [n for n in names if m.match(n)]
@@ -321,7 +328,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
   step "layers $grp: Hessians"
   rm -rf "$HG"; mkdir -p "$HG"
   hp() { timeout $((STEP_MIN * 60)) python3 "$TP/hess_hf.py" --model "$HFB" --text "$TRH" --spans "$OUT/calib.spans.json" --out "$HG" --chunks "$CHUNKS" --ctx "$CTX" \
-    --devices "$NGPU" --match-gguf "$REF" --min-ctx "${HESS_MIN_CTX:-1024}" --only "^blk\.($1)\.($CODED)\.weight\$" >> "$log" 2>&1; }
+    $([ "$PRICE_PARTS" = 1 ] && [ ! -s "$W/parts.pt" ] && echo --parts "$W/parts.pt") --devices "$NGPU" --match-gguf "$REF" --min-ctx "${HESS_MIN_CTX:-1024}" --only "^blk\.($1)\.($CODED)\.weight\$" >> "$log" 2>&1; }
   if ! hp "$grp"; then
     grep -qE "OutOfMemoryError|under --min-ctx" "$log" || { tail -5 "$log"; fail "hessians (layers $grp)"; }
     say "Hessians: layers $grp out of card memory together; one layer at a time"
@@ -332,7 +339,7 @@ for grp in "${HGROUPS[@]}"; do mk="$W/ladder-done/$(echo "$grp" | tr '|' '-')"; 
     step "layers $grp: drift at each plain type"
     G=$(echo "$grp" | tr '|' '-')
     timeout $((STEP_MIN * 60)) python3 "$TP/plain_drift.py" --ref "$REF" --hess "$HG" $(for t in $PLAIN_TYPES; do printf -- '--type %s ' "$W/types/$t.gguf"; done) --devices "$NGPU" --workers "${DRIFT_WORKERS:-$((NGPU * 4))}" \
-      --match "^blk\.($grp)\.($CODED)\.weight\$" --out "$W/plain/err-$G.tsv" >> "$OUT/plain-drift.log" 2>&1 || { tail -5 "$OUT/plain-drift.log"; fail "plain drift (layers $grp)"; }
+      --must "\.($CODED_MUST)\.weight\$" --match "^blk\.($grp)\.($CODED)\.weight\$" --out "$W/plain/err-$G.tsv" >> "$OUT/plain-drift.log" 2>&1 || { tail -5 "$OUT/plain-drift.log"; fail "plain drift (layers $grp)"; }
   fi
   for k in $([ "$QUANT" = plain ] || echo $LADDER); do
     step "layers $grp: YAQA $k bits"
@@ -352,6 +359,25 @@ done
 for k in $([ "$QUANT" = plain ] || echo $LADDER); do cp "$W/codes-yaqa-$k/report.tsv" "$OUT/report-codes-yaqa-$k.tsv"
   say "codes-yaqa-$k: $(awk -F'\t' '{n++; d+=$6; b+=$9} END{printf "%d tensors, drift estimate %.4g, %.3f GB", n, d, b/1e9}' "$W/codes-yaqa-$k/report.tsv")"; done
 
+# Dec 22: the head and the embeddings, each at PART_TYPES, on the same scale as the layers' drifts. plain_probe reads err-*.tsv only
+PM=$MATCH; PARTS_ERR=()
+if [ "$PRICE_PARTS" = 1 ]; then
+  step "the output head and the word embeddings at $PART_TYPES"
+  [ -s "$W/plain/parts.tsv" ] || python3 "$TP/parts_drift.py" --ref "$REF" --parts "$W/parts.pt" --quantize "$B/llama-quantize" --types "$PART_TYPES" --work "$W/parts" --out "$W/plain/parts.tsv" --threads "$JOBS" > "$OUT/parts-drift.log" 2>&1 ||
+    say "head and embeddings not priced, they keep $HEAD_TYPE and $EMB_TYPE: $(tail -1 "$OUT/parts-drift.log" | cut -c1-200)"
+  if [ -s "$W/plain/parts.tsv" ]; then
+    PARTS_ERR=(--err "$W/plain/parts.tsv"); PM="$MATCH|^($(cut -f1 "$W/plain/parts.tsv" | sort -u | sed 's/\.weight$//' | paste -sd'|'))\.weight\$"
+    cp "$W/plain/parts.tsv" "$OUT/plain/"; save_off push-file --file "$W/plain/parts.tsv" || miss "head and embedding drift"; sed 's/^/priced: /' "$W/plain/parts.tsv" | tee -a "$S"
+  fi
+fi
+# the types of the head, the embeddings and the word table for a planned file: a type option would win over the plan's own line
+part_args() {
+  if grep -q '^^token_embd' "$1"; then printf '%s\n' --tensor-type "^per_layer_token_embd\.weight\$=$EMB_TYPE"; else printf '%s\n' --token-embedding-type "$EMB_TYPE"; fi
+  grep -q '^^output\\\.weight' "$1" || printf '%s\n' --output-tensor-type "$HEAD_TYPE"
+}
+# what a plan leaves out on purpose (plan_guard.py): anything else that is squeezed and not in the plan is kept at 8 bits
+GUARD_OK=(--ok "^per_layer_token_embd=the word table" --ok "^blk\.($(seq -s'|' "$NL" $((NL + 9))))\.=the draft layer" --ok "^(token_embd|output)\.weight=its own option")
+
 # the stock files first: their coded bytes set every size's budget
 step "stock yardsticks: llama-quantize with an imatrix from the same calibration text"
 imatrix_and_gaps
@@ -363,7 +389,7 @@ for s in $SIZES; do T=$(stock_type "$s") || fail sizes; F=$KEEP/STOCK-$T.gguf
   [ -s "$F" ] || "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" "${TT[@]}" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$F" "$QT" "$JOBS" > "$OUT/quant-$T.log" 2>&1 || fail "quant $T"
   save_off push-file --file "$F" || miss "$(basename "$F")"
   # Dec 21: the smallest of the stock bytes, the stock type's own bits and what the top ladder rung spends (wick_budget.py)
-  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$MATCH" --size "$s" $([ "$QUANT" = plain ] && echo --plain || echo --top "$W/codes-yaqa-${LADDER##* }") ${FIT_BYTES:+--fixed "$FIT_BYTES"} 2>>"$S") || fail "budget $s"
+  BUDGET[$s]=$(python3 "$TP/wick_budget.py" budget --stock "$F" --ref "$REF" --match "$PM" --size "$s" $([ "$QUANT" = plain ] && echo --plain || echo --top "$W/codes-yaqa-${LADDER##* }") ${FIT_BYTES:+--fixed "$FIT_BYTES"} 2>>"$S") || fail "budget $s"
   say "size $s: every file of this size spends ${BUDGET[$s]} bytes on the coded linears"
 done
 
@@ -376,7 +402,8 @@ for s in $SIZES; do
   b=${BUDGET[$s]}
   if [ "$QUANT" = plain ]; then
     step "size $s: WickTrim plan on plain types in $b bytes"
-    python3 "$TP/plain_plan.py" $(for f in "$W"/plain/err-*.tsv; do printf -- '--err %s ' "$f"; done) --budget-bytes "$b" --out "$OUT/types-wick-$s.txt" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "plain plan $s"
+    python3 "$TP/plain_plan.py" $(for f in "$W"/plain/err-*.tsv; do printf -- '--err %s ' "$f"; done) "${PARTS_ERR[@]}" --budget-bytes "$b" --out "$OUT/types-wick-$s.txt" --report "$OUT/wick-$s.json" 2>&1 | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "plain plan $s"
+    [ "$CODED" = "$CODED_MUST" ] || python3 "$TP/plan_guard.py" "$KEEP/STOCK-$(stock_type "$s").gguf" "$OUT/types-wick-$s.txt" "${GUARD_OK[@]}" --keep8 2>&1 | tee -a "$S"
     PW+=("$s"); continue
   fi
   step "size $s: WickTrim plan in $b bytes (every expert kept)"
@@ -404,9 +431,11 @@ for s in $SIZES; do ROWS+=("STOCK-$(stock_type "$s")=$KEEP/STOCK-$(stock_type "$
 for s in "${PW[@]}"; do N=WICK-$s; T=$(stock_type "$s")
   case $s in F|M) QT=Q8_0;; *) QT=$T;; esac
   step "write $N (llama-quantize, plan types-wick-$s.txt)"
+  mapfile -t PA < <(part_args "$OUT/types-wick-$s.txt")
   [ -s "$KEEP/$N.gguf" ] && cmp -s "$OUT/types-wick-$s.txt" "$KEEP/$N.types" || { rm -f "$KEEP/$N.gguf"
-    "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --tensor-type-file "$OUT/types-wick-$s.txt" --token-embedding-type "$EMB_TYPE" --output-tensor-type "$HEAD_TYPE" "$REF" "$KEEP/$N.gguf" "$QT" "$JOBS" > "$OUT/quant-$N.log" 2>&1 || fail "write $N"
+    "$B/llama-quantize" --imatrix "$IM" "${GAPS[@]}" --tensor-type-file "$OUT/types-wick-$s.txt" "${PA[@]}" "$REF" "$KEEP/$N.gguf" "$QT" "$JOBS" > "$OUT/quant-$N.log" 2>&1 || fail "write $N"
     cp "$OUT/types-wick-$s.txt" "$KEEP/$N.types"; }
+  python3 "$TP/plan_guard.py" "$KEEP/$N.gguf" "$OUT/types-wick-$s.txt" "${GUARD_OK[@]}" > "$OUT/guard-$N.txt" 2>&1; say "$N: $(tail -1 "$OUT/guard-$N.txt")"
   save_off push-file --file "$KEEP/$N.gguf" || miss "$N"
   ROWS+=("$N=$KEEP/$N.gguf")
 done
@@ -430,7 +459,7 @@ step "sizes (coded linears within the stock budget; the rest of the file the sto
 for s in $SIZES; do F=$KEEP/STOCK-$(stock_type "$s").gguf; say "STOCK-$(stock_type "$s"): file $(stat -c %s "$F") bytes, coded linears ${BUDGET[$s]}"; done
 for nf in "${ROWS[@]}"; do N=${nf%%=*} F=${nf#*=}; s=${N##*-}; [[ "$N" == STOCK-* ]] && continue
   SF=$KEEP/STOCK-$(stock_type "$s").gguf
-  v=$(python3 "$TP/wick_budget.py" check --file "$F" --stock "$SF" --match "$MATCH" --budget "${BUDGET[$s]}" $([ "$s" = F ] && echo --bigger-ok)) || fail "$N is not the size its budget says ($v)"
+  v=$(python3 "$TP/wick_budget.py" check --file "$F" --stock "$SF" --match "$PM" --budget "${BUDGET[$s]}" $([ "$s" = F ] && echo --bigger-ok)) || fail "$N is not the size its budget says ($v)"
   say "$N: $v"
 done
 ROWS+=("FRAME=$FRAME")

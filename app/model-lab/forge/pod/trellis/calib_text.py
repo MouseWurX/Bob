@@ -57,7 +57,14 @@ def render(tok, chat):
     # and only a share of it goes in (--head-share), not once per chat
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
     head = head_of(lambda ms: tok.apply_chat_template(ms, tools=tools, tokenize=False), msgs[:k], full) if k else ""
-    return full, head, prefix
+    return full, with_tools(head, full, k), prefix
+
+
+def with_tools(head, full, has_system):
+    """22 Dec (NemoChonk): Mistral's format puts the tool list after the system turns, in front of the first request, so a
+    head written from the system turns alone lacks it and the whole list would stay in every chat"""
+    end = "[/AVAILABLE_TOOLS]"; at = full.find(end, len(head))
+    return full[:at + len(end)] if has_system and head and full.startswith(head + "[AVAILABLE_TOOLS]") and at > 0 else head
 
 
 HEAD_MARK = "\u27e6calib-head\u27e7"
@@ -97,7 +104,7 @@ def render_server(url, chat):
     full = p[:p.index(MARK)]
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
     head = head_of(lambda ms: ask(ms, gen=False), msgs[:k], full) if k else ""
-    return full, head, ask(msgs, gen=True)
+    return full, with_tools(head, full, k), ask(msgs, gen=True)
 
 
 class ServerTok:

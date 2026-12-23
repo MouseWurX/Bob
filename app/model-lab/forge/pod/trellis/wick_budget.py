@@ -30,8 +30,8 @@ def coded_re(match):
 
 def coded_bytes(path, match):
     import gguf
-    m = coded_re(match)
-    return sum(int(t.n_bytes) for t in gguf.GGUFReader(path).tensors if m.match(t.name))
+    m = coded_re(match); vec = lambda t: t.name.endswith(".weight") and sum(int(x) > 1 for x in t.shape) < 2  # Dec 22: a norm is never planned
+    return sum(int(t.n_bytes) for t in gguf.GGUFReader(path).tensors if m.match(t.name) and not vec(t))
 
 
 def coded_weights(path, match):
