@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readBook, factNotIn, readerReady, unreadableCount, UNREADABLE_EQUATION } from '../src/pdf-reader.js';
-import { readPassages, mathsStructure, mathsPassages, copyWorker } from '../src/knowledge-build.js';
+import { readPassages, mathsStructure, mathsPassages, copyWorker, hasMaths } from '../src/knowledge-build.js';
 import { quoteCheck } from '../src/knowledge-worker.js';
 import { sourceHash } from '../pdf-reader/source-hash.mjs';
 
@@ -82,6 +82,15 @@ const triangle = makePdf([[18, 72, 720, 'Chapter 1 Right triangles'], [11, 72, 6
   fs.writeFileSync(path.join(s, 'algebra.tex'), '# Squares\n\nThe square of a is $a^2$, always at least 0.');
   const rs = await readPassages([s], { docling: null });
   ok('a source file of the same name beats its PDF', rs.files === 1 && rs.passages.length === 1 && rs.passages[0].text.includes('$a^2$') && rs.notes.some((n) => /algebra\.tex/.test(n.why) && /algebra\.pdf$/.test(n.file)), JSON.stringify(rs).slice(0, 400));
+}
+
+{
+  const has = (t) => hasMaths('x.md', { read: () => t });
+  ok('web pages and Markdown go to the maths reader only when they hold maths', has('<p><math><mi>x</mi></math></p>') && has('The area is $a^2$.') && has('$$\nx\n$$') && !has('It costs $5 and $6.') && !has('Plain notes.'));
+  const n = path.join(tmp, 'notes'); fs.mkdirSync(n);
+  fs.writeFileSync(path.join(n, 'shopping.md'), '# List\n\nMilk, bread and eggs for $5.');
+  const rn = await readPassages([n], { docling: null, maths: () => { throw new Error('plain notes should not need the maths reader'); } });
+  ok('plain Markdown notes read as before, titled by their file', rn.passages.length === 1 && rn.passages[0].title === 'shopping.md');
 }
 
 // ---- facts are checked against their passage's maths ----

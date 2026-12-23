@@ -665,6 +665,10 @@ export function cutPdf(text) {
 // "[equation not readable in this PDF]", never guessed, and the job's notes say how many.
 export const SOURCE_EXT = ['tex', 'cnxml', 'xhtml', 'html', 'htm', 'md', 'markdown', 'rst'];
 const extOfFile = (f) => path.extname(String(f)).slice(1).toLowerCase();
+// Formats only the maths reader reads; web pages and Markdown go to it only when they hold maths (MathML or TeX), so
+// plain notes read as before.
+const NEW_SOURCE = ['tex', 'cnxml', 'xhtml', 'rst'];
+export const hasMaths = (file, { read = fs.readFileSync } = {}) => { try { return /<math[\s>]|\$\$|\\\(|\\\[|\\begin\{|\$[^$\s][^$\n]{0,200}?[\\^_=][^$\n]{0,200}?\$/.test(read(file, 'utf8').slice(0, 2_000_000)); } catch { return false; } };
 const stemOf = (f) => path.join(path.dirname(f), path.basename(f, path.extname(f))).toLowerCase();
 export function mathsRead(file, { read = fs.readFileSync, reader = readBook } = {}) {
   const buf = read(file);
@@ -706,7 +710,7 @@ export async function readPassages(roots, { list = listFiles, text = fileText, l
     const sources = new Map(maths ? all.filter((x) => SOURCE_EXT.includes(extOfFile(x.path))).map((x) => [stemOf(x.path), x]) : []);
     for (const f of all) {
       if (seen.has(f.path.toLowerCase())) continue; seen.add(f.path.toLowerCase());
-      const ext = extOfFile(f.path), fromSource = maths && SOURCE_EXT.includes(ext);
+      const ext = extOfFile(f.path), fromSource = maths && SOURCE_EXT.includes(ext) && (NEW_SOURCE.includes(ext) || hasMaths(f.path));
       if (!['text', 'office'].includes(f.kind) && !isDoc(f.path) && !fromSource) continue;
       const src = ext === 'pdf' ? sources.get(stemOf(f.path)) : null;
       if (src) { notes.push({ file: f.path, why: `Read from its source file ${src.name} instead, which keeps every equation as written.` }); continue; }
