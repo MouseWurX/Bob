@@ -199,11 +199,16 @@ let blenderN = 0;
 if (queue.some((j) => j.repo)) { Object.assign(process.env, gitEnv({})); say(`pre-flight: ${queue.filter((j) => j.repo).length} repository job(s): the Run hand is on for them, node and git only, inside each job's own project`); }
 // 22 Nov (deepseek-tools): DeepSeek V4.1 has no tool set of its own in Bob, so it gets Bob's own wording; its template takes
 // enable_thinking as Qwen's does, and DeepSeek's own sampling (temperature 1.0, top_p 1.0; the model card)
-const FAMILIES = { qwen: 'qwen3.6-35b-a3b', qwen4: 'qwen3.6-35b-a3b', 'gpt-oss': 'gpt-oss-120b', deepseek: 'deepseek-v4.1-flash' }; // the brain name Bob's loop picks the family's tool set by
+// Dec 23 2026 (card size test: a Gemma 4 E4B row ran with Qwen 3.6's sampling and thinking switch, and its steps said
+// "Brain (qwen3.6-35b-a3b)"): Gemma 4 is a family of its own. Bob has no Gemma tool set, so it gets his own wording; its
+// thinking and sampling are Bob's own for Gemma 4 (model-family.js thinkKwargs, samplingFor: 1.0/0.95/64, capped for tools).
+const FAMILIES = { qwen: 'qwen3.6-35b-a3b', qwen4: 'qwen3.6-35b-a3b', 'gpt-oss': 'gpt-oss-120b', deepseek: 'deepseek-v4.1-flash', gemma4: 'gemma-4-e4b-it' }; // the brain name Bob's loop picks the family's tool set by
 // Dec 16 2026 (handoffs #66): a Qwen 4 brain (its name says qwen4, as Bob's model-family.js reads it) is family qwen4 by
 // itself, so a run that leaves --family out still asks the way its template allows.
 const QWEN4_NAME = /qwen[-_ ]?4(?![\d.]|exp)/i;
-const family = String(o.family || (QWEN4_NAME.test(`${process.env.LAB_MODEL_NAME || ''} ${o.model || ''}`) ? 'qwen4' : 'qwen')).toLowerCase();
+const GEMMA4_NAME = /gemma[-_ ]?4/i;
+const nameHay = `${process.env.LAB_MODEL_NAME || ''} ${o.model || ''}`;
+const family = String(o.family || (QWEN4_NAME.test(nameHay) ? 'qwen4' : GEMMA4_NAME.test(nameHay) ? 'gemma4' : 'qwen')).toLowerCase();
 if (!FAMILIES[family]) fail(`--family ${o.family}: use ${Object.keys(FAMILIES).join(' or ')}`);
 // Bob's loop works out the tool set from the brain's name (brain-prompting.js toolSetOf), so each job's Bob is told it
 const asFamily = (kit) => { if (family !== 'qwen' && family !== 'qwen4') kit.cfg.models = { ...(kit.cfg.models || {}), bob: FAMILIES[family] }; return kit; };
@@ -280,6 +285,7 @@ const probe = asFamily(await loadBob(L.bob, kitOpts));
 const probeUsed = keyedSearch(probe);
 say(`Bob's tools from ${L.bob}: ${probe.bobSrc?.version || '?'}${probe.bobSrc?.commit ? ` (${probe.bobSrc.commit})` : ''}; tool shape ${probe.toolShapes ?? '?'}`);
 if (family === 'qwen4') say("pre-flight: family qwen4: Qwen's tool set, reasoning_effort sent on every step (xhigh, high, low or off, by the job's Effort and the step), Qwen 4's sampling");
+else if (family === 'gemma4') say("pre-flight: family gemma4: Bob's own tool wording (no Gemma tool set), thinking asked as Bob asks Gemma 4, Gemma 4's sampling");
 else if (family === 'deepseek') say("pre-flight: family deepseek: Bob's own tool wording (no DeepSeek tool set yet), thinking asked with enable_thinking, DeepSeek's sampling");
 else if (family !== 'qwen') {
   const set = probe.brain.toolSetOf?.(FAMILIES[family]);
