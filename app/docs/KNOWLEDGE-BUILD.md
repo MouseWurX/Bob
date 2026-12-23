@@ -16,11 +16,10 @@ Anyone can do this in Bob's window. You don't need any commands. The same steps 
    it pulled 1,582 facts out of 200 passages in 14 minutes; a 4B brain alone wasn't good enough. Get it in
    **Get models** if you don't have it. Any brain on this computer works, slower or faster.
 4. **The Lab's engine.** If Check says "The Lab's engine (llama-server) isn't here", get it in **Settings, Engines**.
-5. **For PDFs with maths and tables (optional, recommended):** Python 3.13 and the PDF reader Bob uses for them. In a
-   command window, in Bob's `src` folder (in an installed Bob, `resources\app.asar.unpacked\src`):
-   `python -m pip install -r docling-requirements.txt`. Those are the
-   versions Bob was tested with. Without it, Bob reads PDFs himself and says that tables and formulas may be garbled.
-   Windows, Mac and Linux; not on Android.
+5. **Nothing else for PDFs with maths.** Bob reads every PDF with his **maths reader** (see
+   [Maths in PDFs](#maths-in-pdfs)), built in, on Windows, Mac and Linux. Docling (Python 3.13 and
+   `python -m pip install -r docling-requirements.txt` in Bob's `src` folder) is only a fallback for a PDF the maths
+   reader can't open, and the reader for **Formulas read by**. Not on Android.
 
 ## Read your files
 
@@ -103,6 +102,28 @@ together, a sentence cut off) is marked **low confidence** wherever Bob reads it
 These are the same files Lightsmith uses, so packs carry over. Copy both folders into Lightsmith's own `knowledge`
 folder; Lightsmith builds its search index for a pack when it imports that pack's `pieces.jsonl`.
 
+## Maths in PDFs
+
+Bob's maths reader is Lightsmith's PDF reader, built into Bob as WebAssembly (`src/pdf-reader.wasm`, made from
+`app/pdf-reader/`). It is on for every PDF and needs nothing installed.
+
+- **Equations come out whole**: powers and indexes where the page puts them (`a^2 + b^2 = c^2`), fractions, roots,
+  accents and bars, and equations a PDF draws as shapes.
+- **Never guessed**: an equation it can't read for certain is written `[equation not readable in this PDF]`. Check and
+  the job say how many each book has (under **notes on how the files are read**). A fact that rests on one is dropped.
+- **Never cut**: a passage never ends inside an equation, a derivation, a table or a block of code.
+- **Facts are checked against their words**: each fact keeps its passage, and a fact whose numbers, names or formulas
+  aren't in that passage whole is dropped (kept in the job's `rejects.jsonl` with the reason).
+- **A book's own source beats its PDF.** LaTeX (`.tex`), web pages (`.html`, `.xhtml`), OpenStax's `.cnxml` files,
+  Markdown and reStructuredText are read by the same reader. Add the source folder instead of the PDF; a PDF with a
+  source file of the same name beside it is left out and Check says so.
+
+On Lightsmith's checks against the publishers' own files (every one-line formula of the source looked for, whole, in
+the reader's text): Prealgebra 2e 98.5%, Intermediate Algebra 2e 95.2%, Algebra and Trigonometry 2e 91.3%, Judson's
+Abstract Algebra 88.1%. Bob runs the same code, so it gives the same text. Known limits: some books print powers flat
+("x3" for x cubed; the PDF itself has lost them), and matrices, sums with limits and braced systems are often marked
+rather than read.
+
 ## Formulas: try PaddleOCR-VL
 
 Docling reads the formulas in a PDF with its own small model. **PaddleOCR-VL** (about 1B, Apache 2.0) scores higher on
@@ -118,9 +139,9 @@ It runs on this computer. Your files never leave it; the model is downloaded onc
 
 On Mac or Linux it's the same with `python3` and that folder's `bin/python`.
 
-**Compare it with Docling on one book:**
+**Compare it with the maths reader on one book:**
 
-1. Leave **Formulas read by** empty. Read the book into a pack named, say, *Algebra Docling*.
+1. Leave **Formulas read by** empty. Read the book into a pack named, say, *Algebra maths reader*.
 2. Type `C:\PaddleOCR-VL\Scripts\python.exe` in **Formulas read by** and press **Save**. Read the same book, with the
    same brain, into a new pack, *Algebra PaddleOCR-VL*. Its job line says how many formulas it found, how many
    PaddleOCR-VL read, and how many came out different from Docling's.
@@ -132,7 +153,7 @@ On Mac or Linux it's the same with `python3` and that folder's `bin/python`.
    Run the A/B test on both with the same answering brain. The higher B keeps more facts.
 
 A formula PaddleOCR-VL can't read keeps Docling's reading, and the job's list of problem files says why. Empty the box
-and press **Save** to go back to Docling.
+and press **Save** to go back to the maths reader.
 
 ## Before Bob uses a pack
 

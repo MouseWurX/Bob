@@ -29,6 +29,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPackDb, lookupPackDb, LOW_QUALITY } from './pack-db.js';
+import { factNotIn } from './pdf-reader.js';
 
 // The fixed part of every passage's prompt: the reply's format, which parse depends on.
 export const FORMAT = 'You extract facts from reference text for a lookup table. Read the passage and write one JSON object per line, nothing else:\n{"thing": "...", "property": "...", "value": "...", "unit": "...", "scope": "..."}\nRules:\n';
@@ -223,6 +224,10 @@ export function quoteCheck(entry, text, head = '') {
       if (!hayWords.has(base)) missing.push(word);
     }
   }
+  // Dec 23 2026 (handoffs #118): the maths too, as Lightsmith checks it: a formula must be in the passage whole, a number
+  // keeps its minus sign, and nothing may rest on an equation the reader marked "[equation not readable in this PDF]".
+  // (Skipped only when the maths reader isn't installed.)
+  missing.push(...(factNotIn([entry?.thing, entry?.property, entry?.value, entry?.scope], entry?.unit, hay) || []));
   return { ok: missing.length === 0, missing, reason: missing.length ? `not in the passage: ${[...new Set(missing)].slice(0, 6).join(', ')}` : '' };
 }
 // Dec 13 2026 (handoffs #47): why a fact was left out, kept with it in rejects.jsonl instead of dropped silently, so the
