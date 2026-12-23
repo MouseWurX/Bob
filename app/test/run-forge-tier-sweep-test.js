@@ -19,7 +19,7 @@ check('every NVIDIA tier runs on Vulkan first, then CUDA', JSON.stringify(plan.a
 check('the pods get the NVIDIA graphics driver parts Vulkan needs', plan.pod_env?.NVIDIA_DRIVER_CAPABILITIES === 'all');
 check('every tier is on exactly one pod', plan.tiers.every((t) => plan.pods.filter((p) => p.tiers.includes(t.id)).length === 1));
 check('no pod uses an H200-class card', plan.pods.every((p) => (p.gpus || []).every((g) => !/H200|B200|B300/.test(g))));
-check('the pods\' caps fit the approved $11', plan.pods.reduce((n, p) => n + p.dollars, 0) <= 11 && plan.dollars_max === 11);
+check('the pods\' caps fit what is left of the approved $11 ($10.93 after run 1)', plan.pods.reduce((n, p) => n + p.dollars, 0) <= 10.93 && plan.dollars_max === 10.93);
 check('no pod has an hours limit (dollar caps only)', plan.pods.every((p) => !p.hours) && !plan.hours_max);
 check('an hours limit is caught', planProblems({ ...plan, pods: plan.pods.map((p) => p.id === 'B' ? { ...p, hours: 2 } : p) }).some((x) => /hours limit/.test(x)));
 check('Bob and the harness are pinned by full commits', /^[0-9a-f]{40}$/.test(plan.bob_sha) && /^[0-9a-f]{40}$/.test(plan.harness_sha));
@@ -30,7 +30,7 @@ check('a simulated tier on a CPU pod is caught', planProblems({ ...plan, pods: p
 const a = plan.pods.find((p) => p.id === 'A');
 const SHA = 'a'.repeat(40), sl = startLine(plan, a, SHA);
 check('the start line fetches the kit by its commit and checks it', sl.includes(`git fetch -q --depth 1 origin ${SHA}`) && sl.includes(`test "$(git rev-parse HEAD)" = ${SHA}`));
-check('the start line names the pod\'s tiers, cap, engines and pins, and no time limit', sl.includes('CAP_USD=3 TIERS=t08-sim,t12-sim,t16-sim,t24-ampere ARMS=vulkan,cuda') && sl.includes(`BOB_SHA=${plan.bob_sha}`) && !/HOURS_MAX|MAX_HOURS|timeout /.test(sl));
+check('the start line names the pod\'s tiers, cap, engines and pins, and no time limit', sl.includes('CAP_USD=1.75 TIERS=t08-sim,t12-sim,t16-sim,t24-ampere ARMS=vulkan,cuda') && sl.includes(`BOB_SHA=${plan.bob_sha}`) && !/HOURS_MAX|MAX_HOURS|timeout /.test(sl));
 const reqBytes = Math.max(...plan.pods.map((p) => Buffer.byteLength(JSON.stringify(podRequest(plan, p, SHA)))));
 check('every pod request is small (the kit never rides in it: the old 413)', reqBytes < 4096 && reqBytes < START_MAX, `${reqBytes} bytes`);
 const big = { ...plan, pod_env: { KIT: 'x'.repeat(200000) } }, lb = [];
@@ -75,7 +75,7 @@ fs.rmSync(tmp, { recursive: true, force: true });
 // Dec 20: Lamplight's stand-in runs the rentals; the owner's everyday brain gets its own rows on the bigger cards.
 {
   const sha = 'a'.repeat(40), pin = 'b'.repeat(64), req = standinRequest(plan, sha, pin);
-  check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@3, 4090@2\.25, 5090@3\.5, a40\|a6000@1\.75, none@0\.5$/m.test(req), req);
+  check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@1\.75, 4090@1, 5090@4\.5, a40\|a6000@2, none@1\.5$/m.test(req), req);
   check('stand-in request: the starter is pinned by commit URL and sha256, the kit by commit', req.includes(`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${sha}/app/model-lab/forge/pod/tier/standin-run.sh|${pin}|standin-run.sh`) && req.includes(`bobkit|${sha}`));
   check('stand-in request: no engine row until the release has a checksum', !/engine\|/.test(standinRequest({ ...plan, engine: { tag: 'lamplight-99b1', linux_sha256: null } }, sha, pin)));
   check('stand-in request: the plan pins Lamplight 54 by its checksum', req.includes('engine|lamplight-54b12359|f553defb16e225973249f83ba8b9bb62b7426008d27e064c8ce863d7af7c2a12'));
@@ -97,6 +97,14 @@ fs.rmSync(tmp, { recursive: true, force: true });
   const cu = patchesOf({ arm: 'cuda', card: { real_mib: 24564 }, engine: { backend: 'cuda', marker: { version: 'lamplight-54b12359' } }, steps: { warmup: { ok: true } } }, 'x');
   const cuBad = patchesOf({ arm: 'cuda', card: { real_mib: 24564 }, engine: null, steps: {} }, 'x');
   check('engine parts: the Linux CUDA build is used when Bob installed it and it ran, else NOT WORKING', cu['0359'].state === 'used' && /lamplight-54b12359/.test(cu['0359'].seen) && /^NOT WORKING/.test(cuBad['0359'].state));
+}
+
+// Dec 23 (run 1 failed on every card at the Vulkan step): the pod uses the host's own mounted NVIDIA Vulkan driver and
+// never apt-installs libnvidia-gl, whose version can't match the host driver.
+{
+  const pod = fs.readFileSync(path.join(forge, 'pod', 'tier', 'tier-sweep-pod.sh'), 'utf8').replace(/\r\n/g, '\n');
+  check('Vulkan: no apt install of libnvidia-gl', !/apt-get install[^\n]*libnvidia-gl/.test(pod));
+  check('Vulkan: an ICD file for the mounted libGLX_nvidia, by full path, where the engine finds it', /ldconfig -p \| grep -o '\/\[\^ \]\*libGLX_nvidia/.test(pod) && pod.includes('/etc/vulkan/icd.d/nvidia_icd.json') && pod.includes('"library_path":"%s"'));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

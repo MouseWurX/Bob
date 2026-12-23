@@ -6,7 +6,7 @@
  "image": "runpod/base:0.6.2-cuda12.4.1",
  "disk_gb": 60,
  "direct": true,
- "dollars_max": 11,
+ "dollars_max": 10.93,
  "stop_after_failed_in_row": 2,
  "never_cards": [
   "NVIDIA H200",
@@ -21,20 +21,24 @@
    "mem": 24
   },
   "NVIDIA GeForce RTX 3090": {
-   "price": 0.5,
-   "mem": 24
+   "price": 0.22,
+   "mem": 24,
+   "seen": "2026-12-23 (first real run)"
   },
   "NVIDIA GeForce RTX 4090": {
-   "price": 0.89,
-   "mem": 24
+   "price": 0.34,
+   "mem": 24,
+   "seen": "2026-12-23 (first real run)"
   },
   "NVIDIA GeForce RTX 5090": {
    "price": 1.39,
-   "mem": 32
+   "mem": 32,
+   "seen": "2026-12-23 (first real run)"
   },
   "NVIDIA A40": {
    "price": 0.59,
-   "mem": 48
+   "mem": 48,
+   "seen": "2026-12-23 (first real run)"
   },
   "NVIDIA RTX A6000": {
    "price": 0.69,
@@ -171,7 +175,7 @@
     "NVIDIA RTX A5000",
     "NVIDIA GeForce RTX 3090"
    ],
-   "dollars": 3.0,
+   "dollars": 1.75,
    "why": "four tiers on one 24 GB card (8, 12 and 16 GB simulated, then the real 24 GB), each with Vulkan then CUDA, plus the owner's Qwen 4 brain on 16 and 24 GB: about 12 engine runs"
   },
   {
@@ -182,7 +186,7 @@
    "gpus": [
     "NVIDIA GeForce RTX 4090"
    ],
-   "dollars": 2.25
+   "dollars": 1.0
   },
   {
    "id": "C",
@@ -192,7 +196,7 @@
    "gpus": [
     "NVIDIA GeForce RTX 5090"
    ],
-   "dollars": 3.5
+   "dollars": 4.5
   },
   {
    "id": "D",
@@ -203,7 +207,7 @@
     "NVIDIA A40",
     "NVIDIA RTX A6000"
    ],
-   "dollars": 1.75
+   "dollars": 2.0
   },
   {
    "id": "E",
@@ -214,7 +218,7 @@
     "vcpus": 8,
     "ram_gb": 32
    },
-   "dollars": 0.5,
+   "dollars": 1.5,
    "or_gpus": [
     "NVIDIA RTX A5000",
     "NVIDIA GeForce RTX 3090"
@@ -263,5 +267,6 @@
  "launcher": {
   "how": "Lamplight's stand-in dispatcher (rentals run on Lamplight): one Lamplight commit with the lines tier-preflight prints. Standin-Card (0360) asks one pod per plan pod, at most 3 at once; Standin-Runs kit:pinned (0358) runs pod/tier/standin-run.sh, fetched by pinned URL and sha256. Results land in <run>c1, c2 and so on, in plan pod order.",
   "budget": "Lamplight arranges it; the plan's pod caps add up to dollars_max."
- }
+ },
+ "rerun_note": "Dec 23: run 1 stopped in under 2 minutes on every card (about $0.07): the Vulkan step apt-installed a libnvidia-gl that didn't match the host driver. Fixed: an ICD file for the mounted libGLX_nvidia. Caps rebalanced on the real prices for the $10.93 left."
 }

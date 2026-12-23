@@ -102,7 +102,8 @@ say "node $(node --version), python $(python3 --version | awk '{print $2}'), car
 say "pod: $(nproc) vCPU, $(free -g | awk '/Mem:/{print $2}') GB RAM, disk free $(df -h "$W" | awk 'NR==2{print $4}'), rate \$${RUNPOD_COST_PER_HR:-?}/h, cap \$${CAP_USD}"
 
 # 2. Vulkan on the real card, first (new and unproven, so a failure costs minutes): the loader, NVIDIA's Vulkan
-#    driver (installed to match the host driver if the image lacks it), and the card listed as a discrete GPU.
+#    driver (the host's own, mounted in the pod; an ICD file is written for it if the image lacks one), and the card
+#    listed as a discrete GPU.
 #    No Mesa drivers on purpose: the only Vulkan device must be the real card.
 WANT_VK=0; [[ ",$ARMS," == *,vulkan,* ]] && [ "$TIERS" != tcpu ] && WANT_VK=1
 if [ "$WANT_VK" = 1 ]; then
@@ -110,17 +111,22 @@ if [ "$WANT_VK" = 1 ]; then
   if [ "$MOCK" = 1 ]; then
     say "vulkan: MOCK, no card (the real check runs on the pod: vulkaninfo must list the card as a discrete GPU)"
   else
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvulkan1 vulkan-tools >>"$OUT/apt.log" 2>&1 || fail "vulkan loader (apt)"
-    vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
-    if ! grep -q PHYSICAL_DEVICE_TYPE_DISCRETE_GPU "$OUT/vulkaninfo.log"; then
-      DRV=$("$NVSMI_REAL" --query-gpu=driver_version --format=csv,noheader | head -1 | tr -d ' '); MAJ=${DRV%%.*}
-      say "vulkan: no NVIDIA Vulkan driver in the image; installing libnvidia-gl-$MAJ for driver $DRV"
-      { apt-get install -y -qq "libnvidia-gl-$MAJ=$DRV-*" || apt-get install -y -qq "libnvidia-gl-$MAJ"; } >>"$OUT/apt.log" 2>&1
-      if [ ! -e /usr/share/vulkan/icd.d/nvidia_icd.json ] && [ ! -e /etc/vulkan/icd.d/nvidia_icd.json ]; then
-        mkdir -p /etc/vulkan/icd.d; echo '{"file_format_version":"1.0.1","ICD":{"library_path":"libGLX_nvidia.so.0","api_version":"1.4"}}' > /etc/vulkan/icd.d/nvidia_icd.json
-      fi
-      vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
+    # Dec 23 (the first real run failed here on every card): NVIDIA's Vulkan driver is already in the pod. The
+    # container toolkit mounts libGLX_nvidia.so.0, the host driver's own, when NVIDIA_DRIVER_CAPABILITIES=all; only the
+    # ICD file that names it is missing. Installing libnvidia-gl from apt can't work: its version never matches the
+    # host driver exactly (595.112.07 against 595.112.13). So: the loader and the GL libraries libGLX_nvidia needs,
+    # then an ICD file with that library's full path, in /etc so Bob's engine finds it too. Lamplight's own stand-in
+    # kit does the same (worked on 5090 pods, Dec 21).
+    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvulkan1 vulkan-tools libegl1 libgl1 libglvnd0 libx11-6 libxext6 libxcb1; } >>"$OUT/apt.log" 2>&1 || fail "vulkan loader (apt)"
+    if ! ls /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json >/dev/null 2>&1; then
+      GLX=$(ldconfig -p | grep -o '/[^ ]*libGLX_nvidia\.so\.0' | head -1)
+      [ -n "$GLX" ] || GLX=$(ls /usr/lib/x86_64-linux-gnu/libGLX_nvidia.so.* 2>/dev/null | head -1)
+      [ -n "$GLX" ] || fail "vulkan: no libGLX_nvidia in the pod (the pod needs NVIDIA_DRIVER_CAPABILITIES=all)"
+      mkdir -p /etc/vulkan/icd.d
+      printf '{"file_format_version":"1.0.1","ICD":{"library_path":"%s","api_version":"1.4.0"}}\n' "$GLX" > /etc/vulkan/icd.d/nvidia_icd.json
+      say "vulkan: no NVIDIA ICD file in the image; wrote one for the mounted driver $GLX"
     fi
+    vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
     grep -q PHYSICAL_DEVICE_TYPE_DISCRETE_GPU "$OUT/vulkaninfo.log" || fail "vulkan: the card is not a Vulkan device (vulkaninfo.log; the pod needs NVIDIA_DRIVER_CAPABILITIES=all)"
     NVK=$(grep -c PHYSICAL_DEVICE_TYPE "$OUT/vulkaninfo.log")
     say "vulkan: $(awk '/deviceName/{sub(/.*= /,""); print; exit}' "$OUT/vulkaninfo.log"), driver $(awk '/driverInfo/{sub(/.*= /,""); print; exit}' "$OUT/vulkaninfo.log"), $NVK Vulkan device(s)"
