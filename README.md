@@ -1,29 +1,41 @@
-<h1 align="center">Bob</h1>
+<div align="center">
+
+<img src="app/public/icons/bob.svg" width="72" alt="">
+
+# Bob
+
+**A local AI agent with a personality. He runs on your own computer, and nothing goes online unless you turn it on.**
+
+[![Docs](https://img.shields.io/badge/Docs-user_guide-46767f)](app/docs/README.md)
+[![Download](https://img.shields.io/badge/Download-latest_release-46767f?logo=github&logoColor=white)](https://github.com/MouseWurX/Bob/releases/latest)
+[![Hugging Face](https://img.shields.io/badge/Hugging_Face-MouseWurX-46767f?logo=huggingface&logoColor=white)](https://huggingface.co/MouseWurX)
+[![Tests](https://github.com/MouseWurX/Bob/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/MouseWurX/Bob/actions/workflows/build.yml)
+[![License](https://img.shields.io/badge/License-GPL--3.0-666666)](LICENSE)
+
+[Download](#download) ·
+[What can he do?](#what-bob-does) ·
+[Which brain?](#which-brain-for-your-computer) ·
+[The Lab](#the-computer-science-lab) ·
+[Lamplight](#lamplight-bobs-engine) ·
+[Bob-Net](#bob-net-bobs-working-together) ·
+[The project](#the-project) ·
+[All the docs](app/docs/README.md)
+
+</div>
 
 > [!NOTE]
 > **Work on Bob is slowed, not stopped.** The maintainer is away on a work trip, so releases and replies will be slower for a while.
 
-<p align="center"><b>A local AI agent with a personality. He runs on your own computer, and nothing goes online unless you turn it on.</b></p>
-
 > *"This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it."*  
 > From Bob's [privacy policy](app/docs/legal/PRIVACY.md).
-
-<p align="center">
-  <a href="#download"><b>Download</b></a> ·
-  <a href="#what-bob-does">What Bob does</a> ·
-  <a href="#which-brain-for-your-computer">Which brain</a> ·
-  <a href="#the-computer-science-lab">The Lab</a> ·
-  <a href="#lamplight-bobs-engine">Lamplight</a> ·
-  <a href="#bob-net-bobs-working-together">Bob-Net</a> ·
-  <a href="#the-project">The project</a> ·
-  <a href="app/docs/README.md">All the docs</a>
-</p>
 
 ![Bob's window in the Lamplight look, Mercury lamp: the glowing cube top left with the chat heads under it, tabs across the top, the window's own buttons on the same bar, a chat about a Blender lantern in the middle and a quiet composer below](app/docs/screenshot.png)
 
 <p align="center">Windows · Mac · Linux · Raspberry Pi · Android · iPhone &nbsp;|&nbsp; free and open source &nbsp;|&nbsp; no account, no telemetry</p>
 
-## Quick start
+<a id="quick-start"></a>
+
+## How do I start?
 
 1. **Download** Bob for your computer from the [latest release](https://github.com/MouseWurX/Bob/releases/latest) ([all downloads](#download)).
 2. **Unpack it:** on Windows, [unblock the zip](#windows-10-or-11-in-five-steps) and unzip it into a folder you'll keep; on a Mac, drag Bob into Applications; on Linux, mark the AppImage as executable.
@@ -37,14 +49,14 @@
 
 | | |
 |---|---|
-| 🛠 **[A real agent](#what-bob-does)** | Research with sources, code written, run and fixed, documents read and shown beside the chat, files, other apps, pictures, clips, music and a voice. |
-| 🧪 **[Computer Science Lab](#the-computer-science-lab)** | Cut, teach, mix, race and look inside a brain, then test it next to the one it came from. No command line. |
-| ⚙ **[Runs the brain himself](#lamplight-bobs-engine)** | Bob brings his own engine, Lamplight, and fits the brain, chat memory and engine settings to your card. No model server to set up. |
-| 📊 **[Brains picked by real jobs](#which-brain-for-your-computer)** | Every brain he suggests is scored on the same 65 held-out jobs in his own loop, per kind of computer. |
-| 🧠 **[Bob's own brains](#bobs-own-brains)** | Three models cut and retrained to run Bob on everyday graphics cards, with every score, lesson set and dollar published. |
-| 📡 **[Bob-Net](#bob-net-bobs-working-together)** | Your Bobs pool graphics cards and memory, pass jobs along and check each other's work, on your home network or Tailscale. |
-| 🎮 **[Gaming friendly](#light-on-your-machine)** | The brain unloads when idle, and a Gaming session leaves the graphics card to your game. |
-| 🔓 **Private and open** | GPL-3.0. Your chats, notes and models stay on your computer. Everything optional starts switched off. |
+| **[A real agent](#what-bob-does)** | Research with sources, code written, run and fixed, documents read and shown beside the chat, files, other apps, pictures, clips, music and a voice. |
+| **[Computer Science Lab](#the-computer-science-lab)** | Cut, teach, mix, race and look inside a brain, then test it next to the one it came from. No command line. |
+| **[Runs the brain himself](#lamplight-bobs-engine)** | Bob brings his own engine, Lamplight, and fits the brain, chat memory and engine settings to your card. No model server to set up. |
+| **[Brains picked by real jobs](#which-brain-for-your-computer)** | Every brain he suggests is scored on the same 65 held-out jobs in his own loop, per kind of computer. |
+| **[Bob's own brains](#bobs-own-brains)** | Three models cut and retrained to run Bob on everyday graphics cards, with every score, lesson set and dollar published. |
+| **[Bob-Net](#bob-net-bobs-working-together)** | Your Bobs pool graphics cards and memory, pass jobs along and check each other's work, on your home network or Tailscale. |
+| **[Gaming friendly](#light-on-your-machine)** | The brain unloads when idle, and a Gaming session leaves the graphics card to your game. |
+| **Private and open** | GPL-3.0. Your chats, notes and models stay on your computer. Everything optional starts switched off. |
 
 ## See a brain think
 
@@ -55,7 +67,9 @@
 
 This is **fNRI**, the Lab's brain imager, recorded from Bob's own window. [Watch the full minute](app/docs/screens/fnri-cube-qwen3.6-35b-a3b.mp4) · [what it shows](#the-computer-science-lab)
 
-## Download
+<a id="download"></a>
+
+## Where do I download it?
 
 **Latest release ([what's new](CHANGELOG.md)):**
 
@@ -71,7 +85,7 @@ This is **fNRI**, the Lab's brain imager, recorded from Bob's own window. [Watch
 | **iPhone app** (new, unproven on a real iPhone) | [`Bob-1.5.256-iphone.ipa`](https://github.com/MouseWurX/Bob/releases/latest/download/Bob-1.5.256-iphone.ipa), signed with your own free Apple ID | [iPhone and iPad](app/docs/install/iphone.md) |
 | **iPhone and iPad, no app** | Nothing to download: the phone screen from your computer's Bob | [iPhone and iPad](app/docs/install/iphone.md) |
 
-Every build has a `.sha256` checksum on the [Releases page](https://github.com/MouseWurX/Bob/releases/latest). Install steps are under [Getting Bob](#getting-bob), and there's [a guide for every device](app/docs/install/README.md), with [which brain for which size](app/docs/install/sizes.md).
+Every build has a `.sha256` checksum on the [Releases page](https://github.com/MouseWurX/Bob/releases/latest). Install steps are under [How do I install him?](#getting-bob), and there's [a guide for every device](app/docs/install/README.md), with [which brain for which size](app/docs/install/sizes.md).
 
 **On Windows 11?** Bob isn't code signed yet, so Smart App Control may stop him from running. [Read this first](#windows-11-smart-app-control).
 
@@ -81,25 +95,27 @@ Every build has a `.sha256` checksum on the [Releases page](https://github.com/M
 
 | | |
 |---|---|
-| 📚 **Brain list from GitHub** | New brains reach you without a new Bob, from a published list that passes Bob's own checks. On to start with. |
-| 🧾 **Picture text reader** | A photo of a table or invoice becomes an Excel file that adds up. On only with Qwen 3.8 27B, where it got 18 of 20 pictures fully right instead of 13. |
-| ⬇️ **Downloads in pieces** | Big brain files come down in 4 pieces at once, same checksum, on PC and Android. |
-| 🧮 **Calculator on** | Sums are worked out, not guessed. |
-| 🧪 **New switches, off** | Gap fixes, quick follow-ups, Routines, phone hands, a DeX layout and a rented brain on Android, and live dials for Lamplight 0151. |
+| **Brain list from GitHub** | New brains reach you without a new Bob, from a published list that passes Bob's own checks. On to start with. |
+| **Picture text reader** | A photo of a table or invoice becomes an Excel file that adds up. On only with Qwen 3.8 27B, where it got 18 of 20 pictures fully right instead of 13. |
+| **Downloads in pieces** | Big brain files come down in 4 pieces at once, same checksum, on PC and Android. |
+| **Calculator on** | Sums are worked out, not guessed. |
+| **New switches, off** | Gap fixes, quick follow-ups, Routines, phone hands, a DeX layout and a rented brain on Android, and live dials for Lamplight 0151. |
 
 **In 1.5.255, with Lamplight 46** (26 Nov 2026):
 
 | | |
 |---|---|
-| ⚡ **Lamplight 46** | Up from 43: fixes and speed-ups from newer upstream llama.cpp, faster expert reads, and two new Turbo tests from llamAmpere (keep more guesses, sharp start), off unless switched on. |
-| 🎼 **GUPPI drives by default** | He fits the engine to the machine he's on, picks the reading step by the speeds he measured there, and gives a brain of experts bigger than the card its expert copy cache, with a 512 MB margin on the card. |
-| 💬 **Per-chat engine cache, on** | Going back to a long chat or restarting Bob is quick, with the same words. It gives RAM back before the computer runs short. |
+| **Lamplight 46** | Up from 43: fixes and speed-ups from newer upstream llama.cpp, faster expert reads, and two new Turbo tests from llamAmpere (keep more guesses, sharp start), off unless switched on. |
+| **GUPPI drives by default** | He fits the engine to the machine he's on, picks the reading step by the speeds he measured there, and gives a brain of experts bigger than the card its expert copy cache, with a 512 MB margin on the card. |
+| **Per-chat engine cache, on** | Going back to a long chat or restarting Bob is quick, with the same words. It gives RAM back before the computer runs short. |
 | ⏱️ **No caps** | No step, call, reply or time caps; a reply stuck repeating itself is stopped and said loudly. |
-| 📱 **Find my other Bobs** | The phone finds your other Bobs on home Wi-Fi and over Tailscale, and its menu is in groups. |
+| **Find my other Bobs** | The phone finds your other Bobs on home Wi-Fi and over Tailscale, and its menu is in groups. |
 
 Every earlier release is in the [changelog](CHANGELOG.md).
 
-## What Bob does
+<a id="what-bob-does"></a>
+
+## What can Bob do?
 
 | | |
 |---|---|
@@ -176,11 +192,15 @@ Every earlier release is in the [changelog](CHANGELOG.md).
 
 </details>
 
-## Which brain for your computer
+<a id="which-brain-for-your-computer"></a>
+
+## Which brain should I use?
 
 You don't have to choose: press **Get Bob ready** and Bob suggests a starter set for your hardware. These tables show what he picks, what scored best on real jobs, and where each brain has run.
 
-### Set up for your hardware
+<a id="set-up-for-your-hardware"></a>
+
+### What should I set up for my computer?
 
 The same steps on every computer: install Bob, press **Get Bob ready** on the Welcome page, and tick the starter set Bob picks for your hardware. Bob sizes the brain, the chat memory and the engine settings himself, so leave them at his defaults: keep **Engine tuning** on Bob's own pick, and leave the Conductor, Turbo and the Lab switches off. If a brain won't load, close other apps or pick a smaller brain before changing any setting.
 
@@ -429,7 +449,9 @@ Bob runs his brains on **[Lamplight](https://github.com/MouseWurX/Lamplight)**, 
 
 Lamplight's README says what works without Bob, what needs Bob to drive it, which files only Lamplight loads, what it's tested on, and what's coming in its next builds.
 
-## Supported brains
+<a id="supported-brains"></a>
+
+## Which brains can Bob run?
 
 Every brain and helper Bob can download from his own catalogue, made from [app/catalog.json](app/catalog.json). They run on Bob's own engine, Lamplight, which is built on llama.cpp. Any other GGUF file can still be added from ➕ Your own brains.
 
@@ -641,14 +663,16 @@ Put Bob on your PC, laptop, handheld and phone, and they find each other on your
 
 *Bob-Net at a glance: who talks to whom, and what goes between them.*
 
-## Light on your machine
+<a id="light-on-your-machine"></a>
+
+## Will Bob slow my computer down?
 
 | | |
 |---|---|
 | Graphics memory Bob holds while idle | **None.** The brain unloads, and big models load only for the job that needs them. |
-| 🎮 Gaming session, first word of a reply | **0.1 seconds** with the brain loaded, on the processor, with the graphics card left to your game. |
+| Gaming session, first word of a reply | **0.1 seconds** with the brain loaded, on the processor, with the graphics card left to your game. |
 | Context on a 16 GB card | **256K tokens**. |
-| 🧊 The cube's **Real experts** (live brain picks) | **Free when off** (the glow alone costs nothing). Shown live, about a tenth of the speed (Riker on a 5070 Ti, 115.1 down to 104.7 words a second); [the numbers](app/docs/test-results/2026-11-12-cube-real-experts-cost.md). |
+| The cube's **Real experts** (live brain picks) | **Free when off** (the glow alone costs nothing). Shown live, about a tenth of the speed (Riker on a 5070 Ti, 115.1 down to 104.7 words a second); [the numbers](app/docs/test-results/2026-11-12-cube-real-experts-cost.md). |
 
 Pictures and big jobs wait in Tasks while you play, and **Games first** has Bob use fewer processor cores. The measurements are in [How Bob stays fast and light](app/docs/PERFORMANCE.md).
 
@@ -680,7 +704,9 @@ Nothing trains, rents a card or uploads without the owner's go, and every rental
 | **The record** | [Bob's own models](app/docs/BOBS-OWN-MODELS.md) (every score and what went wrong) · [the Forge journal](app/docs/FORGE-JOURNAL.md) (the lab notebook) |
 | **Bug Buster**, our worst bugs and how we fixed them | [Bug Buster](app/docs/BUG-BUSTER.md) |
 
-### How we test
+<a id="how-we-test"></a>
+
+### How do you test him?
 
 Brains are tested on **real jobs** in Bob's real loop, with his real tools, in a small made-up world built fresh for each job. How we test has changed a lot, and every change came from a run that went wrong. The whole story is in [How we test brains](app/docs/TESTING.md).
 
@@ -692,25 +718,31 @@ Brains are tested on **real jobs** in Bob's real loop, with his real tools, in a
 - **Every release on a rented card first.** Since 1.5.255, a release is installed with Bob's own installer on a rented 16 GB Linux card and runs every held-out job set with Bob's defaults before it ships. 1.5.255 took seven tries (about $1.29) and four real Linux bugs were fixed on the way. 1.5.256 kept 1.5.255's engine and shipped on the owner's go without its own rental run.
 - **Code does the clerk work.** On mail, the brain writes the rule and code does the paging, counting and moving (built, off by default, untested on a rental).
 
-## Coming next
+<a id="coming-next"></a>
+
+## What is coming next?
 
 **Planned, not shipped.** These are plans in the repository. Nothing on this list trains, rents a card or uploads without the owner's go.
 
 | | |
 |---|---|
-| 🧠 **A clean new Bobert** | A fresh start from stock Qwen3.6-35B-A3B, cleaned first, then taught only lessons that pass an audit, with a fixed report card he must beat. Then more rounds, the styles, smaller Bobs and other brain families. [Roadmap](app/docs/ROADMAP-ONE-MODEL.md) |
-| 🧰 **Tool lessons** | Every failed tool run turned into corrected lessons, "look it up when unsure" taught from the saved odds, and rounds that never repeat a test question. [Plan](app/docs/TOOL-LESSONS-PLAN.md) |
-| 🔧 **Tools brains already know** | Giving each brain family the tool shapes it was trained on (for GPT-OSS: its browser, python and apply_patch tools), mapped back to Bob's own tools in code. A study for now; it needs an engine change first. |
-| 🪜 **Every Lab method as a step** | Each advanced method (tool interviews, expert maps, the evil check, steering, cuts, teaching) as a step you can run on its own or as part of a whole pipeline, with run records, comparisons and costs per run. [Plan](app/docs/LAB-STEPS-PLAN.md) |
-| 🔬 **Where a behaviour lives** | Research on Riker: layer-by-layer patching and sparse-autoencoder features, to find where a behaviour sits in the brain. Kept as a study record; it never trains anything. |
+| **A clean new Bobert** | A fresh start from stock Qwen3.6-35B-A3B, cleaned first, then taught only lessons that pass an audit, with a fixed report card he must beat. Then more rounds, the styles, smaller Bobs and other brain families. [Roadmap](app/docs/ROADMAP-ONE-MODEL.md) |
+| **Tool lessons** | Every failed tool run turned into corrected lessons, "look it up when unsure" taught from the saved odds, and rounds that never repeat a test question. [Plan](app/docs/TOOL-LESSONS-PLAN.md) |
+| **Tools brains already know** | Giving each brain family the tool shapes it was trained on (for GPT-OSS: its browser, python and apply_patch tools), mapped back to Bob's own tools in code. A study for now; it needs an engine change first. |
+| **Every Lab method as a step** | Each advanced method (tool interviews, expert maps, the evil check, steering, cuts, teaching) as a step you can run on its own or as part of a whole pipeline, with run records, comparisons and costs per run. [Plan](app/docs/LAB-STEPS-PLAN.md) |
+| **Where a behaviour lives** | Research on Riker: layer-by-layer patching and sparse-autoencoder features, to find where a behaviour sits in the brain. Kept as a study record; it never trains anything. |
 
 **Engine work** (Lamplight's next builds, what's in testing, and what each patch does) now lives in [Lamplight's own repo](https://github.com/MouseWurX/Lamplight).
 
-## What it costs
+<a id="what-it-costs"></a>
+
+## What does it cost?
 
 Everything is itemized in [What Bob costs to make](app/docs/COSTS.md). As of 27 Nov 2026: about **$2,940** spent in all, of which about $732 is rented GPU time (failures included; $549 of it billed to 16 Nov, the rest estimated from run records and rental logs until it's checked against the bill), and about $3,445 to $3,523 projected for the planned family of models. Most test rentals cost under $2.50; the biggest since 16 Nov was the H200 run of Flash-Next and its cuts, about $24.73. The page lists every rental and what came of it.
 
-## Getting Bob
+<a id="getting-bob"></a>
+
+## How do I install him?
 
 **[Install guides for every device](app/docs/install/README.md):** Windows, Linux, Mac, laptops, handhelds, Raspberry Pi, Android and iPhone, each with the brains and engines for every size. The [setup picker](https://mousewurx.github.io/Bob/) works it out for one device.
 
@@ -744,7 +776,9 @@ Everything is itemized in [What Bob costs to make](app/docs/COSTS.md). As of 27 
 | **iPhone and iPad** | Nothing to download. Turn on **Bob-Net access** in Bob's Settings, open his address with `/phone/` on the end in Safari over Tailscale, then tap Share and **Add to Home Screen**. A brain on the phone and the microphone button need the Android app. [iPhone guide](app/docs/install/iphone.md) |
 | **iPhone app** (new) | Sign the `.ipa` with your own Apple ID in Sideloadly or AltStore on a Windows PC or Mac (free, again every 7 days). It has its own phone brain. Unproven on a real iPhone, as we have yet to test one. [iPhone guide](app/docs/install/iphone.md) |
 
-## Where Bob keeps things
+<a id="where-bob-keeps-things"></a>
+
+## Where does Bob keep my things?
 
 Bob's program and his things live apart, so updating never touches your models or notes.
 
@@ -752,19 +786,32 @@ Bob's program and his things live apart, so updating never touches your models o
 - **To move it later:** Settings, **Bob's home folder**, then **Move here…**.
 - **His pictures, clips and songs** go to the folder in Settings, **Save folder**, with a **Change folder…** button. **Made by Bob** lists them all.
 
-## Using Bob
+<a id="using-bob"></a>
+
+## How do I use Bob?
 
 The **[user guide](app/docs/USER-GUIDE.md)** walks through everything in plain English, and **Help** (F1) inside Bob has a section for every setting. You can also just ask Bob how to set something up: he knows his own settings.
 
 Every other page, from benchmarks to building from source, is listed in **[the docs](app/docs/README.md)**.
 
-## Removing Bob
+<a id="removing-bob"></a>
+
+## How do I remove Bob?
 
 **From Bob:** Settings, This replicant matrix, **Remove Bob…**. Bob closes, and a small window removes his program, the Start menu shortcut, the start-up entry and his window data. Two boxes, unticked by default, also remove his chats and settings and the models he downloaded (to the Recycle Bin).
 
 **By hand:** turn off "Launch on start-up", close Bob, then delete the `Bob app` folder, `Bob.lnk` in the Start menu, `%APPDATA%\Bob`, and, if you want, Bob's home folder.
 
 Bob installs no services or drivers and needs no admin rights.
+
+## What else do you make?
+
+<table>
+<tr><td width="80" height="64"><img src="app/docs/logo/lightsmith-tile.svg" width="48" height="48" alt="Lightsmith logo"></td><td><a href="https://github.com/MouseWurX/Lightsmith"><b>Lightsmith</b></a>, our local AI assistant, the one that comes after Bob.</td></tr>
+<tr><td width="80" height="64"><img src="app/docs/logo/lamplight-tile.svg" width="48" height="48" alt="Lamplight logo"></td><td><a href="https://github.com/MouseWurX/Lamplight"><b>Lamplight</b></a>, the engine Bob and Lightsmith run models on, built from llama.cpp.</td></tr>
+<tr><td width="80" height="64"><img src="app/docs/logo/wicktrim-tile.svg" width="48" height="48" alt="WickTrim logo"></td><td><a href="https://github.com/MouseWurX/WickTrim"><b>WickTrim</b></a>, which squeezes a model to an exact file size and spends the bytes where they matter most. It started here in Bob.</td></tr>
+<tr><td width="80" height="64"><img src="app/docs/logo/bob-tile.svg" width="48" height="48" alt="Bob logo"></td><td><a href="#bob"><b>Bob</b></a>, this page.</td></tr>
+</table>
 
 ## Credits
 
@@ -792,7 +839,7 @@ Contributions are welcome: see [CONTRIBUTING.md](.github/CONTRIBUTING.md). Secur
 
 ## Code signing policy
 
-**Bob's releases are not code-signed yet.** We applied to the [SignPath Foundation](https://signpath.org) (free signing for open-source projects) in November 2026; they asked us to come back once the project has more public visibility. Until then, Windows shows "Windows protected your PC" the first time: click **More info**, then **Run anyway**, and use the `.sha256` file to check the download. Windows 11's Smart App Control is stricter than that prompt and has no Run anyway: see [the note under Getting Bob](#windows-11-smart-app-control). If Bob is useful to you, a star on this page genuinely helps.
+**Bob's releases are not code-signed yet.** We applied to the [SignPath Foundation](https://signpath.org) (free signing for open-source projects) in November 2026; they asked us to come back once the project has more public visibility. Until then, Windows shows "Windows protected your PC" the first time: click **More info**, then **Run anyway**, and use the `.sha256` file to check the download. Windows 11's Smart App Control is stricter than that prompt and has no Run anyway: see [the note on Smart App Control](#windows-11-smart-app-control). If Bob is useful to you, a star on this page genuinely helps.
 
 Once signing is set up:
 
