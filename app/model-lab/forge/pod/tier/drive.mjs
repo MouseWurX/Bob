@@ -286,8 +286,10 @@ try {
 } catch (e) { row.steps.warmup = { ok: false, why: e.message }; }
 eng = eng || engineProc();
 if (!eng) {
-  let fails = ''; try { fails = fs.readdirSync(A.data || '.').filter((f) => /load-failed/.test(f)).join(', '); } catch {}
-  fail('load', `Bob's engine is not running after the warm-up${fails ? ` (failure saved: ${fails})` : ''}`);
+  // the engine's own last words go in the summary line, so a failed pod says why without its files
+  let fails = [], why = ''; try { fails = fs.readdirSync(A.data || '.').filter((f) => /load-failed/.test(f)); } catch {}
+  for (const f of fails) { try { const t = fs.readFileSync(path.join(A.data, f), 'utf8').replace(/\r\n/g, '\n'); fs.writeFileSync(path.join(OUT, f), t); why = why || t.split('\n')[0].slice(0, 200) + ' | ' + t.split('\n').filter((l) => /error|fail|cannot|not found|No such|out of memory|killed/i.test(l)).slice(-3).join(' | ').slice(0, 400); } catch {} }
+  fail('load', `Bob's engine is not running after the warm-up${fails.length ? ` (failure saved: ${fails.join(', ')}): ${why}` : ' (no load-failed file)'}`);
 }
 
 // 4. the engine as Bob started it

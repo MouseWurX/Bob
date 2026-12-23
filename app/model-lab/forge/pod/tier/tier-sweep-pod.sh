@@ -82,6 +82,10 @@ step tools
 if [ "$MOCK" != 1 ]; then
   need=(); for c in git zip curl python3 xz; do command -v $c >/dev/null || need+=($c); done
   [ ${#need[@]} = 0 ] || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git zip curl python3 xz-utils >"$OUT/apt.log" 2>&1; } || fail tools
+  # Dec 23: the engine's processor parts (libggml-cpu-*.so) need OpenMP's libgomp.so.1, which every desktop Linux has
+  # but a bare CPU pod image may not: there the engine never started ("not running after the warm-up").
+  ldconfig -p | grep -q 'libgomp\.so\.1 ' || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgomp1 >>"$OUT/apt.log" 2>&1; } || fail "tools (libgomp1)"
+  ldconfig -p | grep -q 'libgomp\.so\.1 ' || fail "tools: no libgomp.so.1 after installing libgomp1"
 fi
 if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then   # always the pinned Node (22.11 crashes in the repo jobs' boxed runs)
   if [ ! -x "$W/node-$NODE_V-linux-x64/bin/node" ]; then
