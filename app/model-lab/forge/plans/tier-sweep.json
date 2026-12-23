@@ -228,8 +228,8 @@
  "engine": {
   "repo": "MouseWurX/Lamplight",
   "tag": "lamplight-54b12359",
-  "linux_sha256": null,
-  "note": "Dec 20, Lamplight: release 54 carries everything (0335, 0338, 0340-0342, PR 136 Vulkan work, 0359, and the Linux CUDA runtime fix #92). Not cut yet. When it is, put its linux-x64 sha256 here: the kit then pins it in the pod's copy of Bob (ENGINE_TAG/ENGINE_SHA256), and Bob's installer downloads and checks it as usual. Until then the request uses Bob's own pin (51), which can't run CUDA on Linux."
+  "linux_sha256": "f553defb16e225973249f83ba8b9bb62b7426008d27e064c8ce863d7af7c2a12",
+  "note": "Dec 23: Lamplight release 54 (pre-release, commit 5c0a722f): 0335, 0338-0342, 0344, 0358-0360, PR 136 Vulkan work and lamplight-next 115a6ff (378be73); its Linux CUDA part now needs the CUDA 12 runtime (#92 fixed). The kit pins it in the pod's copy of Bob (ENGINE_TAG/ENGINE_SHA256); Bob's installer downloads and checks it."
  },
  "arms": [
   "vulkan",

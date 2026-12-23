@@ -190,7 +190,9 @@ let ownBrain = null;
 if (A['own-brain'] && A['own-brain'] !== true) {
   const gguf = path.resolve(A['own-brain']);
   if (!fs.existsSync(gguf)) fail('own-brain', `no file ${gguf}`);
-  const add = await bob('/api/own-models', { gguf, name: A['own-name'] && A['own-name'] !== true ? A['own-name'] : '' }).catch((e) => fail('own-brain', `Bob would not add it: ${e.message}`));
+  // the second engine's row finds it already on Bob's list (same home): use that entry
+  let add = await bob('/api/own-models', { gguf, name: A['own-name'] && A['own-name'] !== true ? A['own-name'] : '' }).catch((e) => /already on Bob's list/.test(e.message) ? null : fail('own-brain', `Bob would not add it: ${e.message}`));
+  if (!add) { const known = (await bob('/api/models', null, 60000)).models.find((x) => String(x.id).startsWith('own-') && JSON.stringify(x).includes(JSON.stringify(gguf).slice(1, -1))); add = known ? { added: { id: known.id, name: known.name } } : null; }
   const id = add?.added?.id || fail('own-brain', `Bob did not add it: ${JSON.stringify(add).slice(0, 200)}`);
   const role = await bob('/api/models/role', { job: 'bob', value: id }).catch((e) => fail('own-brain', `Bob would not use it: ${e.message}`));
   const parts = fs.readdirSync(path.dirname(gguf)).filter((f) => f.endsWith('.gguf'));
