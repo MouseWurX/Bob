@@ -11,6 +11,8 @@ Two kits share the same questions, tools, checkers and row format. Every attempt
 - `nonet.c` cuts the network from everything the model runs. Jobs run as users of their own and can't read the answers.
 - `precheck.py` proves every CVE job, Lean statement and terminal task on the pod first. What can't be judged there is left out.
 - `keydoor.py` is the only program that reads the API key. It holds the spending cap, waits out the double-price hours (UTC), and saves every raw reply with its thinking and the 20 likeliest tokens. A repeated call is answered from disk. `doorcheck.py` tests it with a few real calls.
+- `speed.py` runs before NemoChonk writes: chats that already hold thousands of tokens pick how many run at once. On Dec 23 one memory shared by 48 chats started at about 450 tokens a second and fell to about 120.
+- `build/gen_defend.py` and `build/gen_secure.py` make our own security jobs: rules, hardening, log triage, access policies judged by what they let through, and unsafe functions to repair. `build/regrade.py` grades saved answers again after a checker fix.
 - `build/` picks the questions and drops anything close to a held-out job (`dedupe.py`). `build/mock.py` and `build/fakeseek.py` stand in for the two teachers in a free dry run (`MOCK=1`).
 
 The question files are not in this repository. Sources: DeepMath-103K (MIT), Polaris-53K, NuminaMath-LEAN, reasoning-gym (Apache-2.0), OpenCodeInstruct (CC-BY-4.0), UltraTerminal (licence per task), PyPI releases with GitHub advisories (CC-BY-4.0), MuSiQue (CC-BY-4.0, its passages are Wikipedia, CC BY-SA). Tasks that carry a benchmark canary are left out.

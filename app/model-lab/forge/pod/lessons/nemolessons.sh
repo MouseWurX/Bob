@@ -15,7 +15,7 @@ stop_server() { [ -n "$SRV" ] && kill "$SRV" 2>/dev/null && wait "$SRV" 2>/dev/n
 fail() { say "NEMO LESSONS FAILED $1"; stop_server; exit 1; }
 ENGINE_SHA=${ENGINE_SHA:-57d81b408243b808358ccfc7cb0db289322abdc4}; WRITE_SECS=${WRITE_SECS:-3300}; JOBS=$(kc_threads)
 export HF_HUB_ENABLE_HF_TRANSFER=1 LLAMA_GUPPI=0 NONET=$W/bin/nonet JOBS_DIR=${JOBS_DIR:-/srv/nl-jobs} VENVS=${VENVS:-/srv/nl-venvs} CPU_SLOTS=$(( JOBS > 6 ? JOBS - 3 : JOBS ))
-kc_plan setup=1080 checks=240 writing="$WRITE_SECS"; kc_plan_wrap report=60
+kc_plan setup=1080 checks=720 writing="$WRITE_SECS"; kc_plan_wrap report=60
 
 step tools; kc_begin setup
 if [ "$MOCK" != 1 ]; then
@@ -70,21 +70,27 @@ kc_job_saved "$OUT" setup
 step "NemoChonk's server"
 serve() {
   if [ "$MOCK" = 1 ]; then python3 "$K/build/mock.py" "$PORT" "$MOCK_DATA" > "$OUT/server.log" 2>&1 & SRV=$!
-  else "$W/ll/build/bin/llama-server" -m "$W/models/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" --host 127.0.0.1 --port $PORT --jinja -ngl 99 -fa on -np "$1" -c $(( $1 * 12288 )) --kv-unified -b 2048 -ub 1024 --chat-template-kwargs '{"reasoning_effort":"low"}' > "$OUT/server-$1.log" 2>&1 & SRV=$!; fi
+  else "$W/ll/build/bin/llama-server" -m "$W/models/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf" --host 127.0.0.1 --port $PORT --jinja -ngl 99 -fa on -np "$1" -c 589824 ${2:---no-kv-unified} --cache-ram 65536 -b 2048 -ub 1024 --chat-template-kwargs '{"reasoning_effort":"low"}' > "$OUT/server-$1${2:-}.log" 2>&1 & SRV=$!; fi
   local t0; t0=$(date +%s)
   until curl -sf "http://127.0.0.1:$PORT/health" >/dev/null; do kill -0 "$SRV" 2>/dev/null || return 1; [ $(( $(date +%s) - t0 )) -le 420 ] || { stop_server; return 1; }; sleep 3; done
 }
-until serve "$NP"; do
-  [ "$NP" -gt 12 ] || { tail -15 "$OUT"/server*.log >> "$S"; fail "the server (server-*.log)"; }
-  say "$NP chats at once did not start, trying $(( NP / 2 ))"; NP=$(( NP / 2 ))
+# One chat memory shared by 48 chats made every token look past everybody's text: about 450 tokens a second at the start, 120 later (Dec 23). So each chat
+# gets memory of its own, and grown-up chats pick the number of chats. 24 chats have 24,576 tokens each, 16 have 36,864, 32 have 18,432.
+BEST=0; PICK=
+for t in ${SPEED_TRY:-24: 16: 32:}; do
+  n=${t%%:*}; f=${t#*:}; serve "$n" "$f" || { say "$n chats${f:+ $f}: the server did not start"; continue; }
+  v=$(python3 "$K/speed.py" "http://127.0.0.1:$PORT" "$n" "$K/data/long-chats.jsonl" 2>> "$OUT/speed.log"); v=${v:-0}; say "$n grown-up chats at once${f:+ $f}: $v tokens a second"; stop_server
+  [ "$v" -le "$BEST" ] || { BEST=$v; PICK=$t; }
 done
+[ -n "$PICK" ] || { tail -15 "$OUT"/server*.log >> "$S"; fail "the server (server-*.log, speed.log)"; }
+NP=${PICK%%:*}; serve "$NP" "${PICK#*:}" || fail "the server did not start again"
 python3 "$K/smoke.py" "http://127.0.0.1:$PORT" "$NP" | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "the first answers"
 kc_check_fit
 
 step writing; kc_begin writing
 STOP=$(( $(date +%s) + WRITE_SECS )); LATEST=$(( KC_CAP_AT - $(kc_reserve) - 60 )); [ "$STOP" -le "$LATEST" ] || STOP=$LATEST
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NP chats at once"; T0=$(date +%s)
-"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "http://127.0.0.1:$PORT" --stop-at "$STOP" --clients $(( NP + 8 )) --venvs "$VENVS" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
+"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "http://127.0.0.1:$PORT" --stop-at "$STOP" --clients "$NP" --venvs "$VENVS" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
 SECS=$(( $(date +%s) - T0 )); stop_server; kc_job_saved "$OUT" writing
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }
 kc_begin report; step report

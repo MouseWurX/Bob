@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """write.py (Dec 23 2026): the full NemoChonk works on the questions, many at once, with the tools the job allows; every answer is checked by code and
 every attempt is saved, passed or not, the moment it ends.   write.py KIT_DATA OUT --url URL --stop-at EPOCH [--clients 56]
-First tries go in a mixed order (every type gets its share if the clock stops the run); misses get one more try at the end with thinking on high."""
+First tries go in a mixed order (every type gets its share if the clock stops the run); misses get one more try, 40 jobs later, with thinking on high."""
 import argparse, json, os, queue, random, re, shutil, subprocess, tarfile, threading, time, urllib.request, zlib
 import xml.etree.ElementTree as ET
 import checks, lookup, sandbox, term
 
 A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--tasks', help='the UltraTerminal task folders')
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
-TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 12, 'lookup': 8, 'cve': 40, 'term': 40}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
-if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
+TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
+if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
 else: FIRST = None
 f = lambda name, desc, props, req: {'type': 'function', 'function': {'name': name, 'description': desc, 'parameters': {'type': 'object', 'properties': props, 'required': req}}}
 s = lambda d: {'type': 'string', 'description': d}
@@ -42,6 +42,7 @@ def ask(msgs, tools, effort, mx, job=''):
         except urllib.error.HTTPError as e:
             t = e.read().decode('utf-8', 'replace')[:300]
             if a.door and e.code in (402, 423): raise Stop(t)
+            if not a.door and e.code == 400 and 'context' in t: return {'content': ''}, 'length', 0, 0   # the chat outgrew its memory
             if a.door and e.code == 429: time.sleep(20)
             elif a.door and e.code >= 500 and k == 2: raise Stop(t)
             elif e.code < 500 or k == 2: raise RuntimeError(f'HTTP {e.code} {t}')
@@ -165,16 +166,17 @@ def attempt(j, effort, uid):
             except ValueError: g = None
             m.append({'role': 'tool', 'tool_call_id': t['id'], 'name': t['function']['name'], 'content': 'Error: the arguments are not valid JSON.' if g is None else use(t['function']['name'], g, ctx)})
         if out >= cap: why = 'ran out of room'; break
+        if r == ROUNDS[k] - 2: m[-1]['content'] += '\n\n[That was the last tool call this job allows. Give your final answer now, from what you have.]'
     else: why = why or 'too many steps'
     final = m[-1].get('content', '') if m[-1]['role'] == 'assistant' else ''
     if k == 'cve' and not why: ok, why, diff = ctx['tree'].judge()
     elif why: ok = False
     elif k == 'lean': ok, why = sandbox.lean_answer(j['check'], final, uid)
-    elif k == 'lookup': ok, why = checks.lookup_(j['check'], final, ctx['found'])
+    elif k == 'lookup': ok, why = checks.lookup_(j['check'], final, ctx['found'], j['prompt'])
     elif k == 'term':
         if re.search(r'/logs/verifier|/opt/verifier_venv|/tests/test_outputs', json.dumps([x.get('tool_calls') for x in m if x['role'] == 'assistant'])): ok, why = False, 'went near the checker'
         else: ok, why = term.judge(ctx['tree'], f"{a.tasks}/{j['key']}", prep=f"{term.STORE}/prep/{j['key']}" if j['separate'] else None)
-    elif k == 'code':
+    elif k in ('code', 'secure'):
         b = checks.block(final, ('python', 'py', 'python3')); ok, why = sandbox.tests(b, j['check']['tests'], uid) if b else (False, 'no python block')
     else: ok, why = checks.check(j['check'], final)
     if ok and k == 'lookup' and not calls: ok, why = False, 'did not look anything up'
@@ -199,7 +201,7 @@ for _, j in order:
     d = done.get(j['id'], []); seq += 1
     first = 'low' if not FIRST else FIRST.get(j['type']) or ('high' if j['type'] not in ('math', 'lean') or zlib.crc32(j['id'].encode()) % 2 else 'low')   # half of the math and Lean starts on low, to see what high thinking buys
     if any(r['check']['passed'] for r in d) or any(r['effort'] == 'high' for r in d): continue
-    Q.put((1 if d else 0, seq, 'high' if d else first, j))
+    Q.put((seq, 'high' if d else first, j))
 log(f'{Q.qsize()} jobs to do: ' + ', '.join(f'{k} {len(v)}' for k, v in sets.items())); busy = [0]; faults = [0]; stat = {}
 def door():
     try:
@@ -207,11 +209,10 @@ def door():
     except (OSError, ValueError): return {'open': False, 'left_usd': 1, 'away': True}
 OPEN = [True]; DONE = [False]
 def work(w):
-    global seq
     uid = 30000 + w
     while time.time() < a.stop_at - 150 and faults[0] < 30 and not DONE[0]:   # nothing new in the last minutes, so open chats can finish
         if not OPEN[0]: time.sleep(5); continue
-        try: pr, _, eff, j = Q.get(timeout=5)
+        try: at, eff, j = Q.get(timeout=5)
         except queue.Empty:
             if busy[0] == 0 and Q.empty(): return
             continue
@@ -220,9 +221,9 @@ def work(w):
             r = attempt(j, eff, uid)
             with LOCK:
                 open(OUTF, 'a', encoding='utf-8').write(json.dumps(r, ensure_ascii=False) + '\n'); s_ = stat.setdefault((r['type'], eff), [0, 0, 0]); s_[0] += 1; s_[1] += r['check']['passed']; s_[2] += r['written_tokens']
-                if not r['check']['passed'] and eff == 'low' and (j['type'] not in ('cve', 'lookup') or a.door and j['type'] == 'cve'): seq += 1; Q.put((1, seq, 'high', j))
+                if not r['check']['passed'] and eff == 'low' and (a.door or j['type'] not in ('cve', 'lookup')): Q.put((at + 40 + R.random() / 2, 'high', j))   # a miss gets its second try 40 jobs later, not after everything else: a run that stops early would never reach it
         except Stop as e:
-            with LOCK: Q.put((pr, _, eff, j))
+            with LOCK: Q.put((at, eff, j))
             OPEN[0] = False; log(f"HELD {j['id']}: {str(e)[:120]}")
         except Exception as e:
             with LOCK: faults[0] += 1

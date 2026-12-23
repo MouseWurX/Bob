@@ -19,8 +19,8 @@ def tex(s):
     s = s.strip().strip('$').strip().rstrip('.').replace('{,}', ''); s = re.sub(r'\\(left|right|displaystyle|,|;|!|quad)|\\text\{[^{}]*\}|\\ ', '', s).replace('\\dfrac', '\\frac').replace('\\tfrac', '\\frac').replace('−', '-')
     s = re.sub(r'^[A-Za-z]\w*\s*(\([^)]*\))?\s*=\s*', '', s); s = re.sub(r'(?<=\d),(?=\d{3}(\D|$))', '', s)
     for _ in range(6):
-        t = re.sub(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}', r'((\1)/(\2))', s); t = re.sub(r'\\frac\s*(\d)\s*(\d)', r'((\1)/(\2))', t); t = re.sub(r'\\sqrt\s*\[(\d+)\]\s*\{([^{}]*)\}', r'((\2)**(1/(\1)))', t)
-        t = re.sub(r'\\sqrt\s*\{([^{}]*)\}', r'sqrt(\1)', t); t = re.sub(r'\\sqrt\s*(\d)', r'sqrt(\1)', t); t = re.sub(r'\^\s*\{([^{}]*)\}', r'**(\1)', t)
+        t = re.sub(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}', r'((\1)/(\2))', s); t = re.sub(r'\\frac\s*(\d)\s*(\d)', r'((\1)/(\2))', t); t = re.sub(r'\\frac\s*(\d)\s*\{([^{}]*)\}', r'((\1)/(\2))', t); t = re.sub(r'\\frac\s*\{([^{}]*)\}\s*(\d)', r'((\1)/(\2))', t); t = re.sub(r'\\sqrt\s*\[(\d+)\]\s*\{([^{}]*)\}', r'((\2)**(1/(\1)))', t)
+        t = re.sub(r'\\sqrt\s*\{([^{}]*)\}', r'sqrt(\1)', t); t = re.sub(r'\\sqrt\s*(\d|\\pi|(?<=\s)e\b)', r'sqrt(\1)', t); t = re.sub(r'\^\s*\{([^{}]*)\}', r'**(\1)', t)
         if t == s: break
         s = t
     s = s.replace('^', '**').replace('\\pi', ' pi ').replace('π', ' pi ').replace('\\cdot', '*').replace('\\times', '*').replace('\\infty', 'oo').replace('\\ln', 'log').replace('\\log', 'log').replace('\\zeta', 'zeta').replace('{', '(').replace('}', ')')
@@ -39,29 +39,42 @@ def same(a, b):
 def final(reply):
     m = re.findall(r'^\W*(?:final )?answer\W*:\W*(.+)$', reply, re.I | re.M); return re.sub(r'\*+', '', m[-1]).strip() if m else None
 
+def tail(s):
+    """the right side of "name = value" or "this implies that", when the box holds one statement; a list of statements stays as it is"""
+    s = re.sub(r'\\[ ,;!]|\$', ' ', s).strip().rstrip('.').strip(); t = re.split(r'\\(?:Longrightarrow|Rightarrow|implies|therefore)(?![A-Za-z])', s)[-1].strip()
+    if t != s or t.count('=') != 1 or re.search(r',|\\q?quad|\\text|\\(?:in|ne|neq|le|ge|leq|geq|pm|approx|sim|equiv|pmod)(?![A-Za-z])|[<>≈]', t): return t
+    return t.split('=')[1].strip()
+bare = lambda s: re.sub(r'\s|\\[,;! ]', '', re.sub(r'\\sqrt\s+(\w)(?!\w)', r'\\sqrt{\1}', s.replace('\\dfrac', '\\frac').replace('\\tfrac', '\\frac'))).strip('$').rstrip('.')
 def math_(c, reply):
     g = boxed(reply)
     if g is None: return False, 'no \\boxed{} answer'
-    if re.sub(r'\s', '', g) == re.sub(r'\s', '', c['answer']): return True, ''
-    try: r = subprocess.run([sys.executable, '-W', 'ignore', os.path.abspath(__file__), g, c['answer']], capture_output=True, timeout=30, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30)))   # on its own: a huge power would hold up everything else
+    v = tail(g)
+    if bare(c['answer']) in (bare(g), bare(v)): return True, ''
+    if '=' in c['answer'] and '=' in g and bare(g).split('=')[0] != bare(c['answer']).split('=')[0]: return False, f'boxed {g[:60]}, not {c["answer"][:60]}'
+    try: r = subprocess.run([sys.executable, '-W', 'ignore', os.path.abspath(__file__), v, c['answer']], capture_output=True, timeout=30, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30)))   # on its own: a huge power would hold up everything else
     except subprocess.TimeoutExpired: r = None
     return (True, '') if r and r.returncode == 7 else (False, f'boxed {g[:60]}, not {c["answer"][:60]}')
 def norm(s): return ' '.join(re.sub(r'[^\w\s]', ' ', re.sub(r'\b(a|an|the)\b', ' ', s.lower())).split())
-def says(f, want):
+def says(f, want, q=''):
     """the answer line gives this answer and commits to it: the same words, or those words with a short plain addition ("1999, when Auburn beat LSU")"""
+    hedge = lambda x: re.search(r"\b(or|either|not|never|except|possibly|maybe|perhaps|unclear|unknown|unsure|between|versus|vs|instead)\b|n't\b|\?|/", x, re.I)
+    if not hedge(f) and re.search(r'\w', re.sub(r'\([^()]*\)', '', f)): f = re.sub(r'\s*\([^()]*\)', '', f)   # "2,913,123 (2017 estimate)"
+    if not hedge(f) and re.match(re.escape(want) + r', (when|where|after|in|as)\b', f, re.I): return True   # "1999, when Auburn beat LSU 41-7"
     a, w = norm(f).split(), norm(want).split()
     if a == w: return True
     at = next((i for i in range(len(a) - len(w) + 1) if a[i:i + len(w)] == w), None) if w else None
-    if at is None or at > 4 or len(a) > len(w) + 14 or re.search(r"\b(or|either|not|never|except|possibly|maybe|perhaps|unclear|unknown|unsure|between|versus|vs|instead)\b|n't\b|\?|/", f, re.I): return False
+    if at is None or at > 4 or len(a) > len(w) + 14 or hedge(f): return False
     if len(w) == 1 and w[0] in ('yes', 'no'): return at == 0
     rest = a[:at] + a[at + len(w):]
-    if any(x[0].isdigit() for x in w): return not any(ch.isdigit() for x in rest for ch in x) and not re.search(r'\b(before|after|over|under|more|less|fewer|least|most|about|around|hundred|thousand|million|billion|bc|percent)\b|%', ' '.join(rest) + f.replace(want, ''))
-    return at == 0 or a[at - 1] in ('is', 'was', 'were', 'are', 'in', 'by', 'at', 'to', 'of', 'mr', 'dr', 'sir', 'called', 'named')   # "New York" is not "York"
-def lookup_(c, reply, found=()):
+    if any(x[0].isdigit() for x in w):
+        big = {x for x in ('hundred', 'thousand', 'million', 'billion', 'percent') if re.search(x, q, re.I)}   # "how many billions": "635 billion" is 635
+        return not any(ch.isdigit() for x in rest for ch in x) and not {'before', 'after', 'over', 'under', 'more', 'less', 'fewer', 'least', 'most', 'about', 'around', 'hundred', 'thousand', 'million', 'billion', 'bc', 'percent'} & (set(rest) - big) and not ('%' in f and '%' not in want)
+    return at == 0 or a[at - 1] in ('is', 'was', 'were', 'are', 'in', 'by', 'at', 'to', 'of', 'mr', 'dr', 'sir', 'king', 'queen', 'president', 'pope', 'saint', 'general', 'emperor', 'prince', 'princess', 'called', 'named')   # "New York" is not "York"
+def lookup_(c, reply, found=(), q=''):
     f = final(reply)
     if f is None: return False, 'no "Answer:" line'
     if not c['answers']: return (True, '') if re.search(r'not found|not in the lookup|unknown|don.?t know', f, re.I) else (False, f'answered "{f[:50]}" although the lookup has no answer')
-    if not any(says(f, x) for x in c['answers']): return False, f'"{f[:50]}" is not {c["answers"][0][:50]}'
+    if not any(says(f, x, q) for x in c['answers']): return False, f'"{f[:50]}" is not {c["answers"][0][:50]}'
     cited = [t for t in found if t.lower() in reply.lower()]
     return (True, '') if cited else (False, 'names no source it looked up')
 def yara_(c, reply):
@@ -178,12 +191,125 @@ def k8s_(c, reply):
              ('seccomp', (g('seccompProfile') or {}).get('type') == 'RuntimeDefault'), ('memory', str(x['resources']['limits']['memory']) == c['mem']), ('token', s.get('automountServiceAccountToken') is False), ('kept', r['metadata']['name'] == o['metadata']['name'] and x['image'] == o['spec']['containers'][0]['image'] and x['ports'][0]['containerPort'] == 8080)]
     except Exception as e: return False, f'not a usable manifest: {str(e)[:100]}'
     bad = [n for n, ok in t if not ok]; return not bad, ', '.join(bad)
+def facts_(c, reply):
+    b = block(reply, {'json'})
+    if b is None: return False, 'no json block'
+    try: g = json.loads(b)
+    except ValueError as e: return False, f'not valid JSON: {str(e)[:80]}'
+    w = c['want']
+    if not isinstance(g, dict) or set(g) != set(w): return False, 'not exactly the keys asked for'
+    n = lambda v: sorted(v) if isinstance(v, list) and all(isinstance(x, str) for x in v) else v
+    bad = [k for k in w if type(n(g[k])) is not type(w[k]) or n(g[k]) != w[k]]
+    return not bad, '; '.join(f'{k} is {str(g[k])[:50]}, not {str(w[k])[:50]}' for k in bad)
+def iam_(c, reply):
+    """what the policy lets through: an explicit Deny wins, then any Allow"""
+    b = block(reply, {'json'})
+    try:
+        S = json.loads(b)['Statement']; S = S if isinstance(S, list) else [S]; L = lambda v: v if isinstance(v, list) else [v]
+        if any(set(s) - {'Sid', 'Effect', 'Action', 'Resource'} or s['Effect'] not in ('Allow', 'Deny') for s in S): return False, 'uses more than Effect, Action and Resource'
+        rx = lambda p, t, f=0: re.fullmatch(''.join('.*' if x == '*' else '.' if x == '?' else re.escape(x) for x in p), t, f | re.S)
+        hit = lambda s, a, r: any(rx(p, a, re.I) for p in L(s['Action'])) and any(rx(p, r) for p in L(s['Resource']))
+        ok = lambda a, r: not any(s['Effect'] == 'Deny' and hit(s, a, r) for s in S) and any(s['Effect'] == 'Allow' and hit(s, a, r) for s in S)
+        for a, r in c['pos']:
+            if not ok(a, r): return False, f'blocks {a} on {r}'
+        for a, r in c['neg']:
+            if ok(a, r): return False, f'allows {a} on {r}'
+        if c['deny'] and not any(s['Effect'] == 'Deny' for s in S): return False, 'no explicit Deny'
+    except (TypeError, KeyError, ValueError) as e: return False, f'not a usable policy: {str(e)[:80]}'
+    return True, ''
+def iptables_(c, reply):
+    import ipaddress, shlex
+    b = block(reply, {'text', '', 'iptables', 'conf'})
+    if b is None: return False, 'no text block'
+    rules, pol = [], None; L = [l.strip() for l in b.splitlines() if l.strip() and not l.strip().startswith('#')]
+    if L[:1] != ['*filter'] or L[-1:] != ['COMMIT']: return False, 'not from *filter to COMMIT'
+    try:
+        for l in L[1:-1]:
+            if l.startswith(':'):
+                if l.startswith(':INPUT '): pol = l.split()[1]
+                continue
+            t = shlex.split(l); r = {}
+            if t[:2] != ['-A', 'INPUT']: return False, f'unexpected line: {l[:60]}'
+            i = 2
+            while i < len(t):
+                if t[i] not in ('-i', '-s', '-p', '--dport', '-m', '--ctstate', '-j'): return False, f'uses {t[i]}'
+                if t[i] == '-m' and t[i + 1] not in ('tcp', 'conntrack', 'icmp'): return False, f'uses -m {t[i + 1]}'
+                r[t[i]] = t[i + 1]; i += 2
+            if r['-j'] not in ('ACCEPT', 'DROP'): return False, f'uses -j {r["-j"]}'
+            if '--dport' in r and r.get('-p') != 'tcp': return False, '--dport without -p tcp'
+            rules.append(r)
+    except (IndexError, KeyError, ValueError) as e: return False, f'not usable rules: {str(e)[:80]}'
+    def go(k):
+        for r in rules:
+            if '-i' in r and r['-i'] != k['iface'] or '-s' in r and ipaddress.ip_address(k['src']) not in ipaddress.ip_network(r['-s'], strict=False) or '-p' in r and r['-p'] not in (k['proto'], 'all') or '--dport' in r and int(r['--dport']) != k['port'] or '--ctstate' in r and k['state'] not in r['--ctstate'].split(','): continue
+            return r['-j'] == 'ACCEPT'
+        return pol == 'ACCEPT'
+    try:
+        for k in c['pos']:
+            if not go(k): return False, f'blocks {k}'
+        for k in c['neg']:
+            if go(k): return False, f'lets in {k}'
+    except ValueError as e: return False, f'not usable rules: {str(e)[:80]}'
+    return (True, '') if pol == 'DROP' else (False, f'the policy is {pol}')
+def hba_(c, reply):
+    import ipaddress
+    b = block(reply, {'text', '', 'conf'})
+    if b is None: return False, 'no text block'
+    R_ = []
+    try:
+        for l in b.splitlines():
+            t = l.split('#')[0].split()
+            if not t: continue
+            if t[0] not in ('local', 'host', 'hostssl', 'hostnossl') or len(t) != (4 if t[0] == 'local' else 5): return False, f'not a usable line: {l[:60]}'
+            R_.append((t[0], [x.strip('"') for x in t[1].split(',')], [x.strip('"') for x in t[2].split(',')], None if t[0] == 'local' else t[3], t[-1]))
+        def go(k):
+            for ty, d, u, a, m in R_:
+                if (ty == 'local') != (k['kind'] == 'local') or ty == 'hostssl' and k['kind'] != 'ssl' or ty == 'hostnossl' and k['kind'] != 'plain': continue
+                if 'all' not in d and k['db'] not in d or 'all' not in u and k['user'] not in u: continue
+                if a and a != 'all' and (ipaddress.ip_address(k['addr']).version != ipaddress.ip_network(a, strict=False).version or ipaddress.ip_address(k['addr']) not in ipaddress.ip_network(a, strict=False)): continue
+                return None if m == 'reject' else m
+        for k in c['conns']:
+            if go(k) != k['want']: return False, f"{k['kind']} {k['user']} to {k['db']} from {k['addr']} gets {go(k)}, wanted {k['want']}"
+    except ValueError as e: return False, f'not a usable file: {str(e)[:80]}'
+    return (True, '') if R_[0][4] == 'reject' and R_[0][2] == [c['reject']] else (False, 'the reject line is not first')
+def unit_(c, reply):
+    b = block(reply, {'text', '', 'ini', 'systemd', 'service'}); g = {}; s = None
+    if b is None: return False, 'no text block'
+    for l in b.splitlines():
+        l = l.strip()
+        if not l or l[0] in '#;': continue
+        if l[0] == '[': s = g.setdefault(l.strip('[]'), {}); continue
+        k, e, v = l.partition('=')
+        if not e or s is None or k.strip() in s: return False, f'not a usable line: {l[:60]}'
+        s[k.strip()] = v.strip()
+    y = lambda k, v: 'yes' if v.lower() in ('yes', 'true', 'on', '1') else ' '.join(sorted(v.split())) if k == 'RestrictAddressFamilies' else v
+    for n, d in c['want'].items():
+        for k, v in d.items():
+            if k not in g.get(n, {}) or y(k, g[n][k]) != y(k, v): return False, f'{k} is {g.get(n, {}).get(k)}, wanted {v or "empty"}'
+        if set(g[n]) - set(d): return False, f'adds {sorted(set(g[n]) - set(d))}'
+    return True, ''
+def dockerfile_(c, reply):
+    b = block(reply, {'dockerfile', 'docker'})
+    if b is None: return False, 'no dockerfile block'
+    I = [(x.split(None, 1)[0].upper(), ' '.join(x.split(None, 1)[1:]).strip()) for x in re.sub(r'\\[ \t]*\n', ' ', '\n'.join(l for l in b.splitlines() if not l.strip().startswith('#'))).splitlines() if x.strip()]; g = lambda k: [v for n, v in I if n == k]
+    copied = [w.rstrip('/').removeprefix('./') for v in g('COPY') for w in (json.loads(v) if v.startswith('[') else [x for x in v.split() if not x.startswith('--')])[:-1]]; pip = [v for v in g('RUN') if 'pip' in v]; last = [n for n, _ in I]
+    t = [('base', g('FROM') == [c['base']]), ('token', c['token'] not in b and not any('TOKEN' in v.upper() for v in g('ENV') + g('ARG'))), ('ADD', not g('ADD')), ('setup script', 'setup.sh' not in b and not re.search(r'curl|wget', b)), ('copies only what is needed', sorted(copied) == sorted(['requirements.txt', 'main.py', c['dir']])),
+         ('pip', len(pip) == 1 and all(x in pip[0] for x in ('--no-cache-dir', '--require-hashes', 'requirements.txt'))), ('user', bool(g('USER')) and g('USER')[-1].split(':')[0] == str(c['uid']) and last.index('USER') < last.index('CMD') if 'CMD' in last else False), ('folder', g('WORKDIR')[-1:] == ['/app']), ('port', [x.split('/')[0] for x in g('EXPOSE')] == [str(c['port'])]), ('command', [re.sub(r'\s', '', x) for x in g('CMD')] == ['["python","main.py"]'])]
+    bad = [n for n, ok in t if not ok]; return not bad, ', '.join(bad)
+def workflow_(c, reply):
+    r = _yaml(reply)
+    try:
+        on = r.get('on', r.get(True)); j = r['jobs'][c['job']]; st = j['steps']; co = [s for s in st if 'uses' in s]; runs = [s for s in st if 'run' in s]; env = {**(r.get('env') or {}), **(j.get('env') or {})}; said = [s for s in runs if 'Testing' in s['run']]; e = {**env, **(said[0].get('env') or {})} if said else {}
+        t = [('trigger', isinstance(on, dict) and set(on) == {'pull_request'} and on['pull_request'] == {'branches': ['main']}), ('permissions', r.get('permissions') == {'contents': 'read'} and j.get('permissions', {'contents': 'read'}) == {'contents': 'read'}), ('checkout', len(co) == 1 and co[0]['uses'] == 'actions/checkout@' + c['sha'] and co[0].get('with') == {'persist-credentials': False}),
+             ('script text', not any('${{' in s['run'] for s in runs)), ('title', len(said) == 1 and re.sub(r'\s', '', str(e.get(c['var']))) == '${{github.event.pull_request.title}}' and bool(re.search(r'\$\{?' + c['var'] + r'\b', said[0]['run']))), ('quotes', bool(re.search(r'"[^"]*\$\{?' + c['var'] + r'\b[^"]*"', said[0]['run'])) if said else False), ('test command', any(s['run'].strip() == c['cmd'] for s in runs)), ('kept', r['name'] == c['name'] and j['runs-on'] == 'ubuntu-latest' and set(r['jobs']) == {c['job']})]
+    except Exception as x: return False, f'not a usable workflow: {str(x)[:100]}'
+    bad = [n for n, ok in t if not ok]; return not bad, ', '.join(bad)
 def puzzle_(c, reply):
     import reasoning_gym as rg
     m = re.findall(r'<answer>(.*?)</answer>', reply, re.S)
     if not m: return False, 'no <answer> tag'
     e = c['entry']; d = rg.create_dataset(c['name'], size=1, seed=1, **{k: tuple(v) if isinstance(v, list) else v for k, v in c['config'].items()})
     s = d.score_answer(m[-1].strip('\n'), e); return (True, '') if s >= 0.999 else (False, f'score {s:.2f}')
-KINDS = {'math': math_, 'yara': yara_, 'sigma': sigma_, 'sshd': sshd_, 'compose': compose_, 'k8s': k8s_, 'puzzle': puzzle_}
+KINDS = {'math': math_, 'yara': yara_, 'sigma': sigma_, 'sshd': sshd_, 'compose': compose_, 'k8s': k8s_, 'puzzle': puzzle_, 'facts': facts_, 'iam': iam_, 'iptables': iptables_, 'hba': hba_, 'unit': unit_, 'dockerfile': dockerfile_, 'workflow': workflow_}
 def check(c, reply): return KINDS[c['type']](c, reply)
 if __name__ == '__main__': sys.exit(7 if same(sys.argv[1], sys.argv[2]) else 0)
