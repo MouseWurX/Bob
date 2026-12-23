@@ -409,6 +409,8 @@ Measured on the real weights, one H200, 22 December 2026 (about $4 for both runs
 
 `pod/nemochonk_mjf.py` measures the output side of WickTrim's MJF step for all 56 expert tensors in one read of the text and
 writes llama-grad-stats' format. On the tiny model it equals the plain loop's squared gradients; it has not run on a card.
+`nemochonk.py --prepare <dir> --gguf <file>` takes the chat template from a GGUF, so `trellis/calib_text.py` can write chats: four
+made-up chats came out word for word as `mistral-common` writes them, and Lamplight read two of them as the same tokens.
 **Not tested:** a full heal, several cards, and `nemochonk_mjf.py` on the real weights. Unproven in our lab, as we have yet to test.
 Two engines can also differ by a whole pick where two words or experts score almost the
 same; that is the model's design, not an error.

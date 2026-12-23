@@ -15,7 +15,9 @@ This file adds what the draft lacks for us:
 
   pip install "git+https://github.com/huggingface/transformers@793e698992c59d7ccf369ae999b24f2d3244f957"
   nemochonk.py --check-headers headers.json --params params.json    names and shapes against the real files, no weights
-  nemochonk.py --prepare <dir>    write config.json beside params.json (AutoConfig needs it; load() doesn't)
+  nemochonk.py --prepare <dir> [--gguf brain.gguf]    write config.json beside params.json (AutoConfig needs it; load() doesn't),
+                                 and with --gguf that file's chat template and start and end marks, so trellis/calib_text.py
+                                 can write chats with --tokenizer <dir> (Mistral ships no template)
 
 Weights that Mistral serves in FP8 (attention, shared experts, dense layers) are read from their BF16 originals, as
 NVIDIA's Automodel does. The sparse-attention indexer only picks words, so it gets no gradient and no LoRA."""
@@ -441,8 +443,20 @@ def check_headers(params, headers):
     return len(got), sum(math.prod(s) for s in got.values())
 
 
+def prepare(path, gguf_path=None):
+    config(json.load(open(os.path.join(path, "params.json")))).save_pretrained(path); done = ["config.json"]
+    if gguf_path:
+        from gguf import GGUFReader
+        f = GGUFReader(gguf_path).fields; get = lambda k: f["tokenizer." + k].contents() if "tokenizer." + k in f else None
+        if not get("chat_template"): raise SystemExit(f"NemoChonk: {gguf_path} has no chat template")
+        word = lambda k: f["tokenizer.ggml.tokens"].contents(int(get(f"ggml.{k}_token_id")))
+        json.dump({"bos_token": word("bos"), "eos_token": word("eos"), "chat_template": get("chat_template")}, open(os.path.join(path, "tokenizer_config.json"), "w"), ensure_ascii=False, indent=1)
+        done.append("tokenizer_config.json")
+    print(" and ".join(done) + " written")
+
+
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--check-headers"); ap.add_argument("--params"); ap.add_argument("--prepare")
+    ap = argparse.ArgumentParser(); ap.add_argument("--check-headers"); ap.add_argument("--params"); ap.add_argument("--prepare"); ap.add_argument("--gguf")
     a = ap.parse_args()
     if a.check_headers: n, k = check_headers(json.load(open(a.params)), json.load(open(a.check_headers))); print(f"names and shapes match: {n} weights, {k / 1e9:.2f}B numbers")
-    if a.prepare: config(json.load(open(os.path.join(a.prepare, "params.json")))).save_pretrained(a.prepare); print("config.json written")
+    if a.prepare: prepare(a.prepare, a.gguf)
