@@ -15,7 +15,7 @@ for f in sorted(glob.glob(src + '/*/ok.json')):
                 p = f'{d}/{x}'
                 if os.path.islink(p) or x == '.r.xml': continue
                 i = z.gettarinfo(p, os.path.relpath(p, w + '/v')); i.uid = i.gid = 0; i.uname = i.gname = ''; i.mode = 0o644 | (i.mode & 0o111); z.addfile(i, open(p, 'rb'))
-    if len(b.getvalue()) > 1.5e6: print('big', m['key']); continue
+    if len(b.getvalue()) > 8e6: print('big', m['key'], len(b.getvalue())); continue
     open(f"{out}/cve/{m['key']}.tgz", 'wb').write(b.getvalue()); n[m['pkg']] += 1
     rows.append({'id': f"cve-{m['key']}", 'key': m['key'], 'type': 'cve', 'pkg': m['pkg'], 'vuln': m['vuln'], 'fixed': m['fixed'], 'advisory': ', '.join(al) + ': ' + v['summary'] + '\n\n' + t, 'cwe': v['cwe'], 'run': m['run'], 'target': m['target'], 'keep': m['keep'], 'freeze': m['freeze'],
                  'source': f"PyPI {m['pkg']} {m['vuln']} to {m['fixed']}; advisory {v['id']} from OSV (GitHub Advisory Database, CC-BY-4.0)", 'licence': m['licence'], 'check': {'type': 'tests'}})

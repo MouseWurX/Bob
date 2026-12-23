@@ -22,6 +22,8 @@ def python(code, uid):
     o = o.replace(d + '/', ''); return 'Error: it ran past 60 seconds and was stopped.' if rc is None else (o[-4000:].rstrip() or '(It printed nothing.)') if rc == 0 else 'Error: ' + (o[-2000:].strip() or f'it stopped with exit code {rc}.')
 def tests(code, checks_, uid):
     """(passed, why): the program with its tests after it; the last line prints only if every test held"""
+    code = re.sub(r'''^if\s+\(?\s*__name__\s*==\s*["']__main__["']\s*\)?\s*:''', 'if False:', code, flags=re.M)   # its own demo or unittest.main() may exit before our tests are reached
+    code = re.sub(r'^(\s*)unittest\.main\(.*\)\s*$', r'\1pass', code, flags=re.M)
     d = scratch(uid); w = os.urandom(8).hex(); open(d + '/main.py', 'w').write(code + '\n\n' + '\n'.join(checks_) + f'\nprint("{w}")\n'); rc, o = run(['python3', '-I', 'main.py'], d, uid, limit=60)
     return (True, '') if rc == 0 and o.rstrip().endswith(w) else (False, 'the tests ran past 60 seconds' if rc is None else ('a test fails: ' + o.strip()[-200:]).replace('\n', ' '))
 def lean(code, uid, limit=180):

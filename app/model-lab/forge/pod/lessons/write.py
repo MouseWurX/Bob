@@ -178,7 +178,7 @@ def attempt(j, effort, uid):
         else: ok, why = term.judge(ctx['tree'], f"{a.tasks}/{j['key']}", prep=f"{term.STORE}/prep/{j['key']}" if j['separate'] else None)
     elif k in ('code', 'secure'):
         b = checks.block(final, ('python', 'py', 'python3')); ok, why = sandbox.tests(b, j['check']['tests'], uid) if b else (False, 'no python block')
-    else: ok, why = checks.check(j['check'], final)
+    else: ok, why = checks.check(j['check'], final, j['prompt'])
     if ok and k == 'lookup' and not calls: ok, why = False, 'did not look anything up'
     row = {'source': j['source'], 'id': j['id'], 'licence': j['licence'], 'type': k, 'level': j.get('level') or j['check'].get('type') if k != 'cve' else j['vuln'] + ' -> ' + j['fixed'], 'effort': effort, 'messages': m, **({'tools': sorted(ctx['names'])} if tools else {}),
            'check': {'kind': {'math': 'answer', 'lookup': 'answer'}.get(k, k), 'passed': bool(ok), 'detail': why}, **({'diff': diff} if diff else {}), 'written_tokens': out, 'chat_tokens': read + out if not calls else read + n, 'tool_calls': calls, 'seconds': round(time.time() - t0, 1), **({'usd': round(SPENT.usd, 6), 'served_by': SPENT.model} if a.door else {}), 'model': a.writer, 'made': time.strftime('%Y-%m-%d', time.gmtime())}
@@ -221,7 +221,7 @@ def work(w):
             r = attempt(j, eff, uid)
             with LOCK:
                 open(OUTF, 'a', encoding='utf-8').write(json.dumps(r, ensure_ascii=False) + '\n'); s_ = stat.setdefault((r['type'], eff), [0, 0, 0]); s_[0] += 1; s_[1] += r['check']['passed']; s_[2] += r['written_tokens']
-                if not r['check']['passed'] and eff == 'low' and (a.door or j['type'] != 'lookup'): Q.put((at + 40 + R.random() / 2, 'high', j))   # a miss gets its second try 40 jobs later, not after everything else: a run that stops early would never reach it
+                if not r['check']['passed'] and eff == 'low' and j['type'] != 'code' and (a.door or j['type'] != 'lookup'): Q.put((at + 40 + R.random() / 2, 'high', j))   # not on coding: those misses are tests asking for a name or a message the question never gave, 5 of 60 came right. Any other miss gets its second try 40 jobs later, not after everything else: a run that stops early would never reach it
         except Stop as e:
             with LOCK: Q.put((at, eff, j))
             OPEN[0] = False; log(f"HELD {j['id']}: {str(e)[:120]}")

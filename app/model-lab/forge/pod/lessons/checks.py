@@ -26,15 +26,15 @@ def tex(s):
     s = s.replace('^', '**').replace('\\pi', ' pi ').replace('π', ' pi ').replace('\\cdot', '*').replace('\\times', '*').replace('\\infty', 'oo').replace('\\ln', 'log').replace('\\log', 'log').replace('\\zeta', 'zeta').replace('{', '(').replace('}', ')')
     if '\\' in s or len(s) > 120 or re.search(r'\*\*\s*\(?\s*\d{4,}|\*\*.*\*\*.*\*\*', s): return None
     if set(re.findall(r'[A-Za-z]+', s)) - {'pi', 'e', 'sqrt', 'log', 'oo', 'zeta'}: return None
-    from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication
-    try: v = parse_expr(s, local_dict={'e': sp.E}, transformations=standard_transformations + (implicit_multiplication,)); return v if v.is_number else None
+    from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication, rationalize
+    try: v = parse_expr(s, local_dict={'e': sp.E}, transformations=standard_transformations + (rationalize, implicit_multiplication)); return v if v.is_number else None
     except Exception: return None
 def same(a, b):
     import sympy as sp
     x, y = tex(a), tex(b)
     if x is None or y is None: return False
     if x in (sp.oo, -sp.oo) or y in (sp.oo, -sp.oo): return x == y
-    try: p, q = sp.N(x, 30), sp.N(y, 30); return bool(abs(p - q) <= sp.Float('1e-12', 30) * max(1, abs(q)))   # exact values only: 3.14 is not pi
+    try: p, q = sp.N(x, 30), sp.N(y, 30); return bool(abs(p - q) <= sp.Float('1e-20', 30) * (abs(q) or 1))   # exact values only: 3.14 is not pi
     except Exception: return False
 def final(reply):
     m = re.findall(r'^\W*(?:final )?answer\W*:\W*(.+)$', reply, re.I | re.M); return re.sub(r'\*+', '', m[-1]).strip() if m else None
@@ -44,14 +44,110 @@ def tail(s):
     s = re.sub(r'\\[ ,;!]|\$', ' ', s).strip().rstrip('.').strip(); t = re.split(r'\\(?:Longrightarrow|Rightarrow|implies|therefore)(?![A-Za-z])', s)[-1].strip()
     if t != s or t.count('=') != 1 or re.search(r',|\\q?quad|\\text|\\(?:in|ne|neq|le|ge|leq|geq|pm|approx|sim|equiv|pmod)(?![A-Za-z])|[<>≈]', t): return t
     return t.split('=')[1].strip()
+FUN = {'arccos': 'acos', 'arcsin': 'asin', 'arctan': 'atan', 'sin': 'sin', 'cos': 'cos', 'tan': 'tan', 'ln': 'log', 'log': 'log', 'exp': 'exp', 'sqrt': 'sqrt'}
+def expr(s):
+    """like tex(), and it also reads one-letter unknowns and the common functions; None when anything is left over"""
+    import sympy as sp
+    from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication, split_symbols, rationalize
+    v = tex(s)
+    if v is not None: return v
+    s = re.sub(r'\\(left|right|displaystyle|,|;|!|quad|bigl|bigr|big)(?![A-Za-z])|\\ |\$', ' ', s).replace('\\dfrac', '\\frac').replace('\\tfrac', '\\frac').replace('−', '-').strip().rstrip('.')
+    for _ in range(6):
+        t = re.sub(r'\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}', r'((\1)/(\2))', s); t = re.sub(r'\\frac\s*(\w)\s*(\w)', r'((\1)/(\2))', t); t = re.sub(r'\\sqrt\s*\{([^{}]*)\}', r' sqrt(\1)', t); t = re.sub(r'\\sqrt\s*(\w)', r' sqrt(\1)', t); t = re.sub(r'\^\s*\{([^{}]*)\}', r'**(\1)', t)
+        if t == s: break
+        s = t
+    s = re.sub(r'\\(' + '|'.join(FUN) + r')(?![A-Za-z])\s*(\d+|[A-Za-z](?![A-Za-z]))(?=\s*(?:$|[-+)*/]))', r'\\\1(\2)', s)
+    s = re.sub(r'\\(' + '|'.join(FUN) + r')(?![A-Za-z])\s*(?=\()', lambda m: ' ' + FUN[m.group(1)], s); s = s.replace('^', '**').replace('\\pi', ' pi ').replace('π', ' pi ').replace('\\cdot', '*').replace('\\times', '*').replace('·', '*').replace('{', '(').replace('}', ')')
+    if re.search(r'[^\w\s()+*/.-]|_', s) or len(s) > 160 or re.search(r'\*\*\s*\(?\s*\d{3,}|\*\*[^+-]*\*\*[^+-]*\*\*', s): return None
+    w = set(re.findall(r'[A-Za-z]+', s)) - set(FUN.values()) - {'pi'}
+    if any(len(x) > 1 for x in w) or re.search(r'\b(?:' + '|'.join(set(FUN.values())) + r')\b(?!\s*\()', s): return None
+    try: return parse_expr(s, local_dict={'e': sp.E, 'i': sp.I, **{x: sp.Symbol(x) for x in w - {'e', 'i'}}}, transformations=standard_transformations + (rationalize, split_symbols, implicit_multiplication))
+    except Exception: return None
+def equal(x, y):
+    """the same number, or the same formula at five places"""
+    import sympy as sp
+    if x is None or y is None: return False
+    f = getattr(x, 'free_symbols', set()) | getattr(y, 'free_symbols', set())
+    I = (sp.oo, -sp.oo, sp.zoo, sp.nan)
+    if x.has(*I) or y.has(*I): return not f and x == y
+    if getattr(x, 'free_symbols', set()) != getattr(y, 'free_symbols', set()): return False
+    try:
+        for k in range(5 if f else 1):
+            d = {v: sp.Rational(7 * k + 13 + 5 * i, 11 + 2 * i) for i, v in enumerate(sorted(f, key=str))}; p, q = sp.N(x.subs(d), 30), sp.N(y.subs(d), 30)
+            if not (p.is_number and q.is_number and abs(p - q) <= sp.Float('1e-20', 30) * (abs(q) or 1)): return False
+        return True
+    except Exception: return False
+def rounds_to(x, want):
+    """the wanted answer is a rounded number of three digits or more, and x rounds to it. A decimal that is a simple fraction (0.125) is exact, not rounded"""
+    w = want.strip().strip('$').replace('\\', '')
+    if not re.fullmatch(r'-?\d+\.\d+', w) or len(w.replace('.', '').lstrip('-0')) < 3 or x is None or getattr(x, 'free_symbols', None) or Fraction(w).denominator in (2, 4, 5, 8, 10, 16, 20): return False
+    import sympy as sp
+    try: return bool(sp.N(x, 30).is_real and abs(sp.N(x, 30) - sp.Rational(w)) <= sp.Rational(1, 2 * 10 ** len(w.split('.')[1])) + sp.Float('1e-12', 30))
+    except Exception: return False
+UNIT = r'(?:\s|~|\\[,;: ])*(?:\\(?:mathrm|text|mbox|operatorname|textrm|rm)\s*\{([^{}]*)\}|([A-Za-zµ]{1,12}))((?:\s*/\s*\\?(?:mathrm|text)?\{?[A-Za-z]{1,8}\}?)?(?:\^\{?-?\d\}?|[²³])?)\s*$'
+def unit(s, q):
+    """the value without a unit at its end, when that unit is one the question uses (or is plain time, degrees or percent)"""
+    s = re.sub(r'(?:\^\{?\\circ\}?|°|\\degree)\s*$', '', s.strip()) if not re.search(r'radian', q, re.I) else s.strip()
+    if re.search(r'\\?%\s*$', s) and re.search(r'%|percent', q, re.I): s = re.sub(r'\\?%\s*$', '', s)
+    if q and re.match(r'\s*\\?\$', s) and re.search(r'\\?\$|dollar|cost|price|profit|\bpa(y|id)\b', q, re.I): s = re.sub(r'^\s*\\?\$', '', s)
+    m = re.search(UNIT, s)
+    if m and not s[:m.start()].endswith('\\') and (m.group(1) or len(m.group(2)) > 1 and m.group(2) != 'pi') and re.search(r'\d|\}|\)|\\pi', s[:m.start()][-3:] or ''):
+        u = (m.group(1) or m.group(2) or '').strip().strip('.').lower()
+        if u and len(u) <= 24 and not re.search(r'\b(loss|down|below|decrease|less|before|bc|not|or|and|undefined|minus|negative|south|west|clockwise)\b', u) and re.search(r'(?<![a-z])' + re.escape(re.sub(r's$', '', u)), q.lower()): return s[:m.start()].strip()
+    return s
+def items(s):
+    """(is it a set, is it in round brackets, [(name, value), ...]) for "{1, 2}", "x = 1 or x = 2", "a = 3, b = 2", "1 and 2" """
+    s = re.sub(r'\\(left|right|,|;|!|quad|qquad|displaystyle)(?![A-Za-z])|\\ |\$|~', ' ', s); s = re.sub(r'\\(?:text|mathrm)\s*\{\s*(and|or|,)\s*\}', r' \1 ', s).strip().rstrip('.').strip(); s = re.sub(r'^[A-Za-z]\s*(?:\\in|=)\s*(?=\\\{)', '', s); st = pa = False
+    if re.fullmatch(r'\\\{.*\\\}', s): s, st = s[2:-2], True
+    elif re.fullmatch(r'\([^()]*,[^()]*\)', s): s, pa = s[1:-1], True
+    if re.search(r'\\[{}]', s): return None
+    st = st or bool(re.search(r'\bor\b', s)); o = []
+    for x in re.split(r',|;|\band\b|\bor\b', s):
+        x = x.strip()
+        if not x: continue
+        m = re.match(r'([A-Za-z](?:_\{?\w+\}?)?)\s*=\s*([^=]+)$', x); n, x = (re.sub(r'[{}\s]', '', m.group(1)), m.group(2)) if m else ('', x)
+        if '\\pm' in x[:4]: y = x.replace('\\pm', '', 1).strip(); o += [(n, y), (n, '-(' + y + ')')]; st = True
+        else: o.append((n, x))
+    return st, pa, o
+def agree(g, want, q=''):
+    """the boxed answer g and the wanted one say the same thing"""
+    W = expr(unit(want, q) if q else want); s = re.sub(r'\\(?:Longrightarrow|Rightarrow|implies|therefore)(?![A-Za-z])', '=>', g).split('=>')[-1].strip()
+    s = re.sub(r'^\s*[A-Za-z]\w*\s*:\s*[A-Za-z]\w*\s*=\s*', '', s)
+    if re.search(r'\bratio\b', q, re.I) and re.fullmatch(r'\s*-?\d+\s*:\s*-?\d+\s*', s): s = s.replace(':', '/')
+    if re.search(r'\\(?:neq?|leq?|geq?|equiv|pmod)(?![A-Za-z])|[<>≠≤≥]|\b(?:not|no|none|either|unless|undefined)\b', s) and s.strip() != want.strip(): return False
+    one = not re.search(r',(?!\d{3}(?:\D|$))|;|\\q?quad|\b(?:and|or)\b|\\pm', re.sub(r'\\[,;]', ' ', s))
+    if one:   # one value, maybe written as a chain "z = a = b ≈ c": every link has to agree with the others
+        parts = [unit(x.strip().strip('()') if x.count('(') != x.count(')') else x, q) for x in re.split(r'=|\\approx(?![A-Za-z])|≈|\\simeq(?![A-Za-z])', s)]; ap = bool(re.search(r'\\approx|≈|\\simeq', s)); v = [expr(x) for x in parts]
+        if len(parts) > 1 and re.match(r'\s*-', parts[0]) and getattr(v[0], 'free_symbols', None): return False   # "-a = 5" does not say a
+        if len(parts) > 1 and (v[0] is None or getattr(v[0], 'free_symbols', None) or re.fullmatch(r'\s*[A-Za-z]\s*', parts[0])): v, parts = v[1:], parts[1:]   # the name on the left
+        if any(x is None for x in v): return False
+        ex = v[:1] if ap else v
+        if ap and len(v) > 1 and not all(rounds_to(v[0], p) or equal(v[0], x) for p, x in zip(parts[1:], v[1:])): return False
+        if ap and len(v) == 1: return equal(v[0], W) and bool(re.fullmatch(r'-?\d+\.\d+', want.strip())) or rounds_to(v[0], want)
+        return all(equal(v[0], x) for x in ex) and (equal(v[0], W) or rounds_to(v[0], want))
+    if W is not None and not re.search(r',|\band\b|\bor\b|\\pm|\\\{', want): return False
+    a, b = items(s), items(want)
+    if not a or not b or len(a[2]) != len(b[2]) or len(a[2]) < 2 or a[1] != b[1] and (a[0] or b[0]): return False
+    A = [(n, expr(unit(x, q))) for n, x in a[2]]; B = [(n, expr(unit(x, q))) for n, x in b[2]]
+    if any(x is None for _, x in A + B): return False
+    root = lambda v: {re.sub(r'_.*', '', n) for n, _ in v}
+    if (a[0] or b[0]) and not a[1] and len(root(A)) == 1 and len(root(B)) == 1:   # a set: any order
+        left = list(B)
+        for _, x in A:
+            k = next((i for i, (_, y) in enumerate(left) if equal(x, y)), None)
+            if k is None: return False
+            left.pop(k)
+        return True
+    if all(n for n, _ in A) and all(n for n, _ in B) and len({n for n, _ in A}) == len(A) and {n for n, _ in A} == {n for n, _ in B}: return all(equal(x, dict(B)[n]) for n, x in A)
+    return all(equal(x, y) for (_, x), (_, y) in zip(A, B))
 bare = lambda s: re.sub(r'\s|\\[,;! ]', '', re.sub(r'\\sqrt\s+(\w)(?!\w)', r'\\sqrt{\1}', s.replace('\\dfrac', '\\frac').replace('\\tfrac', '\\frac'))).strip('$').rstrip('.')
-def math_(c, reply):
+def math_(c, reply, q=''):
     g = boxed(reply)
     if g is None: return False, 'no \\boxed{} answer'
     v = tail(g)
     if bare(c['answer']) in (bare(g), bare(v)): return True, ''
     if '=' in c['answer'] and '=' in g and bare(g).split('=')[0] != bare(c['answer']).split('=')[0]: return False, f'boxed {g[:60]}, not {c["answer"][:60]}'
-    try: r = subprocess.run([sys.executable, '-W', 'ignore', os.path.abspath(__file__), v, c['answer']], capture_output=True, timeout=30, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30)))   # on its own: a huge power would hold up everything else
+    try: r = subprocess.run([sys.executable, '-W', 'ignore', os.path.abspath(__file__), v, c['answer'], g, q[-3000:]], capture_output=True, timeout=30, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30)))   # on its own: a huge power would hold up everything else
     except subprocess.TimeoutExpired: r = None
     return (True, '') if r and r.returncode == 7 else (False, f'boxed {g[:60]}, not {c["answer"][:60]}')
 def norm(s): return ' '.join(re.sub(r'[^\w\s]', ' ', re.sub(r'\b(a|an|the)\b', ' ', s.lower())).split())
@@ -323,5 +419,5 @@ def puzzle_(c, reply):
     e = c['entry']; d = rg.create_dataset(c['name'], size=1, seed=1, **{k: tuple(v) if isinstance(v, list) else v for k, v in c['config'].items()})
     s = d.score_answer(m[-1].strip('\n'), e); return (True, '') if s >= 0.999 else (False, f'score {s:.2f}')
 KINDS = {'math': math_, 'yara': yara_, 'sigma': sigma_, 'sshd': sshd_, 'compose': compose_, 'k8s': k8s_, 'puzzle': puzzle_, 'facts': facts_, 'iam': iam_, 'iptables': iptables_, 'hba': hba_, 'unit': unit_, 'dockerfile': dockerfile_, 'workflow': workflow_}
-def check(c, reply): return KINDS[c['type']](c, reply)
-if __name__ == '__main__': sys.exit(7 if same(sys.argv[1], sys.argv[2]) else 0)
+def check(c, reply, q=''): return math_(c, reply, q) if c['type'] == 'math' else KINDS[c['type']](c, reply)
+if __name__ == '__main__': sys.exit(7 if same(sys.argv[1], sys.argv[2]) or len(sys.argv) > 4 and agree(sys.argv[3], sys.argv[2], sys.argv[4]) else 0)
