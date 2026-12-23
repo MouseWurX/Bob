@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """keydoor.py: the only thing that ever holds the DeepSeek key. It runs on the owner's own computer; the rented pod, where the questions, tools and checks are,
 reaches it through an SSH tunnel (ssh -N -R 127.0.0.1:8099:127.0.0.1:8099 POD) and never sees the key.
-  python keydoor.py --cap 5 --out FOLDER [--key-file PATH] [--port 8099] [--peak-ok] [--no-top20]      python keydoor.py --balance [--key-file PATH]
+  python keydoor.py --cap 5 --out FOLDER [--key-file PATH] [--port 8099] [--at-once 64] [--peak-ok] [--no-top20]      python keydoor.py --balance [--key-file PATH]
 The key comes from DEEPSEEK_API_KEY, else the file, else deepseek-key.txt in the user folder (%USERPROFILE% on Windows), and is never printed or written. It forwards one kind of call (chat, one model), counts the money from the
 usage DeepSeek returns, sets aside each call's worst case before sending it, and refuses calls once the cap or the account's balance could be passed.
 FOLDER keeps everything that was paid for, written the moment it arrives: ledger.jsonl (money), calls.jsonl (request, whole reply with the thinking, usage,
 settings, model) and top20.bin (the 20 likeliest tokens at every step, thinking too; read it with top20()). A call that is already in calls.jsonl is answered
 from there and not paid again, so a stopped run picks up where it was.
+--at-once is how many calls may be open at the same time, for all pods together; the rest wait here. Every reply comes down this computer's own line, so this is
+what sets the download. To change it while running, write the new number in FOLDER/at-once.txt (it is read every few seconds).
 Weekdays 01:00-04:00 and 06:00-10:00 UTC cost double, so it sends nothing then, nor in the 12 minutes before, unless --peak-ok."""
 import argparse, array, datetime, hashlib, http.client, http.server, json, os, ssl, struct, sys, threading, time, urllib.parse, zlib
-A = argparse.ArgumentParser(); A.add_argument('--cap', type=float, default=0); A.add_argument('--out'); A.add_argument('--balance', action='store_true'); A.add_argument('--no-top20', action='store_true'); A.add_argument('--key-file'); A.add_argument('--port', type=int, default=8099); A.add_argument('--model', default='deepseek-flash'); A.add_argument('--peak-ok', action='store_true'); A.add_argument('--upstream', default='https://api.deepseek.com', help='for tests'); A.add_argument('--now', type=float, help='for tests: pretend this is the time')
+A = argparse.ArgumentParser(); A.add_argument('--cap', type=float, default=0); A.add_argument('--out'); A.add_argument('--balance', action='store_true'); A.add_argument('--no-top20', action='store_true'); A.add_argument('--at-once', type=int, default=64); A.add_argument('--key-file'); A.add_argument('--port', type=int, default=8099); A.add_argument('--model', default='deepseek-flash'); A.add_argument('--peak-ok', action='store_true'); A.add_argument('--upstream', default='https://api.deepseek.com', help='for tests'); A.add_argument('--now', type=float, help='for tests: pretend this is the time')
 HIT, MISS, OUT = .003, .15, .60   # USD a million tokens off-peak, api-docs.deepseek.com/quick_start/pricing, Dec 23 2026; peak is double
 PEAK = ((1, 4), (6, 10)); LOCK = threading.Lock(); MAXTOK = 32000
 def peak_in(t):
@@ -41,7 +43,7 @@ def top20(path):
             yield h['id'], o
 class Door:
     def __init__(self, a, key):
-        self.a, self.key, self.held, self.spent, self.n, self.free = a, key, 0., 0., 0, 0; self.t0 = time.time(); os.makedirs(a.out, exist_ok=True); self.have = {}; self.busy = {}; L = a.out + '/ledger.jsonl'; C = a.out + '/calls.jsonl'
+        self.a, self.key, self.held, self.spent, self.n, self.free = a, key, 0., 0., 0, 0; self.t0 = time.time(); self.open_ = 0; self.gate = threading.Condition(); os.makedirs(a.out, exist_ok=True); self.have = {}; self.busy = {}; L = a.out + '/ledger.jsonl'; C = a.out + '/calls.jsonl'
         for p in (L, C):   # a line cut off by a crash would spoil the next one
             if os.path.exists(p) and os.path.getsize(p):
                 with open(p, 'rb+') as f:
@@ -59,7 +61,11 @@ class Door:
                     except (ValueError, KeyError): pass
         self.f, self.c, self.lp = open(L, 'a', encoding='utf-8'), open(C, 'ab'), None if a.no_top20 else open(a.out + '/top20.bin', 'ab')
     def now(self): return self.a.now + time.time() - self.t0 if self.a.now else time.time()
-    def limits(self): p = peak_in(self.now()); return {'spent_usd': round(self.spent, 5), 'left_usd': round(self.a.cap - self.spent - self.held, 5), 'cap_usd': self.a.cap, 'peak_in_s': None if self.a.peak_ok else p, 'open': self.a.peak_ok or p > 720, 'model': self.a.model, 'calls': self.n, 'free_from_disk': self.free, 'downloaded_mb': round(getattr(self, 'wire', 0) / 1e6, 1), 'compressed': getattr(self, 'zip', None)}
+    def limits(self): p = peak_in(self.now()); return {'spent_usd': round(self.spent, 5), 'left_usd': round(self.a.cap - self.spent - self.held, 5), 'cap_usd': self.a.cap, 'peak_in_s': None if self.a.peak_ok else p, 'open': self.a.peak_ok or p > 720, 'model': self.a.model, 'calls': self.n, 'open_calls': self.open_, 'at_once': self.wide(), 'free_from_disk': self.free, 'downloaded_mb': round(getattr(self, 'wire', 0) / 1e6, 1), 'compressed': getattr(self, 'zip', None)}
+    def wide(self):
+        """how many calls may be open now: the number in at-once.txt, else --at-once"""
+        try: return max(0, int(open(self.a.out + '/at-once.txt').read(20)))
+        except (OSError, ValueError): return self.a.at_once
     def saved(self, key):
         with open(self.a.out + '/calls.jsonl', 'rb') as f: f.seek(self.have[key]); return json.loads(f.readline())['reply']
     def http(self, method, path, body=None):
@@ -83,8 +89,13 @@ class Door:
                 if not w: self.busy[key] = threading.Event(); break
             w.wait()
         if key in self.have: return 200, {**self.saved(key), 'door_usd': 0, 'door_free': True}
+        with self.gate:   # wait for a free place; the money and the hour are looked at after the wait
+            while self.open_ >= self.wide(): self.gate.wait(5)
+            self.open_ += 1
         try: return self.pay(b, key, job)
-        finally: self.busy.pop(key).set()
+        finally:
+            with self.gate: self.open_ -= 1; self.gate.notify()
+            self.busy.pop(key).set()
     def pay(self, b, key, job):
         if self.lp: b.update(logprobs=True, top_logprobs=20)
         body = json.dumps(b).encode(); t = self.now()
@@ -132,5 +143,6 @@ if __name__ == '__main__':
     d = Door(a, key); left = a.cap - d.spent
     if bal < left: a.cap = d.spent + bal; print(f'the balance is under what the cap leaves, so the cap is now ${a.cap:.2f}')
     s = serve(d); threading.Thread(target=s.serve_forever, daemon=True).start(); print('door open on 127.0.0.1:%d; key loaded (not shown); %s' % (a.port, d.limits()), flush=True)
+    was = 0
     while True:
-        time.sleep(60); l = d.limits(); print(time.strftime('%H:%M:%S', time.gmtime()), f"UTC  spent ${l['spent_usd']:.3f} of ${l['cap_usd']:g}, {l['calls']} calls, {l['downloaded_mb']:.0f} MB down ({l['compressed']}), " + ('open' if l['open'] else 'holding for the double-price hours'), flush=True)
+        time.sleep(60); l = d.limits(); mb = l['downloaded_mb'] - was; was = l['downloaded_mb']; print(time.strftime('%H:%M:%S', time.gmtime()), f"UTC  spent ${l['spent_usd']:.3f} of ${l['cap_usd']:g}, {l['calls']} calls, {l['downloaded_mb']:.0f} MB down ({l['compressed']}), {mb / 60:.1f} MB a second, {l['open_calls']} of {l['at_once']} open, " + ('open' if l['open'] else 'holding for the double-price hours'), flush=True)

@@ -11,4 +11,4 @@ def one(j):
     print(j['key'], 'ok' if r.returncode == 0 else r.stderr[-300:].replace('\n', ' '), flush=True); return r.returncode == 0
 J = [json.loads(l) for l in open(sys.argv[1])]
 with ThreadPoolExecutor(8) as x: ok = sum(x.map(one, J))
-print(f'{ok} of {len(J)} CVE environments ready'); sys.exit(0 if ok > len(J) / 2 else 1)
+print(f'{ok} of {len(J)} CVE environments ready'); sys.exit(0 if ok > len(J) / 2 or not J else 1)

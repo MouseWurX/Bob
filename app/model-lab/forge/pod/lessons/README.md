@@ -16,3 +16,9 @@ Two kits share the same questions, tools, checkers and row format. Every attempt
 - `build/` picks the questions and drops anything close to a held-out job (`dedupe.py`). `build/mock.py` and `build/fakeseek.py` stand in for the two teachers in a free dry run (`MOCK=1`).
 
 The question files are not in this repository. Sources: DeepMath-103K (MIT), Polaris-53K, NuminaMath-LEAN, reasoning-gym (Apache-2.0), OpenCodeInstruct (CC-BY-4.0), UltraTerminal (licence per task), PyPI releases with GitHub advisories (CC-BY-4.0), MuSiQue (CC-BY-4.0, its passages are Wikipedia, CC BY-SA). Tasks that carry a benchmark canary are left out.
+
+## Running two DeepSeek pods behind one door (Dec 23)
+
+`keydoor.py --at-once N` is how many calls run at the same time for every pod together; writing a number in `OUT/at-once.txt` changes it while it runs. One door with one `OUT` holds the whole spend, so two pods can't pass the cap between them. A pod ends by itself about 10 minutes before the double-price hours and says how many questions still wait; the same commands with the same output folder carry on.
+
+DeepSeek sends an empty thinking field for some steps and refuses the next call when that field is not sent back, so `write.py` always sends it back to DeepSeek.

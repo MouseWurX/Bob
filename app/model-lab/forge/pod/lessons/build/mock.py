@@ -35,7 +35,7 @@ class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
     def send(self, d): t = json.dumps(d).encode(); self.send_response(200); self.send_header('Content-Length', str(len(t))); self.end_headers(); self.wfile.write(t)
-    def do_GET(self): self.send({'status': 'ok'})
+    def do_GET(self): self.send({'status': 'ok', 'default_generation_settings': {'n_ctx': 36864}})
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers['Content-Length']))); m = reply(b); time.sleep(.2)
         self.send({'choices': [{'message': m, 'finish_reason': 'tool_calls' if m.get('tool_calls') else 'stop'}], 'usage': {'completion_tokens': 200, 'prompt_tokens': 500}})

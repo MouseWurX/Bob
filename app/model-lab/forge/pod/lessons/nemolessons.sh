@@ -79,7 +79,7 @@ serve() {
 BEST=0; PICK=
 for t in ${SPEED_TRY:-24: 16: 32:}; do
   n=${t%%:*}; f=${t#*:}; serve "$n" "$f" || { say "$n chats${f:+ $f}: the server did not start"; continue; }
-  v=$(python3 "$K/speed.py" "http://127.0.0.1:$PORT" "$n" "$K/data/long-chats.jsonl" 2>> "$OUT/speed.log"); v=${v:-0}; say "$n grown-up chats at once${f:+ $f}: $v tokens a second"; stop_server
+  v=$(python3 "$K/speed.py" "http://127.0.0.1:$PORT" "$n" "$K/data/long-chats.jsonl" 2>> "$OUT/speed.log"); v=${v:-0}; [ "$v" -gt 0 ] && say "$n grown-up chats at once${f:+ $f}: $v tokens a second" || say "$n chats: THE TRIAL FAILED, this is not a speed: $(tail -1 "$OUT/speed.log")"; stop_server
   [ "$v" -le "$BEST" ] || { BEST=$v; PICK=$t; }
 done
 [ -n "$PICK" ] || { tail -15 "$OUT"/server*.log >> "$S"; fail "the server (server-*.log, speed.log)"; }
@@ -91,7 +91,7 @@ kc_check_fit
 step writing; kc_begin writing
 STOP=$(( $(date +%s) + WRITE_SECS )); LATEST=$(( KC_CAP_AT - $(kc_reserve) - 60 )); [ "$STOP" -le "$LATEST" ] || STOP=$LATEST
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NP chats at once"; T0=$(date +%s)
-"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "http://127.0.0.1:$PORT" --stop-at "$STOP" --clients "$NP" --min-rate "${MIN_RATE:-80}" --venvs "$VENVS" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
+"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "http://127.0.0.1:$PORT" --stop-at "$STOP" --clients "$NP" --seed "${SEED:-7}" --min-rate "${MIN_RATE:-80}" --venvs "$VENVS" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
 SECS=$(( $(date +%s) - T0 )); stop_server; kc_job_saved "$OUT" writing
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }
 kc_begin report; step report

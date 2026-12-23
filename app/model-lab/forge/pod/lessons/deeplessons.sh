@@ -7,13 +7,13 @@
 # Code the model writes runs as a user of its own with no network. A restart keeps finished answers and pays for nothing twice.
 set -uo pipefail
 K=$(cd "$(dirname "$0")" && pwd); : "${OUT:?}" "${W:?}"; source "${KC:?}/safety.sh"
-mkdir -p "$OUT" "$W"; S=$OUT/summary.txt; : > "$S"; MOCK=${MOCK:-0}; DOOR=${DOOR:-http://127.0.0.1:8099}; NC=${NC:-64}
+mkdir -p "$OUT" "$W"; S=$OUT/summary.txt; : > "$S"; MOCK=${MOCK:-0}; DOOR=${DOOR:-http://127.0.0.1:8099}; NC=${NC:-64}; SEED=${SEED:-7}
 say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 fail() { say "DEEP LESSONS FAILED $1"; exit 1; }
 WRITE_SECS=${WRITE_SECS:-7200}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads)
 export NONET=$W/bin/nonet JOBS_DIR=${JOBS_DIR:-/srv/nl-jobs} VENVS=${VENVS:-/srv/nl-venvs} TERM_DIR=${TERM_DIR:-/srv/nl-term} CPU_SLOTS=$(( JOBS > 4 ? JOBS - 2 : JOBS ))
-kc_plan setup=1200 checks=900 writing="$WRITE_SECS"; kc_plan_wrap report=60
+kc_plan setup="${SETUP_SECS:-1200}" checks="${CHECK_SECS:-900}" writing="$WRITE_SECS"; kc_plan_wrap report=60
 
 step tools; kc_begin setup
 if [ "$MOCK" != 1 ]; then
@@ -65,12 +65,16 @@ say "door: $(cat "$OUT/door.json")"; kc_check_fit
 
 step writing; kc_begin writing
 STOP=$(( $(date +%s) + WRITE_SECS )); LATEST=$(( KC_CAP_AT - $(kc_reserve) - 60 )); [ "$STOP" -le "$LATEST" ] || STOP=$LATEST
+PEAK_IN=$(python3 -c "import json,sys; v = json.load(open(sys.argv[1])).get('peak_in_s'); print(10**9 if v is None else v)" "$OUT/door.json")   # the pod costs money while it waits, so it ends just before the double-price hours; run it again after them to carry on
+[ "$PEAK_IN" -le 720 ] && fail "it is double-price time (or within 12 minutes of it): start again after it"
+[ "$STOP" -le $(( $(date +%s) + PEAK_IN - 600 )) ] || { STOP=$(( $(date +%s) + PEAK_IN - 600 )); say "it ends before the double-price hours"; }
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NC chats at once"; T0=$(date +%s)
-"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --venvs "$VENVS" --tasks "$K/data/tasks" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
+"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --venvs "$VENVS" --tasks "$K/data/tasks" --mathlib "$W/lean-check/.lake/packages/mathlib" $NOLEAN > "$OUT/writing.log" 2>&1; rc=$?
 SECS=$(( $(date +%s) - T0 )); kc_job_saved "$OUT" writing
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }
 kc_begin report; step report
 python3 "$K/sum.py" "$OUT" "$SECS" "$KC_RATE" | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "the report"
 grep -c FAULT "$OUT/writing.log" | sed 's/$/ faults (writing.log)/' | tee -a "$S"
+LEFT=$(grep -oE '[0-9]+ waiting' "$OUT/writing.log" | tail -1 | cut -d' ' -f1); say "${LEFT:-0} questions still waiting (the same commands with this OUT folder carry on from here)"
 kc_end; [ $rc = 0 ] || fail "the writer stopped early (writing.log); what it finished is saved"
 say "DEEP LESSONS DONE: nothing uploaded. This pod can go once OUT is home"

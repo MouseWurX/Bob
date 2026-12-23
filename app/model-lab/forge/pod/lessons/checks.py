@@ -62,14 +62,26 @@ def says(f, want, q=''):
     if not hedge(f) and re.match(re.escape(want) + r', (when|where|after|in|as)\b', f, re.I): return True   # "1999, when Auburn beat LSU 41-7"
     a, w = norm(f).split(), norm(want).split()
     if a == w: return True
+    if len(w) > 2 and sorted(a) == sorted(w) and (not re.search(r'\d', want) or re.search(r'january|february|march|april|may|june|july|august|september|october|november|december', want, re.I)): return True   # "French First Republic", "3 May 1999": the same words in another order
+    if w and not hedge(f) and restates(a, w, set(norm(q).split())): return True
     at = next((i for i in range(len(a) - len(w) + 1) if a[i:i + len(w)] == w), None) if w else None
     if at is None or at > 4 or len(a) > len(w) + 14 or hedge(f): return False
     if len(w) == 1 and w[0] in ('yes', 'no'): return at == 0
+    if 'and' in (a[at - 1:at] + a[at + len(w):at + len(w) + 1]): return False   # "winter and spring" is two answers
+    if a[at + len(w):] and a[at + len(w)] in {'county', 'city', 'state', 'river', 'lake', 'island', 'islands', 'university', 'college', 'street', 'junior', 'jr', 'ii', 'iii', 'iv'} - set(norm(q).split()): return False   # "York County" is not York
     rest = a[:at] + a[at + len(w):]
     if any(x[0].isdigit() for x in w):
         big = {x for x in ('hundred', 'thousand', 'million', 'billion', 'percent') if re.search(x, q, re.I)}   # "how many billions": "635 billion" is 635
         return not any(ch.isdigit() for x in rest for ch in x) and not {'before', 'after', 'over', 'under', 'more', 'less', 'fewer', 'least', 'most', 'about', 'around', 'hundred', 'thousand', 'million', 'billion', 'bc', 'percent'} & (set(rest) - big) and not ('%' in f and '%' not in want)
     return at == 0 or a[at - 1] in ('is', 'was', 'were', 'are', 'in', 'by', 'at', 'to', 'of', 'mr', 'dr', 'sir', 'king', 'queen', 'president', 'pope', 'saint', 'general', 'emperor', 'prince', 'princess', 'called', 'named')   # "New York" is not "York"
+SMALL = set('they it he she his her their its this that these those to of in on at by for from with during into as is was were are be been has have had do does did'.split())
+def restates(a, w, q):
+    """a whole sentence: the wanted words once, and every other word is a small one or comes from the question ("They migrate to South America for the winter").
+    Not when the wanted words are in the question themselves (a choice between two names): then the sentence could be about either"""
+    at = [i for i in range(len(a) - len(w) + 1) if a[i:i + len(w)] == w]
+    if len(at) != 1 or set(w) <= q or w[0] in ('yes', 'no'): return False
+    i = at[0]; before, after = a[:i], a[i + len(w):]
+    return all(x in SMALL or x in q and not x.isdigit() for x in before + after) and (not before or before[-1] in SMALL) and (not after or after[0] in SMALL)   # the words beside it are small ones, so it isn't a piece of a longer name
 def lookup_(c, reply, found=(), q=''):
     f = final(reply)
     if f is None: return False, 'no "Answer:" line'

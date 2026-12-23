@@ -19,6 +19,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if MOCK: m = MOCK['reply'](b)
         elif b.get('tools') and not seen: m = {'content': '', 'reasoning_content': 'I should look it up.', 'tool_calls': [{'id': 'call_1', 'index': 0, 'type': 'function', 'function': {'name': 'lookup', 'arguments': '{"query": "Eiffel Tower"}'}}]}
         else: m = {'content': 'The answer is 86.', 'reasoning_content': 'Step by step now. ' * (40 if b.get('reasoning_effort') == 'low' else 90)}
+        if m.get('tool_calls') and N[0] % 3 == 0: m = {**m, 'reasoning_content': '' if N[0] % 2 else None}   # as the real one does: some steps come without thinking
         w = lambda t: [x + ' ' for x in t.split(' ')]; e = lambda t: {'token': t, 'logprob': -.1, 'bytes': list(t.encode()), 'top_logprobs': [{'token': t + str(i), 'logprob': -.1 - i, 'bytes': [1]} for i in range(20)]}
         r, c = w(m.get('reasoning_content') or ''), w(m.get('content') or ''); o = len(r) + len(c); lp = {'logprobs': {'content': [e(x) for x in c], 'reasoning_content': [e(x) for x in r]}} if b.get('logprobs') else {}
         self.send(200, {'model': 'deepseek-flash', 'choices': [{'index': 0, 'message': {'role': 'assistant', **m}, 'finish_reason': 'tool_calls' if m.get('tool_calls') else 'stop', **lp}], 'usage': {'prompt_tokens': 500, 'prompt_cache_hit_tokens': 256, 'completion_tokens': o, 'completion_tokens_details': {'reasoning_tokens': len(r)}}}, b'\n\n\n')

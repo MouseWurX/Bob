@@ -6,7 +6,7 @@ import argparse, json, os, queue, random, re, shutil, subprocess, tarfile, threa
 import xml.etree.ElementTree as ET
 import checks, lookup, sandbox, term
 
-A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders')
+A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders')
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
 TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
 if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
@@ -154,7 +154,7 @@ def attempt(j, effort, uid):
     for r in range(ROUNDS.get(k, 1)):
         c, fin, n, p = ask(m, tools, effort, min(TOK[effort], max(500, cap - out)), f"{j['id']}|{effort}|{j.get('try', 0)}"); out += n; read = max(read, p)
         x = {'role': 'assistant', 'content': c.get('content') or ''}
-        if c.get('reasoning_content'): x['reasoning_content'] = c['reasoning_content']
+        if a.door or c.get('reasoning_content'): x['reasoning_content'] = c.get('reasoning_content') or ''   # DeepSeek wants the field back even when a step had no thinking
         if c.get('tool_calls'): x['tool_calls'] = [{'id': f'{calls + i:09d}', 'type': 'function', 'function': {'name': t['function']['name'], 'arguments': t['function']['arguments']}} for i, t in enumerate(c['tool_calls'])]
         m.append(x)
         if fin == 'length': why = 'ran out of room'; break
@@ -192,7 +192,7 @@ if sets['lean']: t = time.time(); MATHLIB = lookup.Index(lookup.mathlib(a.mathli
 OUTF = f'{a.out}/answers.jsonl'; done = {}
 if os.path.exists(OUTF):
     for l in open(OUTF): r = json.loads(l); done.setdefault(r['id'], []).append(r)
-R = random.Random(7); order = []
+R = random.Random(a.seed); order = []
 for n, v in sets.items():
     R.shuffle(v)
     for i, j in enumerate(v): lo, hi = j.get('span', (0, 1)); order.append((lo + (hi - lo) * (i + R.random()) / len(v), j))   # span: which part of the run this question belongs to
@@ -245,4 +245,4 @@ while any(t.is_alive() for t in ths):
     if time.time() >= a.stop_at: log('the clock stops the writing; finished answers are all saved'); break
 if faults[0] >= 30: log('TOO MANY FAULTS'); os._exit(3)
 if slow: os._exit(4)
-log('WRITING DONE'); os._exit(0)
+log(f'{Q.qsize()} waiting'); log('WRITING DONE'); os._exit(0)
