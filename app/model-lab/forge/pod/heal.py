@@ -28,7 +28,6 @@ speed on many cards, and on a cut brain it would pull words away from the expert
 """
 import argparse, json, math, os, random, time
 import torch, torch.nn.functional as F
-from transformers import AutoTokenizer
 import data as D, lora as L, family as FAM
 import pref as P, onpolicy as OP, targets as TG
 
@@ -133,7 +132,7 @@ def main():
     if a.onpolicy_frac > 0 and not a.onpolicy_teacher: ap.error("--onpolicy-frac needs --onpolicy-teacher <the teacher's folder>")
     random.seed(a.seed); torch.manual_seed(a.seed)
     dev = a.device
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = FAM.tokenizer(a.model)
     data = D.build_all(tok, a.lessons, a.max_len, a.cache, a.general, a.general_tokens)
     teacher = torch.load(a.teacher) if a.teacher and os.path.exists(a.teacher) else {}
     print(f"teacher data for {len(teacher)} lessons")
@@ -275,8 +274,16 @@ def main():
             print(f"routing record after skipped ({str(e)[:80]})", flush=True)
     if a.save:  # the small adapter alone (LoRA + router): with the keep list it rebuilds this healed Bob from the teacher, no volume needed
         torch.save({"params": L.trainable_state(model), "step": step, "r": a.r, "r_experts": a.r_experts, "experts": a.experts}, os.path.join(a.save, "adapter.pt"))
-    L.merge_all(model)
-    if a.save:
+    kept = L.merge_all(model)
+    nemo = FAM.family(a.model) == FAM.NEMOCHONK
+    if nemo:  # its experts go back to 4 bits, which can round a small change away: the saved model is measured, not assumed
+        report["expert_change_kept"] = kept; report["after_rounding"] = score(); print("held-out after rounding the experts to MXFP4:", report["after_rounding"], flush=True)
+    if a.save and nemo:
+        import nemochonk
+        nemochonk.save(model, a.save, a.model)
+        if os.path.exists(state_path): os.remove(state_path)
+        print(f"saved healed model to {a.save}")
+    elif a.save:
         model.save_pretrained(a.save, safe_serialization=True, max_shard_size="4GB"); tok.save_pretrained(a.save); FAM.clean_saved(a.save)
         for fn in ("bob-keep.json", "preprocessor_config.json", "chat_template.jinja", "generation_config.json"):
             src = os.path.join(a.model, fn)

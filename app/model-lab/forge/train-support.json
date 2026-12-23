@@ -12,6 +12,12 @@
       "frozen": true,
       "full": false,
       "note": "MXFP4 experts are unpacked to BF16 for training (pod/family.py). Full needs several cards (20B x 6 x 1.2 = 144 GB) and the Forge rents one today."
+    },
+    "nemochonk": {
+      "lora": true,
+      "frozen": true,
+      "full": false,
+      "note": "Mistral 5 Nano 95B-A7B, from Mistral's own files (pod/nemochonk.py, 22 Dec 2026). LoRA on every projection and every expert, trainable router; experts stay packed (MXFP4) and the healed model is packed again. The real one answers as Lamplight does and trains on one H200 (22 Dec 2026), but after 12 steps almost none of the experts' own change survived the packing. A full heal is unproven in our lab, as we have yet to test. Cutting is not supported yet."
     }
   },
   "full": { "bytesPerParam": 6, "headroom": 1.2, "maxCards": 8, "multiCard": false }

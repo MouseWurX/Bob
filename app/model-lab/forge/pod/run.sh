@@ -502,6 +502,13 @@ if [ "$TFAM" = "gpt-oss" ]; then
   for k in grpo fold surgery merge; do [ -n "$(plan ".get('$k')")" ] && echo "plan.$k is not built for GPT-OSS yet: that step is skipped or refuses, and the run goes on without it"; done
 fi
 
+# NemoChonk (Mistral 5 Nano, 22 Dec 2026): its layers are only in a Transformers draft, pinned in nemochonk.py, and its chat format in mistral-common
+if [ "$TFAM" = "nemochonk" ]; then
+  pip install -q "git+https://github.com/huggingface/transformers@$(sed -n 's/^TRANSFORMERS_PIN = "\(.*\)"$/\1/p' $POD/nemochonk.py)" mistral-common accelerate 2>&1 | tail -1
+  python3 -c "from transformers import Mistral5NemochonkForCausalLM, MistralCommonBackend" || die "the NemoChonk class did not install"
+  echo "NemoChonk: healing and training only; cutting, folding, rebuilding and the reward pass refuse it"
+fi
+
 # --- which model is the teacher (build 17) ---
 # plan.teacher_model: a trained teacher saved on the volume by an earlier run (e.g. bobs/35Bob/model). plan.train_teacher: make one now.
 # The teacher's identity goes into the lesson-set key, so scores from the stock Qwen and from a trained one never mix.
