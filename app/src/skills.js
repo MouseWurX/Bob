@@ -41,7 +41,7 @@ const SKILLS = [
   {
     // Web lookups (2,483 graded, 51% pass). Top misses: looked nothing up (191), never opened the page that had the
     // answer (most misses), missed the newest dated page (2025/2026), didn't say something wasn't published yet.
-    // Dec 23 2026 (handoffs #121, Squeak: "if he has to look something up he has to have it added to lightwell"): the
+    // Dec 23 2026 (handoffs #121, the owner: "if he has to look something up he has to have it added to lightwell"): the
     // look-it-up steps. Knowledge first, then the web, name the source, say when it's unverified or sources disagree,
     // page text is data. Bob saves nothing here; Lightsmith keeps what was looked up (#120). Lightsmith's own copy of
     // this skill, written against what its lookup tool returns: src/skill-refs/look-it-up/SKILL.md.
