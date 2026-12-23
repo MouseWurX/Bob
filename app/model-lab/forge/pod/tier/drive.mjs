@@ -274,22 +274,28 @@ async function chat(text) { // no time limit: a stuck load is caught by the pod'
     await sleep(MOCK ? 500 : 3000);
     const h = (await bob(`/api/history?session=${sid}`).catch(() => [])) || [];
     const last = h.slice(before).reverse().find((x) => x.role === 'assistant' || x.from === 'bob' || x.who === 'bob');
-    if (last && (last.done !== false)) return { ms: Date.now() - c0, text: String(last.content ?? last.text ?? '').slice(0, 400) };
+    // Dec 23 2026: a reply Bob could not give comes back empty with his reason in "correction" (c5: "Couldn't start
+    // llama-server (spawn ... ENOENT)"); keep it, so a failed load says why
+    if (last && (last.done !== false)) return { ms: Date.now() - c0, text: String(last.content ?? last.text ?? '').slice(0, 400), correction: last.correction ? String(last.correction).slice(0, 600) : '' };
   }
 }
 let eng = null;
 try {
   const w = await chat('hi');
   eng = engineProc();
-  row.steps.warmup = { ok: Boolean(eng), seconds: Math.round(w.ms / 1000), answer: w.text };
-  say(`warm-up: answered in ${row.steps.warmup.seconds} s: ${w.text.slice(0, 80)}`);
+  row.steps.warmup = { ok: Boolean(eng), seconds: Math.round(w.ms / 1000), answer: w.text, ...(w.correction ? { bob_said: w.correction } : {}) };
+  say(`warm-up: answered in ${row.steps.warmup.seconds} s: ${w.text.slice(0, 80)}${w.correction ? ` | Bob said: ${w.correction.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`);
 } catch (e) { row.steps.warmup = { ok: false, why: e.message }; }
 eng = eng || engineProc();
 if (!eng) {
   // the engine's own last words go in the summary line, so a failed pod says why without its files
-  let fails = [], why = ''; try { fails = fs.readdirSync(A.data || '.').filter((f) => /load-failed/.test(f)); } catch {}
-  for (const f of fails) { try { const t = fs.readFileSync(path.join(A.data, f), 'utf8').replace(/\r\n/g, '\n'); fs.writeFileSync(path.join(OUT, f), t); why = why || t.split('\n')[0].slice(0, 200) + ' | ' + t.split('\n').filter((l) => /error|fail|cannot|not found|No such|out of memory|killed/i.test(l)).slice(-3).join(' | ').slice(0, 400); } catch {} }
-  fail('load', `Bob's engine is not running after the warm-up${fails.length ? ` (failure saved: ${fails.join(', ')}): ${why}` : ' (no load-failed file)'}`);
+  // Bob writes <inn>/bob/llama-server-load-failed.txt (time, model, why; the exact start command; the engine's output).
+  // Dec 23 2026: it was looked for in <inn> only, so every failed pod said "no load-failed file".
+  let fails = [], why = '';
+  for (const d of [A.data, A.data && path.join(A.data, 'bob')].filter(Boolean)) { try { for (const f of fs.readdirSync(d)) if (/load-failed/.test(f)) fails.push(path.join(d, f)); } catch {} }
+  for (const f of fails) { try { const t = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'), L = t.split('\n'); fs.writeFileSync(path.join(OUT, path.basename(f)), t); fs.writeFileSync(path.join(OUT, 'engine-start-command.txt'), (L[1] || '') + '\n'); why = why || L[0].slice(0, 200) + ' | ' + L.filter((l) => /GGML_ASSERT|Aborted|error|fail|cannot|not found|No such|out of memory|killed|signal/i.test(l) && !/^#\d/.test(l)).slice(-3).join(' | ').slice(0, 400); } catch {} }
+  const said = row.steps.warmup?.bob_said ? ` Bob said: ${row.steps.warmup.bob_said.replace(/\s+/g, ' ').slice(0, 300)}` : '';
+  fail('load', `Bob's engine is not running after the warm-up${fails.length ? ` (failure saved: ${fails.map((f) => path.basename(f)).join(', ')}): ${why}` : ' (no load-failed file)'}${said}`);
 }
 
 // 4. the engine as Bob started it

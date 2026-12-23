@@ -14,7 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { appDir, saveSettings } from './config.js';
+import { appDir, saveSettings, repickLlamaExe } from './config.js';
 import { ENGINES, engineStatus, engineChoices, installEngine, latestEngine, fetchMissing } from './engines.js';
 import { audioReady, voicesReady, aceModelsDir, aceFileOk, tidyAceCache } from './audio.js';
 import { maestroModels } from './maestro.js';
@@ -584,6 +584,9 @@ export class ModelShop {
     if (['llamacpp', 'brainengine'].includes(eid) && this.engine?.stopServer) await this.engine.stopServer(); // 1.5.17x: Brain Engine too, now it runs the brains
     const opts = { nvidia: /nvidia|geforce|rtx/i.test(hw.gpu?.name || ''), pub, signal, tick, newest };
     const r = missing ? await fetchMissing(this.cfg, eid, opts) : await installEngine(this.cfg, eid, opts);
+    // Dec 23 2026: Bob picks his llama-server when he starts. An engine fetched after that (a first start, a PC with no
+    // card) was never used until a restart: he kept trying the empty llama.cpp folder. Pick again now it's here.
+    if (['llamacpp', 'brainengine'].includes(eid)) repickLlamaExe(this.cfg);
     pub.note = `${r.asset} (${r.version})`;
   }
 

@@ -35,6 +35,10 @@ This file is made from app/docs/releases by `node installer/make-changelog.js` (
 
 - **Card size test: Vulkan on rented NVIDIA cards.** The kit no longer installs NVIDIA's Vulkan driver from Ubuntu, whose version never matches the card's own driver exactly (the first run stopped there on every card). It uses the driver already in the rented machine and writes the one file that points Vulkan at it.
 
+- **Bob uses a newly downloaded engine straight away.** Bob chose which engine program to run only when he started. If Brain Engine was downloaded after that (a first start, or a computer with no graphics card), he kept trying the empty llama.cpp folder and every reply came back empty until a restart. He now picks again as soon as an engine download finishes. A llama-server you set by hand still wins. All systems.
+
+- **Card size test: failed loads say why.** The kit looked for Bob's "engine failed to load" file one folder too high, so failed cards said there was none. It now finds it, saves the exact start command beside it, and puts Bob's own error message in the failure line.
+
 - **The CUDA engine installs on Linux when its runtime is there.** On Linux, Bob now reads which CUDA runtime files the engine's CUDA part was built for (Lamplight 51 and 52 need version 13 of libcudart, libcublas and libcublasLt) and counts each one as there when it is in the engine folder or your system already has it, such as from a CUDA install. Before, any libcudart in the folder counted, even the wrong version, and one on the system never did. Linux only; Windows and Mac are unchanged.
 
 - **Digest into knowledge's reader starts again.** Since the pack.db change the reader copied into each job folder looked for a file that wasn't there; it now gets its own copy.
