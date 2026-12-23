@@ -247,6 +247,15 @@ export function pickLlamaExe(configured, agentDir, { brainEngine, platform = pro
   return configured && !within(be, configured) ? configured : path.join(everyday, name);
 }
 
+// Dec 23 2026: after Brain Engine or llama.cpp is downloaded while Bob runs, the program is picked again, so the new
+// engine runs the next brain without a restart. A llama-server set by hand outside both folders still wins.
+export function repickLlamaExe(cfg, opts = {}) {
+  cfg.llamacpp = cfg.llamacpp || {};
+  if (!cfg.agentDir) return cfg.llamacpp.exe;
+  cfg.llamacpp.exe = pickLlamaExe(cfg.llamacpp.exe, cfg.agentDir, { brainEngine: cfg.llamacpp.brainEngine, ...opts });
+  return cfg.llamacpp.exe;
+}
+
 // 1.5.196 (the owner, Nov 10: "Bob's Brain Engine should be the only engine", the others don't fit him any more).
 // Where Brain Engine has a build (Windows, x64 Linux), it is the only engine for Bob's brains: an old pick of plain llama.cpp
 // or Ollama moves to it. Where it has none yet (a Mac, an ARM board), Bob's own llama.cpp runs them until it does.

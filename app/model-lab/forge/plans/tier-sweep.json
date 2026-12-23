@@ -4,9 +4,9 @@
  "benchmark_only": true,
  "tier_sweep": true,
  "image": "runpod/base:0.6.2-cuda12.4.1",
- "disk_gb": 60,
+ "disk_gb": 100,
  "direct": true,
- "dollars_max": 11,
+ "dollars_max": 10.73,
  "stop_after_failed_in_row": 2,
  "never_cards": [
   "NVIDIA H200",
@@ -21,20 +21,24 @@
    "mem": 24
   },
   "NVIDIA GeForce RTX 3090": {
-   "price": 0.5,
-   "mem": 24
+   "price": 0.22,
+   "mem": 24,
+   "seen": "2026-12-23 (first real run)"
   },
   "NVIDIA GeForce RTX 4090": {
    "price": 0.89,
-   "mem": 24
+   "mem": 24,
+   "seen": "2026-12-23 (run 2)"
   },
   "NVIDIA GeForce RTX 5090": {
    "price": 1.39,
-   "mem": 32
+   "mem": 32,
+   "seen": "2026-12-23 (first real run)"
   },
   "NVIDIA A40": {
    "price": 0.59,
-   "mem": 48
+   "mem": 48,
+   "seen": "2026-12-23 (first real run)"
   },
   "NVIDIA RTX A6000": {
    "price": 0.69,
@@ -171,7 +175,7 @@
     "NVIDIA RTX A5000",
     "NVIDIA GeForce RTX 3090"
    ],
-   "dollars": 3.0,
+   "dollars": 1.75,
    "why": "four tiers on one 24 GB card (8, 12 and 16 GB simulated, then the real 24 GB), each with Vulkan then CUDA, plus the owner's Qwen 4 brain on 16 and 24 GB: about 12 engine runs"
   },
   {
@@ -192,7 +196,7 @@
    "gpus": [
     "NVIDIA GeForce RTX 5090"
    ],
-   "dollars": 3.5
+   "dollars": 3.75
   },
   {
    "id": "D",
@@ -214,7 +218,7 @@
     "vcpus": 8,
     "ram_gb": 32
    },
-   "dollars": 0.5,
+   "dollars": 1.2,
    "or_gpus": [
     "NVIDIA RTX A5000",
     "NVIDIA GeForce RTX 3090"
@@ -251,17 +255,18 @@
   "on": true,
   "name": "Qwen 4 35B-A3B GSQ-RCO IQ3_XXS",
   "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
-  "revision": "main (the pod records the commit it got)",
+  "revision": "5b8788d17dd22efd7ba0b78c05ac2d02ce35a121",
   "files": [
-   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"
+   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf (15.54 GB)",
+   "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf saved as Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf (21.76 GB, the word table; split part 2 of 2)"
   ],
   "min_gb": 16,
-  "download_minutes": 15,
+  "download_minutes": 25,
   "why": "Dec 20: the owner's everyday brain, asked for by the coordinator (Models #90: GSQ-RCO IQ3_XXS, word table as the second shard, GUPPI's own fit). After Bob's default rows, on each engine, on every card of 16 GB or more: added as a brain of his own, Bob picks its settings and fit himself. Fetched once per pod, first."
  },
  "launcher": {
   "how": "Lamplight's stand-in dispatcher (rentals run on Lamplight): one Lamplight commit with the lines tier-preflight prints. Standin-Card (0360) asks one pod per plan pod, at most 3 at once; Standin-Runs kit:pinned (0358) runs pod/tier/standin-run.sh, fetched by pinned URL and sha256. Results land in <run>c1, c2 and so on, in plan pod order.",
   "budget": "Lamplight arranges it; the plan's pod caps add up to dollars_max."
- }
+ },
+ "rerun_note": "Dec 23: run 1 stopped at the Vulkan step (apt libnvidia-gl vs host driver); fixed with an ICD file. Run 2 stopped at the extra brain: its part 2 name was guessed and isn't in the repo; part 2 is ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf (Models, Dec 22 revision). check-downloads.mjs now looks up every file a pod fetches before anything is rented. About $0.27 spent; caps fit the $10.73 left. Pods need 100 GB of disk (60.6 GB of brains). Send the 3090 pod first, the others after it measures its first size."
 }

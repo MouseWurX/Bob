@@ -22,7 +22,7 @@ const out = ['# Card size test: Bob\'s defaults, CUDA and Vulkan', '', `Rows: ${
 for (const r of rows) {
   const c = r.card_log || {}, s = r.steps || {}, e = r.engine || {};
   const sim = r.simulated;
-  out.push(`| ${t(r.label || r.tier)} | ${r.arm === 'vulkan' ? 'Vulkan' : r.card?.real_mib ? 'CUDA' : 'processor'} | ${t(r.card?.name)}${sim ? ` (as ${r.card_gb_sim} GB)` : ''} | ${t(r.pod_ram_gb)} GB | ${t(r.hardware?.suggestedPack)} | ${t(r.brain?.name)} | ${t(e.ctx)} | ${sim ? '(sim)' : t(s.long_read?.read_tps)} | ${sim ? '(sim)' : t(s.everyday?.write_tps_median)} | ${t(c.peak_mib)} / ${t(c.budget_mib)} | ${t(e.spill)} | ${r.engine_reloads || 0} / ${r.engine_crashes || 0} | ${s.tool_job?.pass === true ? 'pass' : s.tool_job?.pass === false ? 'fail' : '-'} (${t(s.tool_job?.bad_calls)} bad) | ${String(t(r.result)).toUpperCase()}${r.failed_at ? ` (${r.failed_at})` : ''} | ${t(c.slowed_seconds)} | ${t(r.minutes)} | ${r.dollars_per_hour ? (r.dollars_per_hour * (r.minutes || 0) / 60).toFixed(2) : '-'} | ${t(r.bob_release)} / ${t(e.build || e.build_info)} |`);
+  out.push(`| ${t(r.label || r.tier)} | ${r.arm === 'vulkan' ? 'Vulkan' : r.card?.real_mib ? 'CUDA' : 'processor'} | ${t(r.card?.name)}${sim ? ` (as ${r.card_gb_sim} GB)` : ''} | ${t(r.pod_ram_gb)} GB | ${t(r.hardware?.suggestedPack)} | ${t(r.brain?.name)} | ${t(e.ctx)} | ${sim ? '(sim)' : t(s.long_read?.read_tps)} | ${sim ? '(sim)' : t(s.everyday?.write_tps_median)} | ${t(c.peak_mib)} / ${t(c.budget_mib)} | ${t(e.spill)} | ${r.engine_reloads || 0} / ${r.engine_crashes || 0} | ${s.tool_job?.pass === true ? 'pass' : s.tool_job?.pass === false ? 'fail' : '-'} (${t(s.tool_job?.bad_calls)} bad) | ${String(t(r.result)).toUpperCase()}${r.failed_at ? ` (${r.failed_at})` : ''}${r.standin ? ` (stand-in: ${r.standin})` : ''} | ${t(c.slowed_seconds)} | ${t(r.minutes)} | ${r.dollars_per_hour ? (r.dollars_per_hour * (r.minutes || 0) / 60).toFixed(2) : '-'} | ${t(r.bob_release)} / ${t(e.build || e.build_info)} |`);
 }
 const fails = rows.filter((r) => r.result !== 'pass');
 if (fails.length) { out.push('', '## Not passed', ''); for (const r of fails) out.push(`- ${r.label || r.tier} (${r.arm || 'cuda'}): ${r.failed_at ? `stopped at ${r.failed_at}: ${r.why || ''}` : Object.entries(r.checks || {}).filter(([, v]) => !v).map(([k]) => k).join(', ')}`); }
@@ -33,5 +33,23 @@ for (const [k, what] of Object.entries(parts)) {
   const seen = rows.filter((r) => r.patches?.[k]), name = (r) => `${r.label || r.tier} ${r.arm || ''}${r.brain?.own ? ` (${r.brain.name})` : ''}`;
   const used = seen.filter((r) => r.patches[k].state === 'used').map(name), other = seen.filter((r) => r.patches[k].state !== 'used').map((r) => `${name(r)}: ${r.patches[k].state}`);
   out.push(`| ${k} | ${what} | ${used.join('; ') || 'none'} | ${other.join('; ') || (seen.length ? '-' : 'no row reported it')} |`);
+}
+// Dec 23 2026: where one card and brain write much faster on one engine than the other (step 1: Qwen 4 on the 24 GB
+// card, CUDA 93 vs Vulkan 54.5 t/s), say so under the table. Real cards only (a simulated row's speed is the bigger card's).
+{ const by = new Map();
+  for (const r of rows) {
+    const w = r.steps?.everyday?.write_tps_median, eng = r.arm === 'vulkan' ? 'Vulkan' : r.card?.real_mib ? 'CUDA' : null;
+    if (r.simulated || !eng || !(w > 0) || r.result === 'ready') continue;
+    const k = `${r.label || r.tier}|${r.brain?.name || ''}`; by.set(k, { ...(by.get(k) || {}), [eng]: { w, read: r.steps?.long_read?.read_tps, ctx: r.engine?.ctx, row: r } });
+  }
+  const gaps = [];
+  for (const [k, v] of by) {
+    if (!v.CUDA || !v.Vulkan) continue;
+    const [tier, brain] = k.split('|'), hi = v.CUDA.w >= v.Vulkan.w ? 'CUDA' : 'Vulkan', lo = hi === 'CUDA' ? 'Vulkan' : 'CUDA', pct = Math.round((v[hi].w / v[lo].w - 1) * 100);
+    if (pct < 25) continue;
+    const ctx = v.CUDA.ctx && v.Vulkan.ctx && v.CUDA.ctx !== v.Vulkan.ctx ? ` GUPPI gave them different chat sizes (CUDA ${v.CUDA.ctx}, Vulkan ${v.Vulkan.ctx}), so part of the gap may be that.` : '';
+    gaps.push(`- ${tier}, ${brain}: ${hi} writes ${pct}% faster than ${lo} (${v[hi].w} vs ${v[lo].w} t/s; reads ${t(v[hi].read)} vs ${t(v[lo].read)} t/s).${ctx}`);
+  }
+  if (gaps.length) out.push('', '## Engine speed gaps (25% or more)', '', ...gaps);
 }
 console.log(out.join('\n'));

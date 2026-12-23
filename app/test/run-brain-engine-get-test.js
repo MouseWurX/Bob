@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { installEngine, engineStatus, TESTED_LLAMA, ENGINES, engineFor, pickAsset, engineRepo } from '../src/engines.js';
 import { OS } from '../src/platform.js';
-import { pickLlamaExe } from '../src/config.js';
+import { pickLlamaExe, repickLlamaExe } from '../src/config.js';
 import { enginesFor } from '../public/equip.js';
 
 let failures = 0;
@@ -45,6 +45,11 @@ check(engineRepo({ repo: 'someone/else' }) === 'MouseWurX/Bob', 'any other repo 
   check(pickLlamaExe(mine, A, { platform: 'win32', exists: here(be, lc, mine) }) === mine, 'a llama-server set by hand somewhere else always wins');
   check(pickLlamaExe(undefined, A, { platform: 'win32', exists: here(lc) }) === lc, 'no Brain Engine (a Mac, an ARM board, not downloaded): llama.cpp as before');
   check(win(pickLlamaExe(undefined, A, { platform: 'linux', exists: here(path.join(A, 'brain-engine', 'llama-server')) })) === path.join(A, 'brain-engine', 'llama-server'), 'Linux: the program has no .exe');
+  // Dec 23 2026: Brain Engine fetched while Bob runs (a no-card PC): he picks it again, no restart
+  { const cfg = { agentDir: A, llamacpp: { exe: lc } };
+    check(repickLlamaExe(cfg, { platform: 'win32', exists: here(be) }) === be && cfg.llamacpp.exe === be, 'Brain Engine fetched after Bob started: he runs it next, not the empty llama.cpp folder');
+    const hand = { agentDir: A, llamacpp: { exe: mine } };
+    check(repickLlamaExe(hand, { platform: 'win32', exists: here(be, mine) }) === mine, '...a llama-server set by hand still wins'); }
   const gguf = { files: [{ role: 'gguf' }] };
   const beE = { id: 'brainengine', available: true, installed: false }, lcE = { id: 'llamacpp', available: true, installed: false };
   check(enginesFor([gguf], [lcE, beE]).join() === 'engine:brainengine', 'Get Bob ready gets Brain Engine for brains');

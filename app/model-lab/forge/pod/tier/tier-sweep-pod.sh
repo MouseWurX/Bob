@@ -30,7 +30,8 @@
 #   FAKE_CARD           MOCK only: "name,MiB" of the made-up card ("none" = processor-only pod)
 #   EXTRA=1             (default on) also run the owner's everyday brain on every NVIDIA tier of EXTRA_MIN_GB (16) GB or
 #                       more, after Bob's default rows, on each engine: added as a brain of his own, Bob's own settings
-#                       and fit. EXTRA_REPO, EXTRA_REV, EXTRA_FILES (comma list, first = the file Bob is given; the
+#                       and fit. EXTRA_REPO, EXTRA_REV (a commit), EXTRA_FILES (comma list of <repo path>[=<saved as>],
+#                       first = the file Bob is given; the
 #                       other shards sit beside it), EXTRA_NAME. Downloaded once per pod, first, under the speed floor.
 #   ENGINE_TAG, ENGINE_SHA256  a Lamplight release to pin in this pod's Bob in place of Bob's own pin (linux-x64 sha256)
 #   GH_API_STANDIN=1    MOCK only: release look-ups answered by tier/gh-api-standin.mjs (real files, real checksums)
@@ -42,8 +43,11 @@ KIT=$(cd "$HERE/../../../../.." && pwd)        # the kit's own Bob checkout (app
 KC=$KIT/app/model-lab/kit-common
 W=${W:-/workspace/tier-work}; OUT=${OUT:-/workspace/tier-sweep}; MOCK=${MOCK:-0}
 PLAN=${PLAN:-$HERE/../../plans/tier-sweep.json}; TIERS=${TIERS:?set TIERS, e.g. TIERS=t24-ada}; ARMS=${ARMS:-vulkan,cuda}
-EXTRA=${EXTRA:-1}; EXTRA_MIN_GB=${EXTRA_MIN_GB:-16}; EXTRA_REPO=${EXTRA_REPO:-ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF}; EXTRA_REV=${EXTRA_REV:-main}
-EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf}
+EXTRA=${EXTRA:-1}; EXTRA_MIN_GB=${EXTRA_MIN_GB:-16}; EXTRA_REPO=${EXTRA_REPO:-ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF}; EXTRA_REV=${EXTRA_REV:-5b8788d17dd22efd7ba0b78c05ac2d02ce35a121}
+# Dec 23: part 2 is the word table, kept once in the repo's ngram/ folder (split.no 1 of 2, checked from its header);
+# saved beside part 1 under the name part 1's split metadata looks for. "<repo path>=<saved as>".
+EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf=Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf}
+EXTRA_SPARE_GB=${EXTRA_SPARE_GB:-28}   # disk kept free beside the extra brain: Bob's biggest pick (23.3 GB) + engines, Bob, Node
 EXTRA_NAME=${EXTRA_NAME:-Qwen 4 35B-A3B GSQ-RCO IQ3_XXS}; EXTRA_TAG=${EXTRA_TAG:-qwen4}
 BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
 HARNESS_SHA=${HARNESS_SHA:-dae0fb408f9ce7d22696b4e5a1cb0891c70955c1}  # Lab harness with Qwen 4 effort (handoffs #66)
@@ -82,6 +86,10 @@ step tools
 if [ "$MOCK" != 1 ]; then
   need=(); for c in git zip curl python3 xz; do command -v $c >/dev/null || need+=($c); done
   [ ${#need[@]} = 0 ] || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git zip curl python3 xz-utils >"$OUT/apt.log" 2>&1; } || fail tools
+  # Dec 23: the engine's processor parts (libggml-cpu-*.so) need OpenMP's libgomp.so.1, which every desktop Linux has
+  # but a bare CPU pod image may not: there the engine never started ("not running after the warm-up").
+  ldconfig -p | grep -q 'libgomp\.so\.1 ' || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgomp1 >>"$OUT/apt.log" 2>&1; } || fail "tools (libgomp1)"
+  ldconfig -p | grep -q 'libgomp\.so\.1 ' || fail "tools: no libgomp.so.1 after installing libgomp1"
 fi
 if [ "$(node --version 2>/dev/null)" != "$NODE_V" ]; then   # always the pinned Node (22.11 crashes in the repo jobs' boxed runs)
   if [ ! -x "$W/node-$NODE_V-linux-x64/bin/node" ]; then
@@ -102,7 +110,8 @@ say "node $(node --version), python $(python3 --version | awk '{print $2}'), car
 say "pod: $(nproc) vCPU, $(free -g | awk '/Mem:/{print $2}') GB RAM, disk free $(df -h "$W" | awk 'NR==2{print $4}'), rate \$${RUNPOD_COST_PER_HR:-?}/h, cap \$${CAP_USD}"
 
 # 2. Vulkan on the real card, first (new and unproven, so a failure costs minutes): the loader, NVIDIA's Vulkan
-#    driver (installed to match the host driver if the image lacks it), and the card listed as a discrete GPU.
+#    driver (the host's own, mounted in the pod; an ICD file is written for it if the image lacks one), and the card
+#    listed as a discrete GPU.
 #    No Mesa drivers on purpose: the only Vulkan device must be the real card.
 WANT_VK=0; [[ ",$ARMS," == *,vulkan,* ]] && [ "$TIERS" != tcpu ] && WANT_VK=1
 if [ "$WANT_VK" = 1 ]; then
@@ -110,17 +119,22 @@ if [ "$WANT_VK" = 1 ]; then
   if [ "$MOCK" = 1 ]; then
     say "vulkan: MOCK, no card (the real check runs on the pod: vulkaninfo must list the card as a discrete GPU)"
   else
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvulkan1 vulkan-tools >>"$OUT/apt.log" 2>&1 || fail "vulkan loader (apt)"
-    vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
-    if ! grep -q PHYSICAL_DEVICE_TYPE_DISCRETE_GPU "$OUT/vulkaninfo.log"; then
-      DRV=$("$NVSMI_REAL" --query-gpu=driver_version --format=csv,noheader | head -1 | tr -d ' '); MAJ=${DRV%%.*}
-      say "vulkan: no NVIDIA Vulkan driver in the image; installing libnvidia-gl-$MAJ for driver $DRV"
-      { apt-get install -y -qq "libnvidia-gl-$MAJ=$DRV-*" || apt-get install -y -qq "libnvidia-gl-$MAJ"; } >>"$OUT/apt.log" 2>&1
-      if [ ! -e /usr/share/vulkan/icd.d/nvidia_icd.json ] && [ ! -e /etc/vulkan/icd.d/nvidia_icd.json ]; then
-        mkdir -p /etc/vulkan/icd.d; echo '{"file_format_version":"1.0.1","ICD":{"library_path":"libGLX_nvidia.so.0","api_version":"1.4"}}' > /etc/vulkan/icd.d/nvidia_icd.json
-      fi
-      vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
+    # Dec 23 (the first real run failed here on every card): NVIDIA's Vulkan driver is already in the pod. The
+    # container toolkit mounts libGLX_nvidia.so.0, the host driver's own, when NVIDIA_DRIVER_CAPABILITIES=all; only the
+    # ICD file that names it is missing. Installing libnvidia-gl from apt can't work: its version never matches the
+    # host driver exactly (595.112.07 against 595.112.13). So: the loader and the GL libraries libGLX_nvidia needs,
+    # then an ICD file with that library's full path, in /etc so Bob's engine finds it too. Lamplight's own stand-in
+    # kit does the same (worked on 5090 pods, Dec 21).
+    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvulkan1 vulkan-tools libegl1 libgl1 libglvnd0 libx11-6 libxext6 libxcb1; } >>"$OUT/apt.log" 2>&1 || fail "vulkan loader (apt)"
+    if ! ls /usr/share/vulkan/icd.d/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json >/dev/null 2>&1; then
+      GLX=$(ldconfig -p | grep -o '/[^ ]*libGLX_nvidia\.so\.0' | head -1)
+      [ -n "$GLX" ] || GLX=$(ls /usr/lib/x86_64-linux-gnu/libGLX_nvidia.so.* 2>/dev/null | head -1)
+      [ -n "$GLX" ] || fail "vulkan: no libGLX_nvidia in the pod (the pod needs NVIDIA_DRIVER_CAPABILITIES=all)"
+      mkdir -p /etc/vulkan/icd.d
+      printf '{"file_format_version":"1.0.1","ICD":{"library_path":"%s","api_version":"1.4.0"}}\n' "$GLX" > /etc/vulkan/icd.d/nvidia_icd.json
+      say "vulkan: no NVIDIA ICD file in the image; wrote one for the mounted driver $GLX"
     fi
+    vulkaninfo --summary > "$OUT/vulkaninfo.log" 2>&1
     grep -q PHYSICAL_DEVICE_TYPE_DISCRETE_GPU "$OUT/vulkaninfo.log" || fail "vulkan: the card is not a Vulkan device (vulkaninfo.log; the pod needs NVIDIA_DRIVER_CAPABILITIES=all)"
     NVK=$(grep -c PHYSICAL_DEVICE_TYPE "$OUT/vulkaninfo.log")
     say "vulkan: $(awk '/deviceName/{sub(/.*= /,""); print; exit}' "$OUT/vulkaninfo.log"), driver $(awk '/driverInfo/{sub(/.*= /,""); print; exit}' "$OUT/vulkaninfo.log"), $NVK Vulkan device(s)"
@@ -198,13 +212,36 @@ log_engine() {
   printf '#!/bin/bash\nexec -a "$0" "$(dirname "$0")/llama-server.logged" "$@" > >(exec tee -a %q) 2>&1\n' "$W/engine-now.log" > "$D/llama-server"
   chmod +x "$D/llama-server"
 }
+# STAND-IN, Gemma rows only (Dec 23 2026, Lamplight's ask): Lamplight 54's GUPPI turns on LLAMA_KQ_MASK_POS=1 on CUDA
+# and the processor, and Gemma 4's one-chat row pruning then reads mask rows that mode doesn't build: the engine aborts
+# whenever Bob starts it with -np 1 (Lamplight PR 208 / 0469 fixes it). Until a release has that fix, a row whose brain
+# is Gemma (Bob's pick, read from this tier's get-ready or earlier row; the processor-only tier picks Gemma 4 E4B before
+# any row has run) starts with GEMMA_STANDIN_ENV (default LLAMA_KQ_MASK_POS=0, GUPPI still on), on every engine. It is
+# NOT one of Bob's defaults: the pod log, the row's notes and the table name it. GEMMA_STANDIN_ENV= (empty) turns it off.
+# Brains added as your own (the Qwen 4 rows) never get it.
+STANDIN_ENV=${GEMMA_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}
+tier_brain() { # tier: the brain Bob picked on an earlier run of this tier ('' if none yet)
+  local f; for f in "$OUT/$1"-*/get-ready/row.json "$OUT/$1"-*/row.json; do
+    [ -f "$f" ] || continue
+    local id; id=$(node -e "const r=require('$f');if(!/^own brain/.test(r.downloads?.note||'')&&r.brain?.id)console.log(r.brain.id)" 2>/dev/null)
+    [ -n "$id" ] && { echo "$id"; return 0; }
+  done; echo ""
+}
 drive() { # tier arm label out [more drive args]
   local T=$1 ARM=$2 LBL=$3 TO=$4; shift 4
+  local OLD_BENV=("${BENV[@]}") SIN=() b
+  if [ -n "$STANDIN_ENV" ] && [[ " $* " != *" --own-brain "* ]]; then
+    b=$(tier_brain "$T"); [ -z "$b" ] && [ "$CPUT" = 1 ] && b=gemma4-e4b
+    if [[ "$b" == *gemma* ]]; then
+      for kv in $STANDIN_ENV; do BENV+=("$kv"); done; SIN=(--standin "$STANDIN_ENV")
+      say "$T $ARM: STAND-IN for this row only (not a Bob default): $STANDIN_ENV on $b (Lamplight 54 Gemma -np 1 crash, fixed in PR 208)"
+    fi
+  fi
   mkdir -p "$TO"; log_engine; : > "$W/engine-now.log"; sampler "$TO/card.csv" & SAMPLER=$!
   start_bob "$TO/bob.log"
   node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" \
-    --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
-  local rc=$?
+    --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "${SIN[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
+  local rc=$?; BENV=("${OLD_BENV[@]}")
   find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
   stop_bob; kill "$SAMPLER" 2>/dev/null; SAMPLER=""
   cp "$W/engine-now.log" "$TO/engine.log" 2>/dev/null; say "$(node "$HERE/patches.mjs" "$TO" 2>&1 | tail -1)"
@@ -250,9 +287,26 @@ EX_GGUF=""
 if [ -n "$EX_TIERS" ]; then
   step "extra brain: $EXTRA_NAME for $EX_TIERS"
   EXD=$W/extra/$EXTRA_TAG; mkdir -p "$EXD"
-  for f in $(echo "$EXTRA_FILES" | tr ',' ' '); do
+  # every file is looked up first (it must exist at that commit, with its size), then the disk is checked, and only
+  # then is anything downloaded: a wrong name or a full disk costs seconds
+  declare -A EX_SIZE=(); EX_TOTAL=0
+  for spec in $(echo "$EXTRA_FILES" | tr ',' ' '); do
+    src=${spec%%=*}; as=${spec#*=}; as=$(basename "$as")
+    [ "$MOCK" = 1 ] && { EX_SIZE[$as]=0; continue; }
+    U="https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$src"
+    WANT=$(curl -fsSI "$U" | tr -d '\r' | awk 'tolower($1)=="x-linked-size:"{print $2}' | tail -1)
+    [ -n "$WANT" ] || fail "extra brain: $src is not on $EXTRA_REPO at $EXTRA_REV"
+    EX_SIZE[$as]=$WANT; EX_TOTAL=$((EX_TOTAL + WANT))
+  done
+  if [ "$MOCK" != 1 ]; then
+    FREE=$(df -B1 --output=avail "$W" | tail -1 | tr -d ' '); NEED=$((EX_TOTAL + EXTRA_SPARE_GB * 1073741824))
+    [ "$FREE" -ge "$NEED" ] || fail "extra brain: the pod has $((FREE >> 30)) GB free, the extra brain needs $((EX_TOTAL >> 30)) GB plus $EXTRA_SPARE_GB GB for Bob's own"
+    say "extra brain: $(( EX_TOTAL >> 30 )) GB to fetch, $((FREE >> 30)) GB free"
+  fi
+  for spec in $(echo "$EXTRA_FILES" | tr ',' ' '); do
+    src=${spec%%=*}; as=${spec#*=}; as=$(basename "$as")
     if [ "$MOCK" = 1 ]; then # a real (empty) GGUF header, so Bob reads it as a brain the way he reads the real file
-      python3 - "$EXD/$f" "$EXTRA_NAME" <<'PY'
+      python3 - "$EXD/$as" "$EXTRA_NAME" <<'PY'
 import struct, sys
 def s(x): b = x.encode(); return struct.pack('<Q', len(b)) + b
 kv = [('general.architecture', 'qwen35moe'), ('general.name', sys.argv[2])]
@@ -260,14 +314,12 @@ open(sys.argv[1], 'wb').write(b'GGUF' + struct.pack('<IQQ', 3, 0, len(kv)) + b''
 PY
       continue
     fi
-    U="https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$f"
-    WANT=$(curl -fsSIL "$U" | tr -d '\r' | awk 'tolower($1)=="x-linked-size:"{print $2}' | tail -1)
-    [ -n "$WANT" ] || fail "extra brain: $f is not on $EXTRA_REPO ($EXTRA_REV)"
-    kc_download "$EXD" curl -fL --retry 3 -C - -o "$EXD/$f" "$U" > "$OUT/extra-download.log" 2>&1 || fail "extra brain: download of $f"
-    [ "$(stat -c %s "$EXD/$f")" = "$WANT" ] || fail "extra brain: $f is $(stat -c %s "$EXD/$f") bytes, Hugging Face says $WANT"
+    U="https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$src"
+    kc_download "$EXD" curl -fL --retry 3 -C - -o "$EXD/$as" "$U" >> "$OUT/extra-download.log" 2>&1 || fail "extra brain: download of $src"
+    [ "$(stat -c %s "$EXD/$as")" = "${EX_SIZE[$as]}" ] || fail "extra brain: $as is $(stat -c %s "$EXD/$as") bytes, Hugging Face says ${EX_SIZE[$as]}"
   done
-  REV=$(curl -fsSI "https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$(echo "$EXTRA_FILES" | cut -d, -f1)" | tr -d '\r' | awk 'tolower($1)=="x-repo-commit:"{print $2}' | tail -1)
-  EX_GGUF="$EXD/$(echo "$EXTRA_FILES" | cut -d, -f1)"
+  REV=$(curl -fsSI "https://huggingface.co/$EXTRA_REPO/resolve/$EXTRA_REV/$(echo "$EXTRA_FILES" | cut -d, -f1 | cut -d= -f1)" | tr -d '\r' | awk 'tolower($1)=="x-repo-commit:"{print $2}' | tail -1)
+  EX_GGUF="$EXD/$(basename "$(echo "$EXTRA_FILES" | cut -d, -f1 | sed 's/.*=//')")"
   say "extra brain: $EXTRA_NAME, $EXTRA_REPO ${REV:-$EXTRA_REV}, $(du -sh "$EXD" | cut -f1) ($EXTRA_FILES)"
 fi
 
