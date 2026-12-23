@@ -212,13 +212,36 @@ log_engine() {
   printf '#!/bin/bash\nexec -a "$0" "$(dirname "$0")/llama-server.logged" "$@" > >(exec tee -a %q) 2>&1\n' "$W/engine-now.log" > "$D/llama-server"
   chmod +x "$D/llama-server"
 }
+# STAND-IN, Gemma rows only (Dec 23 2026, Lamplight's ask): Lamplight 54's GUPPI turns on LLAMA_KQ_MASK_POS=1 on CUDA
+# and the processor, and Gemma 4's one-chat row pruning then reads mask rows that mode doesn't build: the engine aborts
+# whenever Bob starts it with -np 1 (Lamplight PR 208 / 0469 fixes it). Until a release has that fix, a row whose brain
+# is Gemma (Bob's pick, read from this tier's get-ready or earlier row; the processor-only tier picks Gemma 4 E4B before
+# any row has run) starts with GEMMA_STANDIN_ENV (default LLAMA_KQ_MASK_POS=0, GUPPI still on), on every engine. It is
+# NOT one of Bob's defaults: the pod log, the row's notes and the table name it. GEMMA_STANDIN_ENV= (empty) turns it off.
+# Brains added as your own (the Qwen 4 rows) never get it.
+STANDIN_ENV=${GEMMA_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}
+tier_brain() { # tier: the brain Bob picked on an earlier run of this tier ('' if none yet)
+  local f; for f in "$OUT/$1"-*/get-ready/row.json "$OUT/$1"-*/row.json; do
+    [ -f "$f" ] || continue
+    local id; id=$(node -e "const r=require('$f');if(!/^own brain/.test(r.downloads?.note||'')&&r.brain?.id)console.log(r.brain.id)" 2>/dev/null)
+    [ -n "$id" ] && { echo "$id"; return 0; }
+  done; echo ""
+}
 drive() { # tier arm label out [more drive args]
   local T=$1 ARM=$2 LBL=$3 TO=$4; shift 4
+  local OLD_BENV=("${BENV[@]}") SIN=() b
+  if [ -n "$STANDIN_ENV" ] && [[ " $* " != *" --own-brain "* ]]; then
+    b=$(tier_brain "$T"); [ -z "$b" ] && [ "$CPUT" = 1 ] && b=gemma4-e4b
+    if [[ "$b" == *gemma* ]]; then
+      for kv in $STANDIN_ENV; do BENV+=("$kv"); done; SIN=(--standin "$STANDIN_ENV")
+      say "$T $ARM: STAND-IN for this row only (not a Bob default): $STANDIN_ENV on $b (Lamplight 54 Gemma -np 1 crash, fixed in PR 208)"
+    fi
+  fi
   mkdir -p "$TO"; log_engine; : > "$W/engine-now.log"; sampler "$TO/card.csv" & SAMPLER=$!
   start_bob "$TO/bob.log"
   node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" \
-    --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
-  local rc=$?
+    --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "${SIN[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
+  local rc=$?; BENV=("${OLD_BENV[@]}")
   find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
   stop_bob; kill "$SAMPLER" 2>/dev/null; SAMPLER=""
   cp "$W/engine-now.log" "$TO/engine.log" 2>/dev/null; say "$(node "$HERE/patches.mjs" "$TO" 2>&1 | tail -1)"
@@ -340,16 +363,6 @@ PY
       [ "$(nproc)" -gt "$NC" ] && command -v taskset >/dev/null && PIN=(taskset -c "0-$((NC - 1))")
       say "$T: card hidden from Bob and his engine (processor only on a GPU pod), ${PIN:+cores 0-$((NC - 1)) of }$(nproc) cores"
     fi
-  fi
-  # STAND-IN, processor-only tier only (Dec 23 2026, Lamplight's ask): Lamplight 54's GUPPI turns on LLAMA_KQ_MASK_POS=1
-  # on the processor, and Gemma 4's one-chat row pruning then reads mask rows that mode doesn't build: the engine aborts
-  # at warm-up whenever Bob starts it with -np 1 (Lamplight PR 208 / 0469 fixes it). Until a release has that fix, the
-  # no-card row starts with LLAMA_KQ_MASK_POS=0 (GUPPI still on). This is NOT one of Bob's defaults: the row and the
-  # table name it. CPU_STANDIN_ENV= (empty) runs it without; it never applies to a card tier.
-  if [ "$CPUT" = 1 ] && [ -n "${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}" ]; then
-    for kv in ${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}; do BENV+=("$kv"); done
-    DRV+=(--standin "${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}")
-    say "$T: STAND-IN for this row only (not a Bob default): ${CPU_STANDIN_ENV-LLAMA_KQ_MASK_POS=0} (Lamplight 54 -np 1 crash, fixed in PR 208)"
   fi
   FIRST=1; ENG_ARM=""
   for ARM in $(echo "$TARMS" | tr ',' ' '); do

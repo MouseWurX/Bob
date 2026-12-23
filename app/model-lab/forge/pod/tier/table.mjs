@@ -34,4 +34,22 @@ for (const [k, what] of Object.entries(parts)) {
   const used = seen.filter((r) => r.patches[k].state === 'used').map(name), other = seen.filter((r) => r.patches[k].state !== 'used').map((r) => `${name(r)}: ${r.patches[k].state}`);
   out.push(`| ${k} | ${what} | ${used.join('; ') || 'none'} | ${other.join('; ') || (seen.length ? '-' : 'no row reported it')} |`);
 }
+// Dec 23 2026: where one card and brain write much faster on one engine than the other (step 1: Qwen 4 on the 24 GB
+// card, CUDA 93 vs Vulkan 54.5 t/s), say so under the table. Real cards only (a simulated row's speed is the bigger card's).
+{ const by = new Map();
+  for (const r of rows) {
+    const w = r.steps?.everyday?.write_tps_median, eng = r.arm === 'vulkan' ? 'Vulkan' : r.card?.real_mib ? 'CUDA' : null;
+    if (r.simulated || !eng || !(w > 0) || r.result === 'ready') continue;
+    const k = `${r.label || r.tier}|${r.brain?.name || ''}`; by.set(k, { ...(by.get(k) || {}), [eng]: { w, read: r.steps?.long_read?.read_tps, ctx: r.engine?.ctx, row: r } });
+  }
+  const gaps = [];
+  for (const [k, v] of by) {
+    if (!v.CUDA || !v.Vulkan) continue;
+    const [tier, brain] = k.split('|'), hi = v.CUDA.w >= v.Vulkan.w ? 'CUDA' : 'Vulkan', lo = hi === 'CUDA' ? 'Vulkan' : 'CUDA', pct = Math.round((v[hi].w / v[lo].w - 1) * 100);
+    if (pct < 25) continue;
+    const ctx = v.CUDA.ctx && v.Vulkan.ctx && v.CUDA.ctx !== v.Vulkan.ctx ? ` GUPPI gave them different chat sizes (CUDA ${v.CUDA.ctx}, Vulkan ${v.Vulkan.ctx}), so part of the gap may be that.` : '';
+    gaps.push(`- ${tier}, ${brain}: ${hi} writes ${pct}% faster than ${lo} (${v[hi].w} vs ${v[lo].w} t/s; reads ${t(v[hi].read)} vs ${t(v[lo].read)} t/s).${ctx}`);
+  }
+  if (gaps.length) out.push('', '## Engine speed gaps (25% or more)', '', ...gaps);
+}
 console.log(out.join('\n'));

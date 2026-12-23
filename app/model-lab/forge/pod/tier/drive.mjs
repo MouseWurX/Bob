@@ -32,7 +32,7 @@ const MOCK = A.mock === true;
 const ARM = A.arm && A.arm !== true ? String(A.arm) : 'cuda';
 const row = { tier: A.tier || '', arm: ARM, label: A.label || '', simulated: A.simulated === true, card_gb_sim: A['card-gb'] ? Number(A['card-gb']) : null, started: new Date().toISOString(), steps: {}, notes: [] };
 // a labelled stand-in setting for this row only (the kit's CPU_STANDIN_ENV), never one of Bob's defaults
-if (A.standin && A.standin !== true) { row.standin = String(A.standin); row.notes.push(`STAND-IN, not a Bob default: the engine ran with ${row.standin} (Lamplight 54's -np 1 crash on the processor, fixed in Lamplight PR 208)`); }
+if (A.standin && A.standin !== true) { row.standin = String(A.standin); row.notes.push(`STAND-IN, not a Bob default: the engine ran with ${row.standin} (Lamplight 54 crashes on Gemma 4 with -np 1 on CUDA and the processor; fixed in Lamplight PR 208)`); }
 const logf = path.join(OUT, 'drive.log');
 const say = (...m) => { const l = `${new Date().toISOString().slice(11, 19)} ${m.join(' ')}`; console.log(l); fs.appendFileSync(logf, l + '\n'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
