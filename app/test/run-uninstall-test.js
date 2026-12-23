@@ -55,7 +55,7 @@ check('removal is local only, needs the confirm, and turns off Launch on start-u
 const ui = publicText('cellar.js');
 check('Settings shows the full path and says the rest of the inn stays', /Also delete everything in <code>\$\{esc\(pl\.inn\)\}<\/code>/.test(ui) && /The rest of the inn folder/.test(ui));
 check('Settings asks before removing, with notes and models unticked', /Yes, remove Bob/.test(ui) && /data-rmnotes>/.test(ui) && !/data-rmnotes checked/.test(ui) && /data-rmmodels>/.test(ui));
-check('the README says how to remove Bob', /## Removing Bob/.test(fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8')));
+check('the README says how to remove Bob', /## How do I remove Bob\?/.test(fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8')));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
