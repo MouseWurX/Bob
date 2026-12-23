@@ -10,12 +10,12 @@ nothing is downloaded.
                 the answers; saving and loading again gives the same model, and only the healed weights changed.
   data.py       the brain's own words (thinking, calls, answers) are learned, what it is given is not.
   teacher.py, heal.py    run end to end, each as its own process, and the loss falls.
-It proves the code runs and the maths is right. The real 95B is unproven in our lab, as we have yet to test."""
+It proves the code runs and the maths is right. What the real 95B did on a card is in forge/README.md, Build 26."""
 import argparse, json, os, shutil, subprocess, sys, tempfile, types
 
 import torch, torch.nn.functional as F
 
-import data as D, family as FAM, lora as L, nemochonk as NC, nemochonk_tiny as T
+import data as D, family as FAM, lora as L, nemochonk as NC, nemochonk_mjf as MJF, nemochonk_tiny as T
 
 HERE = os.path.dirname(os.path.abspath(__file__)); FAILS = []; quiet = lambda *a, **k: None
 
@@ -45,10 +45,11 @@ def forward(m, ids): return m(input_ids=ids, use_cache=False).logits
 
 def loop(self, x, idx, w):
     """the experts one by one, the plain way"""
-    out = torch.zeros_like(x)
+    out = torch.zeros_like(x); self.seen = {}  # each expert's output gradients, for the check of nemochonk_mjf.py
     for e in idx.unique().tolist():
-        t, p = torch.where(idx == e)
-        out = out.index_add(0, t, F.linear(self.act_fn(F.linear(x[t], self.up_proj[e])), self.down_proj[e]) * w[t, p, None])
+        t, p = torch.where(idx == e); up = F.linear(x[t], self.up_proj[e]); down = F.linear(self.act_fn(up), self.down_proj[e])
+        for part, y in (("up", up), ("down", down)): y.register_hook(lambda g, k=(part, e): self.seen.setdefault(k, []).append(g.detach()))
+        out = out.index_add(0, t, down * w[t, p, None])
     return out
 
 
@@ -67,7 +68,15 @@ def model_checks(src, tmp):
     keep = [(l.mlp.experts, l.mlp.experts.forward) for l in m.model.layers if hasattr(l.mlp, "experts")]
     for ex, _ in keep: ex.forward = types.MethodType(loop, ex)
     c, gc = in_grad(m, ids)
-    for ex, f in keep: ex.forward = f
+    for ex, f in keep: ex.forward = f; ex.tap = MJF.Sums(ex)
+    in_grad(m, ids); bad = []
+    for ex, _ in keep:
+        for part, (total, count) in ex.tap.part.items():
+            for e in range(ex.num_experts):
+                g = torch.cat(ex.seen.get((part, e), [torch.zeros(0, total.shape[1])])).double()
+                if int(count[e]) != len(g) or not torch.allclose(total[e], g.square().sum(0), rtol=1e-3, atol=1e-12): bad.append((part, e))
+        ex.tap = None; del ex.seen
+    check("nemochonk_mjf.py's sums are the plain loop's squared gradients, expert by expert", not bad, bad[:3] or "")
     check("the grouped experts match the plain loop, gradients too", max(off(a, c), off(ga, gc)) < 1e-5, f"{max(off(a, c), off(ga, gc)):.1e}")
     big = NC.CHUNK_BYTES; NC.CHUNK_BYTES = 3 * m.model.layers[1].mlp.experts.up_proj[0].numel() * 4; d, gd = in_grad(m, ids); NC.CHUNK_BYTES = big
     check("so do experts taken three at a time", max(off(a, d), off(ga, gd)) < 1e-5)

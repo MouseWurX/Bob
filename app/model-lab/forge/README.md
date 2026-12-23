@@ -378,7 +378,7 @@ v2's answers back into what the Forge reads. What changed:
 - Where cards and storage are (`--places`) still asks RunPod's GraphQL door, which still answers.
 Test: `test/run-forge-runpod-v2-test.js`. Unproven in our lab on a real rental, as we have yet to rent through it.
 
-## Build 26 (22 December 2026, CPU self-test only, untested on a card): NemoChonk in the Forge
+## Build 26 (22 December 2026): NemoChonk in the Forge
 
 Mistral 5 Nano (`mistralai/NemoChonk-Nano-95B-A7B-Preview`) can be trained, healed and measured in PyTorch. `pod/nemochonk.py`
 loads Mistral's own files into the layers of Hugging Face's draft class (transformers PR 52217 by vasqu, Apache-2.0,
@@ -394,8 +394,23 @@ pinned by commit) and adds what the draft lacks:
 
 Checked with `pod/selftest_nemochonk.py` on a made-up tiny model (CPU, about a minute, no downloads), and by hand against Lamplight
 on the same tiny model: answers within 0.00001, loss equal, and the gradient at every weight's output within 0.0004%. Names
-and shapes match the real files' headers. **Not tested:** the real weights, any graphics card, speed, memory, several cards.
-Unproven in our lab, as we have yet to test. Two engines can also differ by a whole pick where two words or experts score almost the
+and shapes match the real files' headers.
+
+Measured on the real weights, one H200, 22 December 2026 (about $4 for both runs):
+
+| What | Result |
+|---|---|
+| Answers against Lamplight, wikitext-2, 8 x 2,048 tokens, same rounding on both sides | KLD 0.0019, same top word 98.4%, perplexity 4.745 against 4.743 |
+| Forward and backward, 2,048 tokens, experts packed | 4.3 s, 128 GB peak; 2.6 s, 100 GB with flash-linear-attention's kernels |
+| LoRA step, 2 x 1,024 tokens, checkpointed | 10.1 s, 86 GB peak |
+| Held-out loss after 12 steps | 1.643, then 1.560; 1.565 once the experts were packed again |
+| Share of the experts' change that survived packing | 0.007%: the gain sat in the other weights |
+| Expert input sums against Lamplight's, layer 20 | 1.2% apart (up), 4.7% apart (down); why down is further apart is not known |
+
+`pod/nemochonk_mjf.py` measures the output side of WickTrim's MJF step for all 56 expert tensors in one read of the text and
+writes llama-grad-stats' format. On the tiny model it equals the plain loop's squared gradients; it has not run on a card.
+**Not tested:** a full heal, several cards, and `nemochonk_mjf.py` on the real weights. Unproven in our lab, as we have yet to test.
+Two engines can also differ by a whole pick where two words or experts score almost the
 same; that is the model's design, not an error.
 
 Not built: cutting experts, fold, rebuild, the reward pass, the MTP guesser and pictures (their weights are copied as they are).

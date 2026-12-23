@@ -286,7 +286,7 @@ CHUNK_BYTES = 2 ** 30  # unpacked weights alive at once
 
 def experts_forward(self, x, idx, weights):
     """The class's expert loop with the rows sorted by expert, a run of experts per matrix product. Same sums."""
-    lora = getattr(self, "lora", None); T, k = idx.shape; E = self.num_experts
+    lora, tap = getattr(self, "lora", None), getattr(self, "tap", None); T, k = idx.shape; E = self.num_experts
     with torch.no_grad():
         order = torch.argsort(idx.reshape(-1), stable=True); ends = torch.bincount(idx.reshape(-1), minlength=E).cumsum(0); tok = order // k; stops = [0, *ends.tolist()]
     out = torch.zeros_like(x); w = weights.reshape(-1)[order]; step = max(1, CHUNK_BYTES // (self.up_proj[0].numel() * x.element_size()))
@@ -300,8 +300,9 @@ def experts_forward(self, x, idx, weights):
             if lora is None: return y
             A, B = getattr(lora, "A_" + name)[a:b].to(v.dtype), getattr(lora, "B_" + name)[a:b].to(v.dtype)
             return y + lora.scale * torch._grouped_mm(torch._grouped_mm(v, A.transpose(1, 2), offs=offs), B.transpose(1, 2), offs=offs)
-        h = self.act_fn(mul(x[tok[lo:hi]], self.up_proj, "up")).contiguous()
-        out = out.index_add(0, tok[lo:hi], (mul(h, self.down_proj, "down") * w[lo:hi, None]).to(out.dtype))
+        up = mul(x[tok[lo:hi]], self.up_proj, "up"); down = mul(self.act_fn(up).contiguous(), self.down_proj, "down")
+        if tap is not None: tap(up, down, idx.reshape(-1)[order[lo:hi]])  # nemochonk_mjf.py measures here
+        out = out.index_add(0, tok[lo:hi], (down * w[lo:hi, None]).to(out.dtype))
     return out
 
 
