@@ -41,7 +41,14 @@ def ask(*g):
     try: return ask_(*g)
     finally: talk(-1); SPENT.secs = getattr(SPENT, 'secs', 0) + time.time() - t
 def looped(t): t = t[-6000:].encode(); return len(t) > 3000 and len(zlib.compress(t)) < .12 * len(t)   # a reply that says the same thing over and over
+def readable(m):
+    """the same message for a llama-server, which refuses the whole chat (HTTP 500) when an earlier tool call's arguments are not JSON. The saved lesson keeps what the model really wrote"""
+    def fix(s):
+        try: json.loads(s); return s
+        except ValueError: return json.dumps({'unreadable': s}) if s else '{}'
+    return {**m, 'tool_calls': [{**t, 'function': {**t['function'], 'arguments': fix(t['function']['arguments'])}} for t in m['tool_calls']]} if m.get('tool_calls') else m
 def ask_(msgs, tools, effort, mx, job=''):
+    if not a.door: msgs = [readable(x) for x in msgs]
     b = {'messages': msgs, 'max_tokens': mx, 'temperature': a.temperature, 'top_p': a.top_p, 'reasoning_effort': effort, **({'id_slot': SPENT.slot} if a.chats else {}), **({'tools': tools} if tools else {})}
     for k in range(3):
         try:   # no limit on the whole request, only the server's own max_tokens
