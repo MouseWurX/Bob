@@ -52,7 +52,9 @@ def setup(k):
     with term.lock(d):
         if os.path.exists(d + '/ok'): return
         base, conf = term.image(R[k].get('base', BASE)); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); t = d + '/tree'; r = host('cp', '-a', base, t)
-        for x in ('null', 'zero', 'random', 'urandom', 'full'): p = f'{t}/dev/{x}'; os.path.lexists(p) and os.remove(p); host('cp', '-a', '/dev/' + x, p)
+        for x in ('null', 'zero', 'random', 'urandom', 'full'):
+            p = f'{t}/dev/{x}'; os.path.lexists(p) and os.remove(p); host('cp', '-a', '/dev/' + x, p)
+            if not os.path.lexists(p): open(p, 'wb').write({'zero': bytes(1 << 20), 'random': os.urandom(1 << 20), 'urandom': os.urandom(1 << 20)}.get(x, b'')); os.chmod(p, 0o666)   # some pods may not make device files: plain files do for installing packages, and the boxes get the pod's real ones
         shutil.copy('/etc/resolv.conf', t + '/etc/resolv.conf'); r = host('chroot', t, 'bash', '-c', f"export DEBIAN_FRONTEND=noninteractive; chmod 1777 /tmp; apt-get -o APT::Sandbox::User=root update -qq && apt-get -o APT::Sandbox::User=root install -y -qq {R[k]['apt']} && apt-get clean")
         if r.returncode: raise RuntimeError('apt: ' + (r.stdout + r.stderr).decode('utf-8', 'replace')[-300:])
         if 'prep' in R[k]:   # one build for all jobs of this recipe
@@ -60,7 +62,7 @@ def setup(k):
             for x in R[k]['keep']: open(d + '/src.tar', 'wb').write(git(k, 'archive', R[k]['at'], '--', *x)); r = host('tar', '-xf', d + '/src.tar', '-C', w); os.remove(d + '/src.tar'); crash.must((r.returncode, r.stderr.decode('utf-8', 'replace')), 'the source')
             r = host('chroot', t, 'env', 'POD_THREADS=' + str(os.environ.get('POD_THREADS') or os.cpu_count()), 'bash', '-c', R[k]['prep']); print(f'{k}: the build all jobs share took {time.time() - t0:.0f} s', flush=True)
             if r.returncode: raise RuntimeError('the shared build: ' + (r.stdout + r.stderr).decode('utf-8', 'replace')[-900:])
-        for x in ('null', 'zero', 'random', 'urandom', 'full'): os.remove(f'{t}/dev/{x}'); open(f'{t}/dev/{x}', 'w').close()
+        for x in ('null', 'zero', 'random', 'urandom', 'full'): os.path.lexists(f'{t}/dev/{x}') and os.remove(f'{t}/dev/{x}'); open(f'{t}/dev/{x}', 'w').close()
         json.dump({**conf, 'WorkingDir': '/src'}, open(d + '/config.json', 'w'))
         if R[k].get('card'):   # the boxes must reach the card before any job is tried
             b = start(k, next(term.UIDS)); rc, o = b.cmd(['python3', '-c', "import ctypes; c = ctypes.CDLL('libcuda.so.1'); n = ctypes.c_int(); print('cuda', c.cuInit(0), c.cuDeviceGetCount(ctypes.byref(n)), n.value)"]); b.close()

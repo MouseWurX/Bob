@@ -35,6 +35,10 @@ PDEB=proot_5.4.0-3_amd64.deb; PSHA=8520a33632dc721ec9404eb8bb0079834dcced02f6e86
 rm -rf "$W/boxtest"; mkdir -p "$W/boxtest"; gcc -O2 -static -o "$W/boxtest/heap" "$K/heap.c" >> "$OUT/nonet.log" 2>&1 && chmod -R a+rX "$W/boxtest" || fail "heap (nonet.log)"
 H=$(PROOT_NO_SECCOMP=1 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" "$OLDCALLS" "$PROOT" -r "$W/boxtest" -0 -w / /heap 2>&1 | tail -1)   # /heap exists only inside the box, so this also shows that paths are turned
 [ "$H" = "heap ok" ] || fail "the boxes don't work here: $H"
+if [ -n "${BOX_BINDS:-}" ]; then   # the card must answer the model's user, without network and through proot, before anything big is fetched
+  C=$(PROOT_NO_SECCOMP=1 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" "$OLDCALLS" "$PROOT" -r / -0 -w / python3 -c "import ctypes; c = ctypes.CDLL('libcuda.so.1'); n = ctypes.c_int(); print('cuda', c.cuInit(0), c.cuDeviceGetCount(ctypes.byref(n)), n.value)" 2>&1 | tail -1)
+  [[ "$C" =~ ^cuda\ 0\ 0\ [1-9] ]] || fail "THE CARD DOES NOT ANSWER INSIDE A BOX: $C"; say "the card answers inside a box"
+fi
 "$NONET" python3 -c "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5)" 2>/dev/null && fail "nonet let a program reach the network"
 setpriv --reuid 30001 --regid 30001 --clear-groups cat "$K/data/bug-$SHARD.jsonl" >/dev/null 2>&1 && fail "the model's user can read the answers"
 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" true || fail "the model's user can't run $NONET (is $W readable?)"
