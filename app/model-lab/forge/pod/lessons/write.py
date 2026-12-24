@@ -8,7 +8,7 @@ import bug, checks, lookup, sandbox, term
 
 A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--tail', type=float, default=0, help='seconds of idle machine to allow once no job is waiting (0: no limit)'); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders'); A.add_argument('--chats', type=int, default=0, help='chats the model server holds at once: more jobs than this may be open (being set up or judged), but only this many talk, each in a slot of its own'); A.add_argument('--step', type=int, default=0, help='most tokens in one reply'); A.add_argument('--settle', type=float, default=150, help='seconds before the stop when no new job starts'); A.add_argument('--temperature', type=float, default=.6); A.add_argument('--top-p', type=float, default=.95)
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
-TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40, 'bug': 60}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
+TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40, 'bug': 90}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
 if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000, 'bug': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
 else: FIRST = None; BUDGET['bug'] = 48000
 if a.step: TOK = {'low': a.step, 'high': a.step}
@@ -191,6 +191,7 @@ def attempt(j, effort, uid):
             except ValueError: g = None
             m.append({'role': 'tool', 'tool_call_id': t['id'], 'name': t['function']['name'], 'content': 'Error: the arguments are not valid JSON.' if g is None else use(t['function']['name'], g, ctx)})
         if out >= cap: why = 'ran out of room'; break
+        if k == 'bug' and r == ROUNDS[k] - 12: m[-1]['content'] += '\n\n[This job allows 10 more tool calls. Finish the fix and run the tests.]'   # at 60 steps and no word before the last one, 1 chat in 20 was cut off while it was testing a finished fix (Dec 24)
         if r == ROUNDS[k] - 2: m[-1]['content'] += '\n\n[That was the last tool call this job allows. Give your final answer now, from what you have.]'
     else: why = why or 'too many steps'
     if a.chats: SLOTS.put(SPENT.slot); SPENT.slot = None
