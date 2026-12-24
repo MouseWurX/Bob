@@ -1,0 +1,2 @@
+# skilllessons: DeepSeek V4.1 Flash does terminal jobs made from public agent skills through keydoor.py on the laptop, tools and tests run on a CPU pod, uploads nothing
+cap_usd=2
