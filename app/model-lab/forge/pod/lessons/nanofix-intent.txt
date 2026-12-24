@@ -1,0 +1,2 @@
+# nanofix: Mistral 5 Nano's own WickTrim files write bug fix lessons on one 48 GB card, against DeepSeek on the same jobs; the boxes and tests run on the same pod; uploads nothing
+cap_usd=4

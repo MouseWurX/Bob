@@ -7,6 +7,7 @@ Two kits share the same questions, tools, checkers and row format. Every attempt
 | `nemolessons-pod.sh` | the full NemoChonk on Lamplight | one A100 80 GB |
 | `deeplessons-pod.sh` | DeepSeek V4.1 Flash 1214, paid API | a CPU pod; the key stays on the owner's computer |
 | `buglessons-pod.sh` | the same, on real bugs in real projects | CPU pods, one for each part (`SHARD`) |
+| `nanofix-pod.sh` | real bugs, written by our own WickTrim file on the pod's card and compared with DeepSeek on the same jobs (`compare.py`); the model is a setting, `nanofix-model.json` | one 48 GB card |
 
 - `write.py` asks many questions at once and runs the tool loop. `checks.py` (math, lookups, YARA, Sigma, hardening, puzzles), `sandbox.py` (Python, Lean) and `term.py` (UltraTerminal tasks without Docker, through proot) decide what passes. CVE jobs run the project's own tests, put back as they were.
 - `nonet.c` cuts the network from everything the model runs. Jobs run as users of their own and can't read the answers.
