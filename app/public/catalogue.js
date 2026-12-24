@@ -248,7 +248,7 @@ export const FAMILIES = {
   Kokoro: 'A pack of natural English voices.',
   Nomic: 'Made by Nomic. Helps Bob find things in his memory.',
   Bob: 'Brains made for Bob in his own workshop from open Qwen brains, and benchmarked before they reach you. None are in the list right now: one comes back only when it beats stock Qwen3.6 35B-A3B on a held-out test; others can be added from a file with its brain card, under ➕ Your own brains.',
-  MouseWurX: 'Models made by MouseWurX from open Qwen brains: the Flash-Next REAP cuts (Bobert 101Bob, Riker 89Bob, Bill 77Bob) and the earlier Bobert 35Bob, Riker 28Bob and Bill 20Bob. They are listed under Our Models near the end of the catalogue, with every quant and its file size, and none is recommended until it has been tested.',
+  MouseWurX: 'Models made by MouseWurX from open Qwen brains: the Flash-Next REAP cuts (Bobert 101Bob, Riker 89Bob, Bill 77Bob) and the WickTrim 4B build. They are listed under Our Models near the end of the catalogue, with every quant and its file size, and none is recommended until it has been tested.',
   'Your own': 'Brains you added from files on this replicant matrix (➕ Your own brains, at the end of the Well behaved list). Bob only knows what each file says about itself.',
   'ACE-Step': 'Made by ACE Studio and StepFun. Makes songs.',
 };
@@ -406,9 +406,6 @@ export const OURS_LINES = {
   'Bobert 101Bob': 'Qwen3.8 Flash-Next with 80% of its experts removed (REAP80), no training after the cut. About 6B parameters work on each token.',
   'Riker 89Bob': 'Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut. About 6B parameters work on each token.',
   'Bill 77Bob': 'Qwen3.8 Flash-Next with 60% of its experts removed (REAP60), no training after the cut. About 6B parameters work on each token.',
-  'Bobert 35Bob': 'The whole Qwen3.6 35B-A3B, trained on our tool lessons.',
-  'Riker 28Bob': 'Qwen3.6 35B-A3B cut to 28B and healed with our lessons.',
-  'Bill 20Bob': 'Bobert 35Bob cut to 20B and healed with our lessons.',
   'WickTrim 4B': 'Qwen3.5 4B Heretic in our own WickTrim quant format, healed on its own successful jobs.',
 };
 export function oursHtml(ctx) {
