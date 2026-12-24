@@ -150,6 +150,22 @@ export function brainServer(jobs) {
       // llama-server's JSON reader refuses half an emoji; so does this stand-in, so a broken request shows here too
       if (/\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])/.test(b)) { seen.halfBack = true; res.statusCode = 400; res.end(JSON.stringify({ error: { code: 400, message: '[json.exception.parse_error.101] parse error: invalid string: surrogate U+D800..U+DBFF must be followed by U+DC00..U+DFFF' } })); return; }
       let q = {}; try { q = JSON.parse(b || '{}'); } catch {}
+      // Dec 24: do-jobs streams each step's reply (to watch for loops and stalls); answer a streamed ask as llama-server does
+      if (q.stream && res.statusCode === 200) {
+        const end = res.end.bind(res);
+        res.end = (body) => {
+          let j = null; try { j = JSON.parse(String(body)); } catch {}
+          const c = j?.choices?.[0]; if (!c) return end(body);
+          res.setHeader('content-type', 'text/event-stream');
+          const m = c.message || {}, ev = (o) => `data: ${JSON.stringify(o)}\n\n`;
+          let out = '';
+          if (m.reasoning_content) out += ev({ choices: [{ index: 0, delta: { reasoning_content: m.reasoning_content } }] });
+          if (m.content) out += ev({ choices: [{ index: 0, delta: { content: m.content } }] });
+          (m.tool_calls || []).forEach((t, i) => { out += ev({ choices: [{ index: 0, delta: { tool_calls: [{ index: i, id: t.id, type: 'function', function: { name: t.function?.name, arguments: typeof t.function?.arguments === 'string' ? t.function.arguments : JSON.stringify(t.function?.arguments || {}) } }] } }] }); });
+          out += ev({ choices: [{ index: 0, delta: {}, finish_reason: c.finish_reason || (m.tool_calls?.length ? 'tool_calls' : 'stop') }], ...(j.usage ? { usage: j.usage } : {}), ...(j.timings ? { timings: j.timings } : {}) });
+          return end(out + 'data: [DONE]\n\n');
+        };
+      }
       const msgs = q.messages || [];
       const first = String(msgs[0]?.content || '');
       if (/^You set up a test computer/.test(first)) {
