@@ -159,7 +159,7 @@ kc_small_pass() {
   local o=$KC_OUT/small w=${W:?}/small t0 rc left steps=$KC_OUT/small/.kc-steps; t0=$(date +%s)
   rm -rf "${o:?}" "${w:?}"; mkdir -p "$o" "$w"; : > "$steps"
   kc_say "SMALL PASS: every step once, on the real model"
-  KC_SMALL=1 OUT=$o W=$w KC_BIG_W=$W KC_STEPS=$steps KC_KEEP='' bash "$@" > "$o/small.log" 2>&1; rc=$?
+  KC_SMALL=1 OUT=$o KC_BIG_W=$W W=$w KC_STEPS=$steps KC_KEEP='' bash "$@" > "$o/small.log" 2>&1; rc=$?
   [ $rc = 0 ] || { tail -5 "$o/small.log"; kc_stop "SMALL PASS: failed (exit $rc) after $(( $(date +%s) - t0 )) s, before anything expensive (small/small.log)"; }
   [ -s "$steps" ] || kc_stop "SMALL PASS: it planned no steps, so it proves nothing"
   left=$(awk -F'\t' '$4 == "todo" { printf "%s ", $1 }' "$steps")

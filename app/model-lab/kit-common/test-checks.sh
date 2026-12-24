@@ -39,7 +39,7 @@ card oom; run oom 60 "kc_card_proof sums bash -c 'echo out of memory; exit 1'; $
 card tight; run tight 60 "kc_card_proof sums bash -c 'echo 79000 > \$C/used; sleep 1'; $WENT"
 card peak; run peak 60 "kc_card_proof sums bash -c 'echo 81000 > \$C/used; sleep 0.6; echo PEAK 60000 of 81920 MiB'; $WENT"
 SMALL='kc_small_pass "$C/stage.sh"; kc_plan a=20 b=20; kc_begin a; [ "${KC_SMALL:-0}" = 1 ] || touch "$OUT/full-a"; '
-run small 300 "$SMALL kc_begin b; kc_end; $WENT"
+run small 300 "$SMALL [ \"\${KC_SMALL:-0}\" = 1 ] && echo \"\$KC_BIG_W \$W\" > \"\$C/bigw.txt\"; kc_begin b; kc_end; $WENT"
 run smallskip 300 "$SMALL [ \"\${KC_SMALL:-0}\" = 1 ] && exit 0; kc_begin b; $WENT"
 run smallbad 300 "$SMALL [ \"\${KC_SMALL:-0}\" = 1 ] && exit 4; $WENT"
 # a WickTrim whose tools say no
@@ -70,6 +70,7 @@ ok "a step that runs out of card memory at its real size stops the run" 'stopped
 ok "a step that only just fits stops the run" 'stopped tight && f tight STOPPED.txt | grep -q "too close"'
 ok "a program's own PEAK line is believed over nvidia-smi" 'went peak && f peak budget.txt | grep -q "takes 60000 of 81920"'
 ok "the small pass walks every step, then the real run starts" 'went small && [ -e $T/small/out/full-a ] && f small budget.txt | grep -q "every step ran" && [ ! -e $T/small/work/small ]'
+ok "the small pass is told where the big model is" '[ "$(cat $T/small/bigw.txt)" = "$T/small/work $T/small/work/small" ]'
 ok "a small pass that leaves a step out stops the run" 'stopped smallskip && f smallskip STOPPED.txt | grep -q "never came to: b"'
 ok "a small pass that fails stops the run" 'stopped smallbad && [ ! -e $T/smallbad/out/full-a ]'
 ok "a gate that says stop ends the kit" 'stopped gate && f gate summary.txt | grep -q "GATE STOPPED"'
