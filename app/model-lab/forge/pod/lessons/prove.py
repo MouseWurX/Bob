@@ -70,7 +70,7 @@ def planted(j, task, uid, want, secs, note):
         for f in src:
             try: x = open(b.real(f), encoding='utf-8').read()
             except (OSError, ValueError): continue
-            if len(x) < 400000: S = sites(x, j['level']); R.shuffle(S); P += [(f, s) for s in S[:60]]
+            if len(x) < 400000: S = sites(x, j['level']); R.shuffle(S); P += [(f, s) for s in S[:max(60, 300 // len(src))]]
         R.shuffle(P); seen = 0
         for f in list(dict.fromkeys(f for f, _ in P))[:5]:   # is this source built and loaded by the tests at all?
             x = open(b.real(f), encoding='utf-8').read(); hist.write(b, f, ')]} this is broken on purpose ((\n' + x); v, _ = run(b, task); hist.write(b, f, x); seen += any(not v.get(z) for z in good)
@@ -83,10 +83,14 @@ def planted(j, task, uid, want, secs, note):
                 v, o = run(b, task); runs += 1; lost = {z for z in good if not v.get(z)}; shaky |= lost; good -= lost; RANDOM.update(lost)
                 if len(good - {hist.WHOLE}) < 1 and not (only and good): return [], 'its own tests do not run steadily on a crowded machine: ' + o[-120:]
         bug.LIMIT = lim; note(f'{n0 - len(good)} of {n0} tests failed at least once in {runs} crowded runs of healthy code, {clock()}')
-        used = set(); files = {}; odd = {}; tried = 0; t0 = time.time(); dead = {}
+        used = set(); files = {}; odd = {}; built = {}; tried = 0; t0 = time.time(); dead = {}
         for f, (kind, i, e, new) in P:
             if len(out) >= want or time.time() - t0 > secs or tried >= 25 and not out: break
-            if (f, i // 12) in used or files.get(f, 0) >= max(3, want // 6) or dead.get(f, 0) >= 4 or kinds.get(kind, 0) >= max(3, want // 3): continue
+            if (f, i // 12) in used or files.get(f, 0) >= max(3, want // 6, 2 * want // len(src)) or dead.get(f, 0) >= max(4, 60 // len(src))   or kinds.get(kind, 0) >= max(3, want // 3): continue
+            if f not in built:   # a file the tests never build or load would only waste tries
+                x = open(b.real(f), encoding='utf-8').read(); hist.write(b, f, ')]} this is broken on purpose ((\n' + x); v, _ = run(b, task); hist.write(b, f, x); built[f] = any(not v.get(z) for z in good)
+                if not built[f]: dead[f] = 99; odd['file not built or loaded'] = odd.get('file not built or loaded', 0) + 1
+            if not built[f]: continue
             tried += 1; x = open(b.real(f), encoding='utf-8').read(); L = x.split('\n'); y = '\n'.join(L[:i] + new + L[e + 1:]); hist.write(b, f, y); r = []
             for _ in range(3):
                 v, o = run(b, task); bad = {z for z in good if not v.get(z)} - shaky; r.append(bad)

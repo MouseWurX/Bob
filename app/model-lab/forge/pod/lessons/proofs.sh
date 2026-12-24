@@ -29,8 +29,8 @@ H=$(PROOT_NO_SECCOMP=1 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONE
 [ "$H" = "heap ok" ] || fail "the boxes don't work here: $H"
 "$NONET" python3 -c "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5)" 2>/dev/null && fail "nonet let a program reach the network"
 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" true || fail "the model's user can't run $NONET (is $W readable?)"
-N=$(wc -l < "$D"); LEFT=$(python3 "$K/hub_left.py" 2>/dev/null || true); say "$N projects in part $SHARD; Docker Hub images this address may still take: ${LEFT:-it does not say}"
-[ -z "$LEFT" ] || [ "$LEFT" -ge $(( N * 6 / 10 )) ] || fail "only $LEFT Docker Hub images left for this address: another customer behind it used them. Rent another pod"
+N=$(wc -l < "$D"); IM=$(( $(grep -vc '"own": 1' "$D" || true) + $(ls "$K/data/own" 2>/dev/null | wc -l) )); LEFT=$(python3 "$K/hub_left.py" 2>/dev/null || true); say "$N projects in part $SHARD, $IM images to fetch; Docker Hub images this address may still take: ${LEFT:-it does not say}"
+[ -z "$LEFT" ] || [ "$LEFT" -ge $(( IM * 6 / 10 )) ] || fail "only $LEFT Docker Hub images left for this address: another customer behind it used them. Rent another pod"
 kc_job_saved "$OUT" setup; kc_check_fit
 
 step proving; kc_begin proving
