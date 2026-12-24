@@ -228,7 +228,7 @@
  ],
  "image_cpu": "runpod/base:0.6.2-cuda12.4.1",
  "image_cpu_note": "a CPU pod runs the same image (the CUDA files are just not used); if RunPod refuses it for a CPU pod, any Ubuntu 22.04 image with python3 and curl does",
- "harness_sha": "5bc0a9c5dcb3dc7101c23dca836df87ec7ca8271",
+ "harness_sha": "e3b070d3de50b83bfec3d6b9b8ecb5f7658bfd01",
  "engine": {
   "repo": "MouseWurX/Lamplight",
   "tag": "lamplight-55b12359",

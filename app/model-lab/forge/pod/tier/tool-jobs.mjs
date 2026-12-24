@@ -1,0 +1,65 @@
+// Card size test: the held-out tool jobs through Bob's real turn loop (do-jobs.mjs), against an engine already running.
+// drive.mjs runs them on Bob's own engine; stock-jobs.mjs runs the same jobs on stock llama.cpp, to tell a brain's
+// mistakes from an engine's faults.
+// Dec 24 2026 (Gemma 8 GB on Lamplight 55: one job, once, failed on both engines, which can't tell bad luck from a
+// fault): any jobs file and any number of runs. Run k goes to <dir>-r<k> (do-jobs skips jobs already in a folder), each
+// is scored on its own, and the result keeps every job's verdict per run. No time or token limits (the owner's rule).
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+
+const BROKEN = ['text_lost', 'in_thinking', 'call_cut', 'bad_json', 'double_encoded', 'args_not_object', 'unknown_tool', 'not_offered', 'bounced_inputs', 'missing_input', 'extra_input_name', 'input_problem'];
+const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+// The do-jobs command line: Bob under test (--bob), the brain named (LAB_MODEL_NAME), Effort medium, no limits.
+export function doJobsArgs({ url, bob, jobs, dir, out }) {
+  return ['do-jobs.mjs', '--url', url, '--bob', bob, '--jobs', jobs, '--dir', dir, '--out', out, '--effort', 'medium', '--solo-effort', '--parallel', '1', '--want-shapes', '4', '--max', 'bob', '--job-minutes', '0', '--hours', '0', '--world-stop', 'off', '--search-stop', 'off'];
+}
+
+// Totals over the runs: passes per job, calls, broken calls (a call the brain wrote wrong), the fault kinds.
+export function sumRuns(runs) {
+  const per = {}, kinds = {};
+  let passed = 0, total = 0, calls = 0, bad = 0, world = 0;
+  for (const r of runs) {
+    for (const s of r.scores) { (per[s.id] ||= []).push(s.verdict || '?'); total++; if (s.verdict === 'pass') passed++; if (s.verdict === 'world') world++; }
+    calls += r.calls; bad += r.bad_calls ?? 0;
+    for (const [k, v] of Object.entries(r.kinds || {})) kinds[k] = (kinds[k] || 0) + v;
+  }
+  return { runs: runs.length, jobs: total, passed, world, calls, bad_calls: bad, pass: total > 0 && passed === total, pass_share: total ? +(passed / total).toFixed(3) : null, per_job: per, fault_kinds: kinds };
+}
+
+export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, modelName = '', say = console.log, mock = false }) {
+  const runs = [];
+  const t0 = Date.now();
+  for (let k = 1; k <= count; k++) {
+    const d = count > 1 ? `${dir}-r${k}` : dir;
+    const log = fs.openSync(path.join(out, 'tool-job.log'), 'a');
+    const code = await new Promise((res) => {
+      const c = spawn(process.execPath, doJobsArgs({ url, bob, jobs, dir: d, out }), { cwd: lab, env: { ...process.env, LAB_MODEL_NAME: modelName }, stdio: ['ignore', log, log] });
+      c.on('exit', (x) => res(x));
+    });
+    const file = path.join(out, d, 'runs.jsonl'), rows = lines(file);
+    const one = { run: k, dir: d, exit: code, rows: rows.length, calls: rows.reduce((n, x) => n + (x.steps || []).reduce((m, s) => m + (s.calls || []).length, 0), 0), scores: [], first: rows[0] || null };
+    try {
+      execFileSync(process.execPath, ['repo-score.mjs', '--runs', file, '--out', path.join(out, `repo-score-${d}`)], { cwd: lab, stdio: 'ignore' });
+      const sc = JSON.parse(fs.readFileSync(path.join(out, `repo-score-${d}`, 'repo-score.json'), 'utf8'));
+      one.scores = (sc[d]?.scores || Object.values(sc)[0]?.scores || []).map((s) => ({ id: s.id || s.job || null, verdict: s.verdict || null, work: s.work ?? null, why: (s.why || []).slice(0, 4) }));
+    } catch (e) { one.score_error = String(e.message).slice(0, 200); }
+    try {
+      execFileSync(process.execPath, ['tool-faults.mjs', '--runs', `tier=${file}`, '--out', path.join(out, `tool-faults-${d}`)], { cwd: lab, stdio: 'ignore' });
+      const tf = JSON.parse(fs.readFileSync(path.join(out, `tool-faults-${d}`, 'tool-faults.json'), 'utf8'));
+      const kk = tf.sets?.[0]?.kinds || {};
+      one.bad_calls = BROKEN.reduce((n, x) => n + (Number(kk[x]) || 0), 0);
+      one.kinds = Object.fromEntries(Object.entries(kk).filter(([, v]) => v));
+      one.shape_mismatch = tf.sets?.[0]?.shape_mismatch ?? null;
+    } catch (e) { one.faults_error = String(e.message).slice(0, 200); }
+    say(`tool jobs run ${k}/${count}: ${one.rows} jobs, ${one.calls} calls, ${one.scores.filter((s) => s.verdict === 'pass').length} pass, ${one.bad_calls ?? '?'} broken calls`);
+    runs.push(one);
+    if (mock && !one.rows) break;
+  }
+  const s = sumRuns(runs);
+  const f = runs.find((r) => r.first)?.first;
+  return { ...s, exit: runs.map((r) => r.exit), seconds: Math.round((Date.now() - t0) / 1000), job: s.jobs === s.runs ? f?.id || null : `${Object.keys(s.per_job).length} jobs x ${count}`,
+    family: f?.family, bob_src: f?.bob_src, brain_named: f?.brain, ...(runs.some((r) => r.score_error) ? { score_error: runs.find((r) => r.score_error).score_error } : {}),
+    ...(runs.some((r) => r.faults_error) ? { faults_error: runs.find((r) => r.faults_error).faults_error } : {}), each: runs.map(({ first, ...r }) => r) };
+}

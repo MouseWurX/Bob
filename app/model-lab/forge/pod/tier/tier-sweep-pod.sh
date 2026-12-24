@@ -34,6 +34,11 @@
 #                       first = the file Bob is given; the
 #                       other shards sit beside it), EXTRA_NAME. Downloaded once per pod, first, under the speed floor.
 #   ENGINE_TAG, ENGINE_SHA256  a Lamplight release to pin in this pod's Bob in place of Bob's own pin (linux-x64 sha256)
+#   TOOL_JOBS=first|all  the held-out repo jobs each engine row runs: the first one (default) or all 12
+#   TOOL_RUNS=N         runs of those jobs per row (default 1); each run is scored on its own
+#   STOCK=cuda,vulkan   (default none) after a tier's rows, the same tool jobs on stock llama.cpp (ggml-org's own Linux
+#                       build of STOCK_TAG, checked by sha256), started with the settings Bob gave his own engine on
+#                       that tier's row for the same backend (tier/stock-jobs.mjs)
 #   GH_API_STANDIN=1    MOCK only: release look-ups answered by tier/gh-api-standin.mjs (real files, real checksums)
 # Output: /workspace/tier-sweep/<tier>-<arm>/row.md + row.json, summary.txt ending "TIER SWEEP DONE" or
 # "TIER SWEEP FAILED <step>", tier-sweep.md (the table). The launcher pulls $OUT.live/ and deletes on $OUT.done.
@@ -49,8 +54,12 @@ EXTRA=${EXTRA:-1}; EXTRA_MIN_GB=${EXTRA_MIN_GB:-16}; EXTRA_REPO=${EXTRA_REPO:-IS
 EXTRA_FILES=${EXTRA_FILES:-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf,ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf=Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf}
 EXTRA_SPARE_GB=${EXTRA_SPARE_GB:-28}   # disk kept free beside the extra brain: Bob's biggest pick (23.3 GB) + engines, Bob, Node
 EXTRA_NAME=${EXTRA_NAME:-Qwen 4 35B-A3B GSQ-RCO IQ3_XXS}; EXTRA_TAG=${EXTRA_TAG:-qwen4}
+TOOL_JOBS=${TOOL_JOBS:-first}; TOOL_RUNS=${TOOL_RUNS:-1}; STOCK=${STOCK:-}; STOCK_TAG=${STOCK_TAG:-b12359}
+# Dec 24 2026: ggml-org's own Linux builds of b12359 (the tag Lamplight 55 is made from), checked against these
+STOCK_SHA_cuda=${STOCK_SHA_cuda:-50c937bec5bbd9f74c99138034f7403283ee21f1943f2429d7b1e4c079eafc11}   # llama-b12359-bin-ubuntu-cuda-12.8-x64.tar.gz
+STOCK_SHA_vulkan=${STOCK_SHA_vulkan:-19b60f00395a3f4954e46a5037695bc1d843404fc9d3124f82a612ecd8fbe9f0} # llama-b12359-bin-ubuntu-vulkan-x64.tar.gz
 BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
-HARNESS_SHA=${HARNESS_SHA:-5bc0a9c5dcb3dc7101c23dca836df87ec7ca8271}  # Lab harness: Qwen 4 effort (handoffs #66) + Gemma 4 family (Dec 23)
+HARNESS_SHA=${HARNESS_SHA:-e3b070d3de50b83bfec3d6b9b8ecb5f7658bfd01}  # Lab harness: Qwen 4 effort (handoffs #66), Gemma 4 family (Dec 23), no hidden reply limit (Dec 24)
 NODE_V=${NODE_V:-v22.23.5}; BOB_PORT=${BOB_PORT:-7811}
 # progress, not heartbeats: the 1-second card log and Bob's idle chatter don't count as progress for the quiet stop
 export KC_STALL_IGNORE="safety.log:stray-files.txt*:*beat*:*heartbeat*:card.csv:bob.log:download-rate.log"
@@ -167,6 +176,9 @@ getsha "$W/harness" "$HARNESS_SHA" || fail "harness ($HARNESS_SHA)"
 LAB=$W/harness/app/model-lab; JD=$W/jobs; mkdir -p "$JD"
 ( cd "$LAB" && node repo-jobs.mjs --held --check --out "$JD/repo.jsonl" ) >"$OUT/jobs-make.log" 2>&1 || { tail -20 "$OUT/jobs-make.log" >> "$S"; fail "job-set (repo --held)"; }
 head -1 "$JD/repo.jsonl" > "$JD/repo-first.jsonl"
+case "$TOOL_JOBS" in first) TJ=$JD/repo-first.jsonl ;; all) TJ=$JD/repo.jsonl ;; *) fail "TOOL_JOBS must be first or all, not $TOOL_JOBS" ;; esac
+[[ "$TOOL_RUNS" =~ ^[1-9][0-9]?$ ]] || fail "TOOL_RUNS must be 1 to 99, not $TOOL_RUNS"
+say "tool jobs per row: $(wc -l < "$TJ") job(s) x $TOOL_RUNS run(s)${STOCK:+, then on stock llama.cpp $STOCK_TAG: $STOCK}"
 say "tool job: $(node -e "console.log(JSON.parse(require('fs').readFileSync('$JD/repo-first.jsonl','utf8')).id)") (first of $(wc -l < "$JD/repo.jsonl") held-out repo jobs)"
 
 # The driver's throttle reasons (the owner, Nov 26: "to all of our runs"): newer drivers call the field
@@ -257,7 +269,7 @@ drive() { # tier arm label out [more drive args]
   fi
   mkdir -p "$TO"; log_engine; : > "$W/engine-now.log"; sampler "$TO/card.csv" & SAMPLER=$!
   start_bob "$TO/bob.log"
-  node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" \
+  node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" --tool-jobs "$TJ" --tool-runs "$TOOL_RUNS" \
     --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "${SIN[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
   local rc=$?; BENV=("${OLD_BENV[@]}"); : > "$W/engine-unset"   # the stand-in ends with its row
   find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
@@ -288,6 +300,39 @@ use_engine() { # arm tierdir: put that arm's engine in Bob's engine folder (the 
       vk_engine cuda "$TA/cuda-engine.log" || { cat "$TA/cuda-engine.log" >> "$S"; fail "$T: Bob's installer did not make a CUDA engine (cuda-engine.log)"; }
     fi
   fi
+}
+
+# Stock llama.cpp (Dec 24 2026, new step, so it comes before any brain download): each build fetched from ggml-org's
+# release under the speed floor, checked by sha256, unpacked once.
+STOCK_DIR=$W/stock
+for SB in $(echo "$STOCK" | tr ',' ' '); do
+  case "$SB" in cuda) SA=llama-$STOCK_TAG-bin-ubuntu-cuda-12.8-x64.tar.gz; SH=$STOCK_SHA_cuda ;; vulkan) SA=llama-$STOCK_TAG-bin-ubuntu-vulkan-x64.tar.gz; SH=$STOCK_SHA_vulkan ;; *) fail "STOCK: $SB is not cuda or vulkan" ;; esac
+  step "stock llama.cpp $STOCK_TAG ($SB)"
+  mkdir -p "$STOCK_DIR/$SB"
+  kc_download "$STOCK_DIR" curl -fL --retry 3 -o "$STOCK_DIR/$SA" "https://github.com/ggml-org/llama.cpp/releases/download/$STOCK_TAG/$SA" >> "$OUT/stock-download.log" 2>&1 || fail "stock: download of $SA"
+  [ "$(sha256sum "$STOCK_DIR/$SA" | cut -d' ' -f1)" = "$SH" ] || fail "stock: $SA is not the build checked on Dec 24 (sha256)"
+  tar xzf "$STOCK_DIR/$SA" -C "$STOCK_DIR/$SB" --strip-components=1 && rm -f "$STOCK_DIR/$SA" || fail "stock: unpack $SA"
+  [ -x "$STOCK_DIR/$SB/llama-server" ] || fail "stock: no llama-server in $SA"
+  say "stock: $SA checked and unpacked ($(du -sh "$STOCK_DIR/$SB" | cut -f1))"
+done
+stock_jobs() { # tier label: the same tool jobs on each stock build, with Bob's settings from this tier's row on that backend
+  local T=$1 LBL=$2 SB BR TO LIBS
+  for SB in $(echo "$STOCK" | tr ',' ' '); do
+    BR="$OUT/$T-$SB/row.json"; TO="$OUT/$T-stock-$SB"
+    [ -f "$BR" ] || { say "$T stock $SB: no $T-$SB row to copy Bob's settings from, left out"; continue; }
+    stop_bob; mkdir -p "$TO"
+    # stock's CUDA build needs CUDA 12's runtime: from Bob's engine folders (Lamplight ships it), else the system's
+    LIBS=$W/stock/cuda-libs; mkdir -p "$LIBS"
+    find "$W/home" -maxdepth 2 \( -name 'libcudart.so.12*' -o -name 'libcublas.so.12*' -o -name 'libcublasLt.so.12*' \) -exec cp -n {} "$LIBS/" \; 2>/dev/null
+    sampler "$TO/card.csv" & SAMPLER=$!
+    "${PIN[@]}" env "${BENV[@]}" PATH="$BPATH" $( [ "$MOCK" = 1 ] && echo FAKE_REJECT=--moe-cache-mib ) node "$HERE/stock-jobs.mjs" --row "$BR" --stock "$STOCK_DIR/$SB" --libs "$LIBS" --arm "stock-$SB" \
+      --rel "$W/rel/app" --harness "$W/harness/app" --tool-jobs "$TJ" --tool-runs "$TOOL_RUNS" --out "$TO" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
+    local rc=$?; kill "$SAMPLER" 2>/dev/null; SAMPLER=""; pkill -f "$STOCK_DIR" 2>/dev/null; pkill -f fake-engine.py 2>/dev/null
+    local res; res=$(node -e "try{const r=require('$TO/row.json');console.log((r.result||'?').toUpperCase()+' '+(r.steps?.tool_job?.passed??'?')+'/'+(r.steps?.tool_job?.jobs??'?')+(r.why?': '+r.why:''))}catch{console.log('NO ROW (exit $rc)')}")
+    say "$(basename "$TO") ($LBL, stock llama.cpp $STOCK_TAG $SB): $res"
+    kc_job_saved "$OUT" "$(basename "$TO")"
+    [ "$rc" = 0 ] || fail "$T stock $SB: $res"
+  done
 }
 
 # The extra brain: fetched once, FIRST (new step), each file checked by its size on Hugging Face, under the speed floor.
@@ -406,6 +451,7 @@ PY
       drive "$T" "$ARM" "$LABEL" "$OUT/$T-$ARM-$EXTRA_TAG" --own-brain "$EX_GGUF" --own-name "$EXTRA_NAME"
     done
   fi
+  [ -n "$STOCK" ] && [ "$CPUT" != 1 ] && stock_jobs "$T" "$LABEL"
   stop_tier
   [ "$MOCK" = 1 ] || rm -rf "$W/home"   # disk: the next tier starts from an empty home and downloads again
 done

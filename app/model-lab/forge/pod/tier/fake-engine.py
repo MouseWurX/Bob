@@ -11,6 +11,10 @@ if '--version' in argv:
     print('version: 12359 (mock0000)\nbuilt with mock for x86_64-linux-gnu'); sys.exit(0)
 if '--help' in argv or '-h' in argv:
     print('usage: llama-server [options] (mock)'); sys.exit(0)
+# FAKE_REJECT: flags this stand-in refuses the way stock llama.cpp refuses a Lamplight-only flag (stock-jobs.mjs's check)
+import os
+for f in os.environ.get('FAKE_REJECT', '').split():
+    if f in argv: print(f'error: invalid argument: {f}', file=sys.stderr, flush=True); sys.exit(1)
 def opt(*names, default=None):
     for n in names:
         if n in argv and argv.index(n) + 1 < len(argv): return argv[argv.index(n) + 1]

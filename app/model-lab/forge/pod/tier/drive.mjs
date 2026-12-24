@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
+import { runToolJobs } from './tool-jobs.mjs';
 
 const argv = process.argv.slice(2);
 const A = Object.fromEntries(argv.map((a, i) => a.startsWith('--') ? [a.slice(2), argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true] : null).filter(Boolean));
@@ -163,7 +164,7 @@ function rowMd(r) {
       ['Reading t/s', `${t(s.long_read?.read_tps)} over ${t(s.long_read?.tokens)} tokens`], ['Writing t/s', t(s.everyday?.write_tps_median)],
       ['Card peak / budget', `${t(c.peak_mib)} / ${t(c.budget_mib)} MiB (${c.peak_under_budget === false ? 'OVER' : 'under'})`],
       ['Spill', t(e.spill)], ['Reloads / crashes', `${r.engine_reloads || 0} / ${r.engine_crashes || 0}`],
-      ['Tool job', `${s.tool_job?.pass === true ? 'pass' : s.tool_job?.pass === false ? 'fail' : '-'} (${t(s.tool_job?.calls)} calls, ${t(s.tool_job?.bad_calls)} bad)`],
+      ['Tool job', `${s.tool_job?.pass === true ? 'pass' : s.tool_job?.pass === false ? 'fail' : '-'}${s.tool_job?.jobs > 1 ? ` ${s.tool_job.passed}/${s.tool_job.jobs}` : ''} (${t(s.tool_job?.calls)} calls, ${t(s.tool_job?.bad_calls)} bad)`],
       ['Card C / MHz', `${(c.temp_c || []).join('-') || '-'} C, ${(c.sm_mhz || []).join('-') || '-'} MHz`],
       ['Throttle reasons (seconds)', c.throttle_seconds ? `${Object.entries(c.throttle_seconds).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}; slowed ${c.slowed_seconds} s of ${c.samples}` : 'not logged'],
       ['Minutes', t(r.minutes)], ['Dollars', r.dollars_per_hour ? (r.dollars_per_hour * (r.minutes || 0) / 60).toFixed(2) : '-']]
@@ -329,47 +330,20 @@ save();
 const pidNow = () => engineProc()?.pid || null;
 const checkEngine = (what) => { const p = pidNow(); if (p !== eng.pid) { if (p) { row.engine_reloads = (row.engine_reloads || 0) + 1; row.notes.push(`${what}: the engine was started again (pid ${eng.pid} -> ${p})`); eng = engineProc(); } else { row.engine_crashes = (row.engine_crashes || 0) + 1; row.notes.push(`${what}: the engine was not running afterwards`); } } };
 
-// 5. one short held-out tool job through Bob's real turn loop
+// 5. the held-out tool jobs through Bob's real turn loop (tool-jobs.mjs): the first job once by default; --tool-jobs
+// <file> and --tool-runs N run a whole jobs file N times (Dec 24: one run of one job can't tell bad luck from a fault)
 await coolDown('tool_job');
 {
   const lab = path.join(path.resolve(A.harness), 'model-lab');
-  const jobs = A.jobs || path.join(OUT, '..', 'jobs', 'repo.jsonl');
-  const dir = `tier-${row.tier}`;
-  const j0 = Date.now();
-  const r = await new Promise((res) => {
-    // Dec 23 2026 (step 1): the tool job ran Bob's turn loop from the harness's own copy of Bob (1.5.244), not the Bob
-    // under test, and the harness was never told the brain, so Gemma and Qwen 4 rows were asked the Qwen 3.6 way. It now
-    // uses the tested Bob's own src (--bob <rel>) and names the brain (LAB_MODEL_NAME), so the harness picks its family.
-    const c = spawn(process.execPath, ['do-jobs.mjs', '--url', `http://127.0.0.1:${eng.port}`, '--bob', A.rel && A.rel !== true ? path.resolve(A.rel) : '..', '--jobs', jobs, '--dir', dir, '--out', OUT, '--count', '1', '--effort', 'medium', '--solo-effort', '--parallel', '1', '--want-shapes', '4', '--max', 'bob', '--job-minutes', '0', '--hours', '0', '--world-stop', 'off', '--search-stop', 'off'], { cwd: lab, env: { ...process.env, LAB_MODEL_NAME: [row.brain?.name, row.brain?.file, path.basename(eng.model || '')].filter(Boolean).join(' ') }, stdio: ['ignore', fs.openSync(path.join(OUT, 'tool-job.log'), 'a'), fs.openSync(path.join(OUT, 'tool-job.log'), 'a')] });
-    c.on('exit', (code) => res(code));
-  });
-  const runs = path.join(OUT, dir, 'runs.jsonl');
-  const lines = fs.existsSync(runs) ? fs.readFileSync(runs, 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  const calls = lines.reduce((n, x) => n + (x.steps || []).reduce((k, s) => k + (s.calls || []).length, 0), 0);
-  const tj = { exit: r, runs: lines.length, calls, seconds: Math.round((Date.now() - j0) / 1000), job: lines[0]?.id || null };
-  try {
-    execFileSync(process.execPath, ['repo-score.mjs', '--runs', runs, '--out', path.join(OUT, 'repo-score')], { cwd: lab, stdio: 'ignore' });
-    const sc = JSON.parse(fs.readFileSync(path.join(OUT, 'repo-score', 'repo-score.json'), 'utf8'));
-    const one = (sc[dir]?.scores || Object.values(sc)[0]?.scores || [])[0] || {};
-    tj.pass = one.verdict === 'pass';
-    tj.score = { verdict: one.verdict || null, work: one.work ?? null, why: (one.why || []).slice(0, 4) };
-    if (one.verdict === 'world') row.notes.push('tool job: the test world decided the run (not the brain): rerun it');
-  } catch (e) { tj.score_error = String(e.message).slice(0, 200); }
-  try {
-    execFileSync(process.execPath, ['tool-faults.mjs', '--runs', `tier=${runs}`, '--out', path.join(OUT, 'tool-faults')], { cwd: lab, stdio: 'ignore' });
-    const tf = JSON.parse(fs.readFileSync(path.join(OUT, 'tool-faults', 'tool-faults.json'), 'utf8'));
-    const k = tf.sets?.[0]?.kinds || {};
-    // broken calls: a call the brain wrote wrong (form, JSON, name, inputs). A tool that answered "Error" to a sensible
-    // call, a repeat or a wrong group are counted beside them, not as broken.
-    const BROKEN = ['text_lost', 'in_thinking', 'call_cut', 'bad_json', 'double_encoded', 'args_not_object', 'unknown_tool', 'not_offered', 'bounced_inputs', 'missing_input', 'extra_input_name', 'input_problem'];
-    tj.bad_calls = BROKEN.reduce((n, x) => n + (Number(k[x]) || 0), 0);
-    tj.fault_kinds = Object.fromEntries(Object.entries(k).filter(([, v]) => v));
-    tj.shape_mismatch = tf.sets?.[0]?.shape_mismatch ?? null;
-  } catch (e) { tj.faults_error = String(e.message).slice(0, 200); }
-  // which family the harness asked the brain as, and whose Bob ran the turn loop (must be the Bob under test)
-  if (lines[0]) { tj.family = lines[0].family; tj.bob_src = lines[0].bob_src; tj.brain_named = lines[0].brain; }
+  const jobs = A['tool-jobs'] && A['tool-jobs'] !== true ? path.resolve(String(A['tool-jobs'])) : A.jobs || path.join(OUT, '..', 'jobs', 'repo.jsonl');
+  // Dec 23 2026 (step 1): the tool job ran Bob's turn loop from the harness's own copy of Bob (1.5.244), not the Bob
+  // under test, and the harness was never told the brain, so Gemma and Qwen 4 rows were asked the Qwen 3.6 way. It now
+  // uses the tested Bob's own src (--bob <rel>) and names the brain (LAB_MODEL_NAME), so the harness picks its family.
+  const tj = await runToolJobs({ lab, bob: A.rel && A.rel !== true ? path.resolve(A.rel) : '..', url: `http://127.0.0.1:${eng.port}`, jobs, out: OUT, dir: `tier-${row.tier}`,
+    count: Math.max(1, Number(A['tool-runs']) || 1), modelName: [row.brain?.name, row.brain?.file, path.basename(eng.model || '')].filter(Boolean).join(' '), say, mock: MOCK });
+  if (tj.world) row.notes.push(`tool jobs: the test world decided ${tj.world} run(s) (not the brain): rerun them`);
   row.steps.tool_job = { ...(row.steps.tool_job || {}), ...tj };
-  say(`tool job ${tj.job}: ${tj.runs} run, ${calls} calls, pass ${tj.pass}, bad calls ${tj.bad_calls}, asked as ${tj.family || "?"} by Bob ${tj.bob_src?.version || "?"}`);
+  say(`tool jobs ${tj.job}: ${tj.passed}/${tj.jobs} pass, ${tj.calls} calls, broken calls ${tj.bad_calls}, asked as ${tj.family || "?"} by Bob ${tj.bob_src?.version || "?"}`);
   checkEngine('tool job'); save();
 }
 

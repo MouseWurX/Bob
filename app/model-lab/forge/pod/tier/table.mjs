@@ -16,7 +16,9 @@ const walk = (d, depth = 0, invalid = '') => {
     const p = path.join(d, e.name);
     if (e.isFile() && e.name === 'row.json') {
       try { const r = JSON.parse(fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n')); const m = marks.find(([k]) => p.includes(k)); r.speeds_invalid = invalid || (m ? m[1] : ''); rows.push(r); } catch {}
-    } else if (e.isDirectory() && depth < 4) walk(p, depth + 1, invalid);
+    // Dec 24 (Gemma 8 GB on Lamplight 55): a Vulkan-first tier keeps its Get Bob ready run in <row>/get-ready/row.json,
+    // which is not a test row; it showed up as an empty Vulkan READY row
+    } else if (e.isDirectory() && e.name !== 'get-ready' && depth < 4) walk(p, depth + 1, invalid);
   }
 };
 for (const d of args) walk(path.resolve(d));
@@ -29,7 +31,7 @@ const out = ['# Card size test: Bob\'s defaults, CUDA and Vulkan', '', `Rows: ${
 for (const r of rows) {
   const c = r.card_log || {}, s = r.steps || {}, e = r.engine || {};
   const sim = r.simulated;
-  out.push(`| ${t(r.label || r.tier)} | ${r.arm === 'vulkan' ? 'Vulkan' : r.card?.real_mib ? 'CUDA' : 'processor'} | ${t(r.card?.name)}${sim ? ` (as ${r.card_gb_sim} GB)` : ''} | ${t(r.pod_ram_gb)} GB | ${t(r.hardware?.suggestedPack)} | ${t(r.brain?.name)} | ${t(e.ctx)} | ${sim ? '(sim)' : r.speeds_invalid ? '(invalid)' : t(s.long_read?.read_tps)} | ${sim ? '(sim)' : r.speeds_invalid ? '(invalid)' : t(s.everyday?.write_tps_median)} | ${t(c.peak_mib)} / ${t(c.budget_mib)} | ${t(e.spill)} | ${r.engine_reloads || 0} / ${r.engine_crashes || 0} | ${s.tool_job?.pass === true ? 'pass' : s.tool_job?.pass === false ? 'fail' : '-'} (${t(s.tool_job?.bad_calls)} bad) | ${String(t(r.result)).toUpperCase()}${r.failed_at ? ` (${r.failed_at})` : ''}${r.standin ? ` (stand-in: ${r.standin})` : ''} | ${t(c.slowed_seconds)} | ${t(r.minutes)} | ${r.dollars_per_hour ? (r.dollars_per_hour * (r.minutes || 0) / 60).toFixed(2) : '-'} | ${t(r.bob_release)} / ${t(e.build || e.build_info)} |`);
+  out.push(`| ${t(r.label || r.tier)} | ${r.arm === 'stock-cuda' ? 'stock llama.cpp CUDA' : r.arm === 'stock-vulkan' ? 'stock llama.cpp Vulkan' : r.arm === 'vulkan' ? 'Vulkan' : r.card?.real_mib ? 'CUDA' : 'processor'} | ${t(r.card?.name)}${sim ? ` (as ${r.card_gb_sim} GB)` : ''} | ${t(r.pod_ram_gb)} GB | ${t(r.hardware?.suggestedPack)} | ${t(r.brain?.name)} | ${t(e.ctx)} | ${sim ? '(sim)' : r.speeds_invalid ? '(invalid)' : t(s.long_read?.read_tps)} | ${sim ? '(sim)' : r.speeds_invalid ? '(invalid)' : t(s.everyday?.write_tps_median)} | ${t(c.peak_mib)} / ${t(c.budget_mib)} | ${t(e.spill)} | ${r.engine_reloads || 0} / ${r.engine_crashes || 0} | ${s.tool_job?.pass === true ? 'pass' : s.tool_job?.pass === false ? 'fail' : '-'}${s.tool_job?.jobs > 1 ? ` ${s.tool_job.passed}/${s.tool_job.jobs}` : ''} (${t(s.tool_job?.bad_calls)} bad) | ${String(t(r.result)).toUpperCase()}${r.failed_at ? ` (${r.failed_at})` : ''}${r.standin ? ` (stand-in: ${r.standin})` : ''} | ${t(c.slowed_seconds)} | ${t(r.minutes)} | ${r.dollars_per_hour ? (r.dollars_per_hour * (r.minutes || 0) / 60).toFixed(2) : '-'} | ${t(r.bob_release)} / ${t(e.build || e.build_info)} |`);
 }
 { const bad = rows.filter((r) => r.speeds_invalid), idle = rows.filter((r) => !r.speeds_invalid && !r.simulated && r.card?.real_mib && r.card_log?.busy_pct != null && r.card_log.busy_pct < 25 && r.result !== 'ready');
   if (bad.length || idle.length) out.push('', '## Speeds left out or in doubt', '', ...bad.map((r) => `- ${r.label || r.tier} (${r.arm || 'cuda'}, ${r.card?.name || '?'}): speeds invalid: ${r.speeds_invalid}`),
@@ -61,5 +63,16 @@ for (const [k, what] of Object.entries(parts)) {
     gaps.push(`- ${tier}, ${brain}: ${hi} writes ${pct}% faster than ${lo} (${v[hi].w} vs ${v[lo].w} t/s; reads ${t(v[hi].read)} vs ${t(v[lo].read)} t/s).${ctx}`);
   }
   if (gaps.length) out.push('', '## Engine speed gaps (25% or more)', '', ...gaps);
+}
+// Dec 24 2026: rows that ran a whole jobs file several times (Lamplight CUDA and Vulkan, stock llama.cpp beside them)
+// get one line per job, so an engine fault (fails on one engine, passes on stock) stands apart from the brain's mistakes
+{ const many = rows.filter((r) => r.steps?.tool_job?.jobs > 1 && r.steps.tool_job.per_job);
+  if (many.length) {
+    const eng = (r) => (r.arm === 'stock-cuda' ? 'stock CUDA' : r.arm === 'stock-vulkan' ? 'stock Vulkan' : r.arm === 'vulkan' ? 'Vulkan' : 'CUDA');
+    const ids = [...new Set(many.flatMap((r) => Object.keys(r.steps.tool_job.per_job)))];
+    out.push('', '## Tool jobs, run by run', '', `| Job | ${many.map((r) => `${t(r.label || r.tier)} ${eng(r)}`).join(' | ')} |`, `|---|${many.map(() => '---').join('|')}|`);
+    for (const id of ids) out.push(`| ${id} | ${many.map((r) => { const v = r.steps.tool_job.per_job[id] || []; return v.length ? `${v.filter((x) => x === 'pass').length}/${v.length}${v.some((x) => x !== 'pass') ? ` (${v.filter((x) => x !== 'pass').join(', ')})` : ''}` : '-'; }).join(' | ')} |`);
+    out.push(`| **all** | ${many.map((r) => `**${r.steps.tool_job.passed}/${r.steps.tool_job.jobs}**, ${t(r.steps.tool_job.bad_calls)} broken calls`).join(' | ')} |`);
+  }
 }
 console.log(out.join('\n'));
