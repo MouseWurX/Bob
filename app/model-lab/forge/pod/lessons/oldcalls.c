@@ -21,9 +21,11 @@ int main(int argc, char **argv) {
     NO(332),            /* statx */
     NO(428), NO(437),   /* open_tree, openat2 */
     NO(439), NO(452),   /* faccessat2, fchmodat2 */
-    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 25, 0, 3),   /* mremap: */
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 25, 0, 5),   /* mremap: */
     BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[3])),
-    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1),    /* without flags, which is proot's own */
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 3),    /* without flags, which is proot's own */
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
+    BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, 8 << 20, 0, 1),   /* to 8 MB or more */
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOMEM),
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
   };

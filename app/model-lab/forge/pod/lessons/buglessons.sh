@@ -20,6 +20,10 @@ if [ "$MOCK" != 1 ]; then
   [ "$(df -BG --output=avail "$W" | tail -1 | tr -dc 0-9)" -ge 150 ] || fail "under 150 GB of free disk"
   { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git build-essential curl util-linux procps python3 python3-pip proot skopeo zstd; } > "$OUT/apt.log" 2>&1 || fail "apt (apt.log)"
 fi
+if grep -q '"mined": "[a-z]*-cuda"' "$K/data/bug-$SHARD.jsonl" && [ "$MOCK" != 1 ]; then   # jobs that need a card: the boxes get its device files and the pod's driver libraries
+  nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader > "$OUT/card.txt" 2>&1 || fail "this part needs an NVIDIA card (card.txt)"; say "card: $(head -1 "$OUT/card.txt")"
+  export BOX_BINDS=$(ls -d /dev/nvidia[0-9]* /dev/nvidiactl /dev/nvidia-uvm /dev/nvidia-uvm-tools $(ldconfig -p | grep -oE '/[^ ]*lib(cuda|nvidia-(ml|ptxjitcompiler|nvvm[0-9]*|gpucomp))\.so[^ ]*') 2>/dev/null | sort -u | paste -sd:)
+fi
 mkdir -p "$W/bin" "$W/data" "$JOBS_DIR" "$TERM_DIR"; chmod 755 "$W" "$W/bin" "$JOBS_DIR" "$TERM_DIR"; chmod 700 "$K/data" "$W/data" "$OUT"   # the model's code can't read the answers
 gcc -O2 -o "$NONET" "$K/nonet.c" > "$OUT/nonet.log" 2>&1 && chmod 755 "$NONET" || fail "nonet (nonet.log)"
 gcc -O2 -o "$OLDCALLS" "$K/oldcalls.c" >> "$OUT/nonet.log" 2>&1 && chmod 755 "$OLDCALLS" || fail "oldcalls (nonet.log)"
@@ -34,10 +38,10 @@ setpriv --reuid 30001 --regid 30001 --clear-groups cat "$K/data/bug-$SHARD.jsonl
 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" true || fail "the model's user can't run $NONET (is $W readable?)"
 command -v uv >/dev/null || pip install -q uv > "$OUT/pip.log" 2>&1 || pip install -q --break-system-packages uv >> "$OUT/pip.log" 2>&1 || fail "pip (pip.log)"
 [ -x "$W/py/bin/python" ] || { uv venv -q --clear "$W/py" && uv pip install -q -p "$W/py" pyyaml sympy numpy; } > "$OUT/uv.log" 2>&1 || fail "Python (uv.log)"
-cp "$K/data/bug-$SHARD.jsonl" "$W/data/bug.jsonl"; N=$(wc -l < "$W/data/bug.jsonl")
+cp "$K/data/bug-$SHARD.jsonl" "$W/data/bug.jsonl"; N=$(wc -l < "$W/data/bug.jsonl"); I=$(grep -o '"image": "[^"]*"' "$W/data/bug.jsonl" | sort -u | wc -l)
 # Docker Hub lets one address take 100 images in 6 hours without an account. Asking how many are left (HEAD) does not count as one.
 LEFT=$(python3 "$K/hub_left.py" 2>/dev/null || true); say "$N jobs in part $SHARD; Docker Hub images this address may still take: ${LEFT:-it does not say}"
-[ -z "$LEFT" ] || [ "$LEFT" -ge $(( N * 6 / 10 )) ] || fail "only $LEFT Docker Hub images left for this address: another customer behind it used them. Rent another pod"
+[ -z "$LEFT" ] || [ "$LEFT" -ge $(( I * 6 / 10 )) ] || fail "only $LEFT Docker Hub images left for this address: another customer behind it used them. Rent another pod"
 kc_job_saved "$OUT" setup
 
 step "waiting for the door on the laptop"; t0=$(date +%s)

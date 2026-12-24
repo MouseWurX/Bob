@@ -8,6 +8,7 @@ SLOTS = threading.BoundedSemaphore(int(os.environ.get('PREP_SLOTS', '6'))); NOTE
 GIT = ['git', '-c', 'user.name=you', '-c', 'user.email=you@localhost', '-c', 'safe.directory=*', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false', '-c', 'core.quotePath=false']
 TEST = re.compile(r'(^|/)(tests?|__tests__|specs?|test[-_]?data|test[-_]?fixtures?|fixtures|testing|[\w.]+[._]Tests?)/|_tests?\.\w+$|\.(test|spec|cy)\.\w+$|(^|/)(test_|conftest)[^/]*$|(^|/)tests?\.py$|(Tests?|Spec|IT|Suite)\.(java|kt|kts|cs|swift|scala|php|groovy)$|_spec\.\w+$|\.snap$', re.I)
 SETUP = re.compile(r'(^|/)(pyproject\.toml|setup\.(py|cfg)|tox\.ini|pytest\.ini|noxfile\.py|sitecustomize\.py|[^/]*\.pth|go\.(mod|sum|work)|tsconfig[^/]*\.json|\.babelrc[^/]*|babel\.config[^/]*|package\.json|jest\.config[^/]*|vitest\.config[^/]*|\.mocharc[^/]*|Cargo\.toml|build\.rs|pom\.xml|[^/]*\.gradle(\.kts)?|gradle\.properties|phpunit[^/]*|composer\.json|Package\.swift|[^/]*\.(cs|fs)proj|Directory\.Build\.[^/]*|build\.sbt|mix\.exs|pubspec\.yaml|Makefile[^/]*|GNUmakefile|CMakeLists\.txt|[^/]*\.mk)$|(^|/)(\.cargo|\.mvn|gradle|\.github)/')
+JOBS = str(max(4, (os.cpu_count() or 4) // 4))   # compilers one box may start at once: many boxes build side by side, and C++ takes about 1 GB each. nproc in a box says this number
 touched = lambda t: {l[6:].split('\t')[0] for l in t.splitlines() if l[:6] in ('+++ b/', '--- a/')}
 def tests(b, task):
     """({test: held}, what the run said). The job's own script runs the tests in the box; the log is read out here, where nothing in the box can touch the grader"""
@@ -20,6 +21,8 @@ def tests(b, task):
     except (OSError, ValueError): return None, 'the grader failed: ' + r.stderr[-300:]
     t = open(p, encoding='utf-8', errors='replace').read(); e = [l.strip()[:200] for l in t.splitlines() if re.search(r'\berror\b|not permitted|denied|unable to', l, re.I)][:4]; return {**j['pass_to_pass'], **j['fail_to_pass']}, ' / '.join(e) + ' ... ' + t[-400:]
 def ready(j, tasks, uid):
+    if j.get('crash'): import crash; return crash.ready(j, tasks, uid)   # a memory bug in C or C++, not tests
+    if j.get('mined'): import mined; return mined.ready(j, tasks, uid)   # a fix from a big project's own history
     """(where the prepared box is, '') or (None, why this job can't be used here); fills in the tests that count on this pod"""
     task = f"{tasks}/{j['key']}"; p = f"{term.STORE}/prep/{j['key']}"; os.makedirs(f'{term.STORE}/prep', exist_ok=True); b = None; t0 = time.time()
     try:
@@ -53,8 +56,10 @@ def ready(j, tasks, uid):
     finally:
         if b: b.close()
 def drop(j): p = f"{term.STORE}/prep/{j['key']}"; shutil.rmtree(p, ignore_errors=True); [os.remove(p + x) for x in ('.json', '.ok', '.own') if os.path.exists(p + x)]
-def box(p, uid): b = term.fresh(p, uid); b.limit = STEP; return b
+def box(p, uid): b = term.fresh(p, uid); b.limit = STEP * (3 if os.path.exists(b.real('/usr/local/bin/rebuild')) else 1); return b   # a C++ project can take minutes to build
 def judge(b, j, tasks, p):
+    if j.get('crash'): import crash; return crash.judge(b, j, tasks, p)   # a memory bug in C or C++, not tests
+    if j.get('mined'): import mined; return mined.judge(b, j, tasks, p)   # a fix from a big project's own history
     """(passed, why, the change)"""
     task = f"{tasks}/{j['key']}"; m = json.load(open(p + '.json')); gold = touched(open(task + '/solution/gold.patch', encoding='utf-8', errors='replace').read())
     b.cmd(['rm', '-f', '.git/index.lock'], limit=30); rc, o = b.cmd([*GIT, 'add', '-A'], limit=180); rc2, names = b.cmd([*GIT, 'diff', '--cached', '--name-only', '--no-renames', m['base']], limit=120)
@@ -72,5 +77,7 @@ def judge(b, j, tasks, p):
     miss = [x for x in j['target'] if not ok.get(x)]; broke = [x for x in j['keep'] if not ok.get(x)]
     return not miss and not broke, (f"{len(miss)} of {len(j['target'])} fix tests still fail" if miss else '') + (f'; {len(broke)} other tests broke' if broke else ''), d
 def prompt(j):
+    if j.get('crash'): import crash; return crash.prompt(j)   # a memory bug in C or C++, not tests
+    if j.get('mined'): import mined; return mined.prompt(j)   # a fix from a big project's own history
     t = ', '.join(j['target'][:8]) + (f" and {len(j['target']) - 8} more" if len(j['target']) > 8 else '')
     return f"The project in {j['cwd']} ({j['repo']}) has this bug:\n\n{j['issue']}\n\nPlease find the cause and fix it in the source. The tests in {', '.join(j['test_files'][:8])} already describe the right behaviour; these fail today: {t}.\n\nThe project's tests run from {j['cwd']} with:\n{j['test_cmd']}\n\nDon't change the tests or the build setup. Run the tests when you're done, then tell me what was wrong and what you changed."

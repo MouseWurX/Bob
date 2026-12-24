@@ -53,3 +53,11 @@ Three things to keep when packing more jobs:
 - `--tail` ends the run once the queue is empty and the machine has stood idle for 15 minutes in all. Before, one or two slow chats held each pod for its last 45 minutes, half the rent.
 
 For the high-value batch: `pick_bugs.py` (once for V2.1, once for V2), then `choose.py` (security, critical, major, regression and performance bugs, by the job list's own labels), `pin.py` (image digests), `mktask.py` and `pack_value.py`. Projects used by public tests are out, Python ones included.
+
+## C and C++ memory bugs (crash.py)
+
+From [ARVO](https://huggingface.co/datasets/n132n132/ARVO) (BSD-2-Clause), which rebuilds bugs that OSS-Fuzz found. The input must crash the project just before its own fix and run clean after it, in our box. The model's change must also hold on up to 150 near inputs, so hiding the one crash is not enough, and it may not touch the fuzz target, the build files or the memory checks. `pick_crash.py` leaves out CyberGym's projects and those of other public tests; `pack_crash.py` packs. MemorySanitizer jobs can't run here: its fixed memory layout clashes with where proot puts programs.
+
+## Fixes from big projects (mined.py)
+
+`mine.py` lists merged fixes that changed source and tests together. The pod clones the project once, makes one Linux with the build tools, puts the project at the commit before the fix with the fix's tests added, and proves the job like any other. A project needs one entry in `mined.R`: packages, build line, test lines and how to read them. There are four now: SQLite, llama.cpp on the processor, llama.cpp with Vulkan on Mesa's software driver (no card needed) and llama.cpp with CUDA (needs an NVIDIA card; not run yet).

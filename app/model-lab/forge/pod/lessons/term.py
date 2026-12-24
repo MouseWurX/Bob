@@ -81,7 +81,7 @@ class Box:
     def cmd(self, cmd, cwd=None, limit=120, env=None):
         w = cwd[len(self.root):] or '/' if cwd and cwd.startswith(self.root) else cwd or self.cwd
         e = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LANG': 'C.UTF-8', 'TMPDIR': '/tmp', 'PROOT_TMP_DIR': self.top + '/tmp', 'PROOT_NO_SECCOMP': '1', **self.env, **(env or {})}
-        rc, o = sandbox.run([*OLDCALLS, os.environ.get('PROOT', 'proot'), '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000, nproc=3000)
+        rc, o = sandbox.run([*OLDCALLS, os.environ.get('PROOT', 'proot'), '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *BINDS, *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000, nproc=3000)
         return rc, '\n'.join(l for l in o.splitlines() if not re.match(r"proot (info|warning): |tcsetpgrp|bash: (cannot set terminal|no job control)", l))
     def clone(self, tree):
         """a copy of a saved folder. /usr and /opt, nearly all of the size, share their files with the saved one: those stay root's, so the box can replace or
@@ -113,6 +113,7 @@ class Box:
         os.rename(self.root, d); os.makedirs(self.root); sh('chown', '-hR', '0:0', d); sh('chmod', '-R', 'a+rX', *[f'{d}/{x}' for x in ('usr', 'opt', *DEEP) if os.path.isdir(f'{d}/{x}')]); os.chmod(os.path.dirname(d), 0o755)
     def close(self): shutil.rmtree(self.top, ignore_errors=True)
 OLDCALLS = [os.environ['OLDCALLS']] if os.environ.get('OLDCALLS') else []   # file calls the packaged proot does not turn (oldcalls.c)
+BINDS = [y for x in os.environ.get('BOX_BINDS', '').split(':') if x for y in ('-b', x)]   # a graphics card: its device files and the pod's driver libraries
 DEV = ('null', 'zero', 'random', 'urandom', 'full')
 def steps(text):
     """the Dockerfile's steps, with joined lines and heredocs"""
