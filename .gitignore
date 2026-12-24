@@ -31,3 +31,5 @@ app/light/term/target/
 app/light/core/target/
 app/light/ui/target/
 .claude/worktrees/
+# The maths reader (app/pdf-reader): cargo build output
+app/pdf-reader/target/

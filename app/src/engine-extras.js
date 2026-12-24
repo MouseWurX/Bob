@@ -237,11 +237,6 @@ const vulkanOnly = (files) => (files || []).some((f) => /ggml-vulkan/i.test(f)) 
 export const q3CardOk = (files, platform, vk = null) => platform !== 'darwin' && ((files || []).some((f) => /ggml-cuda/i.test(f)) || (!(files || []).some((f) => /ggml-metal/i.test(f)) && (!vulkanOnly(files) || (vk?.kv || []).includes('q3_0'))));
 // On a Vulkan-only engine, the 2-bit memory needs q2_kv in that file, and Progressive Memory and the sharp start its log-sum-exp.
 export const vulkanCaps = (files, vk = null) => vulkanOnly(files) ? { q2: (vk?.kv || []).includes('q2_kv'), lse: vk?.lse === true } : { q2: true, lse: true };
-// Dec 17 (handoffs #54, Lamplight PR 132): on Vulkan, Lamplight 51's GUPPI plans the card too tight and the card spills
-// into shared RAM, which is slow. Before Lamplight 52, Bob has GUPPI leave 2048 MiB of the card free on a Vulkan-only
-// engine (LLAMA_GUPPI_MARGIN_MIB). CUDA and the processor are left alone, and a margin set by hand (engine tuning) wins.
-export const VULKAN_MARGIN_FIXED_FROM_BE = 52;
-export const vulkanMarginEnv = (files, beNo, env = {}) => (vulkanOnly(files) && beNo > 0 && beNo < VULKAN_MARGIN_FIXED_FROM_BE && !(env && env.LLAMA_GUPPI_MARGIN_MIB) ? { LLAMA_GUPPI_MARGIN_MIB: '2048' } : {});
 export function vulkanFeatures(dir, read = (f) => fs.readFileSync(f, 'utf8')) {
   try { const j = JSON.parse(String(read(path.join(dir, 'lamplight-vulkan.json'))).replace(/^\uFEFF/, '')); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; }
 }

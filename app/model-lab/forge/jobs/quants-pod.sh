@@ -136,7 +136,9 @@ status step="Building the tools and downloading the brain"
   mkdir -p ll && tar xzf ll.tgz -C ll --strip-components=1 --no-same-owner
   command -v cmake >/dev/null || pip install -q cmake
   CUDA=OFF; [ "$IMAT" = "on" ] && command -v nvcc >/dev/null && CUDA=ON
-  cmake -S ll -B ll/build -DGGML_CUDA=$CUDA -DCMAKE_CUDA_ARCHITECTURES=native -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF \
+  # Lamplight keeps llama.cpp in its own folder since 23 Dec 2026; older versions have it at the top.
+  LL=$W/ll; if [ -f "$LL/llama.cpp/CMakeLists.txt" ]; then LL=$LL/llama.cpp; fi; echo "$LL" > "$W/ll-dir.txt"
+  cmake -S "$LL" -B ll/build -DGGML_CUDA=$CUDA -DCMAKE_CUDA_ARCHITECTURES=native -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF > tools-build.log 2>&1
   cmake --build ll/build --target llama-quantize llama-imatrix llama-gguf-split -j"$(nproc)" >> tools-build.log 2>&1
   pip install -q sentencepiece "protobuf>=4.21,<5" "transformers>=4.57" safetensors 2>&1 | tail -1
@@ -183,7 +185,7 @@ B=$W/ll/build/bin; kc_job_saved "$OUT" tools
 # 3. The full-size GGUF.
 FULL=$W/$NAME-BF16.gguf
 status step="Making the full-size file"
-python3 "$W/ll/convert_hf_to_gguf.py" "$W/src" --outtype bf16 --outfile "$FULL" > "$OUT/convert.log" 2>&1 \
+python3 "$(cat "$W/ll-dir.txt")/convert_hf_to_gguf.py" "$W/src" --outtype bf16 --outfile "$FULL" > "$OUT/convert.log" 2>&1 \
   || stop_job "the full-size file couldn't be made: $(tail -c 300 "$OUT/convert.log" | tr '\n' ' ')"
 say "full-size file $(( $(stat -c %s "$FULL") / 1048576 )) MB"; kc_job_saved "$OUT" convert
 rm -rf "$W/src"   # room for the running files

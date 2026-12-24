@@ -4,6 +4,7 @@
 # download, fake Lamplight tarball (converter + cmake that "builds" the tools), fake calibration text. The real
 # safety.sh runs: live pack, stall watchdog, out.done.
 #   bash dry-run-quants.sh good     every step, files "uploaded" and checked, status done, out.done written
+#   bash dry-run-quants.sh oldlayout  like good, with a Lamplight from before it moved llama.cpp into its own folder
 #   bash dry-run-quants.sh crawl    the download crawls: stopped with the reason, out.done written
 #   bash dry-run-quants.sh stall    a step hangs writing nothing: safety.sh's watchdog stops it
 #   bash dry-run-quants.sh badup    the upload check fails: stopped before any download
@@ -14,7 +15,9 @@
 set -u
 CASE=${1:-good}; HERE=$(cd "$(dirname "$0")" && pwd); KITSRC=$(cd "$HERE/.." && pwd)
 [ "$(id -u)" = 0 ] || { echo "run as root in a throwaway container"; exit 2; }
-rm -rf /workspace /tmp/qdry; mkdir -p /workspace/kit/kit-common /tmp/qdry/bin /tmp/qdry/py/huggingface_hub /tmp/qdry/hub /tmp/qdry/ll
+rm -rf /workspace /tmp/qdry; mkdir -p /workspace/kit/kit-common /tmp/qdry/bin /tmp/qdry/py/huggingface_hub /tmp/qdry/hub
+# Lamplight's tarball: llama.cpp in its own folder (since 23 Dec 2026), or at the top as before (case "oldlayout")
+LLSRC=/tmp/qdry/ll/llama.cpp; [ "$CASE" = oldlayout ] && LLSRC=/tmp/qdry/ll; mkdir -p "$LLSRC"; touch "$LLSRC/CMakeLists.txt"
 cp "$HERE/quants-pod.sh" "$HERE/cut-pod.mjs" /workspace/kit/; cp "$KITSRC/../../src/lab-gguf.js" /workspace/kit/; cp "$KITSRC/kit-common/safety.sh" "$KITSRC/kit-common/hf_names.py" /workspace/kit/kit-common/
 cp "$HERE/dry-make-moe.mjs" /tmp/qdry/
 # node for the cutter, packed the way nodejs.org packs it (one top folder)
@@ -53,6 +56,7 @@ printf '#!/bin/bash\nexit 0\n' > /tmp/qdry/bin/pip
 cat > /tmp/qdry/bin/cmake <<'SH'
 #!/bin/bash
 for a in "$@"; do case $a in -B) next=b;; *) [ "${next:-}" = b ] && B=$a; next=;; esac; done
+if [ "$1" = "-S" ] && [ ! -f "$2/CMakeLists.txt" ]; then echo "CMake Error: $2 has no CMakeLists.txt"; exit 1; fi
 if [ "$1" = "--build" ]; then B=$2; mkdir -p "$B/bin"
   printf '#!/bin/bash\nif [ -n "${DRY_STALL:-}" ]; then sleep 600; fi\na=("$@"); n=${#a[@]}; head -c 1000000 "${a[n-3]}" > "${a[n-2]}"; echo "quantized to ${a[n-1]}"\n' > "$B/bin/llama-quantize"
   printf '#!/bin/bash\nwhile [ "$1" != "-o" ]; do shift; done; case $2 in *counts*) node /tmp/qdry/dry-make-moe.mjs counts "$2";; *) echo imatrix > "$2";; esac; echo "imatrix done"\n' > "$B/bin/llama-imatrix"
@@ -60,7 +64,7 @@ if [ "$1" = "--build" ]; then B=$2; mkdir -p "$B/bin"
 exit 0
 SH
 chmod +x /tmp/qdry/bin/*
-printf 'import sys, subprocess\nout = sys.argv[sys.argv.index("--outfile") + 1]\nsubprocess.run(["node", "/tmp/qdry/dry-make-moe.mjs", "brain", out], check=True)\nprint("converted")\n' > /tmp/qdry/ll/convert_hf_to_gguf.py
+printf 'import sys, subprocess\nout = sys.argv[sys.argv.index("--outfile") + 1]\nsubprocess.run(["node", "/tmp/qdry/dry-make-moe.mjs", "brain", out], check=True)\nprint("converted")\n' > "$LLSRC/convert_hf_to_gguf.py"
 tar czf /tmp/qdry/ll.tgz -C /tmp/qdry ll
 echo "calibration words" > /tmp/qdry/calib.txt
 JOB='{"kind":"quants","name":"Tiny","source":{"repo":"Qwen/Tiny","revision":"main"},"upload":{"repo":"MouseWurX/Tiny-GGUF"},"levels":["Q4_K_M","Q8_0"],"imatrix":true,"keep_full":false,"cap_usd":3,"lamplight":"lamplight"}'

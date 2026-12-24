@@ -8,7 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { LlamaCpp } from '../src/llamacpp.js';
-import { readerSpareEnv, READER_SPARE_EXTRA_MIB, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, speedAt, noteSwitch, switchGuess, planLine, readStepFor, CHAT_STEP, READ_STEP, BIG_STEP, expectOut, cacheGrow, freeFrom, CACHE_FLIP_MAX, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, WIN_STEP, fillEnv, FILL_FROM_BE, loadAtStep, mtpBlocksSwitch, MTP_SWITCH_FROM_BE, apuStepOk, APU_MAX_STEP, APU_FLOOR, mtpSpareEnv, loadStepBySpeed, cleanSpeeds, LOAD_PICK_MARGIN, condCacheFor, noFillFor, maskStepCap, tableEnv } from '../src/conductor.js';
+import { readerSpareEnv, READER_SPARE_EXTRA_MIB, conductorOn, conductorPicked, conductorDefaultFits, SWITCH_IN_JOB_FROM_BE, condCacheWanted, COND_CACHE_MIB, loadAtReadStep, stepBack, SPILL_MARGIN_MIB, conductorPlan, learnStep, speedAt, noteSwitch, switchGuess, planLine, readStepFor, CHAT_STEP, READ_STEP, BIG_STEP, expectOut, cacheGrow, freeFrom, CACHE_FLIP_MAX, fitWindowOn, fitWindow, nextWindow, windowCacheMiB, WIN_STEP, fillEnv, FILL_FROM_BE, loadAtStep, mtpBlocksSwitch, MTP_SWITCH_FROM_BE, apuStepOk, APU_MAX_STEP, APU_FLOOR, mtpSpareEnv, loadStepBySpeed, cleanSpeeds, LOAD_PICK_MARGIN, condCacheFor, noFillFor, maskStepCap, tableEnv, tableWindowNeeded, tableSizes } from '../src/conductor.js';
 import { cleanTuning, mergeTuning } from '../src/engine-tuning.js';
 import { HELP } from '../public/help-content.js';
 
@@ -297,5 +297,23 @@ fs.rmSync(tmp, { recursive: true, force: true });
 check('Qwen 4: a fixed copy cache by chat size (8000 MiB to 128K, 4000 at 256K, 2000 past it), no fill; other brains keep the fill', condCacheFor({ ctx: 65536, cardGB: 16, arch: 'qwen4exp' }) === 8000 && condCacheFor({ ctx: 131072, cardGB: 16, arch: 'qwen4exp' }) === 8000 && condCacheFor({ ctx: 262144, cardGB: 16, arch: 'qwen4exp' }) === 4000 && condCacheFor({ ctx: 1048576, cardGB: 16, arch: 'qwen4exp' }) === 2000 && condCacheFor({ ctx: 262144, cardGB: 16, arch: 'qwen35moe' }) === COND_CACHE_MIB && noFillFor('qwen4exp') && !noFillFor('qwen35moe'));
 check('the step shrinks as the chat grows: 4096 to 128K, 2048 at 256K, 1024 at 512K, 512 at 1M; a 16 GB card that reports 15.9 counts as 16', maskStepCap({ ctx: 131072, cardGB: 16 }) === 4096 && maskStepCap({ ctx: 262144, cardGB: 15.92 }) === 2048 && maskStepCap({ ctx: 524288, cardGB: 16 }) === 1024 && maskStepCap({ ctx: 1048576, cardGB: 16 }) === 512 && maskStepCap({ ctx: 32768, cardGB: 16 }) === BIG_STEP && maskStepCap({}) === BIG_STEP);
 check('Qwen 4: its phrase table is read from the drive through a 512 MiB window; other brains get nothing', tableEnv('qwen4exp').LLAMA_TABLE_DIRECT === '1' && tableEnv('qwen4exp').LLAMA_TABLE_DIRECT_MIB === '512' && Object.keys(tableEnv('qwen35moe')).length === 0);
+// Dec 23 2026: the window only when RAM is short (the 5090: 2820 t/s read without it, 777 with it). Machines from the
+// card size test and npc, all made-up numbers in bytes (no real computer read).
+{ const G = 1024 ** 3;
+  const npc = { cardBytes: 16 * G, ramBytes: 31.2 * G };
+  check('npc, 32 GB RAM, 16 GB card, GSQ-RCO IQ3_XXS (22 GB table): the window stays on', tableWindowNeeded({ ...npc, tableBytes: 21.7 * G, bodyBytes: 15.5 * G }) === true);
+  check('npc, the uncensored IQ4_XS (11 GB table, 19 GB rest): the window stays on', tableWindowNeeded({ ...npc, tableBytes: 11 * G, bodyBytes: 19 * G }) === true);
+  check('a 96 GB RAM upgrade on npc: the 22 GB table is read from RAM', tableWindowNeeded({ cardBytes: 16 * G, ramBytes: 94 * G, tableBytes: 21.7 * G, bodyBytes: 15.5 * G }) === false);
+  check('the 5090 pod (32 GB card, lots of RAM): read from RAM', tableWindowNeeded({ cardBytes: 32 * G, ramBytes: 251 * G, tableBytes: 21.7 * G, bodyBytes: 15.5 * G }) === false);
+  check('64 GB RAM, 8 GB card, the 22 GB table + 7 GB off the card + 16 GB room = 45 GB: from RAM', tableWindowNeeded({ cardBytes: 8 * G, ramBytes: 62 * G, tableBytes: 21.7 * G, bodyBytes: 15.5 * G }) === false);
+  check('48 GB RAM, no card: 21.7 + 15.5 + 16 GB room is more than 48: the window', tableWindowNeeded({ cardBytes: 0, ramBytes: 47 * G, tableBytes: 21.7 * G, bodyBytes: 15.5 * G }) === true);
+  check('sizes unknown: the window, as before', tableWindowNeeded({ ramBytes: 251 * G }) === true && tableWindowNeeded({ tableBytes: 21 * G }) === true);
+  check('tableEnv with room: nothing set; without room: the 512 MiB window; not Qwen 4: nothing', !Object.keys(tableEnv('qwen4exp', { cardBytes: 32 * G, ramBytes: 251 * G, tableBytes: 21.7 * G, bodyBytes: 15.5 * G })).length
+    && tableEnv('qwen4exp', { ...npc, tableBytes: 21.7 * G, bodyBytes: 15.5 * G }).LLAMA_TABLE_DIRECT === '1' && !Object.keys(tableEnv('qwen3moe', { ...npc, tableBytes: 21.7 * G })).length);
+  const read = (f) => ({ tensors: f.endsWith('1-of-00002.gguf') ? [{ name: 'blk.0.ffn_up_exps.weight', bytes: 3 * G }, { name: 'token_embd.weight', bytes: 1 * G }] : [{ name: 'per_layer_token_embd.weight', bytes: 21 * G }] });
+  const parts = (g) => [g.replace('00001-of', '00001-of'), g.replace('00001-of', '00002-of')];
+  const z = tableSizes('/x/b-00001-of-00002.gguf', { read, parts });
+  check('tableSizes: the table from the second part, experts and the rest as body', z.tableBytes === 21 * G && z.bodyBytes === 4 * G);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

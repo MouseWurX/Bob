@@ -20,7 +20,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { labDir, labOn, readJson, writeJson } from './lab-measure.js';
 import { listFiles, chunk, stripHtml, stripMarkdown } from './lab-build-read.js';
-import { docText, isDoc, pdfLayout, MAX_DOC_BYTES, fixQuotes } from './doc-text.js';
+import { docText, isDoc, pdfLayout, pdfTitle, MAX_DOC_BYTES, fixQuotes } from './doc-text.js';
+import { readBook, unreadableCount, UNREADABLE_EQUATION } from './pdf-reader.js';
 import { nodeCmd } from './selftools.js';
 import { alive } from './lab-forge.js';
 import { validPackId, writePack, progressOf, readLines, packFiles, makeTest, lookupFacts, passageQuality, passageDamage, goldenSample, goldenScore, goldenPassed, writeLinesSafe, GOLDEN_GATE, FINAL, SLOTS, MAX_SLOTS } from './knowledge-worker.js';
@@ -38,8 +39,11 @@ export const workerFile = () => path.join(path.dirname(fileURLToPath(import.meta
 // there, so a job could not start. Both go in as .mjs (a .js file there would load as CommonJS), the import pointed at it.
 export function copyWorker(dir) {
   const src = path.dirname(workerFile());
-  fs.writeFileSync(path.join(dir, 'knowledge-worker.mjs'), fs.readFileSync(workerFile(), 'utf8').replace(/from '\.\/pack-db\.js'/g, "from './pack-db.mjs'"));
+  fs.writeFileSync(path.join(dir, 'knowledge-worker.mjs'), fs.readFileSync(workerFile(), 'utf8').replace(/from '\.\/pack-db\.js'/g, "from './pack-db.mjs'").replace(/from '\.\/pdf-reader\.js'/g, "from './pdf-reader.mjs'"));
   fs.copyFileSync(path.join(src, 'pack-db.js'), path.join(dir, 'pack-db.mjs'));
+  // Dec 23 2026: the maths reader's fact check (pdf-reader.js and its .wasm) goes with it.
+  fs.writeFileSync(path.join(dir, 'pdf-reader.mjs'), fs.readFileSync(path.join(src, 'pdf-reader.js')));
+  fs.writeFileSync(path.join(dir, 'pdf-reader.wasm'), fs.readFileSync(path.join(src, 'pdf-reader.wasm')));
 }
 export const packIdOf = (name) => String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 58).replace(/-+$/, '');
 
@@ -654,23 +658,80 @@ export function pdfParagraphs(text) {
 export function cutPdf(text) {
   return pdfSections({ items: pdfParagraphs(text).map((t) => ({ kind: 'p', text: t })) }, '').map((p) => p.text);
 }
+// Dec 23 2026 (handoffs #118): the maths reader (src/pdf-reader.js, Lightsmith's reader built into Bob). It reads PDFs
+// first, and a book's own source (LaTeX, the publisher's XML or web pages, Markdown, reStructuredText). Its pieces are
+// never cut inside an equation, a derivation, a table or code, so they go into Bob's sections whole: a section that fits
+// is one passage, a longer one is split only between pieces. An equation it can't read is marked
+// "[equation not readable in this PDF]", never guessed, and the job's notes say how many.
+export const SOURCE_EXT = ['tex', 'cnxml', 'xhtml', 'html', 'htm', 'md', 'markdown', 'rst'];
+const extOfFile = (f) => path.extname(String(f)).slice(1).toLowerCase();
+// Formats only the maths reader reads; web pages and Markdown go to it only when they hold maths (MathML or TeX), so
+// plain notes read as before.
+const NEW_SOURCE = ['tex', 'cnxml', 'xhtml', 'rst'];
+export const hasMaths = (file, { read = fs.readFileSync } = {}) => { try { return /<math[\s>]|\$\$|\\\(|\\\[|\\begin\{|\$[^$\s][^$\n]{0,200}?[\\^_=][^$\n]{0,200}?\$/.test(read(file, 'utf8').slice(0, 2_000_000)); } catch { return false; } };
+const stemOf = (f) => path.join(path.dirname(f), path.basename(f, path.extname(f))).toLowerCase();
+export function mathsRead(file, { read = fs.readFileSync, reader = readBook } = {}) {
+  const buf = read(file);
+  if (buf.length > MAX_DOC_BYTES) return { ok: false, error: `That file is ${Math.round(buf.length / 1048576)} MB. Bob reads documents up to ${MAX_DOC_BYTES / 1048576} MB.` };
+  const ext = extOfFile(file), r = reader(buf, ext);
+  if (!r?.ok) return r || { ok: false, error: 'the maths reader gave nothing' };
+  let title = '';
+  if (ext === 'pdf') try { title = pdfTitle(buf) || ''; } catch {}
+  return { ...r, title };
+}
+// The reader's pieces as Bob's PDF structure: a heading where it changes, each piece one paragraph (never split).
+export function mathsStructure(pieces) {
+  const items = [];
+  let last = null;
+  for (const [h, body] of pieces || []) {
+    const head = String(h || '').trim();
+    if (head && head !== last) items.push({ kind: 'h', level: /^(?:chapter|part|appendix)\b|^\d+(?:\.)?\s/i.test(head) && !/^\d+\.\d/.test(head) ? 1 : 2, text: head });
+    last = head || last;
+    if (String(body || '').trim()) items.push({ kind: 'p', text: String(body).trim() });
+  }
+  return { items };
+}
+export function mathsPassages(r, file) {
+  const t = String(r?.title || '').trim();
+  const book = t && /\s/.test(t) ? t : '';
+  return { book, passages: pdfSections(mathsStructure(r?.pieces), book) };
+}
 export const fileKey = (file) => hash(file);
 export const stampOf = (f) => `${f.bytes}:${Math.round(f.mtime || 0)}`;
 // quick: no Docling (Check only counts; Start reads properly). onFile(name, i): progress for the job's page.
-export async function readPassages(roots, { list = listFiles, text = fileText, layout = pdfLayoutOf, docling = doclingRead, skip = () => false, quick = false, onFile = () => {}, formulaPython: fpy = '' } = {}) {
+export async function readPassages(roots, { list = listFiles, text = fileText, layout = pdfLayoutOf, docling = doclingRead, maths = mathsRead, skip = () => false, quick = false, onFile = () => {}, formulaPython: fpy = '' } = {}) {
   if (quick) docling = null;
-  const passages = [], unreadable = [], seen = new Set(), formulas = [];
+  const passages = [], unreadable = [], seen = new Set(), formulas = [], notes = [];
   let files = 0, skipped = 0;
   for (const root of roots.slice(0, MAX_ROOTS)) {
     const base = path.basename(String(root).replace(/[\\/]+$/, '')) || String(root);
-    for (const f of list([root]).files) {
+    const all = list([root]).files;
+    // A book's own source beats its PDF (Dec 23 2026): a PDF with a source file of the same name beside it is left out.
+    const sources = new Map(maths ? all.filter((x) => SOURCE_EXT.includes(extOfFile(x.path))).map((x) => [stemOf(x.path), x]) : []);
+    for (const f of all) {
       if (seen.has(f.path.toLowerCase())) continue; seen.add(f.path.toLowerCase());
-      if (!['text', 'office'].includes(f.kind) && !isDoc(f.path)) continue;
+      const ext = extOfFile(f.path), fromSource = maths && SOURCE_EXT.includes(ext) && (NEW_SOURCE.includes(ext) || hasMaths(f.path));
+      if (!['text', 'office'].includes(f.kind) && !isDoc(f.path) && !fromSource) continue;
+      const src = ext === 'pdf' ? sources.get(stemOf(f.path)) : null;
+      if (src) { notes.push({ file: f.path, why: `Read from its source file ${src.name} instead, which keeps every equation as written.` }); continue; }
       const key = fileKey(f.path), stamp = stampOf(f);
       if (skip(key, stamp)) { skipped++; continue; }
       let t = null, laid = null, book = '';
       onFile(f.name || path.basename(f.path), files + skipped + unreadable.length);
-      if (/\.pdf$/i.test(f.path) && docling) {
+      // The maths reader first. A PDF whose formulas you asked PaddleOCR-VL to read ("Formulas read by") goes to Docling.
+      if (maths && (fromSource || (ext === 'pdf' && !fpy))) {
+        let r;
+        try { r = maths(f.path); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+        if (r?.ok && r.pieces?.length) {
+          const mp = mathsPassages(r, f.path);
+          if (mp.passages.length) {
+            book = mp.book; laid = mp.passages; t = laid.map((x) => x.text).join('\n\n');
+            const lost = unreadableCount(t);
+            if (lost) notes.push({ file: f.path, lost, why: `${lost} equation${lost === 1 ? '' : 's'} couldn't be read for certain, so ${lost === 1 ? 'it is' : 'they are'} marked "${UNREADABLE_EQUATION}" and no fact is made from ${lost === 1 ? 'it' : 'them'}.` });
+          }
+        } else if (r && !r.ok && r.error) notes.push({ file: f.path, why: `The maths reader couldn't read it (${String(r.error).slice(0, 160)}), so ${ext === 'pdf' ? 'Docling or the plain reader' : 'the plain reader'} read it instead.` });
+      }
+      if (/\.pdf$/i.test(f.path) && docling && !laid) {
         let why = '';
         try {
           const d = await docling(f.path, { why: (w) => { why = w; }, ...(fpy ? { formulaPython: fpy } : {}) });
@@ -714,7 +775,7 @@ export async function readPassages(roots, { list = listFiles, text = fileText, l
       await new Promise((r) => setImmediate(r)); // let Bob answer other things between files
     }
   }
-  return { passages, files, unreadable, skipped, formulas };
+  return { passages, files, unreadable, skipped, formulas, notes };
 }
 // Adding to a pack: the files it already holds whole, unchanged. A file it read only partly (a stopped job) is left to
 // that job's Resume, so it isn't read twice either.
@@ -778,7 +839,7 @@ export async function check(lab, b, { read = readPassages } = {}) {
   const r = there.length ? await read(there, { skip: skipperFor(lab.cfg, plan.pack), quick: true }) : { passages: [], files: 0, unreadable: [], skipped: 0 };
   if (there.length && !r.passages.length) plan.problems.push(r.skipped ? `Nothing new: the pack already holds ${r.skipped === 1 ? 'that file' : `all ${r.skipped} files`}.` : 'Nothing to read in those files.');
   const q = queueDir(lab.cfg);
-  return { ok: !plan.problems.length, problems: plan.problems, files: r.files, skipped: r.skipped || 0, adding: listPacks(lab.cfg).some((x) => x.id === plan.pack), passages: r.passages.length, unreadable: r.unreadable.slice(0, 20), unreadableCount: r.unreadable.length, minutes: guessMinutes(r.passages.length, plan.slots), brain: plan.brain ? { id: plan.brain.id, name: plan.brain.name } : null, pack: plan.pack, packName: plan.packName, where: q ? 'queue' : 'here' };
+  return { ok: !plan.problems.length, problems: plan.problems, files: r.files, skipped: r.skipped || 0, adding: listPacks(lab.cfg).some((x) => x.id === plan.pack), passages: r.passages.length, unreadable: r.unreadable.slice(0, 20), unreadableCount: r.unreadable.length, notes: (r.notes || []).slice(0, 20), notesCount: (r.notes || []).length, minutes: guessMinutes(r.passages.length, plan.slots), brain: plan.brain ? { id: plan.brain.id, name: plan.brain.name } : null, pack: plan.pack, packName: plan.packName, where: q ? 'queue' : 'here' };
 }
 
 const localIso = (ms) => { const d = new Date(ms), off = -d.getTimezoneOffset(), s = off >= 0 ? '+' : '-', a = Math.abs(off); return `${new Date(ms + off * 60e3).toISOString().slice(0, 19)}${s}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
@@ -860,7 +921,7 @@ export async function start(lab, b, { read = readPassages, spawnFn = spawn, now 
     // Dec 15 2026: each formula as Docling and as PaddleOCR-VL read it, side by side, to compare by eye.
     const fm = r.formulas || [];
     if (fm.length) fs.writeFileSync(path.join(dir, 'formulas.jsonl'), fm.map((x) => JSON.stringify(x)).join('\n') + '\n');
-    writeJson(path.join(dir, 'job.json'), { ...head, files: r.files, skipped: r.skipped || 0, unreadable: r.unreadable.slice(0, 50), ...(fm.length ? { formulas: { read: fm.length, byPaddle: fm.filter((x) => x.used === 'paddle').length, differ: fm.filter((x) => x.paddle && x.paddle.replace(/\s+/g, '') !== String(x.docling || '').replace(/\s+/g, '')).length } } : {}), books: Object.fromEntries(r.passages.filter((p) => p.book).map((p) => [p.file, p.book])) });
+    writeJson(path.join(dir, 'job.json'), { ...head, files: r.files, skipped: r.skipped || 0, unreadable: r.unreadable.slice(0, 50), ...((r.notes || []).length ? { notes: r.notes.slice(0, 50) } : {}), ...(fm.length ? { formulas: { read: fm.length, byPaddle: fm.filter((x) => x.used === 'paddle').length, differ: fm.filter((x) => x.paddle && x.paddle.replace(/\s+/g, '') !== String(x.docling || '').replace(/\s+/g, '')).length } } : {}), books: Object.fromEntries(r.passages.filter((p) => p.book).map((p) => [p.file, p.book])) });
     writeJson(path.join(dir, 'live.json'), { state: 'new', of: r.passages.length, done: 0, facts: 0, failed: 0, at: t });
     if (fs.existsSync(path.join(dir, 'stop'))) { writeJson(path.join(dir, 'live.json'), { state: 'stopped', step: '', of: r.passages.length, done: 0, facts: 0, failed: 0, at: Date.now() }); return; } // Stop pressed while the files were read
     if (!queueDir(lab.cfg)) await (unload || freeCard)(lab);

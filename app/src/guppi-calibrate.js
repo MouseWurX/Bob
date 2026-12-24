@@ -29,7 +29,9 @@ import { readCardUse, busyByOther } from './card-busy.js';
 import { gaming } from './sessions.js';
 import { CAL_CTX, CAL_PROMPT, CAL_LONG } from './brain-calibrate.js';
 import { readingChoice, memArgs, mtpArgs, everydayTurboArgs } from './engine-extras.js';
-import { CHAT_STEP, READ_STEP, BIG_STEP, SPILL_MARGIN_MIB, COND_CACHE_MIB, condCacheWanted, condCacheFor, noFillFor, maskStepCap, tableEnv, fillEnv, APU_MAX_STEP, APU_FLOOR, LOAD_PICK_MARGIN } from './conductor.js';
+import { CHAT_STEP, READ_STEP, BIG_STEP, SPILL_MARGIN_MIB, COND_CACHE_MIB, condCacheWanted, condCacheFor, noFillFor, maskStepCap, tableEnv, TABLE_ARCH, tableSizes, fillEnv, APU_MAX_STEP, APU_FLOOR, LOAD_PICK_MARGIN } from './conductor.js';
+import { readGguf } from './lab-gguf.js'; // Dec 23 2026: the phrase table's size
+import { brainParts } from './moe-fit.js';
 import { ggufInfo } from './gguf.js';
 import { cardGB } from './tuning.js';
 import { profileFile, readProfile, saveProfile, pcNow, pcChanged, seedSpeeds, placeFor } from './guppi-profile.js';
@@ -125,12 +127,12 @@ export const FILL_SPARE_MIB = SPILL_MARGIN_MIB + ROOM_EXTRA_MIB;
 // Dec 6 (the speed thread, Qwen 4 on npc): the fill lost at every chat size, so a no-fill brain gets a fixed cache by
 // chat size (condCacheFor), the step stays under the mask cap for the chat size (maskStepCap: 1M only ran at 512), and
 // the brain loads memory-mapped so free RAM stays over the floor while it loads.
-export function tryArgs(t, { beNo = 0, fitTargetMiB = 0, wddm = false, ub = 0, spareMiB = 0, arch = '', ctx = 0, cardGB = 16 } = {}) {
+export function tryArgs(t, { beNo = 0, fitTargetMiB = 0, wddm = false, ub = 0, spareMiB = 0, arch = '', ctx = 0, cardGB = 16, table = null } = {}) {
   const cap = ctx > 0 ? maskStepCap({ ctx, cardGB: cardGB || 16 }) : 0;
   if (cap > 0 && (ub || t.step) > cap) ub = cap;
   const extra = ub > 0 && ub < Math.max(512, t.step) ? ['-b', String(Math.max(ub, 512)), '-ub', String(ub)] : t.step > 512 ? ['-b', String(t.step), '-ub', String(t.step)] : [];
   if (fitTargetMiB > 0) extra.push('--fit-target', String(fitTargetMiB));
-  const base = { ...(wddm ? { GGML_CUDA_WDDM_BUDGET: '1' } : {}), ...tableEnv(arch) }; // Dec 6: Qwen 4's phrase table stays on the drive, as Bob loads it
+  const base = { ...(wddm ? { GGML_CUDA_WDDM_BUDGET: '1' } : {}), ...tableEnv(arch, table) }; // Dec 6: Qwen 4's phrase table on the drive, as Bob loads it (Dec 23: only when RAM is short)
   if (!t.cache) return { extra, env: Object.keys(base).length ? base : null };
   const mib = condCacheFor({ ctx, cardGB, arch });
   extra.push('--moe-cache-mib', String(mib), '--load-mode', 'mmap');
@@ -209,6 +211,7 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
   const beNo = Number(eng.beNo?.() || eng.buildNo?.() || 0) || 0;
   const gguf = eng.resolve(model).gguf;
   const info = ggufInfo(gguf) || {};
+  const tableSz = TABLE_ARCH.test(String(info.arch || '')) ? tableSizes(gguf, { read: readGguf, parts: brainParts }) : null; // Dec 23 2026
   let fileBytes = 0; try { fileBytes = fs.statSync(gguf).size; } catch {}
   const apu = lab.cfg.sharedGraphics === true;
   const bobStep = readingChoice(lab.cfg, { recent: eng.recentPrompts, model }).steps || 0;
@@ -261,7 +264,7 @@ export async function startGuppiCalibrate(lab, { model = '', name = '', unload =
       const cool = await coolDown(fx, { idleC: pc.idleC, signal });
       row.cool = cool;
       const sharedBase = await fx.shared().catch(() => null);
-      const { extra, env } = tryArgs(t, { beNo, fitTargetMiB, wddm, spareMiB, arch: info.arch || '', ctx: t.ctx || CAL_CTX, cardGB: (pc.cardMiB || 16384) / 1024, ub: ubCap && ubCap < t.step ? ubCap : ubCap && t.step <= 512 ? ubCap : 0 });
+      const { extra, env } = tryArgs(t, { beNo, fitTargetMiB, wddm, spareMiB, arch: info.arch || '', ctx: t.ctx || CAL_CTX, cardGB: (pc.cardMiB || 16384) / 1024, table: tableSz ? { ...tableSz, cardBytes: (pc.cardMiB || 16384) * MiB, ramBytes: os.totalmem() } : null, ub: ubCap && ubCap < t.step ? ubCap : ubCap && t.step <= 512 ? ubCap : 0 });
       let srv = null, trip = '';
       // Nov 28 (the matrix rentals): a trip ends the try's request at once too; before, the stopped engine finished a
       // slow long read first (almost 5 minutes on a held-down 3090) while still holding the card
