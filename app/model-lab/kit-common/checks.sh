@@ -4,6 +4,7 @@
 # two layers short because the laptop's cap was lower than the kit's own.
 #   kc_pod_facts                   runs by itself in kc_safety_start: umask, /dev/zero, folders that take and run files, the laptop's cap
 #   kc_pod_needs disk=180 ram=64 card=78000 mknod=1 cmd:nvcc 'py:jinja2>=3.1.6'     all at once, before any download
+#   kc_ram_plan NAME MODEL 'BYTES' [MAX_PASSES]   the pod's memory against what a step holds, worked out from the model's own config, never from a number typed in
 #   kc_card_proof NAME CMD...      the step that needs most card memory, at the run's real sizes, stopped after its first piece
 #   kc_small_pass SCRIPT [ARGS]    the kit's own steps on the real model with KC_SMALL=1 (a piece or two of text, one file), before the real ones.
 #                                  Every step of the plan must begin and end in it
@@ -81,10 +82,52 @@ PY
   kc_stop "THIS POD WON'T DO: $(printf '%s; ' "${bad[@]}")"
 }
 kc_ram_gb() {
-  local all lim; all=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
-  lim=$(cat "${KC_MEM_MAX:-/sys/fs/cgroup/memory.max}" 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null)
+  local all lim; all=$(awk '/^MemTotal/ { print int($2 / 1048576) }' "${KC_MEMINFO:-/proc/meminfo}")
+  lim=$(cat "${KC_MEM_MAX:-${KC_CGROUP:-/sys/fs/cgroup}/memory.max}" 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null)
   [[ "$lim" =~ ^[0-9]+$ ]] && lim=$((lim / 1073741824)) && [ "$lim" -lt "$all" ] && all=$lim
   echo "$all"
+}
+
+# kc_ram_plan NAME MODEL_DIR 'BYTES' [MAX_PASSES]: BYTES is a sum in the names of the model's config.json (hidden_size, num_hidden_layers, ...; a text_config's
+# too) and `passes`. Dec 24: the Hy4.1 plans kit had the width typed in as 1536; it is 3072, so it planned half of what it took. The width is also held
+# against the weights themselves. Sets KC_PASSES to the fewest that fit in KC_RAM_MAX percent (85) of what this pod may still take (its cgroup, not
+# free, which shows the whole machine), or ends the run
+kc_ram_plan() {
+  local got; got=$(python3 - "$1" "$2" "$3" "${4:-1}" "$(kc_ram_left_mb)" "${KC_RAM_MAX:-85}" 2>&1 <<'PY'
+import glob, json, os, struct, sys
+name, model, want, most, left, share = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6])
+c = json.load(open(os.path.join(model, "config.json")))
+have = {k: v for d in (c, c.get("text_config") or {}) for k, v in d.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+for f in sorted(glob.glob(os.path.join(model, "*.safetensors"))):
+    with open(f, "rb") as h:
+        head = json.loads(h.read(struct.unpack("<Q", h.read(8))[0]))
+    for n, t in head.items():
+        if n.endswith("embed_tokens.weight") and "hidden_size" in have and t["shape"][-1] != have["hidden_size"]:
+            sys.exit(f"config.json says hidden_size {have['hidden_size']}, {n} is {t['shape'][-1]} wide")
+code = compile(want, name, "eval")
+unknown = [n for n in code.co_names if n not in have and n != "passes"]
+if unknown:
+    sys.exit(f"the model's config has no {', '.join(unknown)}")
+if not set(code.co_names) - {"passes"}:
+    sys.exit("the sum uses nothing from the model's config: a typed-in size is what went wrong before")
+room = left * share / 100
+for passes in range(1, most + 1):
+    need = eval(code, {"__builtins__": {}}, {**have, "passes": passes}) / 1048576
+    if need <= room:
+        print(passes, f"{name} takes about {need / 1024:.1f} GB in {passes} pass{'es' * (passes > 1)}; this pod has {left / 1024:.1f} GB left"); break
+else:
+    sys.exit(f"{name} takes about {need / 1024:.1f} GB even in {most} pass{'es' * (most > 1)}; this pod has {left / 1024:.1f} GB left and {share}% of it may be planned with")
+PY
+  ) || kc_stop "MEMORY: ${got##*$'\n'}"
+  KC_PASSES=${got%% *}; export KC_PASSES; kc_say "MEMORY: ${got#* }"
+}
+# MB this pod may still take: its limit less what its programs hold (files the system keeps in memory can go)
+kc_ram_left_mb() {
+  local d=${KC_CGROUP:-/sys/fs/cgroup} cur file free; free=$(awk '/^MemAvailable/ { print int($2 / 1024) }' "${KC_MEMINFO:-/proc/meminfo}")
+  cur=$(cat "$d/memory.current" 2>/dev/null || cat "$d/memory/memory.usage_in_bytes" 2>/dev/null)
+  file=$(awk '$1 == "inactive_file" || $1 == "total_inactive_file" { print $2; exit }' "$d/memory.stat" "$d/memory/memory.stat" 2>/dev/null)
+  cur=$(( $(kc_ram_gb) * 1024 - (${cur:-0} - ${file:-0}) / 1048576 ))
+  echo $((cur < free ? cur : free))
 }
 
 # --- card memory -----------------------------------------------------------------------------------------------------------------------
@@ -133,12 +176,13 @@ kc_sweep_ok() {
   local rc=${PIPESTATUS[0]}
   [ "$rc" = 3 ] && [ "${KC_SMALL:-0}" = 1 ] && return 0   # a few words of text don't add up; the way through is what is tried
   [ "$rc" = 0 ] || kc_stop "PRICES: not measured, not complete, or they don't add up to real plans (sweep.txt). No plan is made from them"
+  KC_SWEEP=(--dir "$dir" --prices "$prices")   # kc_lists_ok: no plan squeezed harder than those the check measured
   kc_say "PRICES: every tensor measured or explained, and they add up"
 }
 kc_lists_ok() {
   local ref=$1 l; shift; [ $# -gt 0 ] || kc_stop "PLANS: kc_lists_ok got no list"
   for l in "$@"; do
-    python3 "${TP:?}/part_sweep.py" cover --ref "$ref" --lines "$l" 2>&1 | tee -a "$KC_OUT/lists.txt"
+    python3 "${TP:?}/part_sweep.py" cover --ref "$ref" --lines "$l" "${KC_SWEEP[@]}" 2>&1 | tee -a "$KC_OUT/lists.txt"
     [ "${PIPESTATUS[0]}" = 0 ] || kc_stop "PLANS: $l is not a plan for this model (lists.txt)"
   done
 }

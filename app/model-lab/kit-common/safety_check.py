@@ -96,6 +96,8 @@ if re.search(r'\bhess_hf\.py\b', kit) and not calls('kc_card_proof') and not exc
 if (plans or re.search(r'\biq_round\.py\b', kit)) and not calls('kc_small_pass') and not excused('kc-no-small-pass'):
     bad.append('never runs its steps once, small, on the real model (kc_small_pass, checks.sh)')
 if re.search(r'\bnproc\b', kit): bad.append("uses nproc, which counts the whole machine; kc_threads gives the pod's own share")
+if re.search(r'\bfree\s+-[a-z]|\bMemTotal\b|\bMemAvailable\b|\bvirtual_memory\b', kit):
+    bad.append("reads the machine's memory (free, MemTotal, psutil): a pod's own limit is in its cgroup; kc_ram_gb, kc_ram_left_mb and kc_ram_plan use it")
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
     if not re.search(r'^\s*cap_usd\s*=\s*[0-9.]+', intent, re.M):

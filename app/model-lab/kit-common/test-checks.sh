@@ -20,6 +20,21 @@ run nozero 60 "$WENT" KC_DEV_ZERO=/nowhere
 run nodrive 60 "$WENT" KC_KEEP="$T/nodrive/drive"
 run needs 60 "kc_pod_needs disk=999999 ram=1 'py:pip>=1' 'py:no-such-thing' cmd:no-such-program; $WENT"
 run enough 60 "kc_pod_needs disk=1 ram=1 cmd:bash; $WENT"
+# a 4 GB pod on a bigger machine; the model is 3072 wide
+mem() { mkdir -p "$T/$1/cg" "$T/$1/m"; echo ${2:-4294967296} > "$T/$1/cg/memory.max"; echo 1073741824 > "$T/$1/cg/memory.current"; echo "inactive_file 536870912" > "$T/$1/cg/memory.stat"
+  echo '{"text_config":{"hidden_size":3072,"num_hidden_layers":10}}' > "$T/$1/m/config.json"; python3 - "$T/$1/m/a.safetensors" "${3:-3072}" <<'PY'
+import json, struct, sys
+h = json.dumps({"model.embed_tokens.weight": {"dtype": "F16", "shape": [8, int(sys.argv[2])], "data_offsets": [0, 0]}}).encode()
+open(sys.argv[1], "wb").write(struct.pack("<Q", len(h)) + h)
+PY
+}
+printf "MemTotal: 134217728 kB\nMemAvailable: 100663296 kB\n" > "$T/meminfo"
+SUM="'num_hidden_layers * hidden_size * 180000 / passes'"   # 5.1 GB; at 1536 it would have looked like 2.6
+for n in ram rampass ramtyped; do mem $n; done; mem ramwide 4294967296 1536
+run ram 60 "kc_ram_plan sums \"\$C/m\" $SUM; $WENT" KC_CGROUP="$T/ram/cg" KC_MEMINFO="$T/meminfo"
+run rampass 60 "kc_ram_plan sums \"\$C/m\" $SUM 4; echo \$KC_PASSES > \"\$OUT/passes.txt\"; $WENT" KC_CGROUP="$T/rampass/cg" KC_MEMINFO="$T/meminfo"
+run ramtyped 60 "kc_ram_plan sums \"\$C/m\" '10 * 1536 * 180000'; $WENT" KC_CGROUP="$T/ramtyped/cg" KC_MEMINFO="$T/meminfo"
+run ramwide 60 "kc_ram_plan sums \"\$C/m\" $SUM 4; $WENT" KC_CGROUP="$T/ramwide/cg" KC_MEMINFO="$T/meminfo"
 card oom; run oom 60 "kc_card_proof sums bash -c 'echo out of memory; exit 1'; $WENT"
 card tight; run tight 60 "kc_card_proof sums bash -c 'echo 79000 > \$C/used; sleep 1'; $WENT"
 card peak; run peak 60 "kc_card_proof sums bash -c 'echo 81000 > \$C/used; sleep 0.6; echo PEAK 60000 of 81920 MiB'; $WENT"
@@ -47,6 +62,10 @@ ok "no /dev/zero: refused in the first second" 'stopped nozero && grep -q "/dev/
 ok "a 'drive' that is the pod's own disk is refused" 'stopped nodrive && grep -q "own disk" $T/nodrive/log'
 ok "everything a pod lacks is said at once" 'stopped needs && f needs STOPPED.txt | grep "disk:" | grep "no-such-thing is not installed" | grep -q "no-such-program is not installed"'
 ok "a pod that has what is needed goes on" 'went enough'
+ok "a step that needs more memory than the pod's own limit is refused before it starts" 'stopped ram && f ram STOPPED.txt | grep -q "MEMORY: sums takes about 5.1 GB"'
+ok "or it is done in as many passes as fit" 'went rampass && [ "$(f rampass passes.txt)" = 2 ]'
+ok "a size typed in by hand is refused" 'stopped ramtyped && f ramtyped STOPPED.txt | grep -q "typed-in"'
+ok "a config that disagrees with the weights is refused" 'stopped ramwide && f ramwide STOPPED.txt | grep -q "1536 wide"'
 ok "a step that runs out of card memory at its real size stops the run" 'stopped oom && f oom STOPPED.txt | grep -q "does not run at its real size"'
 ok "a step that only just fits stops the run" 'stopped tight && f tight STOPPED.txt | grep -q "too close"'
 ok "a program's own PEAK line is believed over nvidia-smi" 'went peak && f peak budget.txt | grep -q "takes 60000 of 81920"'

@@ -98,6 +98,9 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
     disk, and the laptop's cap. The launcher passes DRIVER_CAP_USD and DRIVER_CAP_MIN; the lower cap counts, less 8 minutes of the pod
     (KC_CAP_MARGIN_USD sets it) and the time that output not yet packed takes to copy home.
   * kc_pod_needs disk=180 ram=64 card=78000 cmd:nvcc 'py:jinja2>=3.1.6' mknod=1: everything the pod lacks, in one message.
+  * kc_ram_plan sums "$W/hf" 'num_hidden_layers * hidden_size * 4 * 131072 / passes' 4: what a step holds, from the model's own config.json (its
+    width checked against the weights), against the pod's cgroup limit. Sets KC_PASSES to the fewest passes that fit, or ends the run. Hy4.1's
+    kit had the width typed in at half its size (Dec 24). A kit that reads free or MemTotal itself is refused.
   * kc_card_proof NAME CMD: the step that takes most card memory, at the run's real sizes, stopped after its first piece
     (hess_hf.py --try-card). Over 92% of the card, or out of memory: stop. Small rehearsals can't show this.
   * kc_small_pass SCRIPT: the kit's own script once with KC_SMALL=1. The kit cuts pieces, files and sizes with it, never a step. The planner's gate
