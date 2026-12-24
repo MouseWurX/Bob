@@ -231,9 +231,9 @@
  "harness_sha": "5bc0a9c5dcb3dc7101c23dca836df87ec7ca8271",
  "engine": {
   "repo": "MouseWurX/Lamplight",
-  "tag": "lamplight-54b12359",
-  "linux_sha256": "f553defb16e225973249f83ba8b9bb62b7426008d27e064c8ce863d7af7c2a12",
-  "note": "Dec 23: Lamplight release 54 (pre-release, commit 5c0a722f): 0335, 0338-0342, 0344, 0358-0360, PR 136 Vulkan work and lamplight-next 115a6ff (378be73); its Linux CUDA part now needs the CUDA 12 runtime (#92 fixed). The kit pins it in the pod's copy of Bob (ENGINE_TAG/ENGINE_SHA256); Bob's installer downloads and checks it."
+  "tag": "lamplight-55b12359",
+  "linux_sha256": "aac9391c981ae2f321e1c93cc046b29ecd868aa23336833c04ade125c49247b1",
+  "note": "Dec 24: Lamplight release 55 (pre-release, build 5a8841399) adds 0469 (Gemma 4 -np 1), 0479 (Qwen 4 table window on Linux) and 0476 (GUPPI Vulkan spare), so the kit runs it without stand-ins; Bob main pins 55 too (PR 526). Before: Lamplight release 54 (pre-release, commit 5c0a722f): 0335, 0338-0342, 0344, 0358-0360, PR 136 Vulkan work and lamplight-next 115a6ff (378be73); its Linux CUDA part now needs the CUDA 12 runtime (#92 fixed). The kit pins it in the pod's copy of Bob (ENGINE_TAG/ENGINE_SHA256); Bob's installer downloads and checks it."
  },
  "arms": [
   "vulkan",

@@ -6,6 +6,7 @@
 #   Standin-Runs: kit:pinned
 #   Standin-Card: a5000|3090, 4090, 5090, a40|a6000, none
 #   Standin-Rows: pin|<raw URL of this file at its commit>|<its sha256>|standin-run.sh;bobkit|<kit commit>;engine|<tag>|<linux-x64 sha256>
+#   (optional: ;tiers|<tier>,<tier> runs only those of the pod's tiers)
 #   Standin-Cap: <dollars>
 # This file only fetches the kit (Bob at the kit commit, by sha) and starts tier/tier-sweep-pod.sh with the tiers of
 # the plan pod whose card this is (no card = the processor-only tier). It writes $OUT/summary.txt (first line PASS or
@@ -46,6 +47,13 @@ else:
 PY
 )
 [ "$POD" = NONE ] && check "no plan pod for card '${CARD:-none}'"
+# Dec 24 2026: an optional "tiers|<id>,<id>" row runs only those of this pod's tiers (a rerun of a few rows on one pod)
+ONLY=$(row tiers | cut -d'|' -f2)
+if [ -n "$ONLY" ]; then
+  KEEP=""; for t in $(echo "$ONLY" | tr ',' ' '); do [[ ",$TIERS," == *",$t,"* ]] && KEEP="${KEEP:+$KEEP,}$t"; done
+  [ -n "$KEEP" ] || check "tiers row '$ONLY' names none of pod $POD's tiers ($TIERS)"
+  TIERS=$KEEP
+fi
 status "card size test: pod $POD, card ${CARD:-none}, tiers $TIERS, cap \$$CAP, kit and Bob $KIT_SHA${ENGINE_TAG:+, engine $ENGINE_TAG}"
 
 # the run, in the foreground; summary lines go to STATUS as they come

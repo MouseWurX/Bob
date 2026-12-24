@@ -221,14 +221,18 @@ log_engine() {
 # any row has run) starts with GEMMA_STANDIN_ENV (default LLAMA_KQ_MASK_POS=0, GUPPI still on), on every engine. It is
 # NOT one of Bob's defaults: the pod log, the row's notes and the table name it. GEMMA_STANDIN_ENV= (empty) turns it off.
 # Brains added as your own (the Qwen 4 rows) never get it.
-STANDIN_ENV=${GEMMA_STANDIN_ENV-LLAMA_KQ_MASK_POS=0}
+# Dec 24 2026: Lamplight 55 carries 0469, so this stand-in is OFF by default now; GEMMA_STANDIN_ENV=LLAMA_KQ_MASK_POS=0
+# brings it back for an engine without that fix.
+STANDIN_ENV=${GEMMA_STANDIN_ENV-}
 # STAND-IN, Qwen 4 rows only (Dec 23 2026, step 2's A40): Bob reads Qwen 4's phrase table from the drive through a small
 # window (conductor.js tableEnv: LLAMA_TABLE_DIRECT=1, 512 MiB). On Linux, Lamplight 54 then fails at the first prompt
 # ("per_layer_token_embd: could not take 4 KiB of memory for the window"); Lamplight PR 215 / 0479 fixes it. Until a
 # release has that fix, the Qwen 4 rows' engine starts without those keys (the wrapper above takes them out), so GUPPI
 # places the table itself. NOT one of Bob's defaults: the pod log, the engine log, the row's notes and the table name
 # it. TABLE_STANDIN_UNSET= (empty) turns it off.
-TABLE_UNSET=${TABLE_STANDIN_UNSET-LLAMA_TABLE_DIRECT LLAMA_TABLE_DIRECT_MIB}
+# Dec 24 2026: Lamplight 55 carries 0479, so this stand-in is OFF by default now; TABLE_STANDIN_UNSET="LLAMA_TABLE_DIRECT
+# LLAMA_TABLE_DIRECT_MIB" brings it back for an engine without that fix.
+TABLE_UNSET=${TABLE_STANDIN_UNSET-}
 tier_brain() { # tier: the brain Bob picked on an earlier run of this tier ('' if none yet)
   local f; for f in "$OUT/$1"-*/get-ready/row.json "$OUT/$1"-*/row.json; do
     [ -f "$f" ] || continue
