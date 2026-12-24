@@ -39,6 +39,9 @@ export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, mo
       c.on('exit', (x) => res(x));
     });
     const file = path.join(out, d, 'runs.jsonl'), rows = lines(file);
+    // Dec 24 (dry run): do-jobs stopped at its own pre-flight (its self-test failed), so nothing ran, and the row went on as
+    // a plain fail. A harness that runs nothing is a failed check: it stops the run (the owner's rule), with the reason.
+    if (code !== 0 && !rows.length) { const t = fs.readFileSync(path.join(out, 'tool-job.log'), 'utf8').replace(/\r\n/g, '\n').trim().split('\n').filter((l) => /FAIL|Error|error/.test(l)).slice(-3).join(' | '); throw new Error(`do-jobs ran no job (exit ${code}): ${t.slice(0, 300)}`); }
     const one = { run: k, dir: d, exit: code, rows: rows.length, calls: rows.reduce((n, x) => n + (x.steps || []).reduce((m, s) => m + (s.calls || []).length, 0), 0), scores: [], first: rows[0] || null,
       // Dec 24: a job the harness stopped because its reply looped or stalled (do-jobs postWatched): its own kind of fail
       ran_away: rows.filter((x) => x.ran_away).map((x) => x.id), away: rows.filter((x) => x.ran_away).map((x) => ({ id: x.id, ...x.ran_away })) };

@@ -59,7 +59,7 @@ TOOL_JOBS=${TOOL_JOBS:-first}; TOOL_RUNS=${TOOL_RUNS:-1}; STOCK=${STOCK:-}; STOC
 STOCK_SHA_cuda=${STOCK_SHA_cuda:-50c937bec5bbd9f74c99138034f7403283ee21f1943f2429d7b1e4c079eafc11}   # llama-b12359-bin-ubuntu-cuda-12.8-x64.tar.gz
 STOCK_SHA_vulkan=${STOCK_SHA_vulkan:-19b60f00395a3f4954e46a5037695bc1d843404fc9d3124f82a612ecd8fbe9f0} # llama-b12359-bin-ubuntu-vulkan-x64.tar.gz
 BOB_SHA=${BOB_SHA:-c566ce31253508825d9946d7a8785881e485c286}          # Bob main, Dec 20 (pins Lamplight 51)
-HARNESS_SHA=${HARNESS_SHA:-3fa2c727f0fc5ac1ee202e5738785339dbf8a04f}  # Lab harness: Qwen 4 effort (handoffs #66), Gemma 4 family (Dec 23), no hidden reply limit + ran-away stop (Dec 24)
+HARNESS_SHA=${HARNESS_SHA:-d7b18254db6f29bd3d4ab83ff9ce60878eb63953}  # Lab harness: Qwen 4 effort (handoffs #66), Gemma 4 family (Dec 23), no hidden reply limit + ran-away stop (Dec 24)
 NODE_V=${NODE_V:-v22.23.5}; BOB_PORT=${BOB_PORT:-7811}
 # progress, not heartbeats: the 1-second card log and Bob's idle chatter don't count as progress for the quiet stop
 export KC_STALL_IGNORE="safety.log:stray-files.txt*:*beat*:*heartbeat*:card.csv:bob.log:download-rate.log"
