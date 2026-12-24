@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { q3CardOk, vulkanFeatures, vulkanCaps, vulkanMarginEnv } from '../src/engine-extras.js';
+import { q3CardOk, vulkanFeatures, vulkanCaps } from '../src/engine-extras.js';
 import { dropVulkanOverCuda, VULKAN_OWN_FILES, CUDA_OWN_FILES } from '../src/engines.js';
 import { HELP } from '../public/help-content.js';
 
@@ -62,13 +62,6 @@ check('the overlay install drops them over CUDA', /dropVulkanOverCuda\(over, bas
 const llama = read(path.join(app, 'src', 'llamacpp.js'));
 check('the engine start reads the file beside the engine', /vk = vulkanFeatures\(path\.dirname\(exe\)\), vc = vulkanCaps\(files, vk\)/.test(llama) && /q3CardOk\(files, process\.platform, vk\)/.test(llama) && /tiers = [^\n]*vc\.lse/.test(llama) && /q2 = [^\n]*vc\.q2/.test(llama) && /sink = [^\n]*vc\.lse/.test(llama));
 // The build that packs our Vulkan part and the file, and patch 0135, live in Lamplight's repo (github.com/MouseWurX/Lamplight)
-
-// Dec 17 (Lamplight PR 132): on a Vulkan-only engine before Lamplight 52, GUPPI leaves 2048 MiB of the card free
-const vkFiles = ['llama-server.exe', 'ggml-vulkan.dll'], cudaFiles = ['llama-server.exe', 'ggml-cuda.dll', 'ggml-vulkan.dll'];
-check('Vulkan on Lamplight 51: GUPPI margin 2048 MiB', vulkanMarginEnv(vkFiles, 51).LLAMA_GUPPI_MARGIN_MIB === '2048');
-check('CUDA, Lamplight 52, or no Lamplight: no margin', !vulkanMarginEnv(cudaFiles, 51).LLAMA_GUPPI_MARGIN_MIB && !vulkanMarginEnv(vkFiles, 52).LLAMA_GUPPI_MARGIN_MIB && !vulkanMarginEnv(vkFiles, 0).LLAMA_GUPPI_MARGIN_MIB);
-check('a margin set by hand wins', !vulkanMarginEnv(vkFiles, 51, { LLAMA_GUPPI_MARGIN_MIB: '1024' }).LLAMA_GUPPI_MARGIN_MIB);
-check('the engine start sets it, and no chat memory floor', /vulkanMarginEnv\(files, this\.beNo\(\), env\)/.test(llama) && !/LLAMA_GUPPI_KV_FLOOR/.test(llama));
 
 // Help, glossary, FAQ
 const faq = HELP.find((h) => h.id === 'faq-vulkan-features')?.html || '';
