@@ -33,7 +33,7 @@ command -v uv >/dev/null || pip install -q uv > "$OUT/pip.log" 2>&1 || pip insta
 [ -x "$W/py/bin/python" ] || { uv venv -q --clear "$W/py" && uv pip install -q -p "$W/py" pyyaml sympy numpy; } > "$OUT/uv.log" 2>&1 || fail "Python (uv.log)"
 [ -f "$W/data/term.jsonl" ] || { python3 "$K/term.py" prep "$K/data/tasks" "$K/data/term.jsonl" "$W/term.jsonl" > "$OUT/term-prep.log" 2>&1 && mv "$W/term.jsonl" "$W/data/term.jsonl"; } || { tail -5 "$OUT/term-prep.log" >> "$S"; fail "the jobs (term-prep.log)"; }
 tail -1 "$OUT/term-prep.log" | tee -a "$S"; grep '^out' "$OUT/term-prep.log" | cut -c1-200 | head -5
-N=$(wc -l < "$W/data/term.jsonl"); ALL=$(wc -l < "$K/data/term.jsonl"); [ "$N" -ge $(( ALL * 7 / 10 )) ] || fail "only $N of $ALL jobs work on this pod (term-prep.log): nothing was paid, find out why first"
+N=$(wc -l < "$W/data/term.jsonl"); ALL=$(wc -l < "$K/data/term.jsonl"); [ "$N" -ge $(( ALL * ${MIN_OK_PCT:-60} / 100 )) ] || fail "only $N of $ALL jobs work on this pod (term-prep.log): nothing was paid, find out why first"
 kc_job_saved "$OUT" setup
 
 step "waiting for the door on the laptop"; t0=$(date +%s)

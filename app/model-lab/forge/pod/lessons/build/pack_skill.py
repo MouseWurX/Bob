@@ -1,13 +1,30 @@
 #!/usr/bin/env python3
-"""pack_skill.py TASKS_DIR KIT_DATA IMAGE_DIGEST [TAKEN.tsv]: Skill2Env-style jobs (Harbor folders with their own checker and solution, here FineEnvs/repo2rlenv-skill2env) as
-term rows for write.py. Keeps only MIT and Apache-2.0 jobs, pins the image, and leaves the skill's own rubric and the job's origin card (task.toml) out of the kit."""
-import glob, json, os, re, shutil, sys, tomllib
-src, out, dig = sys.argv[1:4]; taken = {l.split('\t')[0].strip() for l in open(sys.argv[4])} if len(sys.argv) > 4 else set(); J = []; shutil.rmtree(out, ignore_errors=True); os.makedirs(out + '/tasks')
-for d in sorted(glob.glob(src + '/*')):
-    k = os.path.basename(d); m = tomllib.load(open(d + '/task.toml', 'rb'))['metadata']['repo2env']; i = 's2e-' + k.split('-')[-1]
-    if i in taken or m['content_license'] not in ('MIT', 'Apache-2.0'): print('left out', k); continue
-    for x in ('environment', 'tests', 'solution'): shutil.copytree(f'{d}/{x}', f'{out}/tasks/{k}/{x}', symlinks=True)
-    p = f'{out}/tasks/{k}/environment/Dockerfile'; t = open(p).read(); t, n = re.subn(r'^FROM python:3\.12-slim$', 'FROM python@' + dig, t, flags=re.M); assert n == 1, k; open(p, 'w').write(t)
-    if os.path.exists(r := f'{out}/tasks/{k}/tests/rubric.md'): os.remove(r)
-    a = m['requested_axes']; J.append({'id': i, 'key': k, 'type': 'term', 'pool': 'skill2env', 'separate': False, 'cwd': '/workspace', 'prompt': open(d + '/instruction.md', encoding='utf-8').read().strip(), 'source': f'FineEnvs/repo2rlenv-skill2env {k}', 'licence': m['content_license'], 'level': f"{a['archetype']}, {a['complexity'].split()[0]}", 'check': {'type': 'term'}})
-open(out + '/term.jsonl', 'w', encoding='utf-8').write(''.join(json.dumps(j, ensure_ascii=False) + '\n' for j in J)); print(len(J), 'jobs')
+"""pack_skill.py TASKS_DIR SKILLHUB_LICENSES.csv KIT_DATA N [TAKEN.tsv]: picks N of NVIDIA's Skill2Env jobs (Harbor folders with their own checker and solution, from Harbor Hub)
+and packs them as term rows for write.py, an even mix of kinds. Only jobs whose source skill is MIT or Apache-2.0, whose image is pinned, and whose setup needs no internet once
+the job's own files are in the box; out are jobs with a benchmark canary. The skill's own rubric and the job's origin card (task.toml) stay out of the kit. After it: dedupe.py."""
+import collections, csv, glob, json, os, random, re, shutil, sys, tomllib
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import term
+src, lic, out, want = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]); taken = {l.split('\t')[0].strip() for l in open(sys.argv[5])} if len(sys.argv) > 5 else set()
+L = collections.defaultdict(set); url = {}; kinds = collections.defaultdict(list); no = collections.Counter(); NET = r'apt-get|\bapk\b|pip3? install|\bnpm\b|\bnpx\b|\bcurl\b|\bwget\b|git clone|\buv\b|https?://'
+for r in csv.DictReader(open(lic, encoding='utf-8')):
+    for k in (r['skill_id'], r['local_path'].split('/skills/', 1)[-1].removesuffix('/SKILL.md')): L[k].add(r['license']); url[k] = r['source_link']
+for d in sorted(glob.glob(src + '/*/')):
+    d = d.rstrip('/'); k = os.path.basename(d)
+    try: m = tomllib.load(open(d + '/task.toml', 'rb'))['metadata']; S = term.steps(open(d + '/environment/Dockerfile', encoding='utf-8').read()); p = open(d + '/instruction.md', encoding='utf-8').read().strip()
+    except (OSError, ValueError, KeyError) as e: no['not a whole job'] += 1; continue
+    s = m['source_skill'].removeprefix('local/'); s = s if s in L else s.split('/')[-1]; i = next((i for i, x in enumerate(S) if x[0] in ('COPY', 'ADD')), len(S)); f = [v for a, v, _ in S if a == 'FROM']; cwd = '/'
+    for a, v, _ in S: cwd = os.path.normpath(os.path.join(cwd, v.strip())) if a == 'WORKDIR' else cwd
+    why = 'used before' if 's2e-' + k in taken else 'licence' if len(L[s]) != 1 or not L[s] <= {'MIT', 'Apache-2.0'} else 'image' if len(f) != 1 or not re.match(r'(python|node|debian):\S+@sha256:[0-9a-f]{64}$', f[0]) else 'internet too late' if any(a == 'RUN' and re.search(NET, v + ' '.join(b)) for a, v, b in S[i:]) else 'canary' if any('canary' in open(x, errors='ignore').read().lower() for x in glob.glob(d + '/**', recursive=True) if os.path.isfile(x) and os.path.getsize(x) < 1e6) else ''
+    if why: no[why] += 1; continue
+    kinds[m['archetype']].append({'id': 's2e-' + k, 'key': k, 'type': 'term', 'pool': 'skill2env', 'separate': False, 'cwd': cwd, 'prompt': p, 'source': f'skill2env/skill2env-lite {k}; skill {s} from {url[s]}', 'licence': next(iter(L[s])) + ' (the skill)', 'level': f"{m['archetype']}, {m['complexity']}", 'check': {'type': 'term'}})
+print('left out:', dict(no)); print('left to pick from:', {k: len(v) for k, v in kinds.items()}); J = []; R = random.Random(20261224); [R.shuffle(v) for v in kinds.values()]; seen = set()
+while len(J) < want and any(kinds.values()):   # one of each kind in turn, one job a skill
+    for v in kinds.values():
+        while v and (j := v.pop())['source'].split('; ')[1] in seen: pass
+        if v and len(J) < want: J.append(j); seen.add(j['source'].split('; ')[1])
+shutil.rmtree(out, ignore_errors=True); os.makedirs(out + '/tasks'); net = collections.Counter()
+for j in J:
+    for x in ('environment', 'tests', 'solution'): shutil.copytree(f"{src}/{j['key']}/{x}", f"{out}/tasks/{j['key']}/{x}", symlinks=True)
+    if os.path.exists(r := f"{out}/tasks/{j['key']}/tests/rubric.md"): os.remove(r)
+    S = term.steps(open(f"{out}/tasks/{j['key']}/environment/Dockerfile", encoding='utf-8').read()); net.update(v for a, v, _ in S if a == 'RUN' and re.search(NET, v))
+open(out + '/term.jsonl', 'w', encoding='utf-8').write(''.join(json.dumps(j, ensure_ascii=False) + '\n' for j in J)); print(len(J), 'jobs. Steps that will have internet, read them:'); [print(n, ' '.join(v.split())) for v, n in net.most_common()]

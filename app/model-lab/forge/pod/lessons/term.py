@@ -16,9 +16,10 @@ def size(ref):
 def ref_of(task): return next((re.sub(r'--platform=\S+\s*', '', v.strip()).split()[0] for k, v, _ in steps(open(task + '/environment/Dockerfile').read()) if k == 'FROM'), '')
 def done_with(ref):
     with GUARD: USES[ref] = USES.get(ref, 1) - 1; last = USES[ref] <= 0
-    if last: shutil.rmtree(f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}", ignore_errors=True)
+    if last: shutil.rmtree(f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', re.sub(r':[^/:@]+@', '@', ref))}", ignore_errors=True)
 def image(ref):
     """pulls and unpacks an image once; gives (its folder, its config)"""
+    ref = re.sub(r':[^/:@]+@', '@', ref)   # skopeo takes a tag or a digest, not both
     d = f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}"
     with lock(d):
         if not os.path.exists(d + '/ok'):
@@ -194,6 +195,9 @@ def judge(b, task, limit=600, prep=None):
         d = open(p, 'rb').read(); b = fresh(prep, b.uid); q = b.top + '/agent.diff'; open(q, 'wb').write(d); b.put(q, '/logs/artifacts/agent.diff')
     b.plain('rm', '-rf', b.root + '/tests', b.root + '/logs/verifier'); b.plain('mkdir', '-p', b.root + '/logs/verifier'); b.put(task + '/tests', '/tests')
     rc, o = b.cmd(['bash', '/tests/test.sh'], limit=limit); p = b.real('/logs/verifier/reward.txt')
+    if os.path.isfile(j := b.real('/logs/verifier/reward.json')) and not os.path.isfile(p):   # several marks, each 0 to 1: only full marks on every one passes
+        try: m = json.loads(open(j).read(20000)); no = [k for k, v in m.items() if float(v) < 1]; return bool(m) and not no, 'the task\'s checker says no: ' + ', '.join(no)[:200] if no or not m else ''
+        except (OSError, ValueError, TypeError, AttributeError): return False, 'the checker gave no score: ' + o[-200:]
     try: r = float(open(p).read(64).strip())
     except (OSError, ValueError): return False, 'the checker gave no score: ' + o[-200:]
     return r >= 1, '' if r >= 1 else 'the task\'s checker says no: ' + (re.findall(r'^(?:FAILED|E  ).*', o, re.M) or [o[-200:]])[0][:200]

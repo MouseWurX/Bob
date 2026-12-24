@@ -66,9 +66,13 @@ From [ARVO](https://huggingface.co/datasets/n132n132/ARVO) (BSD-2-Clause), which
 
 ## Terminal jobs from agent skills (`skilllessons-pod.sh`)
 
-After [Skill2Env](https://arxiv.org/abs/2612.31936) (NVIDIA; code Apache-2.0): a public agent skill becomes a terminal job with starting files, a checker and a solution. We don't make the jobs, we use finished ones: 100 from [FineEnvs/repo2rlenv-skill2env](https://huggingface.co/datasets/FineEnvs/repo2rlenv-skill2env), made from MIT and Apache-2.0 skills. `build/pack_skill.py` packs them. The teacher sees the job, not the skill or its rubric.
+After [Skill2Env](https://arxiv.org/abs/2612.31936) (NVIDIA; code Apache-2.0): a public agent skill becomes a terminal job with starting files, a checker and a solution. We don't make the jobs, we use NVIDIA's finished ones: the easier set on Harbor Hub, `harbor download skill2env/skill2env-lite` (1,508 jobs). `build/pack_skill.py` picks from it: only jobs whose source skill is MIT or Apache-2.0, an even mix of kinds, one job a skill. The teacher sees the job, not the skill or its rubric.
 
-`term.py prep` proves every job on the pod before the door is used. In a dry run in a plain Ubuntu 24.04 container, 98 of 100 worked. That run left the image's `apt-get` step out, because the Debian mirror was closed there. The same step was tried apart on an Ubuntu image and worked.
+Licence: NVIDIA's README calls the jobs "open licensed" but names no licence, on the Hub either. Don't publish lessons made from them until it does. NVIDIA says the published set was written with Kimi K3. The 100 jobs in `FineEnvs/repo2rlenv-skill2env` also work in our boxes (98 of 100), but OpenAI models wrote them, so we don't use them.
+
+Their checkers have known gaps ([issue 1](https://github.com/NVlabs/Skill2Env/issues/1)): some trust files the solver can change. The checker is not in the box while the teacher works, and `write.py` turns down a chat that goes near it, but read a sample of the passes by hand.
+
+`term.py prep` proves every job on the pod before the door is used. A checker may give several marks; only full marks on all of them pass.
 
 `NET_SETUP=1` runs a job's Dockerfile steps before its first COPY once, with internet, and shares the result between jobs that start the same way. Nothing of the job is in the box at that point, and everything after it has no network. Read those steps before packing a new source, because they run on the pod with internet.
 
