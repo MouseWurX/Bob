@@ -41,7 +41,7 @@ def image(ref):
     return d + '/tree', json.load(open(d + '/config.json'))
 FROM = json.load(open(os.environ['IMAGES'])) if os.path.exists(os.environ.get('IMAGES', '')) else {}
 def user(uid): return ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups']
-DEEP = ('root/.rustup/toolchains', 'root/.sdkman/candidates', 'root/.nvm/versions', 'root/.pyenv/versions')   # big toolchains outside /usr and /opt: shared like those
+DEEP = ('root/.rustup/toolchains', 'root/.sdkman/candidates', 'root/.nvm/versions', 'root/.pyenv/versions', 'root/.julia/packages', 'root/.julia/artifacts', 'root/.m2/repository', 'root/.opam', 'home/opam/.opam', 'root/.pub-cache/hosted')   # big toolchains outside /usr and /opt: shared like those
 class Box:
     """what write.py's tools need: real(), cmd(), shown, root, uid"""
     shown = ''

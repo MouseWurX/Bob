@@ -6,7 +6,7 @@ import argparse, json, os, queue, random, re, shutil, subprocess, tarfile, threa
 import xml.etree.ElementTree as ET
 import bug, checks, lookup, sandbox, term
 
-A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--tail', type=float, default=0, help='seconds of idle machine to allow once no job is waiting (0: no limit)'); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders'); A.add_argument('--chats', type=int, default=0, help='chats the model server holds at once: more jobs than this may be open (being set up or judged), but only this many talk, each in a slot of its own'); A.add_argument('--step', type=int, default=0, help='most tokens in one reply'); A.add_argument('--settle', type=float, default=150, help='seconds before the stop when no new job starts'); A.add_argument('--temperature', type=float, default=.6); A.add_argument('--top-p', type=float, default=.95)
+A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--lost', type=float, default=600, help='seconds without the door before the run ends'); A.add_argument('--tail', type=float, default=0, help='seconds of idle machine to allow once no job is waiting (0: no limit)'); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders'); A.add_argument('--chats', type=int, default=0, help='chats the model server holds at once: more jobs than this may be open (being set up or judged), but only this many talk, each in a slot of its own'); A.add_argument('--step', type=int, default=0, help='most tokens in one reply'); A.add_argument('--settle', type=float, default=150, help='seconds before the stop when no new job starts'); A.add_argument('--temperature', type=float, default=.6); A.add_argument('--top-p', type=float, default=.95)
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
 TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40, 'bug': 90}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
 if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000, 'bug': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
@@ -50,15 +50,18 @@ def readable(m):
 def ask_(msgs, tools, effort, mx, job=''):
     if not a.door: msgs = [readable(x) for x in msgs]
     b = {'messages': msgs, 'max_tokens': mx, 'temperature': a.temperature, 'top_p': a.top_p, 'reasoning_effort': effort, **({'id_slot': SPENT.slot} if a.chats else {}), **({'tools': tools} if tools else {})}
-    for k in range(3):
+    k = quiet = 0
+    while k < 3:
         try:   # no limit on the whole request, only the server's own max_tokens
             with urllib.request.urlopen(urllib.request.Request(a.url + '/v1/chat/completions', json.dumps(b).encode(), {'Content-Type': 'application/json', 'X-Job': job})) as r: j = json.load(r)
             PAID[0] += j.get('door_usd', 0); SPENT.usd = getattr(SPENT, 'usd', 0) + j.get('door_usd', 0); SPENT.model = j.get('model'); SPENT.read = getattr(SPENT, 'read', 0) + (j.get('timings') or {}).get('prompt_n', 0)
             c = j['choices'][0]
-            if c.get('finish_reason') in ('insufficient_system_resource', 'aborted') and k < 2: time.sleep(10); continue
+            if c.get('finish_reason') in ('insufficient_system_resource', 'aborted') and k < 2: k += 1; time.sleep(10); continue
             return c['message'], c.get('finish_reason'), j.get('usage', {}).get('completion_tokens', 0), j.get('usage', {}).get('prompt_tokens', 0)
         except urllib.error.HTTPError as e:
             t = e.read().decode('utf-8', 'replace')[:300]
+            if a.door and e.code == 402 and quiet < 3 and time.time() < a.stop_at:   # the door sets money aside for every open call, so near the cap it says no while there is still some left. Wait here: a chat thrown away now was paid for (Dec 24: $0.63 of $1.98)
+                time.sleep(10); quiet = 0 if door().get('open_calls') else quiet + 1; continue
             if a.door and e.code in (402, 423): raise Stop(t)
             if not a.door and e.code == 400 and 'context' in t: return {'content': ''}, 'length', 0, 0   # the chat outgrew its memory
             if a.door and e.code == 429: time.sleep(20)
@@ -66,7 +69,7 @@ def ask_(msgs, tools, effort, mx, job=''):
             elif e.code < 500 or k == 2: raise RuntimeError(f'HTTP {e.code} {t}')
         except OSError as e:
             if k == 2: raise (Stop if a.door else RuntimeError)(f'server: {e}')   # a dropped tunnel: the job goes back in the line, its paid replies are read from disk later
-        time.sleep(3)
+        time.sleep(3); k += 1
     raise (Stop if a.door else RuntimeError)('no answer after three tries')
 SPENT = threading.local()
 
@@ -235,7 +238,12 @@ def door():
     try:
         with urllib.request.urlopen(a.url + '/limits', timeout=20) as r: return json.load(r)
     except (OSError, ValueError): return {'open': False, 'left_usd': 1, 'away': True}
-OPEN = [True]; DONE = [False]
+OPEN = [True]; DONE = [False]; CAP = [None]; NOROOM = [False]
+def room():
+    """is there money left to finish one more job beside the open ones? By the mean price of the finished jobs, 3 cents before there are any"""
+    if not a.door or CAP[0] is None: return True
+    v = COST[1] / COST[0] if COST[0] > 4 else .03; return CAP[0] - PAID[0] >= v * (busy[0] + 1)
+COST = [0, 0.]
 def work(w):
     uid = 30000 + w
     while time.time() < a.stop_at - a.settle and faults[0] < 30 and not DONE[0]:   # nothing new in the last minutes, so open chats can finish
@@ -244,12 +252,17 @@ def work(w):
         except queue.Empty:
             if busy[0] == 0 and Q.empty(): return
             continue
-        with LOCK: busy[0] += 1
+        with LOCK:
+            ok = room(); busy[0] += ok
+            if not ok: Q.put((at, eff, j)); NOROOM[0] or log('no new jobs: what is left of the money is for the open ones'); NOROOM[0] = True
+        if not ok:
+            if busy[0] == 0: return
+            time.sleep(10); continue
         try:
             r = attempt(j, eff, uid)
             with LOCK:
                 if j['type'] == 'bug' and not j.get('hold'): bug.drop(j)
-                open(OUTF, 'a', encoding='utf-8').write(json.dumps(r, ensure_ascii=False) + '\n'); s_ = stat.setdefault((r['type'], eff), [0, 0, 0]); s_[0] += 1; s_[1] += r['check']['passed']; s_[2] += r['written_tokens']
+                open(OUTF, 'a', encoding='utf-8').write(json.dumps(r, ensure_ascii=False) + '\n'); s_ = stat.setdefault((r['type'], eff), [0, 0, 0]); COST[0] += 1; COST[1] += r.get('usd', 0); s_[0] += 1; s_[1] += r['check']['passed']; s_[2] += r['written_tokens']
                 if not r['check']['passed'] and eff == 'low' and j['type'] != 'code' and (a.door or j['type'] != 'lookup'): Q.put((at + 40 + R.random() / 2, 'high', j))   # not on coding: those misses are tests asking for a name or a message the question never gave, 5 of 60 came right. Any other miss gets its second try 40 jobs later, not after everything else: a run that stops early would never reach it
         except Out as e:
             with LOCK: open(f'{a.out}/left-out.tsv', 'a').write(j['id'] + '\t' + str(e).replace('\n', ' ').replace('\t', ' ') + '\n')
@@ -263,14 +276,15 @@ def work(w):
         finally:
             if a.chats and getattr(SPENT, 'slot', None) is not None: SLOTS.put(SPENT.slot); SPENT.slot = None   # the job broke off in mid chat
             with LOCK: busy[0] -= 1
-ths = [threading.Thread(target=work, args=(w,), daemon=True) for w in range(a.clients)]; [t.start() for t in ths]; last = 0; pace = []; slow = False; idle = 0; tick = time.time()
+ths = [threading.Thread(target=work, args=(w,), daemon=True) for w in range(a.clients)]; [t.start() for t in ths]; last = 0; pace = []; slow = lost = False; seen = time.time(); idle = 0; tick = time.time()
 while any(t.is_alive() for t in ths):
     time.sleep(1)
     if time.time() - last > 30:
         last = time.time()
         if a.door:
-            d = door(); was = OPEN[0]; OPEN[0] = bool(d['open']) and d['left_usd'] > .02
-            if d['left_usd'] <= .02 and busy[0] == 0: DONE[0] = True; log('the spending cap is reached; finished answers are all saved')
+            d = door(); was = OPEN[0]; left = d['cap_usd'] - d['spent_usd'] if 'cap_usd' in d else 1; OPEN[0] = bool(d['open']) and left > .02; CAP[0] = PAID[0] + left if 'cap_usd' in d else CAP[0]   # other pods may spend from the same door
+            if left <= .02 and busy[0] == 0: DONE[0] = True; log('the spending cap is reached; finished answers are all saved')
+            seen = last if not d.get('away') else seen
             if OPEN[0] != was: log('writing again' if OPEN[0] else 'holding: ' + ('the door is away' if d.get('away') else 'double-price hours' if not d['open'] else 'the spending cap'))
         w = sum(v[2] for v in stat.values()); log((f'${PAID[0]:.3f} paid, ' if a.door else f'{TALK[0]} waiting for the model, ' if a.chats else '') + f'{busy[0]} open, {Q.qsize()} waiting, {w} tokens in finished chats; ' + ', '.join(f'{k[0]}/{k[1]} {v[1]} of {v[0]}' for k, v in sorted(stat.items())))
         pace = [x for x in pace if last - x[0] <= 930] + [(last, w)]
@@ -279,7 +293,10 @@ while any(t.is_alive() for t in ths):
         idle += (time.time() - tick) * (1 - busy[0] / a.clients)
         if idle > a.tail: log(f'THE LAST {busy[0]} STOPPED: the machine stood mostly idle for {idle / 60:.0f} min; they are not in answers.jsonl, so the same OUT folder can try them again'); break
     tick = time.time()
+    if a.door and time.time() - seen > a.lost: lost = True; log(f'NO DOOR FOR {a.lost / 60:.0f} MINUTES: the line to the laptop is down, so the machine stops costing money; finished answers are all saved'); break   # Dec 24: an hour of rent went to a pod whose line had died
     if time.time() >= a.stop_at: log('the clock stops the writing; finished answers are all saved'); break
 if faults[0] >= 30: log('TOO MANY FAULTS'); os._exit(3)
 if slow: os._exit(4)
+if lost: os._exit(6)
+if a.door: json.dump({'paid_usd': round(PAID[0], 5)}, open(f'{a.out}/paid.json', 'w'))   # everything paid for, also chats that never finished; sum.py shows the gap
 talk(0); a.chats and log(f'MODEL {TALK[1] / a.chats / (time.time() - T0) * 100:.0f} % of its chats were writing, on average'); log(f'{Q.qsize()} waiting'); log('WRITING DONE'); os._exit(0)

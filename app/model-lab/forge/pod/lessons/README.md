@@ -59,6 +59,15 @@ For the high-value batch: `pick_bugs.py` (once for V2.1, once for V2), then `cho
 
 From [ARVO](https://huggingface.co/datasets/n132n132/ARVO) (BSD-2-Clause), which rebuilds bugs that OSS-Fuzz found. The input must crash the project just before its own fix and run clean after it, in our box. The model's change must also hold on up to 150 near inputs, so hiding the one crash is not enough, and it may not touch the fuzz target, the build files or the memory checks. `pick_crash.py` leaves out CyberGym's projects and those of other public tests; `pack_crash.py` packs. MemorySanitizer jobs can't run here: its fixed memory layout clashes with where proot puts programs.
 
+## Many fixes from one project (hist.py) and planted mistakes (plant.py)
+
+Two cheaper kinds that share one ready-made image, so its set-up is paid for once. `build/pack_hist.py` packs both.
+
+- `hist.py`: the project's own old fixes. The project goes to the commit of the fix, keeps the image's package files, and the fix's source change is taken out again while its tests stay. A job counts only if a test fails without the fix and passes with it, and at least half of the checks hold.
+- `plant.py`: one small mistake that we put into real, tested code (a flipped comparison, an off-by-one, a forgotten line). It counts only if a named test notices it and at most three in ten tests break. No two come from the same few lines. These are always labelled as planted in `source` and `planted`.
+
+The writer ends the run with code 6 when the door has not answered for 10 minutes (`--lost`), so a pod that lost its laptop doesn't keep costing money.
+
 ## Fixes from big projects (mined.py)
 
 `mine.py` lists merged fixes that changed source and tests together. The pod clones the project once, makes one Linux with the build tools, puts the project at the commit before the fix with the fix's tests added, and proves the job like any other. A project needs one entry in `mined.R`: packages, build line, test lines and how to read them. There are four now: SQLite, llama.cpp on the processor, llama.cpp with Vulkan on Mesa's software driver (no card needed) and llama.cpp with CUDA (needs an NVIDIA card; not run yet). Some rented machines may not make device files; then plain files stand in while packages are installed, and the boxes still get the pod's real ones. A part that needs a card asks the card for an answer as the model's user, inside a box, before anything big is fetched.

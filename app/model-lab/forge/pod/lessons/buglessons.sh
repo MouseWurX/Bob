@@ -63,7 +63,8 @@ PEAK_IN=$(python3 -c "import json,sys; v = json.load(open(sys.argv[1])).get('pea
 [ "$PEAK_IN" -le 720 ] && fail "it is double-price time (or within 12 minutes of it): start again after it"
 [ "$STOP" -le $(( $(date +%s) + PEAK_IN - 600 )) ] || { STOP=$(( $(date +%s) + PEAK_IN - 600 )); say "it ends before the double-price hours"; }
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NC jobs at once, $PREP_SLOTS being proven at once"; T0=$(date +%s)
-"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --tasks "$K/data/tasks" --tail "${TAIL_SECS:-900}" --no-lean > "$OUT/writing.log" 2>&1; rc=$?
+( while sleep 60; do echo "$(date -u +%T) memory: this pod uses $(( $(cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory/memory.usage_in_bytes 2>/dev/null | head -1 || echo 0) / 1073741824 )) GB, the machine has $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) GB free; $(ls -d /proc/[0-9]* | wc -l) processes; disk $(df -BG --output=avail "$TERM_DIR" | tail -1 | tr -dc 0-9) GB free"; done >> "$OUT/memory.log" ) & MEM=$!   # Dec 24: a pod's SSH died in mid run and nothing said why
+"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --tasks "$K/data/tasks" --tail "${TAIL_SECS:-900}" --no-lean > "$OUT/writing.log" 2>&1; rc=$?; kill $MEM 2>/dev/null
 SECS=$(( $(date +%s) - T0 )); kc_job_saved "$OUT" writing
 say "proven here: $(grep -c '^ready ' "$OUT/writing.log"); left out here, nothing paid: $(wc -l < "$OUT/left-out.tsv" 2>/dev/null || echo 0) (left-out.tsv)"
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }

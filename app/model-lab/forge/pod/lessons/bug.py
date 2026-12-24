@@ -22,6 +22,8 @@ def tests(b, task):
     t = open(p, encoding='utf-8', errors='replace').read(); e = [l.strip()[:200] for l in t.splitlines() if re.search(r'\berror\b|not permitted|denied|unable to', l, re.I)][:4]; return {**j['pass_to_pass'], **j['fail_to_pass']}, ' / '.join(e) + ' ... ' + t[-400:]
 def ready(j, tasks, uid):
     if j.get('crash'): import crash; return crash.ready(j, tasks, uid)   # a memory bug in C or C++, not tests
+    if j.get('plant'): import plant; return plant.ready(j, tasks, uid)   # one small mistake put into a ready image's project, labelled as planted
+    if j.get('hist'): import hist; return hist.ready(j, tasks, uid)   # one of many old fixes from a ready image's own history
     if j.get('mined'): import mined; return mined.ready(j, tasks, uid)   # a fix from a big project's own history
     """(where the prepared box is, '') or (None, why this job can't be used here); fills in the tests that count on this pod"""
     task = f"{tasks}/{j['key']}"; p = f"{term.STORE}/prep/{j['key']}"; os.makedirs(f'{term.STORE}/prep', exist_ok=True); b = None; t0 = time.time()
@@ -80,4 +82,4 @@ def prompt(j):
     if j.get('crash'): import crash; return crash.prompt(j)   # a memory bug in C or C++, not tests
     if j.get('mined'): import mined; return mined.prompt(j)   # a fix from a big project's own history
     t = ', '.join(j['target'][:8]) + (f" and {len(j['target']) - 8} more" if len(j['target']) > 8 else '')
-    return f"The project in {j['cwd']} ({j['repo']}) has this bug:\n\n{j['issue']}\n\nPlease find the cause and fix it in the source. The tests in {', '.join(j['test_files'][:8])} already describe the right behaviour; these fail today: {t}.\n\nThe project's tests run from {j['cwd']} with:\n{j['test_cmd']}\n\nDon't change the tests or the build setup. Run the tests when you're done, then tell me what was wrong and what you changed."
+    return f"The project in {j['cwd']} ({j['repo']}) has this bug:\n\n{j['issue']}\n\nPlease find the cause and fix it in the source. {'The tests in ' + ', '.join(j['test_files'][:8]) if j['test_files'] else 'Its tests'} already describe the right behaviour; these fail today: {t}.\n\nThe project's tests run from {j['cwd']} with:\n{j['test_cmd']}\n\nDon't change the tests or the build setup. Run the tests when you're done, then tell me what was wrong and what you changed."
