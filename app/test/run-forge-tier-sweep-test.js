@@ -78,7 +78,7 @@ fs.rmSync(tmp, { recursive: true, force: true });
   check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@1\.75, 4090@2\.25, 5090@3\.75, a40\|a6000@1\.75, none@1\.2$/m.test(req), req);
   check('stand-in request: the starter is pinned by commit URL and sha256, the kit by commit', req.includes(`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${sha}/app/model-lab/forge/pod/tier/standin-run.sh|${pin}|standin-run.sh`) && req.includes(`bobkit|${sha}`));
   check('stand-in request: no engine row until the release has a checksum', !/engine\|/.test(standinRequest({ ...plan, engine: { tag: 'lamplight-99b1', linux_sha256: null } }, sha, pin)));
-  check('stand-in request: the plan pins Lamplight 54 by its checksum', req.includes('engine|lamplight-54b12359|f553defb16e225973249f83ba8b9bb62b7426008d27e064c8ce863d7af7c2a12'));
+  check('stand-in request: the plan pins Lamplight 55 by its checksum', req.includes('engine|lamplight-55b12359|aac9391c981ae2f321e1c93cc046b29ecd868aa23336833c04ade125c49247b1'));
   const req2 = standinRequest({ ...plan, engine: { tag: 'lamplight-54b12359', linux_sha256: 'c'.repeat(64) } }, sha, pin);
   check('stand-in request: the engine row once it has one', req2.includes(`engine|lamplight-54b12359|${'c'.repeat(64)}`));
   check('stand-in request is small', Buffer.byteLength(req2) < 1024);
