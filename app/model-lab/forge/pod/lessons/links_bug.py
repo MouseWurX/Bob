@@ -9,4 +9,9 @@ J = [json.loads(l) for f in sorted(glob.glob(sys.argv[1] + '/bug-*.jsonl')) for 
 for j in random.Random(5).sample(J, min(12, len(J))):
     try: there(j['image']); print('there:', j['key'])
     except Exception as e: bad = 1; print('NOT THERE:', j['key'], e)
+import os
+for img in sorted(set(re.findall(r"'(docker\.io/[^']+@sha256:\w+)'", open(os.path.dirname(os.path.abspath(__file__)) + '/mined.py').read()))):   # what the big projects' boxes start from
+    if re.search(r':[^/:@]+@', img): bad = 1; print('A TAG AND A DIGEST TOGETHER, skopeo refuses that:', img); continue
+    try: there(img); print('there:', img[:60])
+    except Exception as e: bad = 1; print('NOT THERE:', img, e)
 sys.exit(bad)

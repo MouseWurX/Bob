@@ -4,7 +4,7 @@ The model's change is judged on a fresh copy: those checks must pass and every c
 The pod keeps one clone a project (root's, the boxes can't read it) and one Linux with the build tools a recipe, made with apt before any job runs."""
 import json, os, re, shutil, subprocess, threading, time
 import bug, crash, term
-SRC = os.environ.get('SRC_DIR', '/srv/nl-src'); LIMIT = int(os.environ.get('MINED_SECS', '2400')); BASE = 'docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09'
+SRC = os.environ.get('SRC_DIR', '/srv/nl-src'); LIMIT = int(os.environ.get('MINED_SECS', '2400')); BASE = 'docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09'
 CPP = 'build-essential cmake ninja-build git python3 pkg-config'; name = lambda t: os.path.basename(t)[:-4]
 def llama(j, flags): return f"cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DGGML_CCACHE=OFF {flags} > /tmp/configure.log 2>&1 || {{ tail -20 /tmp/configure.log; exit 1; }}; ninja -j$(nproc) -C build {' '.join(sorted({name(t) for t in j['tests'] if re.search(r'/test-[^/]*[.]cpp$', t)}))}"
 def llama_tests(j, backend, env=''):
@@ -34,7 +34,7 @@ R = {   # packages, clone, build, checks, how to read them
     # graphics card code of a compiler, no card needed. All jobs start from one commit of LLVM with their fix taken out again ("undo")
     'llvm-gpu': dict(url='https://github.com/llvm/llvm-project', at=LLVM, cwd='/src/llvm-project', keep=[['llvm', 'cmake', 'third-party', 'libc', ':(exclude)llvm/test', ':(exclude)llvm/docs', ':(exclude)libc/test'], ['llvm/test/*.py', 'llvm/test/*.in', ':(glob)llvm/test/**/CMakeLists.txt', 'llvm/test/FileCheck', 'llvm/test/TableGen', 'llvm/test/Unit', ':(glob)llvm/test/**/lit.local.cfg*', ':(glob)llvm/test/**/AMDGPU/**', ':(glob)llvm/test/**/NVPTX/**']], apt=f'{CPP} clang lld python3-pip', prep=LLVM_PREP, build=lambda j: LLVM_BUILD, run=lambda j: ['/opt/llvm-build/bin/llvm-lit -v ' + ' '.join(x) for x in (j['tests'], j['near']) if x], read=lit_read),
     # sm_86: RTX A4000 to A6000, 3090. NVIDIA's own image from Docker Hub brings the compiler; the driver is the pod's
-    'llama-cuda': dict(url='https://github.com/ggml-org/llama.cpp', base='docker.io/nvidia/cuda:12.8.2-devel-ubuntu24.04@sha256:7fc48a36965c6d0e5c9717dd899b2851cabb2dfef43d95dd12046a2d40bdc90f', apt=CPP, card=True, build=lambda j: llama(j, '-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86'), run=lambda j: llama_tests(j, 'CUDA0'), read=llama_read),
+    'llama-cuda': dict(url='https://github.com/ggml-org/llama.cpp', base='docker.io/nvidia/cuda@sha256:7fc48a36965c6d0e5c9717dd899b2851cabb2dfef43d95dd12046a2d40bdc90f', apt=CPP, card=True, build=lambda j: llama(j, '-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86'), run=lambda j: llama_tests(j, 'CUDA0'), read=llama_read),
 }
 ref = lambda k: 'mined/' + k; tree = lambda k: f"{term.STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref(k))}"; clone = lambda k: f"{SRC}/{R[k]['url'].split('/')[-1]}"; host = lambda *c, **k: subprocess.run(c, capture_output=True, **k)
 def fetch(r, c):

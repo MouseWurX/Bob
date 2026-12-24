@@ -24,7 +24,7 @@ def image(ref):
         if not os.path.exists(d + '/ok'):
             shutil.rmtree(d, ignore_errors=True); os.makedirs(d); B = d + '/blobs' if OWN else f'{STORE}/blobs'; os.makedirs(B, exist_ok=True)
             for k in range(6):   # the copy on Hugging Face's registry first, then the image it was copied from
-                o = re.sub(r':[^/:@]+@', '@', FROM.get(ref) or '') if k % 2 or os.environ.get('IMAGES_AT_SOURCE') else None; src = o or ref
+                o = re.sub(r':[^/:@]+@', '@', FROM.get(ref) or '') if k % 2 or os.environ.get('IMAGES_AT_SOURCE') else None; src = o or re.sub(r':[^/:@]+@', '@', ref)   # skopeo 1.13 refuses a tag and a digest together
                 ref_ = src if ':/' in src else 'docker://' + src
                 if BIGGEST and (mb := size(ref_)) > BIGGEST: raise RuntimeError(f'image: {mb:.0f} MB, over the {BIGGEST} MB this pod takes')
                 t = time.time()
