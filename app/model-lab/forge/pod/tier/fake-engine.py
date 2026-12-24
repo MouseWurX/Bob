@@ -65,7 +65,7 @@ class H(BaseHTTPRequestHandler):
         # MOCK_RUNAWAY=1 (Dec 24): after its first tool result, the job about a photo thinks in a loop forever, so a dry run
         # shows do-jobs stopping a reply that loops (the job is recorded as ran away, the next job starts)
         import os
-        if os.environ.get('MOCK_RUNAWAY') == '1' and had_tool and 'photo' in json.dumps(msgs[:3]).lower():
+        if os.environ.get('MOCK_RUNAWAY') == '1' and had_tool and 'photo' in ' '.join(str(m.get('content') or '') for m in msgs if m.get('role') == 'user').lower():
             try:
                 while True: ev({'choices': [{'index': 0, 'delta': {'reasoning_content': 'Let me look at the folder listing once more. '}}]}); time.sleep(0.002)
             except (BrokenPipeError, ConnectionResetError): self.close_connection = True; return
