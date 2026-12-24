@@ -36,6 +36,8 @@ run lists 60 "kc_lists_ok ref a.lines; $WENT" TP="$T/lists/tp"
 KEEP='mkdir -p "$W/state"; kc_state "$W/state"; echo layer1 > "$W/state/1.pt"; sleep 3; echo layer2 > "$W/state/2.pt"; echo half > "$W/state/3.pt.part"; kc_plan a=5; kc_begin a; sleep 96'
 run cap 40 "$KEEP" DRIVER_CAP_USD=14 DRIVER_CAP_MIN=999 KC_KEEP="$T/cap/drive" KC_FAKE_DEVICE=drive
 run capmin 40 "sleep 1" DRIVER_CAP_USD=99 DRIVER_CAP_MIN=0.4
+run capdear 40 "sleep 1" DRIVER_CAP_USD=30 RATE_USD_H=60 KC_CAP_MARGIN_USD=
+run bighome 40 'sleep 3; head -c 41943040 /dev/zero > "$OUT/big.gguf"; echo "$(KC_OUT=$OUT kc_home_secs)" > "$OUT/secs.txt"' DRIVER_CAP_USD=99 KC_LIVE_SECS=60
 run capok 40 "sleep 1" DRIVER_CAP_USD=50
 run odds 60 'mkdir -p "$OUT/gate"; echo x > "$OUT/gate/base.kld"; echo y > "$OUT/gate/gate.json"; sleep 3'
 wait
@@ -57,6 +59,8 @@ ok "a list that leaves a matrix out ends the kit" 'stopped lists && f lists STOP
 ok "the laptop's lower cap is the one that counts, and the run ends itself before it" 'f cap budget.txt | grep -q "Working to \$9.00" && f cap STOPPED.txt | grep -q "CAP:" && [ -s $T/cap/out.done ]'
 ok "what a restart needs is on the drive, whole files only" '[ "$(cat $T/cap/drive/state$T/cap/work/state/2.pt)" = layer2 ] && [ -z "$(find $T/cap/drive -name "*.part")" ]'
 ok "the laptop's time limit counts too" 'f capmin budget.txt | grep -q "Working to \$19.00"'
+ok "a dear pod keeps eight minutes for the way home" 'f capdear budget.txt | grep -q "Working to \$22.00"'
+ok "a big file that is not home yet gets its copying time" '[ "$(f bighome secs.txt)" = 5 ]'
 ok "a higher cap on the laptop changes nothing" 'f capok budget.txt | grep -q "cap \$40 at"'
 ok "the full model's odds stay on the pod, the rest of the gate's folder comes home" 'cat $T/odds/out.live/*.tgz | tar -tzif - 2>/dev/null | grep -q gate.json && ! cat $T/odds/out.live/*.tgz | tar -tzif - 2>/dev/null | grep -q base.kld'
 rm -rf "$T/new"; mkdir "$T/new"

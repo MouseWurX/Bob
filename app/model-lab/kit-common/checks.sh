@@ -38,7 +38,8 @@ kc_device() { [ -z "${KC_FAKE_DEVICE:-}" ] || { [ "$1" = / ] && echo root || ech
 # The laptop ends the pod at its own cap, whatever the kit is doing. Dec 24: $13 there, $15.50 here, two layers short, everything lost.
 # The lower one counts, less what the last pack and its copy home take
 kc_driver_cap() {
-  local m=${KC_CAP_MARGIN_USD:-0.25} new
+  local m=${KC_CAP_MARGIN_USD:-} new   # the laptop keeps its last 6 minutes for bringing things home; 8 here, whatever the pod costs
+  [ -n "$m" ] || m=$(awk -v r="$KC_RATE" 'BEGIN { m = r * 8 / 60; printf "%.2f", m < 0.25 ? 0.25 : m }')
   [ -n "${DRIVER_CAP_USD:-}" ] || { kc_say "CAP: the launcher did not say where the laptop's own cap is (DRIVER_CAP_USD). If it is under \$$CAP_USD the run will be cut off"; return 0; }
   new=$(awk -v d="$DRIVER_CAP_USD" -v min="${DRIVER_CAP_MIN:-0}" -v r="$KC_RATE" -v c="$CAP_USD" -v m="$m" 'BEGIN { if (min > 0 && min / 60 * r < d) d = min / 60 * r; d -= m; if (d < c) printf "%.2f", d }')
   [ -z "$new" ] && return 0
@@ -157,6 +158,12 @@ kc_state_new() {
   done < "$KC_OUT/.kc-state" | while IFS=$'\t' read -r p f; do
     to=$KC_KEEP/state$p; { [ "$(stat -c %s "$to" 2>/dev/null)" = "$f" ] && [ "$(stat -c %Y "$p")" -le "$(stat -c %Y "$to")" ]; } || printf '%s\t%s\n' "$p" "$f"
   done
+}
+# seconds the output not yet packed takes on its way home, at KC_HOME_MBS (8 MB/s, the pod's web door). A big last file gets its time kept free too
+kc_home_secs() {
+  local since=$KC_OUT.live/.mark; [ -e "$since" ] || since=$KC_OUT/.kc-start
+  [ -n "${DRIVER_CAP_USD:-}" ] && [ -e "$since" ] || { echo 0; return; }
+  find "$KC_OUT" -type f -newer "$since" ! -name '*.kld' ! -name '*.kld.part' ! -name '*.tmp.*' -printf '%s\n' 2>/dev/null | awk -v r="${KC_HOME_MBS:-8}" '{ s += $1 } END { printf "%.0f", s / 1048576 / r }'
 }
 kc_state_secs() { kc_state_new | awk -F'\t' -v r="$(cat "$KC_OUT/.kc-state-rate" 2>/dev/null || echo 80)" '{ s += $2 } END { printf "%.0f", s / 1048576 / r * 1.3 }'; }
 kc_state_save() {

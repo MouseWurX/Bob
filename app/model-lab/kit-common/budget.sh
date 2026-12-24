@@ -57,7 +57,7 @@ kc_begin() { kc_known "$1" || return; kc_end; kc_steps_edit -v n="$1" -v t="$(da
 # seconds still to come: of the wrap alone (wrap), of all but the extras (must), or of everything (all). A running step counts for what is left of it
 kc_need() { awk -F'\t' -v k="$1" -v t="$(date +%s)" '$4 != "done" && (k == "all" || $3 == k || (k == "must" && $3 != "extra")) { x = $2; if ($4 == "now") { x -= t - $5; if (x < 0) x = 0 } s += x } END { printf "%.0f", s }' "$KC_STEPS"; }
 kc_reserve() { echo $(( $(kc_need wrap) + $(kc_last) )); }
-kc_last() { echo $(( ${KC_LAST_SECS:-150} + $(kc_state_secs) )); }  # the last pack, and what a restart needs on its way to the drive (checks.sh)
+kc_last() { echo $(( ${KC_LAST_SECS:-150} + $(kc_state_secs) + $(kc_home_secs) )); }  # the last pack, what a restart needs on its way to the drive, and a big file's way home (checks.sh)
 kc_fits() { [ $(( $(kc_need all) + ${KC_LAST_SECS:-150} )) -le "$(kc_left)" ]; }
 kc_fit_line() {
   awk -v need="$(kc_need all)" -v left="$(kc_left)" -v r="$KC_RATE" -v cap="$CAP_USD" -v b="$KC_BILL_START" -v t="$(date +%s)" -v m="${KC_LAST_SECS:-150}" \

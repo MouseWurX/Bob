@@ -95,7 +95,8 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
 - checks.sh (Dec 24; the owner: "Our kit must make too many assumptions before proceeding"). safety.sh loads it. Each check ends the run
   when it fails, and none has a key to go past it. They run on the rented pod, on the real model, in its first minutes.
   * By itself, in kc_safety_start: umask 022, /dev/zero, folders that take files and run programs, a drive ($KC_KEEP) that is not the pod's own
-    disk, and the laptop's cap. The launcher passes DRIVER_CAP_USD and DRIVER_CAP_MIN; the lower cap counts, less KC_CAP_MARGIN_USD (0.25).
+    disk, and the laptop's cap. The launcher passes DRIVER_CAP_USD and DRIVER_CAP_MIN; the lower cap counts, less 8 minutes of the pod
+    (KC_CAP_MARGIN_USD sets it) and the time that output not yet packed takes to copy home.
   * kc_pod_needs disk=180 ram=64 card=78000 cmd:nvcc 'py:jinja2>=3.1.6' mknod=1: everything the pod lacks, in one message.
   * kc_card_proof NAME CMD: the step that takes most card memory, at the run's real sizes, stopped after its first piece
     (hess_hf.py --try-card). Over 92% of the card, or out of memory: stop. Small rehearsals can't show this.
