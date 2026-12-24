@@ -80,6 +80,21 @@ if any(re.search(r'llama-quantize"?\s', l) and '--target' not in l for l in kit.
 if re.search(r'\biq_round\.py\b', kit) and not any(re.search(r'#\s*kc-no-gate:\s*\S+\s+\S+', open(p, encoding='utf-8', errors='replace').read()) for p in scripts):
     for what in ('run', 'trial', 'require'):
         if not re.search(r'\bkc_gate\s+\S+\s+' + what + r'\b', kit): bad.append(f"rounds a model without 'kc_gate DIR {what}' (kit-common/gate.sh): a plan that loses must stop before the full run")
+# Dec 24 (the owner: "Our kit must make too many assumptions before proceeding"): what broke four runs that day is checked in every new kit (checks.sh).
+# A comment  # kc-no-sweep: why  (or kc-no-small-pass, kc-no-card-proof) gives the owner's reason for leaving one out
+def excused(what): return any(re.search(r'#\s*' + what + r':\s*\S+\s+\S+', open(p, encoding='utf-8', errors='replace').read()) for p in scripts)
+def calls(fn): return re.search(r'(^|[\s;&|({])' + fn + r'(\s|$)', kit, re.M)
+if re.search(r'plan_gate\.py["\']?\s+(run|trial|require)\b', kit):
+    bad.append('calls plan_gate.py itself: go through kc_gate (gate.sh), which ends the run when the gate says stop (Dory2 went on and lost $1.50)')
+plans = re.search(r'\bplain_plan\.py\b|\bquant_many\.py\b|--tensor-type-file', kit)
+if re.search(r'\bplain_plan\.py\b', kit) and not calls('kc_sweep_ok') and not excused('kc-no-sweep'):
+    bad.append('makes a plan without kc_sweep_ok (checks.sh): prices are measured part by part on the real model, and must add up to real plans')
+if plans and not calls('kc_lists_ok'):
+    bad.append("writes files from a plan without kc_lists_ok (checks.sh): Dory2's lists had lost two matrices, found an hour later")
+if re.search(r'\bhess_hf\.py\b', kit) and not calls('kc_card_proof') and not excused('kc-no-card-proof'):
+    bad.append('takes the input sums without kc_card_proof (checks.sh): two runs ran out of card memory there at sizes nobody had tried')
+if (plans or re.search(r'\biq_round\.py\b', kit)) and not calls('kc_small_pass') and not excused('kc-no-small-pass'):
+    bad.append('never runs its steps once, small, on the real model (kc_small_pass, checks.sh)')
 if re.search(r'\bnproc\b', kit): bad.append("uses nproc, which counts the whole machine; kc_threads gives the pod's own share")
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
@@ -89,4 +104,4 @@ if bad:
     print('SAFETY REFUSED (' + sys.argv[1] + '):')
     for b in bad: print('  ' + b)
     sys.exit(1)
-print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap')
+print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap, nothing assumed that can be checked')

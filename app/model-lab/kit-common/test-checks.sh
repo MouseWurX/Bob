@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# kit-common/test-checks.sh (Dec 24): proves checks.sh on any Linux box, with no GPU, no network and no money. The failures of Dec 24 2026 are
+# played again: each must stop the run before its expensive step. The cases run at the same time, about 20 seconds in all.
+#   bash kit-common/test-checks.sh      -> one line per check and "ALL n CHECKS PASSED", exit 0
+set -u
+KCDIR=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT; PASS=0; FAIL=0
+ok() { if eval "$2"; then PASS=$((PASS + 1)); echo "ok   $1"; else FAIL=$((FAIL + 1)); echo "FAIL $1"; fi; }
+run() {  # run NAME CAP BODY [ENV...]: $3600 an hour, so a dollar is a second
+  local c=$T/$1 cap=$2 body=$3; shift 3; mkdir -p "$c/work" "$c/bin" "$c/drive"
+  printf 'say() { echo "$*" >> "$OUT/summary.txt"; }; fail() { say "FAILED $1"; exit 1; }\nsource "$KC/safety.sh"\n[ "${KC_SMALL:-0}" = 1 ] || source "$KC/gate.sh"\n%s\n' "$body" > "$c/stage.sh"
+  printf 'source "$KC/safety.sh"; kc_safety_start "$OUT" || exit 9\nbash "%s/stage.sh"; rc=$?; kc_job_saved "$OUT" stage; exit $rc\n' "$c" > "$c/pod.sh"
+  ( cd "$c" && env PATH="$c/bin:$PATH" C="$c" KC="$KCDIR" OUT="$c/out" W="$c/work" KC_SCAN="$c/none" CAP_USD="$cap" RATE_USD_H=3600 KC_BILL_START="$(date +%s)" KC_LIVE_SECS=2 KC_WATCH_TICK=1 KC_OPT_TICK=1 \
+      KC_LAST_SECS=3 KC_CARD_TICK=0.2 KC_WORK_DIRS= KC_STATE_SECS=1 KC_CAP_MARGIN_USD=5 "$@" bash pod.sh > "$c/log" 2>&1; echo $? > "$c/rc" ) &
+}
+WENT='echo went-on > "$OUT/big.txt"'
+# a card that a program fills: nvidia-smi says what $C/used holds
+card() { mkdir -p "$T/$1/bin"; printf '#!/bin/sh\necho "$(cat %s/used 2>/dev/null || echo 900), 81920"\n' "$T/$1" > "$T/$1/bin/nvidia-smi"; chmod +x "$T/$1/bin/nvidia-smi"; }
+run facts 60 "umask > \"\$OUT/umask.txt\"; $WENT"
+run nozero 60 "$WENT" KC_DEV_ZERO=/nowhere
+run nodrive 60 "$WENT" KC_KEEP="$T/nodrive/drive"
+run needs 60 "kc_pod_needs disk=999999 ram=1 'py:pip>=1' 'py:no-such-thing' cmd:no-such-program; $WENT"
+run enough 60 "kc_pod_needs disk=1 ram=1 cmd:bash; $WENT"
+card oom; run oom 60 "kc_card_proof sums bash -c 'echo out of memory; exit 1'; $WENT"
+card tight; run tight 60 "kc_card_proof sums bash -c 'echo 79000 > \$C/used; sleep 1'; $WENT"
+card peak; run peak 60 "kc_card_proof sums bash -c 'echo 81000 > \$C/used; sleep 0.6; echo PEAK 60000 of 81920 MiB'; $WENT"
+SMALL='kc_small_pass "$C/stage.sh"; kc_plan a=20 b=20; kc_begin a; [ "${KC_SMALL:-0}" = 1 ] || touch "$OUT/full-a"; '
+run small 300 "$SMALL kc_begin b; kc_end; $WENT"
+run smallskip 300 "$SMALL [ \"\${KC_SMALL:-0}\" = 1 ] && exit 0; kc_begin b; $WENT"
+run smallbad 300 "$SMALL [ \"\${KC_SMALL:-0}\" = 1 ] && exit 4; $WENT"
+# a WickTrim whose tools say no
+for n in gate prices lists; do mkdir -p "$T/$n/tp"; for f in plan_gate part_sweep; do printf 'import sys\nprint("the tool says stop")\nsys.exit(3)\n' > "$T/$n/tp/$f.py"; done; done
+run gate 60 "kc_gate \"\$W/g\" run --types x; $WENT" TP="$T/gate/tp"
+run prices 60 "kc_sweep_ok ref dir prices; $WENT" TP="$T/prices/tp"
+run lists 60 "kc_lists_ok ref a.lines; $WENT" TP="$T/lists/tp"
+# the laptop's cap under the kit's: 14 against 40 dollars. What a restart needs is on the drive when it ends, a half-written file is not
+KEEP='mkdir -p "$W/state"; kc_state "$W/state"; echo layer1 > "$W/state/1.pt"; sleep 3; echo layer2 > "$W/state/2.pt"; echo half > "$W/state/3.pt.part"; kc_plan a=5; kc_begin a; sleep 96'
+run cap 40 "$KEEP" DRIVER_CAP_USD=14 DRIVER_CAP_MIN=999 KC_KEEP="$T/cap/drive" KC_FAKE_DEVICE=drive
+run capmin 40 "sleep 1" DRIVER_CAP_USD=99 DRIVER_CAP_MIN=0.4
+run capok 40 "sleep 1" DRIVER_CAP_USD=50
+run odds 60 'mkdir -p "$OUT/gate"; echo x > "$OUT/gate/base.kld"; echo y > "$OUT/gate/gate.json"; sleep 3'
+wait
+f() { cat "$T/$1/out/$2" 2>/dev/null; }; stopped() { [ "$(cat "$T/$1/rc")" != 0 ] && [ ! -e "$T/$1/out/big.txt" ]; }; went() { [ "$(cat "$T/$1/rc")" = 0 ] && [ -e "$T/$1/out/big.txt" ]; }
+ok "a good pod goes on, with the pods' umask" 'went facts && [ "$(f facts umask.txt)" = 0022 ]'
+ok "no /dev/zero: refused in the first second" 'stopped nozero && grep -q "/dev/zero" $T/nozero/log'
+ok "a 'drive' that is the pod's own disk is refused" 'stopped nodrive && grep -q "own disk" $T/nodrive/log'
+ok "everything a pod lacks is said at once" 'stopped needs && f needs STOPPED.txt | grep "disk:" | grep "no-such-thing is not installed" | grep -q "no-such-program is not installed"'
+ok "a pod that has what is needed goes on" 'went enough'
+ok "a step that runs out of card memory at its real size stops the run" 'stopped oom && f oom STOPPED.txt | grep -q "does not run at its real size"'
+ok "a step that only just fits stops the run" 'stopped tight && f tight STOPPED.txt | grep -q "too close"'
+ok "a program's own PEAK line is believed over nvidia-smi" 'went peak && f peak budget.txt | grep -q "takes 60000 of 81920"'
+ok "the small pass walks every step, then the real run starts" 'went small && [ -e $T/small/out/full-a ] && f small budget.txt | grep -q "every step ran" && [ ! -e $T/small/work/small ]'
+ok "a small pass that leaves a step out stops the run" 'stopped smallskip && f smallskip STOPPED.txt | grep -q "never came to: b"'
+ok "a small pass that fails stops the run" 'stopped smallbad && [ ! -e $T/smallbad/out/full-a ]'
+ok "a gate that says stop ends the kit" 'stopped gate && f gate summary.txt | grep -q "GATE STOPPED"'
+ok "prices that were not measured or don't add up end the kit" 'stopped prices && f prices STOPPED.txt | grep -q "^.*PRICES"'
+ok "a list that leaves a matrix out ends the kit" 'stopped lists && f lists STOPPED.txt | grep -q "PLANS"'
+ok "the laptop's lower cap is the one that counts, and the run ends itself before it" 'f cap budget.txt | grep -q "Working to \$9.00" && f cap STOPPED.txt | grep -q "CAP:" && [ -s $T/cap/out.done ]'
+ok "what a restart needs is on the drive, whole files only" '[ "$(cat $T/cap/drive/state$T/cap/work/state/2.pt)" = layer2 ] && [ -z "$(find $T/cap/drive -name "*.part")" ]'
+ok "the laptop's time limit counts too" 'f capmin budget.txt | grep -q "Working to \$19.00"'
+ok "a higher cap on the laptop changes nothing" 'f capok budget.txt | grep -q "cap \$40 at"'
+ok "the full model's odds stay on the pod, the rest of the gate's folder comes home" 'cat $T/odds/out.live/*.tgz | tar -tzif - 2>/dev/null | grep -q gate.json && ! cat $T/odds/out.live/*.tgz | tar -tzif - 2>/dev/null | grep -q base.kld'
+rm -rf "$T/new"; mkdir "$T/new"
+ok "a new pod puts the drive's files back" '( KC_OUT=$T/new KC_KEEP=$T/cap/drive; rm -rf $T/cap/work/state; source $KCDIR/safety.sh; kc_state_back > /dev/null; [ "$(cat $T/cap/work/state/1.pt)" = layer1 ] )'
+# the kit check
+K=$T/check; mkdir -p "$K"; pod='source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x; kc_plan a=1; kc_plan_wrap b=1; kc_check_fit'
+chk() { printf '%s\n%s\n' "$pod" "$1" > "$K/a-pod.sh"; python3 "$KCDIR/safety_check.py" "$K/a-pod.sh"; }
+FULL='kc_small_pass x; kc_card_proof s python3 hess_hf.py --try-card; kc_sweep_ok a b c; python3 plain_plan.py; kc_lists_ok r l'
+ok "the kit check passes a kit that asks everything" 'chk "$FULL" > /dev/null'
+for x in kc_small_pass kc_card_proof kc_sweep_ok kc_lists_ok; do ok "the kit check refuses one without $x" '! chk "${FULL//$x/true}" > "$K/said" && grep -q "$x" "$K/said"'; done
+ok "a reason in words lets the sweep be left out" 'chk "${FULL//kc_sweep_ok/true}
+# kc-no-sweep: these prices were measured last week" > /dev/null'
+ok "the kit check refuses plan_gate.py called behind kc_gate's back" 'chk "python3 \"\$P/plan_gate.py\" run --out x" | grep -q "through kc_gate"'
+ok "nothing is left running" '! pgrep -f "sleep 96$" > /dev/null'
+[ $FAIL = 0 ] && echo "ALL $PASS CHECKS PASSED" || { echo "$FAIL of $((PASS + FAIL)) failed"; for d in "$T"/*/; do [ -f "$d/log" ] && { echo "== $d"; tail -4 "$d/log"; }; done; exit 1; }

@@ -33,7 +33,7 @@ kc_budget_start() {
     case "$name" in *H200*) rate=5.5;; *H100*) rate=4;; *A100*) rate=2.2;; "") rate=0.5; n=1;; *) rate=2;; esac
     rate=$(awk -v r="$rate" -v n="$n" 'BEGIN { print r * n }'); kc_say "BUDGET: RATE_USD_H is not set; counting \$$rate an hour for $n x ${name:-no card}. The launcher should set it"
   fi
-  KC_RATE=$rate; export KC_STEPS KC_BILL_START KC_RATE
+  KC_RATE=$rate; kc_driver_cap; export KC_STEPS KC_BILL_START KC_RATE
   KC_CAP_AT=$(awk -v s="$KC_BILL_START" -v c="$CAP_USD" -v r="$rate" 'BEGIN { printf "%.0f", s + c / r * 3600 }'); export KC_CAP_AT
   kc_say "BUDGET: cap \$$CAP_USD at \$$rate an hour is $(( (KC_CAP_AT - KC_BILL_START) / 60 )) minutes; $(( ($(date +%s) - KC_BILL_START) / 60 )) used, $(( $(kc_left) / 60 )) left"
   { echo "nproc $(nproc), used $(kc_threads)"; echo "cpu.max $(cat /sys/fs/cgroup/cpu.max 2>/dev/null)"; lscpu 2>/dev/null; free -g 2>/dev/null; } > "$KC_OUT/machine.txt"
@@ -42,12 +42,12 @@ kc_budget_start() {
 kc_left() { echo $(( KC_CAP_AT - $(date +%s) )); }
 # the list of steps: name, seconds expected, kind (work, wrap, extra), state (todo, now, done), when it began
 kc_steps_edit() { ( flock 8; awk -F'\t' -v OFS='\t' "$@" "$KC_STEPS" > "$KC_STEPS.new" && mv -f "$KC_STEPS.new" "$KC_STEPS" ) 8> "$KC_STEPS.lock"; }
-kc_plan_add() { local k=$1 s; shift; for s in "$@"; do [[ "$s" =~ ^[A-Za-z0-9_.-]+=[0-9]+$ ]] || { echo "kc_plan: NAME=SECONDS wanted, not $s" >&2; return 2; }; printf '%s\t%s\t%s\ttodo\t0\n' "${s%%=*}" "${s#*=}" "$k" >> "$KC_STEPS"; done; }
+kc_plan_add() { local k=$1 s; shift; for s in "$@"; do [[ "$s" =~ ^[A-Za-z0-9_.-]+=[0-9]+$ ]] || { echo "kc_plan: NAME=SECONDS wanted, not $s" >&2; return 2; }; printf '%s\t%s\t%s\ttodo\t0\n' "${s%%=*}" "$([ "${KC_SMALL:-0}" = 1 ] && echo 1 || echo "${s#*=}")" "$k" >> "$KC_STEPS"; done; }
 kc_plan() { kc_plan_add work "$@"; }
 kc_plan_wrap() { kc_plan_add wrap "$@"; }
 kc_plan_extra() { kc_plan_add extra "$@"; }
 kc_known() { cut -f1 "$KC_STEPS" | grep -qxF "$1" || { echo "budget: step $1 is not in kc_plan" >&2; return 2; }; }
-kc_measure() { kc_known "$1" || return; local s; s=$(awk -v x="$2" 'BEGIN { printf "%.0f", x }'); kc_steps_edit -v n="$1" -v s="$s" '$1 == n { $2 = s } { print }'; echo "BUDGET: $1 takes about $(( (s + 59) / 60 )) min on this pod (timed)" | tee -a "$KC_OUT/budget.txt"; }
+kc_measure() { kc_known "$1" || return; [ "${KC_SMALL:-0}" = 1 ] && return 0; local s; s=$(awk -v x="$2" 'BEGIN { printf "%.0f", x }'); kc_steps_edit -v n="$1" -v s="$s" '$1 == n { $2 = s } { print }'; echo "BUDGET: $1 takes about $(( (s + 59) / 60 )) min on this pod (timed)" | tee -a "$KC_OUT/budget.txt"; }
 kc_end() {
   local now l; now=$(date +%s); l=$(awk -F'\t' -v t="$now" '$4 == "now" { printf "%s took %.1f min (%.1f expected)", $1, (t - $5) / 60, $2 / 60 }' "$KC_STEPS")
   [ -n "$l" ] || return 0
@@ -56,7 +56,8 @@ kc_end() {
 kc_begin() { kc_known "$1" || return; kc_end; kc_steps_edit -v n="$1" -v t="$(date +%s)" '$1 == n && $4 == "todo" { $4 = "now"; $5 = t } { print }'; }
 # seconds still to come: of the wrap alone (wrap), of all but the extras (must), or of everything (all). A running step counts for what is left of it
 kc_need() { awk -F'\t' -v k="$1" -v t="$(date +%s)" '$4 != "done" && (k == "all" || $3 == k || (k == "must" && $3 != "extra")) { x = $2; if ($4 == "now") { x -= t - $5; if (x < 0) x = 0 } s += x } END { printf "%.0f", s }' "$KC_STEPS"; }
-kc_reserve() { echo $(( $(kc_need wrap) + ${KC_LAST_SECS:-150} )); }
+kc_reserve() { echo $(( $(kc_need wrap) + $(kc_last) )); }
+kc_last() { echo $(( ${KC_LAST_SECS:-150} + $(kc_state_secs) )); }  # the last pack, and what a restart needs on its way to the drive (checks.sh)
 kc_fits() { [ $(( $(kc_need all) + ${KC_LAST_SECS:-150} )) -le "$(kc_left)" ]; }
 kc_fit_line() {
   awk -v need="$(kc_need all)" -v left="$(kc_left)" -v r="$KC_RATE" -v cap="$CAP_USD" -v b="$KC_BILL_START" -v t="$(date +%s)" -v m="${KC_LAST_SECS:-150}" \
@@ -82,7 +83,8 @@ kc_cap_watch() {
     if [ -s "$KC_STEPS" ] && [ ! -e "$KC_OUT/WRAP-UP.txt" ] && kc_wrap_now; then
       kc_say "WRAP UP: $(( $(kc_left) / 60 )) min left under the cap, all of it needed to score and save. No more extra work"; date -u +%FT%TZ > "$KC_OUT/WRAP-UP.txt"
     fi
-    [ "$(kc_left)" -gt "${KC_LAST_SECS:-150}" ] || kc_stop "CAP: $(( $(kc_left) / 60 )) min left; saving what there is"
+    if [ -s "$KC_OUT/.kc-state" ] && [ $(( $(date +%s) - $(stat -c %Y "$KC_OUT/.kc-state-tick" 2>/dev/null || echo 0) )) -ge "${KC_STATE_SECS:-300}" ]; then touch "$KC_OUT/.kc-state-tick"; kc_state_save & fi
+    [ "$(kc_left)" -gt "$(kc_last)" ] || kc_stop "CAP: $(( $(kc_left) / 60 )) min left; saving what there is"
   done
 }
 # kc_opt STEP SECS CMD...: 0 done, 75 skipped or stopped for time, else the command's own code. A step in the plan keeps its timing

@@ -92,3 +92,22 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * The judge texts must be text nothing was planned, priced or rounded on; it refuses text that overlaps.
   * A stop ends the kit with everything saved in $OUT/gate. GATE_OVERRIDE='why' goes on in spite of it: the owner's call.
   * safety_check.py refuses a kit that calls iq_round.py without the three. `# kc-no-gate: why` in the kit is the way out.
+- checks.sh (Dec 24; the owner: "Our kit must make too many assumptions before proceeding"). safety.sh loads it. Each check ends the run
+  when it fails, and none has a key to go past it. They run on the rented pod, on the real model, in its first minutes.
+  * By itself, in kc_safety_start: umask 022, /dev/zero, folders that take files and run programs, a drive ($KC_KEEP) that is not the pod's own
+    disk, and the laptop's cap. The launcher passes DRIVER_CAP_USD and DRIVER_CAP_MIN; the lower cap counts, less KC_CAP_MARGIN_USD (0.25).
+  * kc_pod_needs disk=180 ram=64 card=78000 cmd:nvcc 'py:jinja2>=3.1.6' mknod=1: everything the pod lacks, in one message.
+  * kc_card_proof NAME CMD: the step that takes most card memory, at the run's real sizes, stopped after its first piece
+    (hess_hf.py --try-card). Over 92% of the card, or out of memory: stop. Small rehearsals can't show this.
+  * kc_small_pass SCRIPT: the kit's own script once with KC_SMALL=1. The kit cuts pieces, files and sizes with it, never a step. The planner's gate
+    walks the corrected-prices way in it. A planned step that was not reached stops the run.
+  * kc_sweep_ok REF DIR PRICES before any plan: WickTrim's part_sweep.py measured the prices, every tensor has one or a written
+    reason, and the prices were held against real mixed plans. kc_lists_ok REF LIST... right after planning.
+  * kc_state PATH... names what a new pod needs to go on. It goes to $KC_KEEP/state every 5 minutes and before the cap; the time that takes is
+    kept free. kc_state_back at the start of the next run. Write files to NAME.part and rename them.
+  * *.kld files (the full model's odds, 10 GB of them in one gate folder) no longer ride in the live pack.
+  * safety_check.py refuses a new kit without these where they apply, and any that calls plan_gate.py itself: Dory2's kit went on after its gate
+    said stop. `# kc-no-sweep: why`, `# kc-no-small-pass: why` and `# kc-no-card-proof: why` are the ways out. Kits already zipped are not touched.
+  * What no check can see: a size check that wants a file to the byte refuses good files whose header changed. Allow 4,096 bytes and
+    compare the type of every tensor.
+  * Proof: bash kit-common/test-checks.sh (Linux, about 10 s, no GPU, no network). No rented run has used it yet.

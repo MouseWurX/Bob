@@ -12,7 +12,7 @@
 KC_GATE_PLAN=${KC_GATE_PLAN:-}; KC_GATE_LOST=${KC_GATE_LOST:-}
 kc_gate() {
   local g=$1 what=$2 rc a x own=""; shift 2
-  a=("$@")
+  a=("$@"); [ "$what" = run ] && [ "${KC_SMALL:-0}" = 1 ] && a+=(--rehearse)   # the small pass walks the corrected-prices way too
   for ((x = 0; x < ${#a[@]}; x++)); do [ "${a[x]}" = --types ] && own=${a[x + 1]}; done
   [ "$what" = run ] && KC_GATE_PLAN=$own
   if [ "$what" = trial ] && [ -n "$KC_GATE_LOST" ]; then say "gate: no trial, the plan was already stopped and overridden"; return 0; fi
@@ -20,6 +20,7 @@ kc_gate() {
   python3 -u "$TP/plan_gate.py" "$what" --out "$g" "${a[@]}" 2>&1 | tee -a "$OUT/gate.txt"; rc=${PIPESTATUS[0]}
   mkdir -p "$OUT/gate"; ( cd "$g" 2>/dev/null && find . -maxdepth 3 \( -name '*.json' -o -name '*.lines' -o -name '*.tsv' -o -name '*.log' \) -size -20M -exec cp --parents -t "$OUT/gate" {} + )
   [ "$what" = run ] && [ -s "$g/plan.lines" ] && KC_GATE_PLAN=$g/plan.lines
+  [ $rc = 3 ] && [ "$what" = require ] && [ "${KC_SMALL:-0}" = 1 ] && { say "gate, require: a rehearsal's gate is refused, as it must be"; return 0; }
   case $rc in
     0) if [ "$what" = require ] && [ -n "${GATE_OVERRIDE:-}" ]; then say "gate: going on, see gate.txt for what was overridden"; else say "gate, $what: passed"; fi; return 0;;
     3) [ "$what" != require ] && [ -n "${GATE_OVERRIDE:-}" ] && { KC_GATE_LOST=1; say "GATE, $what: FAILED, going on because of GATE_OVERRIDE: $GATE_OVERRIDE"; return 0; }
