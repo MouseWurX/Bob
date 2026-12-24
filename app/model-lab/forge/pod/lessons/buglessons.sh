@@ -53,7 +53,7 @@ PEAK_IN=$(python3 -c "import json,sys; v = json.load(open(sys.argv[1])).get('pea
 [ "$PEAK_IN" -le 720 ] && fail "it is double-price time (or within 12 minutes of it): start again after it"
 [ "$STOP" -le $(( $(date +%s) + PEAK_IN - 600 )) ] || { STOP=$(( $(date +%s) + PEAK_IN - 600 )); say "it ends before the double-price hours"; }
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NC jobs at once, $PREP_SLOTS being proven at once"; T0=$(date +%s)
-"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --tasks "$K/data/tasks" --no-lean > "$OUT/writing.log" 2>&1; rc=$?
+"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --tasks "$K/data/tasks" --tail "${TAIL_SECS:-900}" --no-lean > "$OUT/writing.log" 2>&1; rc=$?
 SECS=$(( $(date +%s) - T0 )); kc_job_saved "$OUT" writing
 say "proven here: $(grep -c '^ready ' "$OUT/writing.log"); left out here, nothing paid: $(wc -l < "$OUT/left-out.tsv" 2>/dev/null || echo 0) (left-out.tsv)"
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }

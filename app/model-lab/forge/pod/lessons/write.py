@@ -6,7 +6,7 @@ import argparse, json, os, queue, random, re, shutil, subprocess, tarfile, threa
 import xml.etree.ElementTree as ET
 import bug, checks, lookup, sandbox, term
 
-A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders')
+A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--tail', type=float, default=0, help='seconds of idle machine to allow once no job is waiting (0: no limit)'); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders')
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
 TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40, 'bug': 60}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
 if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000, 'bug': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
@@ -242,7 +242,7 @@ def work(w):
             log(f"FAULT {j['id']}: {type(e).__name__} {str(e)[:300]}")
         finally:
             with LOCK: busy[0] -= 1
-ths = [threading.Thread(target=work, args=(w,), daemon=True) for w in range(a.clients)]; [t.start() for t in ths]; last = 0; pace = []; slow = False
+ths = [threading.Thread(target=work, args=(w,), daemon=True) for w in range(a.clients)]; [t.start() for t in ths]; last = 0; pace = []; slow = False; idle = 0; tick = time.time()
 while any(t.is_alive() for t in ths):
     time.sleep(1)
     if time.time() - last > 30:
@@ -254,6 +254,10 @@ while any(t.is_alive() for t in ths):
         w = sum(v[2] for v in stat.values()); log((f'${PAID[0]:.3f} paid, ' if a.door else '') + f'{busy[0]} open, {Q.qsize()} waiting, {w} tokens in finished chats; ' + ', '.join(f'{k[0]}/{k[1]} {v[1]} of {v[0]}' for k, v in sorted(stat.items())))
         pace = [x for x in pace if last - x[0] <= 930] + [(last, w)]
         if a.min_rate and Q.qsize() > a.clients and last - pace[0][0] >= 890 and (w - pace[0][1]) / (last - pace[0][0]) < a.min_rate: slow = True; log(f'TOO SLOW: {(w - pace[0][1]) / (last - pace[0][0]):.0f} tokens a second over 15 minutes, wanted {a.min_rate:.0f}'); break
+    if a.tail and Q.empty() and busy[0]:   # the queue is empty: count the time of the idle slots, so one slow chat does not hold a rented machine for an hour
+        idle += (time.time() - tick) * (1 - busy[0] / a.clients)
+        if idle > a.tail: log(f'THE LAST {busy[0]} STOPPED: the machine stood mostly idle for {idle / 60:.0f} min; they are not in answers.jsonl, so the same OUT folder can try them again'); break
+    tick = time.time()
     if time.time() >= a.stop_at: log('the clock stops the writing; finished answers are all saved'); break
 if faults[0] >= 30: log('TOO MANY FAULTS'); os._exit(3)
 if slow: os._exit(4)
