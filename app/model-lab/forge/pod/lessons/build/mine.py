@@ -3,7 +3,7 @@
 import json, re, subprocess, sys
 repo, T, S, since = sys.argv[1:5]; T, S = re.compile(T), re.compile(S)
 FIX = re.compile(r'\b(fix(es|ed|ing)?|bug|crash|regress\w*|overflow|incorrect|wrong|leak|race|deadlock|out[- ]of[- ]bounds|segfault|assert\w*|corrupt\w*|undefined behaviou?r|uninit\w*|broken)\b', re.I); NO = re.compile(r'\b(typo|docs?|readme|warning|compile error|build|ci|format|lint|comment|revert|sync)\b', re.I)
-o = subprocess.run(['git', '-C', repo, 'log', '--no-merges', '--since=' + since, '--no-renames', '--numstat', '--format=%x01%H%x00%P%x00%ad%x00%B%x02', '--date=short'], capture_output=True, text=True, errors='replace').stdout
+o = subprocess.run(['git', '-C', repo, 'log', '--no-merges', '--since=' + since, '--no-renames', '--numstat', '--format=%x01%H%x00%P%x00%ad%x00%B%x02', '--date=short', *(['--full-diff', '--', *sys.argv[5:]] if sys.argv[5:] else [])], capture_output=True, text=True, errors='replace').stdout
 for c in o.split('\x01')[1:]:
     h, st = c.split('\x02', 1); H, P, D, B = h.split('\0', 3); t = B.strip().split('\n')[0]; F = [x.split('\t') for x in st.strip().splitlines() if x.count('\t') == 2]
     if not FIX.search(t) or NO.search(t): continue
