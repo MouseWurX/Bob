@@ -33,6 +33,8 @@ This file is made from app/docs/releases by `node installer/make-changelog.js` (
 
 ### Fixed
 
+- **Bob's engine is Lamplight 55.** It fixes three things the card size test found: Gemma 4 crashing at its first reply with one chat on CUDA and the processor, Qwen 4 failing at its first prompt on Linux when it read its word table through the drive window, and GUPPI's Vulkan plan going a few MiB over the card on 24 GB cards with Qwen 4. Its Linux CUDA part needs the CUDA 12 runtime (libcudart.so.12) on the system, as before. Windows and Linux.
+
 - **Qwen 4 reads its word table from RAM when there's room.** Bob read Qwen 4's big word table from the drive through a small window on every computer. On the card size test that window made reading about 3.6 times slower on CUDA and 2.5 times slower on Vulkan (a 32 GB card: 2,820 against 777 words a second, and 1,719 against 674; single runs on two different rented machines). Bob now uses the window only when RAM is short for the table: the table, the part of the brain that doesn't fit on the card, and the bigger of 16 GB or a quarter of RAM for everything else. A 32 GB PC with a 16 GB card keeps the window, as before. GUPPI's calibration loads the brain the same way. Engine tuning set by hand still wins. All systems.
 
 - **Card size test: Vulkan on rented NVIDIA cards.** The kit no longer installs NVIDIA's Vulkan driver from Ubuntu, whose version never matches the card's own driver exactly (the first run stopped there on every card). It uses the driver already in the rented machine and writes the one file that points Vulkan at it.
