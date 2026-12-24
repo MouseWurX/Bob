@@ -3,6 +3,10 @@ What is proven is in OUT/proven.jsonl at once; a restart skips the projects that
 import argparse, json, os, re, shutil, subprocess, sys, threading, time
 A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('jobs', 'tasks', 'out')]; A.add_argument('--at-once', type=int, default=8); A.add_argument('--stop-at', type=float, required=True); a = A.parse_args(); K = os.path.dirname(os.path.abspath(__file__)); W = os.environ['TERM_DIR']; L = threading.Lock(); F = a.out + '/done.tsv'
 done = {l.split('\t')[0] for l in open(F)} if os.path.exists(F) else set(); Q = [j for j in map(json.loads, open(a.jobs, encoding='utf-8')) if j['repo'] not in done]; N = len(Q); now = {}; n = [0, 0, 0]; os.makedirs(a.out + '/logs', exist_ok=True); log = lambda s: print(time.strftime('%H:%M:%S ', time.gmtime()) + s, flush=True)
+if own := sorted({j['image'].split('#')[0] for j in Q if j.get('own')}):   # bases of our own are built once, before anything else, and shared
+    os.environ.update(OWN_BASES=W + '/own-bases', JOBS_DIR=W + '/own-jobs'); os.makedirs(W + '/own-bases', exist_ok=True); os.makedirs(W + '/own-jobs', exist_ok=True); [os.chmod(W + x, 0o755) for x in ('/own-bases', '/own-jobs')]; sys.path.insert(0, K); import term
+    term.STORE = W + '/own-bases'
+    for r in own: t0 = time.time(); term.own(r); log(f'our own base {r[:30]} is ready, {time.time() - t0:.0f} s')
 def work(i):
     while Q and time.time() < a.stop_at - 420:
         with L:

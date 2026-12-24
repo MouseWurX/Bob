@@ -15,10 +15,22 @@ def size(ref):
     except (ValueError, KeyError): return 0
 def ref_of(task): return next((re.sub(r'--platform=\S+\s*', '', v.strip()).split()[0] for k, v, _ in steps(open(task + '/environment/Dockerfile').read()) if k == 'FROM'), '')
 def done_with(ref):
+    if ref.startswith('own/'): return   # many projects share it
     with GUARD: USES[ref] = USES.get(ref, 1) - 1; last = USES[ref] <= 0
     if last: shutil.rmtree(f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}", ignore_errors=True)
+def own(ref):
+    """a base of our own: a public image with a folder of tools added (data/own/NAME: base.json and files/). Many small projects share one"""
+    k = os.path.dirname(os.path.abspath(__file__)) + '/data/own/' + ref[4:].split('@')[0]; m = json.load(open(k + '/base.json')); d = f"{os.environ.get('OWN_BASES', STORE)}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}"
+    if m['image'] != ref: raise RuntimeError(f"image: this kit has {m['image']}")
+    with lock(d):
+        if not os.path.exists(d + '/ok'):
+            tree, c = image(m['from']); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); x = Box(next(UIDS)); x.clone(tree)
+            for f in sorted(os.listdir(k + '/files')): x.put(f'{k}/files/{f}', '/' + f)
+            x.save(d + '/tree'); x.close(); json.dump({**c, 'WorkingDir': '/'}, open(d + '/config.json', 'w')); open(d + '/ok', 'w').close()
+    return d + '/tree', json.load(open(d + '/config.json'))
 def image(ref):
     """pulls and unpacks an image once; gives (its folder, its config)"""
+    if ref.startswith('own/'): return own(ref)
     d = f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}"
     with lock(d):
         if not os.path.exists(d + '/ok'):

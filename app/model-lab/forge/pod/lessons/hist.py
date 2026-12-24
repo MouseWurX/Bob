@@ -23,7 +23,7 @@ def start(b, p, note, loose=None):
     json.dump(m, open(p + '.json', 'w')); b.save(p, own=True)
 def write(b, f, text): x = b.top + '/edit'; open(x, 'w', encoding='utf-8', errors='surrogateescape', newline='').write(text); os.chmod(x, os.stat(b.real(f)).st_mode & 0o777); b.put(x, f)
 def ready(j, tasks, uid):
-    task = f"{tasks}/{j['key']}"; p = f"{term.STORE}/prep/{j['key']}"; os.makedirs(f'{term.STORE}/prep', exist_ok=True); b = None; t0 = time.time(); ref = term.ref_of(task); G = bug.GIT
+    task = f"{tasks}/{j['key']}"; p = f"{term.STORE}/prep/{j['key']}"; os.makedirs(f'{term.STORE}/prep', exist_ok=True); b = None; t0 = time.time(); ref = j['image'] if j.get('own') else term.ref_of(task); G = bug.GIT
     with term.GUARD: term.USES.setdefault(ref, j['sisters'])   # the last job of an image deletes it
     try:
         if BAD.get(ref, 0) >= 3: raise RuntimeError('its image did not work here for the first jobs')
@@ -58,7 +58,7 @@ def ready(j, tasks, uid):
         term.done_with(ref)
 def proven(j, tasks, uid):
     """a job that prove.py has proven already (three runs with the bug, two or three without): only the box is made here. The first job of an image is run once, to see that the image works on this machine as it did there"""
-    task = f"{tasks}/{j['key']}"; p = f"{term.STORE}/prep/{j['key']}"; os.makedirs(f'{term.STORE}/prep', exist_ok=True); b = None; t0 = time.time(); ref = term.ref_of(task); G = bug.GIT
+    task = f"{tasks}/{j['key']}"; p = f"{term.STORE}/prep/{j['key']}"; os.makedirs(f'{term.STORE}/prep', exist_ok=True); b = None; t0 = time.time(); ref = j['image'] if j.get('own') else term.ref_of(task); G = bug.GIT
     with term.GUARD: term.USES.setdefault(ref, j['sisters'])
     try:
         if BAD.get(ref, 0) > 0: raise RuntimeError('its image did not work here')
