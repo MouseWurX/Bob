@@ -233,7 +233,7 @@ def work(w):
                 if not r['check']['passed'] and eff == 'low' and j['type'] != 'code' and (a.door or j['type'] != 'lookup'): Q.put((at + 40 + R.random() / 2, 'high', j))   # not on coding: those misses are tests asking for a name or a message the question never gave, 5 of 60 came right. Any other miss gets its second try 40 jobs later, not after everything else: a run that stops early would never reach it
         except Out as e:
             with LOCK: open(f'{a.out}/left-out.tsv', 'a').write(j['id'] + '\t' + str(e).replace('\n', ' ').replace('\t', ' ') + '\n')
-            if bug.TALLY['out'] >= 12 and bug.TALLY['out'] > 3 * bug.TALLY['ok']: log('TOO MANY JOBS DO NOT WORK HERE: ' + str(bug.TALLY)); os._exit(5)
+            if bug.TALLY['out'] >= 20 and bug.TALLY['out'] > 3 * bug.TALLY['ok']: log('TOO MANY JOBS DO NOT WORK HERE: ' + str(bug.TALLY)); os._exit(5)
         except Stop as e:
             with LOCK: Q.put((at, eff, j))
             OPEN[0] = False; log(f"HELD {j['id']}: {str(e)[:120]}")

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """choose.py V21.jsonl V2.jsonl TAKEN.tsv LEFT_OUT_REPOS OUT.jsonl [--per-repo 8]: the jobs for the high-value batch, best first. Input files come from pick_bugs.py.
 High value = the job list's own label says security, critical, crash-level major, regression or performance bug. Tier 1: security and critical, any language. Tier 2: the rest, languages with no free
-finished fixes. Tier 3: the rest, Python, TypeScript, Go and JavaScript, the larger fixes first. Tools that need local sockets (Gradle, sbt, .NET) can't run in the boxes and are left out"""
+finished fixes. Tier 3: the rest, Python, TypeScript, Go and JavaScript, the larger fixes first. Tools that need local sockets (Gradle, sbt, .NET) can't run in the boxes and are left out.
+Rust, Java and Kotlin jobs that are only in V2, not in V2.1, are out too: 0 of 12 worked in a try on Dec 23, mostly because their images lack downloaded packages"""
 import argparse, collections, json, re
 A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('v21', 'v2', 'taken', 'dead', 'out')]; A.add_argument('--per-repo', type=int, default=8); A.add_argument('--not-repos', nargs='*', default=[], help='json lists of repositories used by public tests'); a = A.parse_args()
 rd = lambda f: [json.loads(l) for l in open(f, encoding='utf-8')]; TOP = {'security_bug', 'critical_bug'}; HI = TOP | {'major_bug', 'regression_bug', 'performance_bug'}; FREE = {'python', 'ts', 'go', 'js'}
@@ -10,7 +11,7 @@ for r in rd(a.v21) + rd(a.v2):
     i = r['instance_id'].lower()
     if i in taken or i in seen: continue
     seen.add(i); c = set(r['meta']['llm_metadata']['pr_categories']); s = json.dumps(r['install_config'])
-    why = 'minor' if not c & HI else 'needs local sockets' if r['language'] in ('scala', 'csharp') or re.search(r'gradle|\bsbt\b|dotnet test', s) else 'repository in a public test' if r['repo'].lower() in TESTS else 'project failed before' if r['repo'].lower() in dead else ''
+    why = 'minor' if not c & HI else 'needs local sockets' if r['language'] in ('scala', 'csharp') or re.search(r'gradle|\bsbt\b|dotnet test', s) else 'repository in a public test' if r['repo'].lower() in TESTS else 'packages missing from its image' if not r['tags'] and r['language'] in ('rust', 'java', 'kotlin') else 'project failed before' if r['repo'].lower() in dead else ''
     n[why or 'kept'] += 1
     if why: continue
     r['workdir'] = r['workdir'] or '/' + r['repo'].split('/')[1]; r['tier'] = 1 if c & TOP else 3 if r['language'] in FREE else 2; r['value'] = sorted(c & HI); out.append(r)
