@@ -81,6 +81,8 @@ fs.rmSync(tmp, { recursive: true, force: true });
   const { sumRuns, doJobsArgs } = await import(pathToFileURL(path.join(forge, 'pod', 'tier', 'tool-jobs.mjs')).href);
   const s = sumRuns([{ scores: [{ id: 'a', verdict: 'pass' }, { id: 'b', verdict: 'fail' }], calls: 9, bad_calls: 1, kinds: { bad_json: 1 } }, { scores: [{ id: 'a', verdict: 'pass' }, { id: 'b', verdict: 'pass' }], calls: 7, bad_calls: 0 }]);
   check('tool jobs: runs add up per job', s.passed === 3 && s.jobs === 4 && s.calls === 16 && s.bad_calls === 1 && !s.pass && JSON.stringify(s.per_job) === '{"a":["pass","pass"],"b":["fail","pass"]}', JSON.stringify(s));
+  const s2 = sumRuns([{ scores: [{ id: 'a', verdict: 'fail' }, { id: 'b', verdict: 'pass' }], calls: 3, bad_calls: 0, ran_away: ['a'] }]);
+  check('tool jobs: a job stopped for looping or stalling is its own kind of fail', s2.ran_away === 1 && s2.passed === 1 && s2.per_job.a[0] === 'ran away', JSON.stringify(s2));
   const da = doJobsArgs({ url: 'u', bob: 'b', jobs: 'j', dir: 'd', out: 'o' }).join(' ');
   check('tool jobs: no time limit and no early stops', /--job-minutes 0 --hours 0 --world-stop off --search-stop off/.test(da) && !/max_tokens/.test(da));
 }

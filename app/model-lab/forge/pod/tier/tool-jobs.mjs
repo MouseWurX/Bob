@@ -19,13 +19,13 @@ export function doJobsArgs({ url, bob, jobs, dir, out }) {
 // Totals over the runs: passes per job, calls, broken calls (a call the brain wrote wrong), the fault kinds.
 export function sumRuns(runs) {
   const per = {}, kinds = {};
-  let passed = 0, total = 0, calls = 0, bad = 0, world = 0;
+  let passed = 0, total = 0, calls = 0, bad = 0, world = 0, away = 0;
   for (const r of runs) {
-    for (const s of r.scores) { (per[s.id] ||= []).push(s.verdict || '?'); total++; if (s.verdict === 'pass') passed++; if (s.verdict === 'world') world++; }
+    for (const s of r.scores) { const v = (r.ran_away || []).includes(s.id) ? 'ran away' : s.verdict || '?'; (per[s.id] ||= []).push(v); total++; if (v === 'pass') passed++; if (v === 'world') world++; if (v === 'ran away') away++; }
     calls += r.calls; bad += r.bad_calls ?? 0;
     for (const [k, v] of Object.entries(r.kinds || {})) kinds[k] = (kinds[k] || 0) + v;
   }
-  return { runs: runs.length, jobs: total, passed, world, calls, bad_calls: bad, pass: total > 0 && passed === total, pass_share: total ? +(passed / total).toFixed(3) : null, per_job: per, fault_kinds: kinds };
+  return { runs: runs.length, jobs: total, passed, world, ran_away: away, calls, bad_calls: bad, pass: total > 0 && passed === total, pass_share: total ? +(passed / total).toFixed(3) : null, per_job: per, fault_kinds: kinds };
 }
 
 export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, modelName = '', say = console.log, mock = false }) {
@@ -39,7 +39,9 @@ export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, mo
       c.on('exit', (x) => res(x));
     });
     const file = path.join(out, d, 'runs.jsonl'), rows = lines(file);
-    const one = { run: k, dir: d, exit: code, rows: rows.length, calls: rows.reduce((n, x) => n + (x.steps || []).reduce((m, s) => m + (s.calls || []).length, 0), 0), scores: [], first: rows[0] || null };
+    const one = { run: k, dir: d, exit: code, rows: rows.length, calls: rows.reduce((n, x) => n + (x.steps || []).reduce((m, s) => m + (s.calls || []).length, 0), 0), scores: [], first: rows[0] || null,
+      // Dec 24: a job the harness stopped because its reply looped or stalled (do-jobs postWatched): its own kind of fail
+      ran_away: rows.filter((x) => x.ran_away).map((x) => x.id), away: rows.filter((x) => x.ran_away).map((x) => ({ id: x.id, ...x.ran_away })) };
     try {
       execFileSync(process.execPath, ['repo-score.mjs', '--runs', file, '--out', path.join(out, `repo-score-${d}`)], { cwd: lab, stdio: 'ignore' });
       const sc = JSON.parse(fs.readFileSync(path.join(out, `repo-score-${d}`, 'repo-score.json'), 'utf8'));
@@ -53,7 +55,7 @@ export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, mo
       one.kinds = Object.fromEntries(Object.entries(kk).filter(([, v]) => v));
       one.shape_mismatch = tf.sets?.[0]?.shape_mismatch ?? null;
     } catch (e) { one.faults_error = String(e.message).slice(0, 200); }
-    say(`tool jobs run ${k}/${count}: ${one.rows} jobs, ${one.calls} calls, ${one.scores.filter((s) => s.verdict === 'pass').length} pass, ${one.bad_calls ?? '?'} broken calls`);
+    say(`tool jobs run ${k}/${count}: ${one.rows} jobs, ${one.calls} calls, ${one.scores.filter((s) => s.verdict === 'pass').length} pass, ${one.bad_calls ?? '?'} broken calls${one.ran_away.length ? `, ${one.ran_away.length} ran away (${one.away.map((x) => `${x.id}: ${x.kind} after ${x.tokens} tokens, ${x.seconds} s, step ${x.step}`).join('; ')})` : ''}`);
     runs.push(one);
     if (mock && !one.rows) break;
   }

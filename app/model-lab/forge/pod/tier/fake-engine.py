@@ -62,6 +62,13 @@ class H(BaseHTTPRequestHandler):
             return self._send({'choices': [{'index': 0, 'message': msg, 'finish_reason': 'tool_calls' if msg.get('tool_calls') else 'stop'}], 'usage': {'prompt_tokens': n_in, 'completion_tokens': n_out}, 'timings': timings(n_in, n_out)})
         self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.send_header('connection', 'close'); self.end_headers()
         def ev(o): self.wfile.write(b'data: ' + json.dumps(o).encode() + b'\n\n'); self.wfile.flush()
+        # MOCK_RUNAWAY=1 (Dec 24): after its first tool result, the job about a photo thinks in a loop forever, so a dry run
+        # shows do-jobs stopping a reply that loops (the job is recorded as ran away, the next job starts)
+        import os
+        if os.environ.get('MOCK_RUNAWAY') == '1' and had_tool and 'photo' in json.dumps(msgs[:3]).lower():
+            try:
+                while True: ev({'choices': [{'index': 0, 'delta': {'reasoning_content': 'Let me look at the folder listing once more. '}}]}); time.sleep(0.002)
+            except (BrokenPipeError, ConnectionResetError): self.close_connection = True; return
         if msg.get('tool_calls'):
             tc = msg['tool_calls'][0]
             ev({'choices': [{'index': 0, 'delta': {'role': 'assistant', 'tool_calls': [{'index': 0, 'id': tc['id'], 'type': 'function', 'function': {'name': tc['function']['name'], 'arguments': tc['function']['arguments']}}]}}]})
