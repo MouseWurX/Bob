@@ -81,6 +81,8 @@ import { worldGet } from './web-jobs.mjs';
 import { runGame, commonProblems } from './godot-check.mjs';
 import { jobByKey as gameJob, briefAnswer, plantStarter } from './game-jobs.mjs';
 import os from 'node:os';
+import http from 'node:http';
+import https from 'node:https';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -110,6 +112,25 @@ const BLOCKED = /^(?:\[Outside text starts[^\]\n]*\]\s*)?(?:No results \(or the 
 // the same since this change, llamacpp.js whole(); this covers an older Bob copy too.)
 const wholeBody = (body) => JSON.stringify(body).replace(/\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}/g, '\\ufffd');
 const fail = (why) => { console.log(scrub(`PRE-FLIGHT FAIL: ${why}`)); process.exit(1); };
+// 24 Dec 2026 (card size test, Gemma 8 GB on CUDA): Node's fetch gives up when a reply's headers take more than 300 s
+// (UND_ERR_HEADERS_TIMEOUT), and with stream:false the headers come only when the whole answer is done. So a step that
+// thought for 30K words was cut off by a clock nobody set: a hidden time limit, which the kits must never have. Every
+// chat request now goes through node:http with no time limit of its own; only the job's own stop (signal) ends it.
+function postNoLimit(where, headers, body, signal) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(where), lib = u.protocol === 'https:' ? https : http;
+    const buf = Buffer.from(body);
+    const req = lib.request(u, { method: 'POST', headers: { ...headers, 'content-length': buf.length }, timeout: 0 }, (res) => {
+      const parts = []; res.on('data', (c) => parts.push(c)); res.on('error', reject);
+      res.on('end', () => { const text = Buffer.concat(parts).toString('utf8'); resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text, json: async () => JSON.parse(text) }); });
+    });
+    req.setTimeout(0);
+    const stop = () => req.destroy(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
+    if (signal) { if (signal.aborted) return stop(); signal.addEventListener('abort', stop, { once: true }); }
+    req.on('error', (e) => { if (!e.cause && e.code) e.cause = { code: e.code }; reject(e); });
+    req.end(buf);
+  });
+}
 
 // ---- the jobs: requests only, held-out ones left out ----
 const leaveOut = new Set(String(o['leave-out-kinds'] || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
@@ -400,7 +421,7 @@ const today = new Date().toISOString().slice(0, 10);
 let jsonMode = true;
 async function sceneChat(messages) {
   const body = { cache_prompt: true, messages, max_tokens: 6000, stream: false, ...thinkBody(family === 'qwen4' ? 'off' : false), temperature: 0.3, top_p: 0.8, top_k: 20, ...loraBody, ...(jsonMode ? { response_format: { type: 'json_object' } } : {}) };
-  const r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: wholeBody(body) });
+  const r = await postNoLimit(`${url}/v1/chat/completions`, { 'content-type': 'application/json', ...auth }, wholeBody(body));
   if (!r.ok) { const full = await r.text(); if (jsonMode && /response_format|json_object|grammar/i.test(full)) { jsonMode = false; return sceneChat(messages); } throw new Error(`llama-server ${r.status}: ${full.slice(0, 200)}`); }
   return String((await r.json()).choices?.[0]?.message?.content || '');
 }
@@ -641,7 +662,7 @@ async function runJob(j) {
       // after 15 and 45 s; the cause is kept on the step (net_retries) so a server that fell over shows in the record
       let r, netErr = [];
       for (let k = 0; ; k++) {
-        try { r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: wholeBody(body), signal: q.signal }); break; }
+        try { r = await postNoLimit(`${url}/v1/chat/completions`, { 'content-type': 'application/json', ...auth }, wholeBody(body), q.signal); break; }
         catch (e) { if (q.signal?.aborted || k >= 2) { e.message = `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}${netErr.length ? ` after ${netErr.length} retries` : ''}`; throw e; } netErr.push(String(e.cause?.code || e.message).slice(0, 80)); await wait(k ? 45000 : 15000); }
       }
       if (!r.ok) {
