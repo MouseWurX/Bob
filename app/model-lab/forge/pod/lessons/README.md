@@ -72,6 +72,8 @@ Licence: NVIDIA's README calls the jobs "open licensed" but names no licence, on
 
 Their checkers have known gaps ([issue 1](https://github.com/NVlabs/Skill2Env/issues/1)): some trust files the solver can change. The checker is not in the box while the teacher works, and `write.py` turns down a chat that goes near it, but read a sample of the passes by hand.
 
+First real batch (Dec 24, DeepSeek V4.1 Flash 1214): 90 of 110 jobs worked on the pod, 74 were finished, 26 passed. The answers cost $1.36, the pod $0.23. Another $0.63 went to chats that `write.py` threw away once the key program said the cap was near; it now waits inside the chat and starts no job the money left can't finish, and `sum.py` prints any such gap. Playing the saved chats again gave the same verdict on all 65 we could rebuild. Of 41 misses, 33 had at least 60 % of their marks: a pass needs every mark full. Three of the misses we read were refused over something the job doesn't state clearly (a `max-width: 599px` where the text says "below 600 px").
+
 `term.py prep` proves every job on the pod before the door is used. A checker may give several marks; only full marks on all of them pass.
 
 `NET_SETUP=1` runs a job's Dockerfile steps before its first COPY once, with internet, and shares the result between jobs that start the same way. Nothing of the job is in the box at that point, and everything after it has no network. Read those steps before packing a new source, because they run on the pod with internet.

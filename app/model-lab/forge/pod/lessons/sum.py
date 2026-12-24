@@ -13,6 +13,8 @@ out, secs, rate = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]); rows = [j
 for r in rows: g[(r['type'], r['level'] if r['type'] in ('lean', 'math', 'detect', 'lookup', 'bug') else '')].append(r)
 print(f'{len(rows)} attempts, {tot} tokens written in {secs / 60:.0f} min ({tot / max(secs, 1):.0f} a second), ${usd:.2f} of card time while writing')
 paid and print(f'${paid:.2f} paid to the writer; the last money column is that alone')
+p = out + '/paid.json'; gap = json.load(open(p))['paid_usd'] - paid if paid and os.path.exists(p) else 0
+if gap > .01: print(f'${gap:.2f} MORE WENT TO CHATS THAT NEVER FINISHED; no column below counts it')
 print('| Type | Questions | Right first try | Right in the end | Tokens a good lesson costs | USD a good lesson costs | Good lessons over 4,000 tokens |\n|---|---|---|---|---|---|---|'); good = []
 for k, v in sorted(g.items()):
     q = {r['id'] for r in v}; ok = {}
