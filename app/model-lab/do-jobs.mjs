@@ -67,7 +67,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { opts, locate, appendJsonl, readJsonl } from './common.mjs';
+import { opts, locate, appendJsonl, readJsonl, joinStream } from './common.mjs';
 import { loadBob } from './bob-kit.mjs';
 import { makeScene, plantScene, sceneCache, fillNamed } from './scenes.mjs';
 import { harnessFaults, namedFiles, namedFolders, TYPED_CHOICE, FAULTS } from './harness-faults.mjs';
@@ -112,6 +112,64 @@ const BLOCKED = /^(?:\[Outside text starts[^\]\n]*\]\s*)?(?:No results \(or the 
 // the same since this change, llamacpp.js whole(); this covers an older Bob copy too.)
 const wholeBody = (body) => JSON.stringify(body).replace(/\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}/g, '\\ufffd');
 const fail = (why) => { console.log(scrub(`PRE-FLIGHT FAIL: ${why}`)); process.exit(1); };
+// 24 Dec 2026 (card size test, Lamplight: a looping brain could fill a 131K chat on every one of 72 jobs; the owner's rules
+// allow no token caps and no clock per job, but want real stalls stopped): each step's reply is streamed and watched.
+//  - a loop: the end of what the brain has written (thinking, words or a call) is one piece of text, 20 characters or
+//    more, written 6 times or more in a row (600 characters at least), or one line of 20+ characters is 12 of the
+//    last 40 lines (--runaway-repeat sets the 6)
+//  - a stall: nothing at all from the engine for 2 minutes, not a word and not a prompt-reading note (--stall-seconds)
+// Either one stops the reply (the engine stops it too: the connection is closed) and throws a RanAway error: the job
+// ends there as "ran away" (row.ran_away: why, tokens, seconds, step), counted as its own kind of fail, and the next
+// job starts. No max_tokens and no fixed time per job.
+const RUN_REPEAT = Math.max(3, Number(o['runaway-repeat']) || 6), STALL_MS = Math.max(30, Number(o['stall-seconds']) || 120) * 1000;
+function loopIn(text, repeat = RUN_REPEAT) {
+  const t = String(text).slice(-12000);
+  for (let p = 20; p * repeat <= t.length && p <= 2000; p++) {
+    if (p * repeat < 600) continue;
+    const unit = t.slice(-p); let n = 1;
+    while (n < repeat && t.slice(-(n + 1) * p, -n * p) === unit) n++;
+    if (n >= repeat) return `the same ${p} characters written ${repeat} times in a row: "${unit.slice(0, 80).replace(/\s+/g, ' ')}"`;
+  }
+  const lines = t.split('\n').map((x) => x.trim()).filter(Boolean).slice(-40), seen = {};
+  for (const l of lines) if (l.length >= 20 && (seen[l] = (seen[l] || 0) + 1) >= 12) return `one line written 12 times in the last 40: "${l.slice(0, 80)}"`;
+  return '';
+}
+class RanAway extends Error { constructor(why, facts) { super(`ran away: ${why}`); this.name = 'RanAway'; this.ranAway = { why, ...facts }; } }
+function postWatched(where, headers, bodyObj, signal) {
+  const body = { ...bodyObj, stream: true, stream_options: { include_usage: true }, return_progress: true };
+  return new Promise((resolve, reject) => {
+    const u = new URL(where), lib = u.protocol === 'https:' ? https : http, buf = Buffer.from(wholeBody(body)), t0 = Date.now();
+    let raw = '', pending = '', written = '', words = 0, sinceCheck = 0, stallTimer = null, over = false;
+    const end = (e, v) => { if (over) return; over = true; clearTimeout(stallTimer); if (e) { req.destroy(); reject(e); } else resolve(v); };
+    const stall = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => end(new RanAway(`nothing from the engine for ${Math.round(STALL_MS / 1000)} s`, { kind: 'stall', tokens: words, seconds: Math.round((Date.now() - t0) / 1000) })), STALL_MS); };
+    const req = lib.request(u, { method: 'POST', headers: { ...headers, 'content-length': buf.length }, timeout: 0 }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) { const parts = []; res.on('data', (c) => parts.push(c)); res.on('end', () => end(null, { ok: false, status: res.statusCode, text: async () => Buffer.concat(parts).toString('utf8') })); return; }
+      stall();
+      res.on('data', (c) => {
+        stall(); const t = c.toString('utf8'); raw += t; pending += t;
+        const ls = pending.split('\n'); pending = ls.pop();
+        for (const l of ls) {
+          if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue;
+          let j; try { j = JSON.parse(d); } catch { continue; }
+          const dl = j.choices?.[0]?.delta || {}; let add = '';
+          if (typeof dl.content === 'string') add += dl.content;
+          const rc = dl.reasoning_content ?? dl.reasoning; if (typeof rc === 'string') add += rc;
+          for (const tc of dl.tool_calls || []) add += (tc.function?.name || '') + (tc.function?.arguments || '');
+          if (add) { words++; written += add; sinceCheck += add.length; }
+        }
+        if (sinceCheck >= 400) { sinceCheck = 0; written = written.slice(-12000); const why = loopIn(written); if (why) end(new RanAway(why, { kind: 'loop', tokens: words, seconds: Math.round((Date.now() - t0) / 1000) })); }
+      });
+      res.on('error', (e) => end(e));
+      res.on('end', () => {
+        try { const out = joinStream(raw); end(null, { ok: true, status: res.statusCode, json: async () => ({ choices: [{ message: out.msg, finish_reason: out.finish }], timings: out.timings, usage: out.usage }) }); } catch (e) { end(e); }
+      });
+    });
+    req.setTimeout(0); stall(); // the clock runs from the send: a queued or silent engine counts too
+    if (signal) { if (signal.aborted) return end(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })); signal.addEventListener('abort', () => end(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })), { once: true }); }
+    req.on('error', (e) => { if (!e.cause && e.code) e.cause = { code: e.code }; end(e); });
+    req.end(buf);
+  });
+}
 // 24 Dec 2026 (card size test, Gemma 8 GB on CUDA): Node's fetch gives up when a reply's headers take more than 300 s
 // (UND_ERR_HEADERS_TIMEOUT), and with stream:false the headers come only when the whole answer is done. So a step that
 // thought for 30K words was cut off by a clock nobody set: a hidden time limit, which the kits must never have. Every
@@ -643,8 +701,10 @@ async function runJob(j) {
   // 16 Nov (800-job read, fx-6152c4f84b): Bob checks "saved at C:\\Users\\you\\..." against the disk; here that path is in the
   // test world, so the check looks there (Bob's verify.js brain.fileExists), not for a C: drive this PC hasn't got.
   brain.fileExists = (p) => fs.existsSync(kit.toReal(String(p || '')));
+  let ranAway = null; // 24 Dec: set when a reply loops or stalls (postWatched); the job ends as "ran away"
   brain.engine = {
     async chat(q) {
+      if (ranAway) throw new RanAway(`${ranAway.why} (the job already ran away)`, ranAway);
       asks++;
       // 16 Nov: the brain sees only neutral names (Bob's prompt and tool list hold the throwaway folder's real paths)
       const out = deepNeutral(kit, q.messages);
@@ -662,8 +722,8 @@ async function runJob(j) {
       // after 15 and 45 s; the cause is kept on the step (net_retries) so a server that fell over shows in the record
       let r, netErr = [];
       for (let k = 0; ; k++) {
-        try { r = await postNoLimit(`${url}/v1/chat/completions`, { 'content-type': 'application/json', ...auth }, wholeBody(body), q.signal); break; }
-        catch (e) { if (q.signal?.aborted || k >= 2) { e.message = `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}${netErr.length ? ` after ${netErr.length} retries` : ''}`; throw e; } netErr.push(String(e.cause?.code || e.message).slice(0, 80)); await wait(k ? 45000 : 15000); }
+        try { r = await postWatched(`${url}/v1/chat/completions`, { 'content-type': 'application/json', ...auth }, body, q.signal); break; }
+        catch (e) { if (e.ranAway) { ranAway = { ...e.ranAway, step: steps.length + 1 }; steps.push({ think, ...(stepEffort ? { effort: stepEffort } : {}), ran_away: ranAway, calls: [], secs: (Date.now() - t0) / 1000 }); throw e; } if (q.signal?.aborted || k >= 2) { e.message = `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}${netErr.length ? ` after ${netErr.length} retries` : ''}`; throw e; } netErr.push(String(e.cause?.code || e.message).slice(0, 80)); await wait(k ? 45000 : 15000); }
       }
       if (!r.ok) {
         const full = await r.text();
@@ -747,7 +807,7 @@ async function runJob(j) {
   const partial = error === 'took too long' && !said ? (saidAll || steps.map((x) => String(x.content || '').trim()).filter(Boolean).slice(-3).join('\n')).slice(-4000) : '';
   const row = {
     id: j.id, job: j.job, text: j.text, ...(j.from ? { from: j.from } : {}), planted, scene, said: kit.neutral(said), ...(saidAll !== said ? { said_all: kit.neutral(saidAll) } : {}), ...(partial ? { said_partial: kit.neutral(partial) } : {}), steps, asks, real, standins: [], missing: [...missing],
-    secs: (Date.now() - t0) / 1000, ...(error ? { error: kit.neutral(error).slice(0, 400) } : {}),
+    secs: (Date.now() - t0) / 1000, ...(error ? { error: kit.neutral(error).slice(0, 400) } : {}), ...(ranAway ? { ran_away: { ...ranAway, why: kit.neutral(ranAway.why) } } : {}),
     effort, solo_effort: solo, ...(thinkAll ? { think_every_step: true } : {}), search_capped: steps.some((st) => (st.calls || []).some((c) => c.name === 'web_search' && /at its monthly cap/.test(String(c.result || '')))), ...(loraScale !== null ? { lora_scale: loraScale } : {}), family, tool_shapes: kit.toolShapes, bob_src: kit.bobSrc, brain: process.env.LAB_MODEL_NAME || 'served', at: new Date().toISOString(),
     messages: deepNeutral(kit, brain.session(session)),
     ...(ow ? { key: j.key, office: { lo: Boolean(j.office.lo), files: ow.files, missing: ow.missing, after: officeAfter(kit, docText) } } : {}),
