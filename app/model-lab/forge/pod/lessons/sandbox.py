@@ -2,10 +2,10 @@
 import os, re, shutil, signal, subprocess, tempfile, threading
 NONET = os.environ.get('NONET', '/workspace/nl/nonet'); JOBS = os.environ.get('JOBS_DIR', '/srv/nl-jobs'); LEAN = {}
 SLOTS = threading.BoundedSemaphore(int(os.environ.get('CPU_SLOTS', '12')))
-def run(cmd, cwd, uid, env=None, limit=120, fsize=200, nproc=400):
+def run(cmd, cwd, uid, env=None, limit=120, fsize=200, nproc=400, net=False):
     """(exit code or None on time-out, output)"""
     e = {'HOME': cwd, 'PATH': '/usr/local/bin:/usr/bin:/bin', 'LANG': 'C.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1', 'TMPDIR': cwd, **(env or {})}
-    full = ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups', 'prlimit', f'--fsize={fsize << 20}', f'--nproc={nproc}', '--core=0', NONET, *cmd]
+    full = ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups', 'prlimit', f'--fsize={fsize << 20}', f'--nproc={nproc}', '--core=0', *([] if net else [NONET]), *cmd]
     with SLOTS:
         p = subprocess.Popen(full, cwd=cwd, env=e, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try: out, _ = p.communicate(timeout=limit); rc = p.returncode

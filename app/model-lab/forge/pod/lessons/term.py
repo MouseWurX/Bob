@@ -1,7 +1,7 @@
 """term.py: UltraTerminal tasks without Docker (a rented pod can't run it). The task's public image is unpacked to a folder, its Dockerfile steps are replayed
 there, and everything runs in that folder through proot: it looks like root on the task's own Linux, but it is a plain user of the pod with no network
 (sandbox.py, nonet.c). A task is kept only if its checker says 0 before and 1 after the task's own solution, in this box.   term.py prep TASKS_DIR JOBS.jsonl OUT"""
-import itertools, json, os, re, shlex, shutil, subprocess, sys, tarfile, threading, time
+import hashlib, itertools, json, os, re, shlex, shutil, subprocess, sys, tarfile, threading, time
 import sandbox
 STORE = os.environ.get('TERM_DIR', '/srv/nl-term'); PYTEST = os.environ.get('PYTEST_DIR', ''); LOCKS = {}; UIDS = itertools.count(20000); GUARD = threading.Lock()   # PYTEST_DIR: pytest and what it needs, plain Python files
 sh = lambda *c, **k: subprocess.run(c, capture_output=True, text=True, **k)
@@ -78,15 +78,16 @@ class Box:
             at.append(x)
         return '/'.join([self.root, *at])
     def own(self): pass
-    def cmd(self, cmd, cwd=None, limit=120, env=None):
+    def cmd(self, cmd, cwd=None, limit=120, env=None, net=False):
         w = cwd[len(self.root):] or '/' if cwd and cwd.startswith(self.root) else cwd or self.cwd
         e = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LANG': 'C.UTF-8', 'TMPDIR': '/tmp', 'PROOT_TMP_DIR': self.top + '/tmp', 'PROOT_NO_SECCOMP': '1', **self.env, **(env or {})}
-        rc, o = sandbox.run([*OLDCALLS, os.environ.get('PROOT', 'proot'), '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *BINDS, *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000, nproc=3000)
+        if net: e.update({k: v for k, v in os.environ.items() if k.lower() in ('http_proxy', 'https_proxy', 'no_proxy', 'pip_cert')})
+        rc, o = sandbox.run([*OLDCALLS, os.environ.get('PROOT', 'proot'), '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *BINDS, *(NET_BINDS if net else []), *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000, nproc=3000, net=net)
         return rc, '\n'.join(l for l in o.splitlines() if not re.match(r"proot (info|warning): |tcsetpgrp|bash: (cannot set terminal|no job control)", l))
-    def clone(self, tree):
+    def clone(self, tree, whole=False):
         """a copy of a saved folder. /usr and /opt, nearly all of the size, share their files with the saved one: those stay root's, so the box can replace or
-        delete them (its folders are its own) but never write into them. The rest is copied and belongs to the box's user"""
-        me = f'{self.uid}:{self.uid}'; big = [x for x in ('usr', 'opt', *DEEP) if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}') and not any(os.path.islink(f'{tree}/' + '/'.join(x.split('/')[:i])) for i in range(1, x.count('/') + 1))]
+        delete them (its folders are its own) but never write into them. The rest is copied and belongs to the box's user. whole: copy it all (dpkg makes second names for files it replaces, which only their owner may)"""
+        me = f'{self.uid}:{self.uid}'; big = [x for x in (() if whole else ('usr', 'opt', *DEEP)) if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}') and not any(os.path.islink(f'{tree}/' + '/'.join(x.split('/')[:i])) for i in range(1, x.count('/') + 1))]
         def part(x):
             s, t = f'{tree}/{x}', f'{self.root}/{x}'
             if x in big: c = ['cp', '-al', s, t]
@@ -114,6 +115,7 @@ class Box:
     def close(self): shutil.rmtree(self.top, ignore_errors=True)
 OLDCALLS = [os.environ['OLDCALLS']] if os.environ.get('OLDCALLS') else []   # file calls the packaged proot does not turn (oldcalls.c)
 BINDS = [y for x in os.environ.get('BOX_BINDS', '').split(':') if x for y in ('-b', x)]   # a graphics card: its device files and the pod's driver libraries
+NET_BINDS = [y for x in ('/etc/resolv.conf', '/etc/hosts', *os.environ.get('NET_BINDS', '').split(':')) if x for y in ('-b', x)]
 DEV = ('null', 'zero', 'random', 'urandom', 'full')
 def steps(text):
     """the Dockerfile's steps, with joined lines and heredocs"""
@@ -131,14 +133,14 @@ def steps(text):
             body.append(L[i] if i < len(L) else t); i += 1
         out.append((k, v.replace('\\\n', '\n'), body))
     return out
-def build(task, uid):
-    """a fresh box with the task's image and its Dockerfile steps in it"""
-    e = f'{task}/environment'; b = Box(uid); note = []; sub = lambda s: re.sub(r'\$\{?(\w+)\}?', lambda m: b.env.get(m.group(1), m.group(0)), s)
-    for k, v, body in steps(open(e + '/Dockerfile').read()):
+def do(S, b, e, note, net=False):
+    """Dockerfile steps, done in box b; e is the folder COPY takes from"""
+    sub = lambda s: re.sub(r'\$\{?(\w+)\}?', lambda m: b.env.get(m.group(1), m.group(0)), s)
+    for k, v, body in S:
         v = v.strip()
         if k == 'FROM':
             if ' as ' in v.lower(): raise RuntimeError('more than one build stage')
-            tree, c = image(re.sub(r'--platform=\S+\s*', '', v).split()[0]); b.clone(tree); b.env = dict(x.split('=', 1) for x in c.get('Env') or []); b.cwd = c.get('WorkingDir') or '/'
+            tree, c = image(re.sub(r'--platform=\S+\s*', '', v).split()[0]); b.clone(tree, whole=net); b.env = dict(x.split('=', 1) for x in c.get('Env') or []); b.cwd = c.get('WorkingDir') or '/'
         elif k == 'WORKDIR': b.cwd = sub(v) if v.startswith('/') else os.path.join(b.cwd, sub(v)); b.plain('mkdir', '-p', b.real(b.cwd))
         elif k == 'ENV': b.env.update({m[0]: sub(m[1].strip('"\'')) for m in re.findall(r'(\w+)=("[^"]*"|\'[^\']*\'|\S+)', v)} if '=' in v.split()[0] else {v.split()[0]: sub(v.split(None, 1)[1])})
         elif k in ('COPY', 'ADD'):
@@ -153,9 +155,30 @@ def build(task, uid):
             if v.startswith('['): c = json.loads(v)
             elif body: c = ['bash', '-c', v + '\n' + '\n'.join(body)] if not re.match(r'<<', v) else ['bash', '-c', '\n'.join(body[:-1])]
             else: c = ['bash', '-c', v]
-            rc, o = b.cmd(c, limit=300)
+            if net: b.plain('mkdir', '-p', b.root + '/etc/apt/apt.conf.d') if os.path.isdir(b.root + '/etc/apt') else None; os.path.isdir(b.root + '/etc/apt') and sh(*user(b.uid), 'tee', b.root + '/etc/apt/apt.conf.d/99box', input='APT::Sandbox::User "root";\n')
+            rc, o = b.cmd(c, limit=1200 if net else 300, net=net)
+            if rc and net: raise RuntimeError(f'setup: {v[:80]!r} gave {rc}: {o[-300:]}')
             if rc: note.append(f'{v[:60]!r} gave {rc}: {o[-120:]}')
-    b.plain('mkdir', '-p', b.root + '/logs/verifier', b.root + '/logs/artifacts')
+def base(S, uid):
+    """NET_SETUP=1: the image with the steps before the first COPY done once, with the internet, and shared by every task that starts the same way (they install packages).
+    Nothing of the task's own is in the box yet. Gives (its folder, environment, working folder)"""
+    d = f"{STORE}/base/{hashlib.sha256(json.dumps(S).encode()).hexdigest()[:16]}"
+    with lock(d):
+        if os.path.exists(d + '.bad'): raise RuntimeError(open(d + '.bad').read())
+        if not os.path.exists(d + '.json'):
+            os.makedirs(f'{STORE}/base', exist_ok=True); b = Box(uid)
+            try:
+                do(S, b, None, [], net=True); m = {'env': b.env, 'cwd': b.cwd}; b.save(d); json.dump(m, open(d + '.json', 'w'))
+            except RuntimeError as e: open(d + '.bad', 'w').write(str(e)); raise
+            finally: b.close()
+    m = json.load(open(d + '.json')); return d, m['env'], m['cwd']
+def build(task, uid):
+    """a fresh box with the task's image and its Dockerfile steps in it"""
+    e = f'{task}/environment'; S = steps(open(e + '/Dockerfile').read()); n = next((i for i, s in enumerate(S) if s[0] in ('COPY', 'ADD')), len(S)); at = None
+    if os.environ.get('NET_SETUP') and any(s[0] == 'RUN' for s in S[:n]): at = base(S[:n], uid); S = S[n:]
+    b = Box(uid); note = []
+    if at: b.clone(at[0]); b.env, b.cwd = dict(at[1]), at[2]
+    do(S, b, e, note); b.plain('mkdir', '-p', b.root + '/logs/verifier', b.root + '/logs/artifacts')
     if PYTEST and re.search(r'python3?( -\w)* -m pytest', open(task + '/tests/test.sh', errors='replace').read()) and b.cmd(['python3', '-I', '-c', 'import pytest'])[0]:   # the checker calls pytest and the image has none
         rc, o = b.cmd(['python3', '-I', '-c', 'import site; print(site.getsitepackages()[0])'])
         if rc == 0 and o.strip().startswith('/'):
