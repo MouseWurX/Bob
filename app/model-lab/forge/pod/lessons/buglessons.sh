@@ -43,7 +43,7 @@ fi
 setpriv --reuid 30001 --regid 30001 --clear-groups cat "$K/data/bug-$SHARD.jsonl" >/dev/null 2>&1 && fail "the model's user can read the answers"
 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" true || fail "the model's user can't run $NONET (is $W readable?)"
 command -v uv >/dev/null || pip install -q uv > "$OUT/pip.log" 2>&1 || pip install -q --break-system-packages uv >> "$OUT/pip.log" 2>&1 || fail "pip (pip.log)"
-[ -x "$W/py/bin/python" ] || { uv venv -q --clear "$W/py" && uv pip install -q -p "$W/py" pyyaml sympy numpy; } > "$OUT/uv.log" 2>&1 || fail "Python (uv.log)"
+"$W/py/bin/python" -c "import yaml, sympy, numpy" 2>/dev/null || { uv venv -q --clear "$W/py" && uv pip install -q -p "$W/py" pyyaml sympy numpy; } > "$OUT/uv.log" 2>&1 || fail "Python (uv.log)"
 cp "$K/data/bug-$SHARD.jsonl" "$W/data/bug.jsonl"; N=$(wc -l < "$W/data/bug.jsonl"); I=$(grep -o '"image": "[^"]*"' "$W/data/bug.jsonl" | sort -u | wc -l)
 # Docker Hub lets one address take 100 images in 6 hours without an account. Asking how many are left (HEAD) does not count as one.
 LEFT=$(python3 "$K/hub_left.py" 2>/dev/null || true); say "$N jobs in part $SHARD; Docker Hub images this address may still take: ${LEFT:-it does not say}"
@@ -63,7 +63,7 @@ PEAK_IN=$(python3 -c "import json,sys; v = json.load(open(sys.argv[1])).get('pea
 [ "$PEAK_IN" -le 720 ] && fail "it is double-price time (or within 12 minutes of it): start again after it"
 [ "$STOP" -le $(( $(date +%s) + PEAK_IN - 600 )) ] || { STOP=$(( $(date +%s) + PEAK_IN - 600 )); say "it ends before the double-price hours"; }
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NC jobs at once, $PREP_SLOTS being proven at once"; T0=$(date +%s)
-( while sleep 60; do echo "$(date -u +%T) memory: this pod uses $(( $(cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory/memory.usage_in_bytes 2>/dev/null | head -1 || echo 0) / 1073741824 )) GB, the machine has $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) GB free; $(ls -d /proc/[0-9]* | wc -l) processes; disk $(df -BG --output=avail "$TERM_DIR" | tail -1 | tr -dc 0-9) GB free"; done >> "$OUT/memory.log" ) & MEM=$!   # Dec 24: a pod's SSH died in mid run and nothing said why
+( while sleep 60; do echo "$(date -u +%T) memory: this pod uses $(cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory/memory.usage_in_bytes 2>/dev/null | awk 'NR == 1 {print int($1 / 1073741824)}') GB, the machine has $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) GB free; $(ls -d /proc/[0-9]* | wc -l) processes; disk $(df -BG --output=avail "$TERM_DIR" | tail -1 | tr -dc 0-9) GB free"; done >> "$OUT/memory.log" ) & MEM=$!   # Dec 24: a pod's SSH died in mid run and nothing said why
 "$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --tasks "$K/data/tasks" --tail "${TAIL_SECS:-900}" --no-lean > "$OUT/writing.log" 2>&1; rc=$?; kill $MEM 2>/dev/null
 SECS=$(( $(date +%s) - T0 )); kc_job_saved "$OUT" writing
 say "proven here: $(grep -c '^ready ' "$OUT/writing.log"); left out here, nothing paid: $(wc -l < "$OUT/left-out.tsv" 2>/dev/null || echo 0) (left-out.tsv)"

@@ -211,7 +211,7 @@ def attempt(j, effort, uid):
         b = checks.block(final, ('python', 'py', 'python3')); ok, why = sandbox.tests(b, j['check']['tests'], uid) if b else (False, 'no python block')
     else: ok, why = checks.check(j['check'], final, j['prompt'])
     if ok and k == 'lookup' and not calls: ok, why = False, 'did not look anything up'
-    row = {'source': j['source'], 'id': j['id'], 'licence': j['licence'], 'type': k, 'level': j.get('level') or j['check'].get('type') if k != 'cve' else j['vuln'] + ' -> ' + j['fixed'], 'effort': effort, 'messages': m, **({'tools': sorted(ctx['names'])} if tools else {}),
+    row = {'source': j['source'], 'id': j['id'], 'licence': j['licence'], **({'planted': j['planted']} if j.get('planted') else {}), 'type': k, 'level': j.get('level') or j['check'].get('type') if k != 'cve' else j['vuln'] + ' -> ' + j['fixed'], 'effort': effort, 'messages': m, **({'tools': sorted(ctx['names'])} if tools else {}),
            'check': {'kind': {'math': 'answer', 'lookup': 'answer'}.get(k, k), 'passed': bool(ok), 'detail': why}, **({'diff': diff} if diff else {}), **({'repo': j['repo'], 'language': j['level']} if k == 'bug' else {}), 'written_tokens': out, 'chat_tokens': read + out if not calls else read + n, 'tool_calls': calls, 'seconds': round(time.time() - t0, 1), **({'chat_seconds': round(t2 - t1, 1), 'writer_seconds': round(SPENT.secs, 1), 'read_tokens': SPENT.read} if a.chats else {}), **({'usd': round(SPENT.usd, 6), 'served_by': SPENT.model} if a.door else {}), 'model': a.writer, 'made': time.strftime('%Y-%m-%d', time.gmtime())}
     return row
 

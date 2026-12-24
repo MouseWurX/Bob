@@ -1,7 +1,7 @@
 """term.py: UltraTerminal tasks without Docker (a rented pod can't run it). The task's public image is unpacked to a folder, its Dockerfile steps are replayed
 there, and everything runs in that folder through proot: it looks like root on the task's own Linux, but it is a plain user of the pod with no network
 (sandbox.py, nonet.c). A task is kept only if its checker says 0 before and 1 after the task's own solution, in this box.   term.py prep TASKS_DIR JOBS.jsonl OUT"""
-import itertools, json, os, re, shlex, shutil, subprocess, sys, tarfile, threading, time
+import itertools, json, os, re, shlex, shutil, stat, subprocess, sys, tarfile, threading, time
 import sandbox
 STORE = os.environ.get('TERM_DIR', '/srv/nl-term'); PYTEST = os.environ.get('PYTEST_DIR', ''); LOCKS = {}; UIDS = itertools.count(20000); GUARD = threading.Lock()   # PYTEST_DIR: pytest and what it needs, plain Python files
 sh = lambda *c, **k: subprocess.run(c, capture_output=True, text=True, **k)
@@ -33,7 +33,7 @@ def image(ref):
                     time.sleep(10)
                 r = sh('skopeo', 'copy', '--quiet', '--override-os', 'linux', '--override-arch', 'amd64', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
                 if r.returncode == 0: break
-                time.sleep(5 * (k + 1))
+                time.sleep(15 * (k + 1))
             else: raise RuntimeError('image: ' + r.stderr[-300:])
             b = lambda h: f"{B}/{h.replace(':', '/')}"; m = json.load(open(b(json.load(open(f'{d}/i/index.json'))['manifests'][0]['digest']))); json.dump(json.load(open(b(m['config']['digest'])))['config'], open(d + '/config.json', 'w'))
             x = Box(next(UIDS)); x.layers([b(y['digest']) for y in m['layers']]); x.save(d + '/tree'); x.close(); open(d + '/ok', 'w').close()
@@ -41,7 +41,8 @@ def image(ref):
     return d + '/tree', json.load(open(d + '/config.json'))
 FROM = json.load(open(os.environ['IMAGES'])) if os.path.exists(os.environ.get('IMAGES', '')) else {}
 def user(uid): return ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups']
-DEEP = ('root/.rustup/toolchains', 'root/.sdkman/candidates', 'root/.nvm/versions', 'root/.pyenv/versions', 'root/.julia/packages', 'root/.julia/artifacts', 'root/.m2/repository', 'root/.opam', 'home/opam/.opam', 'root/.pub-cache/hosted')   # big toolchains outside /usr and /opt: shared like those
+DEEP = ('root/.rustup/toolchains', 'root/.sdkman/candidates', 'root/.nvm/versions', 'root/.pyenv/versions', 'root/.julia/packages', 'root/.julia/artifacts', 'root/.m2/repository', 'root/.opam', 'home/opam/.opam', 'workspace/.opam', 'root/.pub-cache/hosted')   # big toolchains outside /usr and /opt: shared like those
+LOOSE = ('root/.julia/packages', 'root/.m2/repository', 'root/.opam', 'home/opam/.opam', 'workspace/.opam', 'root/.pub-cache/hosted')
 class Box:
     """what write.py's tools need: real(), cmd(), shown, root, uid"""
     shown = ''
@@ -99,6 +100,12 @@ class Box:
         for x in (open(tree + '.own', encoding='utf-8', errors='surrogateescape').read().split('\0') if big and os.path.exists(tree + '.own') else []):   # what the task's own setup put there is the box's to change, as it is for root in Docker
             if x: t = f'{self.root}/{x}'; sh('rm', '-f', t); sh('cp', '-a', f'{tree}/{x}', t); sh('chown', '-h', me, t)
         if big: sh('find', *[f'{self.root}/{x}' for x in big], '-type', 'd', '-exec', 'chown', me, '{}', '+')
+        for x in big:   # package folders whose tools write into their own small files (Maven's notes, opam's locks): the box gets its own copy of those
+            if x not in LOOSE: continue
+            for d, _, F in os.walk(f'{self.root}/{x}'):
+                for f in F:
+                    q = f'{d}/{f}'; s = os.lstat(q)
+                    if stat.S_ISREG(s.st_mode) and s.st_size < 16384: shutil.copy2(q, q + '.~own'); os.chown(q + '.~own', self.uid, self.uid); os.replace(q + '.~own', q)
     def put(self, src, dst):
         """COPY: from the pod into the box. The copy itself runs as the box's user, so a link inside the box can't lead it anywhere else"""
         t = self.top + '/stage'; sh('rm', '-rf', t); sh('cp', '-rT', src, t); sh('chown', '-hR', f'{self.uid}:{self.uid}', t); p = self.real(dst); d = os.path.isdir(src)
