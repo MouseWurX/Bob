@@ -90,6 +90,9 @@ const job = { name: 'Qwen3-8B', source: { repo: 'Qwen/Qwen3-8B' }, upload: { rep
   ok('the pod script passes kit-common\'s safety check (or python is not here)', !py || /SAFETY OK/.test(py.stdout), py ? py.stdout + py.stderr : '');
   ok('the kit carries Bob\'s own cutter for a cut', /writeGguf/.test(files['cut-pod.mjs']) && /export async function writeGguf/.test(files['lab-gguf.js']));
   const sh = fs.readFileSync(path.join(app, 'model-lab', 'forge', 'jobs', 'quants-pod.sh'), 'utf8');
+  const chat = fs.readFileSync(path.join(app, 'model-lab', 'forge', 'jobs', 'chat-pod.sh'), 'utf8');
+  ok('both pod scripts build Lamplight from its llama.cpp folder when it has one', [sh, chat].every((x) => /-f "\$LL\/llama\.cpp\/CMakeLists\.txt"/.test(x) && /cmake -S "\$LL" /.test(x) && !/cmake -S ll /.test(x)) && !/\$W\/ll\/convert_hf/.test(sh));
+  ok('the chat script leaves out the web page, whose download can break the build', /-DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF/.test(chat));
   ok('the pod script proves the upload first, watches for a crawl, and never deletes its own pod', sh.indexOf('upload check') < sh.indexOf('Downloading the brain') && /the download crawled/.test(sh) && !/DELETE|podTerminate|runpodctl remove/.test(sh)); }
 
 // ---- deciding, tick by tick ----
