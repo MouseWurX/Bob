@@ -44,4 +44,9 @@ The boxes run on proot 5.4 (from Ubuntu's archive, needs 24.04) with `oldcalls.c
 
 `term.py` uses these when `OLDCALLS` and `PROOT` name the built programs. The other kits don't set them yet.
 
-In the pilot 13 of 13 jobs that could be set up were fixed on the first try, for about one cent each.
+In the pilot 13 of 13 jobs that could be set up were fixed on the first try, for about one cent each. In the next 269 jobs, 191 could be set up and 175 of those were fixed, for 1.5 cents a good lesson.
+
+Two things to keep when packing more jobs:
+
+- Give the slow languages (Elixir, Julia, Kotlin, Swift) an early `span`, so a long job never runs alone at the end of a rented hour.
+- `OWN_BLOBS=1` deletes an image's packed copy once it is unpacked, and `DISK_WAIT` waits for free disk instead of dropping the job. Without them 11 jobs were lost to a full disk.

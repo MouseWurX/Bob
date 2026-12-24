@@ -7,7 +7,8 @@ STORE = os.environ.get('TERM_DIR', '/srv/nl-term'); PYTEST = os.environ.get('PYT
 sh = lambda *c, **k: subprocess.run(c, capture_output=True, text=True, **k)
 def lock(n):
     with GUARD: return LOCKS.setdefault(n, threading.Lock())
-BIGGEST = float(os.environ.get('IMAGE_MB', 0)); USES = {}   # how many tasks still need an image: the last one deletes it (a prepared task keeps its own names for the files)
+DISK_WAIT = int(os.environ.get('DISK_WAIT', 0))   # seconds to wait for free disk before an image is given up
+BIGGEST = float(os.environ.get('IMAGE_MB', 0)); OWN = bool(BIGGEST or os.environ.get('OWN_BLOBS')); USES = {}   # how many tasks still need an image: the last one deletes it (a prepared task keeps its own names for the files)
 def size(ref):
     r = sh('skopeo', 'inspect', '--raw', '--override-os', 'linux', '--override-arch', 'amd64', ref)
     try: return sum(l['size'] for l in json.loads(r.stdout).get('layers', [])) / 1e6
@@ -21,19 +22,22 @@ def image(ref):
     d = f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}"
     with lock(d):
         if not os.path.exists(d + '/ok'):
-            shutil.rmtree(d, ignore_errors=True); os.makedirs(d); B = d + '/blobs' if BIGGEST else f'{STORE}/blobs'; os.makedirs(B, exist_ok=True)
+            shutil.rmtree(d, ignore_errors=True); os.makedirs(d); B = d + '/blobs' if OWN else f'{STORE}/blobs'; os.makedirs(B, exist_ok=True)
             for k in range(6):   # the copy on Hugging Face's registry first, then the image it was copied from
                 o = re.sub(r':[^/:@]+@', '@', FROM.get(ref) or '') if k % 2 or os.environ.get('IMAGES_AT_SOURCE') else None; src = o or ref
                 ref_ = src if ':/' in src else 'docker://' + src
                 if BIGGEST and (mb := size(ref_)) > BIGGEST: raise RuntimeError(f'image: {mb:.0f} MB, over the {BIGGEST} MB this pod takes')
-                if shutil.disk_usage(STORE).free < 30e9: raise RuntimeError('image: under 30 GB of disk left')
+                t = time.time()
+                while shutil.disk_usage(STORE).free < 30e9:   # other jobs give their disk back when they end
+                    if time.time() - t > DISK_WAIT: raise RuntimeError('image: under 30 GB of disk left')
+                    time.sleep(10)
                 r = sh('skopeo', 'copy', '--quiet', '--override-os', 'linux', '--override-arch', 'amd64', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
                 if r.returncode == 0: break
                 time.sleep(5 * (k + 1))
             else: raise RuntimeError('image: ' + r.stderr[-300:])
             b = lambda h: f"{B}/{h.replace(':', '/')}"; m = json.load(open(b(json.load(open(f'{d}/i/index.json'))['manifests'][0]['digest']))); json.dump(json.load(open(b(m['config']['digest'])))['config'], open(d + '/config.json', 'w'))
             x = Box(next(UIDS)); x.layers([b(y['digest']) for y in m['layers']]); x.save(d + '/tree'); x.close(); open(d + '/ok', 'w').close()
-            if BIGGEST: shutil.rmtree(B, ignore_errors=True)   # unpacked: the packed copy is only disk
+            if OWN: shutil.rmtree(B, ignore_errors=True)   # unpacked: the packed copy is only disk
     return d + '/tree', json.load(open(d + '/config.json'))
 FROM = json.load(open(os.environ['IMAGES'])) if os.path.exists(os.environ.get('IMAGES', '')) else {}
 def user(uid): return ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups']
