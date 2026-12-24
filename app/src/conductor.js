@@ -308,5 +308,32 @@ export function maskStepCap({ ctx = 0, cardGB = 16 } = {}) {
 // Q4) was memory-mapped and pulled into RAM as it was read, which with 32 GB left under 512 MB free. Lamplight 0030 reads
 // it from the drive through a small window of its own (LLAMA_TABLE_DIRECT, 512 MiB), so it stays on the SSD. An engine
 // without 0030 ignores the setting.
+// Dec 23 2026 (card size test, the 5090: Qwen 4 read 2820 t/s with the window off and 777 with it on, CUDA; 1719 vs 674
+// on Vulkan): the window only pays when RAM is short. A dial is set by itself (the owner, Dec 4: the engine decides RAM
+// vs SSD), so the window is on only when the table, the part of the brain that can't sit on the card, and room for
+// everything else (the bigger of 16 GiB and a quarter of RAM) don't fit in RAM. npc (32 GB RAM, 16 GB card, a 22 GB or
+// 11 GB table) keeps it on; a machine with plenty of RAM reads the table from RAM. Sizes unknown: on, as before.
 export const TABLE_ARCH = /^qwen4/i;
-export const tableEnv = (arch) => (TABLE_ARCH.test(String(arch || '')) ? { LLAMA_TABLE_DIRECT: '1', LLAMA_TABLE_DIRECT_MIB: '512' } : {});
+export const TABLE_ROOM_MIN = 16 * 1024 ** 3;
+export function tableWindowNeeded({ tableBytes = 0, bodyBytes = 0, cardBytes = 0, ramBytes = 0 } = {}) {
+  if (!(tableBytes > 0) || !(ramBytes > 0)) return true;
+  const offCard = Math.max(0, bodyBytes - cardBytes * 0.85);
+  return ramBytes < tableBytes + offCard + Math.max(TABLE_ROOM_MIN, ramBytes / 4);
+}
+export const TABLE_ENV = { LLAMA_TABLE_DIRECT: '1', LLAMA_TABLE_DIRECT_MIB: '512' };
+export const tableEnv = (arch, sizes = null) => (TABLE_ARCH.test(String(arch || '')) && (!sizes || tableWindowNeeded(sizes)) ? { ...TABLE_ENV } : {});
+// The phrase table's size and the rest of the brain, from the brain's file(s) (every part of a split brain). A tensor
+// over 2 GiB that isn't experts is the table (as moe-fit-build.js brainSize counts it). Read once per file.
+const sizesSeen = new Map();
+export function tableSizes(gguf, { read, parts } = {}) {
+  if (!gguf) return null;
+  if (sizesSeen.has(gguf)) return sizesSeen.get(gguf);
+  let out = null;
+  try {
+    let table = 0, body = 0;
+    for (const f of parts(gguf)) for (const t of read(f).tensors || []) { const b = Number(t.bytes) || 0; if (!/_exps\./.test(t.name) && b > 2 * 1024 ** 3) table += b; else body += b; }
+    out = { tableBytes: table, bodyBytes: body };
+  } catch { out = null; }
+  sizesSeen.set(gguf, out);
+  return out;
+}
