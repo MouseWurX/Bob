@@ -10,13 +10,19 @@
 #                                  Every step of the plan must begin and end in it
 #   kc_sweep_ok REF DIR PRICES     the prices were measured, every tensor has one or a reason, and they add up to real plans (part_sweep.py)
 #   kc_lists_ok REF LIST...        each plan names every matrix of the model, checked right after planning and not an hour later
+#   kc_parts_ok ARGS               for a kit that reads the model its own way: the count, from the model's files and the raw scores (proof.py count). Before any full run
+#   kc_plan_ok ARGS                the same, and the plan has every part at a size it was tested at (proof.py plan). Right after planning
+#   kc_round_ok ARGS               the same, and this exact plan beat the rivals' real files on kept-back text, code too (proof.py round). Right before the rounding
 #   kc_state PATH...               what a new pod needs to go on from here. Copied to the rented drive ($KC_KEEP) as it changes and before the cap
 # Any of them that fails ends the run through kc_stop. None of them has a key to go past it.
+
+KC_CHECKS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); KC_SWEEP=()
 
 # --- the pod ---------------------------------------------------------------------------------------------------------------------------
 # a program that isn't there, a folder that won't take a file: found in the first second, all of it in one message
 kc_pod_facts() {
   local bad=() d f
+  [ "${KC_SMALL:-0}" = 0 ] || bad+=("KC_SMALL is set at launch: only kc_small_pass sets it")
   umask 022   # what the pods have; our test boxes had 000, and a compiler then failed on the pod only
   [ "$(head -c 4 "${KC_DEV_ZERO:-/dev/zero}" 2>/dev/null | wc -c)" = 4 ] || bad+=("/dev/zero can't be read")
   { : > "${KC_DEV_NULL:-/dev/null}"; } 2>/dev/null || bad+=("/dev/null can't be written")
@@ -152,8 +158,9 @@ kc_card_proof() {
 
 # --- every step once, small, on the real model ----------------------------------------------------------------------------------------
 # kc_small_pass SCRIPT [ARGS]: runs the kit's own script with KC_SMALL=1, its results in $OUT/small and its work in $W/small. The kit uses KC_SMALL to
-# cut pieces, files and sizes, never to skip a step, and takes the downloaded model from $W. The corrected-prices way must be walked too: give plan_gate.py --rehearse.
-# Afterwards every step the small pass planned has to be done. Nothing it measured may be used
+# cut pieces, files and sizes, never to skip a step, and takes the downloaded model from $W. Nothing it measured may be used.
+# Afterwards every step the small pass planned has to be done, up to the first check that wants every test: a few tests don't get past it, not even
+# here, so the small pass ends there. What comes after is tried at home, with every test, on a tiny model
 kc_small_pass() {
   [ "${KC_SMALL:-0}" = 1 ] && return 0
   local o=$KC_OUT/small w=${W:?}/small t0 rc left steps=$KC_OUT/small/.kc-steps; t0=$(date +%s)
@@ -162,30 +169,47 @@ kc_small_pass() {
   KC_SMALL=1 OUT=$o KC_BIG_W=$W W=$w KC_STEPS=$steps KC_KEEP='' bash "$@" > "$o/small.log" 2>&1; rc=$?
   [ $rc = 0 ] || { tail -5 "$o/small.log"; kc_stop "SMALL PASS: failed (exit $rc) after $(( $(date +%s) - t0 )) s, before anything expensive (small/small.log)"; }
   [ -s "$steps" ] || kc_stop "SMALL PASS: it planned no steps, so it proves nothing"
+  [ -s "$o/.kc-small-end" ] && { left=$(awk -F'\t' '$4 == "todo" { printf "%s ", $1 }' "$steps")
+    rm -rf "${w:?}"; kc_say "SMALL PASS: ran up to $(cat "$o/.kc-small-end"), which rightly refused a few tests, $(( $(date +%s) - t0 )) s. Not tried on this pod: ${left:-nothing}"; return 0; }
   left=$(awk -F'\t' '$4 == "todo" { printf "%s ", $1 }' "$steps")
   [ -z "$left" ] || kc_stop "SMALL PASS: it never came to: $left"
   rm -rf "${w:?}"; kc_say "SMALL PASS: every step ran, $(( $(date +%s) - t0 )) s"
 }
 
+# a check that wants every test said no in the small pass, as it must: end the small pass, well
+kc_small_end() { [ "${KC_SMALL:-0}" = 1 ] || return 0; echo "$1" > "${OUT:-$KC_OUT}/.kc-small-end"; kc_say "SMALL PASS: $1 refuses a small pass's tests, as it must"; exit 0; }
+
 # --- prices and plans ------------------------------------------------------------------------------------------------------------------
 # $TP is WickTrim's src/wicktrim/scripts at a pinned commit
 kc_sweep_ok() {
-  local ref=$1 dir=$2 prices=$3
+  local ref=$1 im=$2 dir=$3 prices=$4
   [ -s "$dir/report.tsv" ] && cp "$dir/report.tsv" "$KC_OUT/sweep-report.tsv"
-  python3 "${TP:?}/part_sweep.py" require --ref "$ref" --dir "$dir" --prices "$prices" 2>&1 | tee -a "$KC_OUT/sweep.txt"
+  python3 "${TP:?}/part_sweep.py" require --ref "$ref" --imatrix "$im" --dir "$dir" --prices "$prices" 2>&1 | tee -a "$KC_OUT/sweep.txt"
   local rc=${PIPESTATUS[0]}
-  [ "$rc" = 3 ] && [ "${KC_SMALL:-0}" = 1 ] && return 0   # a few words of text don't add up; the way through is what is tried
+  [ "$rc" = 0 ] || kc_small_end kc_sweep_ok
   [ "$rc" = 0 ] || kc_stop "PRICES: not measured, not complete, or they don't add up to real plans (sweep.txt). No plan is made from them"
-  KC_SWEEP=(--dir "$dir" --prices "$prices")   # kc_lists_ok: no plan squeezed harder than those the check measured
-  kc_say "PRICES: every tensor measured or explained, and they add up"
+  KC_SWEEP=(--imatrix "$im" --dir "$dir" --prices "$prices")   # kc_lists_ok: no size a part was never tested at, no plan squeezed harder than those the check measured
+  kc_say "PRICES: every part tested alone at every size, and they add up"
 }
 kc_lists_ok() {
   local ref=$1 l; shift; [ $# -gt 0 ] || kc_stop "PLANS: kc_lists_ok got no list"
+  [ ${#KC_SWEEP[@]} -gt 0 ] || kc_stop "PLANS: kc_sweep_ok comes first"
   for l in "$@"; do
     python3 "${TP:?}/part_sweep.py" cover --ref "$ref" --lines "$l" "${KC_SWEEP[@]}" 2>&1 | tee -a "$KC_OUT/lists.txt"
     [ "${PIPESTATUS[0]}" = 0 ] || kc_stop "PLANS: $l is not a plan for this model (lists.txt)"
   done
 }
+
+# A kit whose own program reads the model writes three plain tables (proof.py says which); these look at the model's files and the raw scores again each time.
+kc_proof() {
+  local what=$1; shift
+  python3 "$KC_CHECKS_DIR/proof.py" "$what" "$@" 2>&1 | tee -a "$KC_OUT/parts-check.txt"
+  [ "${PIPESTATUS[0]}" = 0 ] && return 0
+  kc_small_end "kc_proof $what"; kc_stop "PARTS CHECK, $what: no (parts-check.txt)"
+}
+kc_parts_ok() { kc_proof count "$@"; }
+kc_plan_ok() { kc_proof plan "$@"; }
+kc_round_ok() { kc_proof round "$@"; }
 
 # --- going on after the cap -----------------------------------------------------------------------------------------------------------
 # kc_state PATH...: files or folders. Every KC_STATE_SECS (300), and once more before the cap or on any exit, what is new goes to $KC_KEEP/state, each

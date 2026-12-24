@@ -45,8 +45,15 @@ run smallbad 300 "$SMALL [ \"\${KC_SMALL:-0}\" = 1 ] && exit 4; $WENT"
 # a WickTrim whose tools say no
 for n in gate prices lists; do mkdir -p "$T/$n/tp"; for f in plan_gate part_sweep; do printf 'import sys\nprint("the tool says stop")\nsys.exit(3)\n' > "$T/$n/tp/$f.py"; done; done
 run gate 60 "kc_gate \"\$W/g\" run --types x; $WENT" TP="$T/gate/tp"
-run prices 60 "kc_sweep_ok ref dir prices; $WENT" TP="$T/prices/tp"
-run lists 60 "kc_lists_ok ref a.lines; $WENT" TP="$T/lists/tp"
+run prices 60 "kc_sweep_ok ref im dir prices; $WENT" TP="$T/prices/tp"
+run lists 60 "KC_SWEEP=(--dir d); kc_lists_ok ref a.lines; $WENT" TP="$T/lists/tp"
+# a few tests don't get past the count, not even in the small pass: it ends there, well, and the real run is stopped by the same check
+mkdir -p "$T/count" "$T/smallend"; for n in count smallend; do printf 'a\ta\tQ4_K\t\n' > "$T/$n/map"; : > "$T/$n/scores"; done
+PARTS='kc_parts_ok --model "$C" --map "$C/map" --scores "$C/scores"'
+run count 60 "$PARTS; $WENT"
+run smallend 300 "$SMALL $PARTS; kc_begin b; $WENT"
+run smallset 60 "$WENT" KC_SMALL=1
+run override 60 "kc_gate \"\$W/g\" require; $WENT" TP="$T/gate/tp" GATE_OVERRIDE='the owner said it is fine'
 # the laptop's cap under the kit's: 14 against 40 dollars. What a restart needs is on the drive when it ends, a half-written file is not
 KEEP='mkdir -p "$W/state"; kc_state "$W/state"; echo layer1 > "$W/state/1.pt"; sleep 3; echo layer2 > "$W/state/2.pt"; echo half > "$W/state/3.pt.part"; kc_plan a=5; kc_begin a; sleep 96'
 run cap 40 "$KEEP" DRIVER_CAP_USD=14 DRIVER_CAP_MIN=999 KC_KEEP="$T/cap/drive" KC_FAKE_DEVICE=drive
@@ -75,6 +82,10 @@ ok "a small pass that leaves a step out stops the run" 'stopped smallskip && f s
 ok "a small pass that fails stops the run" 'stopped smallbad && [ ! -e $T/smallbad/out/full-a ]'
 ok "a gate that says stop ends the kit" 'stopped gate && f gate summary.txt | grep -q "GATE STOPPED"'
 ok "prices that were not measured or don't add up end the kit" 'stopped prices && f prices STOPPED.txt | grep -q "^.*PRICES"'
+ok "a kit with its own reader stops at the count" 'stopped count && f count STOPPED.txt | grep -q "PARTS CHECK, count"'
+ok "the small pass ends at the count, and the real run stops there too" 'stopped smallend && [ -e $T/smallend/out/full-a ] && f smallend budget.txt | grep -q "rightly refused" && f smallend STOPPED.txt | grep -q "PARTS CHECK"'
+ok "KC_SMALL set at launch is refused" 'stopped smallset && grep -q "KC_SMALL is set" $T/smallset/log'
+ok "GATE_OVERRIDE does nothing" 'stopped override && f override summary.txt | grep -q "GATE STOPPED"'
 ok "a list that leaves a matrix out ends the kit" 'stopped lists && f lists STOPPED.txt | grep -q "PLANS"'
 ok "the laptop's lower cap is the one that counts, and the run ends itself before it" 'f cap budget.txt | grep -q "Working to \$9.00" && f cap STOPPED.txt | grep -q "CAP:" && [ -s $T/cap/out.done ]'
 ok "what a restart needs is on the drive, whole files only" '[ "$(cat $T/cap/drive/state$T/cap/work/state/2.pt)" = layer2 ] && [ -z "$(find $T/cap/drive -name "*.part")" ]'
@@ -88,11 +99,17 @@ ok "a new pod puts the drive's files back" '( KC_OUT=$T/new KC_KEEP=$T/cap/drive
 # the kit check
 K=$T/check; mkdir -p "$K"; pod='source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x; kc_plan a=1; kc_plan_wrap b=1; kc_check_fit'
 chk() { printf '%s\n%s\n' "$pod" "$1" > "$K/a-pod.sh"; python3 "$KCDIR/safety_check.py" "$K/a-pod.sh"; }
-FULL='kc_small_pass x; kc_card_proof s python3 hess_hf.py --try-card; kc_sweep_ok a b c; python3 plain_plan.py; kc_lists_ok r l'
+FULL='kc_small_pass x; kc_card_proof s python3 hess_hf.py --try-card; kc_sweep_ok a b c d; python3 plain_plan.py; kc_lists_ok r l'
 ok "the kit check passes a kit that asks everything" 'chk "$FULL" > /dev/null'
 for x in kc_small_pass kc_card_proof kc_sweep_ok kc_lists_ok; do ok "the kit check refuses one without $x" '! chk "${FULL//$x/true}" > "$K/said" && grep -q "$x" "$K/said"'; done
-ok "a reason in words lets the sweep be left out" 'chk "${FULL//kc_sweep_ok/true}
+ok "no reason in words lets the sweep be left out" '! chk "${FULL//kc_sweep_ok/true}
 # kc-no-sweep: these prices were measured last week" > /dev/null'
+ok "no reason in words lets the gate be left out" 'chk "$FULL; python3 iq_round.py
+# kc-no-gate: the owner wants it" > "$K/said"; [ $? != 0 ] && grep -q "rounds a model" "$K/said" && grep -q "kc-no-gate" "$K/said"'
+for x in GATE_OVERRIDE=x GO_ON=1 "x.py --override y" "x.py --once" KC_SMALL=1 "python3 plain_drift.py" "python3 hyplan.py --quantize"; do ok "the kit check refuses $x" '! chk "export A; $x" > /dev/null'; done
+ok "a rounding hidden in the kit's Python is found" 'echo "import iq_round" > "$K/x.py"; ! chk "python3 x.py; kc_small_pass x" > "$K/said" && grep -q "rounds a model" "$K/said"; rm "$K/x.py"'
+ok "a kit with its own reader passes with the count, the plan and the round check" 'echo "import iq_round" > "$K/x.py"; chk "kc_small_pass x; kc_parts_ok a; python3 hyplan.py --quantize; kc_plan_ok a; kc_round_ok a; python3 x.py" > /dev/null; r=$?; rm "$K/x.py"; [ $r = 0 ]'
+ok "the count and the two stops hold" 'python3 "$KCDIR/test-proof.py" > "$T/proof" || { cat "$T/proof"; false; }'
 ok "the kit check refuses plan_gate.py called behind kc_gate's back" 'chk "python3 \"\$P/plan_gate.py\" run --out x" | grep -q "through kc_gate"'
 ok "nothing is left running" '! pgrep -f "sleep 96$" > /dev/null'
 [ $FAIL = 0 ] && echo "ALL $PASS CHECKS PASSED" || { echo "$FAIL of $((PASS + FAIL)) failed"; for d in "$T"/*/; do [ -f "$d/log" ] && { echo "== $d"; tail -4 "$d/log"; }; done; exit 1; }

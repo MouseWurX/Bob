@@ -85,13 +85,17 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * safety_check.py refuses a kit with no plan, an untimed llama-quantize, or nproc. Proof: bash kit-common/test-budget.sh.
 - gate.sh (Dec 23; the owner, after a full Glimmer run came out behind another maker's file of the same size: "the planner
   needs to prevent that shit before it goes full send with the model"). kc_gate runs WickTrim's plan_gate.py in three calls:
-  * run: is the price table right about every group of weights (it is corrected and the plan made again if not), and does our
-    plan beat the best rival's types at the same bytes, both with ordinary rounding, on every text?
+  * run: was every part tested alone at every size (counted again from the files), and does our plan, with ordinary rounding, beat the
+    rivals' finished files at the same size on every text?
   * trial: does our rounding help on three layers alone, on every text?
-  * require: right before the full rounding; only the exact plan that passed goes on.
-  * The judge texts must be text nothing was planned, priced or rounded on; it refuses text that overlaps.
-  * A stop ends the kit with everything saved in $OUT/gate. GATE_OVERRIDE='why' goes on in spite of it: the owner's call.
-  * safety_check.py refuses a kit that calls iq_round.py without the three. `# kc-no-gate: why` in the kit is the way out.
+  * require: right before the full rounding; only the exact plan that passed goes on. iq_round.py asks the gate itself as well.
+  * The judge texts must be text nothing was planned, priced or rounded on; it refuses text that overlaps. Source code is one of them.
+  * A stop ends the kit with everything saved in $OUT/gate. Nothing goes past it: no key, no comment (owner, Dec 24).
+- proof.py (Dec 24; the owner: "MAKE SURE YOU DELETE ANY SCRIPT THAT LETS YOU EVEN TRY TO NOT CHECK EVERYTHING FIRST"). For kits with their own
+  way of testing parts. It reads the model's own tensor list, the map of tests and the score files, and answers yes (0) or no (3).
+  * proof.py count: parts in the model, tested at every size, missing, by name. Paste it before any full run.
+  * proof.py plan: no while one test is missing. proof.py round: no until the plan beat rivals' finished files at the same size on kept-back text, code included.
+  * kc_parts_ok, kc_plan_ok and kc_round_ok call it from a kit. Proof: python3 kit-common/test-proof.py.
 - checks.sh (Dec 24; the owner: "Our kit must make too many assumptions before proceeding"). safety.sh loads it. Each check ends the run
   when it fails, and none has a key to go past it. They run on the rented pod, on the real model, in its first minutes.
   * By itself, in kc_safety_start: umask 022, /dev/zero, folders that take files and run programs, a drive ($KC_KEEP) that is not the pod's own
@@ -103,15 +107,16 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
     kit had the width typed in at half its size (Dec 24). A kit that reads free or MemTotal itself is refused.
   * kc_card_proof NAME CMD: the step that takes most card memory, at the run's real sizes, stopped after its first piece
     (hess_hf.py --try-card). Over 92% of the card, or out of memory: stop. Small rehearsals can't show this.
-  * kc_small_pass SCRIPT: the kit's own script once with KC_SMALL=1. The kit cuts pieces, files and sizes with it, never a step. The planner's gate
-    walks the corrected-prices way in it. A planned step that was not reached stops the run.
-  * kc_sweep_ok REF DIR PRICES before any plan: WickTrim's part_sweep.py measured the prices, every tensor has one or a written
-    reason, and the prices were held against real mixed plans. kc_lists_ok REF LIST... right after planning.
+  * kc_small_pass SCRIPT: the kit's own script once with KC_SMALL=1. The kit cuts pieces, files and sizes with it, never a step. It ends at the first
+    check that wants every test, since a small pass has not run them, and it can't plan or round. KC_SMALL set at launch is refused.
+  * kc_sweep_ok REF IMATRIX DIR PRICES before any plan: WickTrim's part_sweep.py tested every part alone at every size, counted from the files, and the
+    prices were held against real mixed files. kc_lists_ok REF LIST... right after planning: nothing in the plan at a size that was not tested.
   * kc_state PATH... names what a new pod needs to go on. It goes to $KC_KEEP/state every 5 minutes and before the cap; the time that takes is
     kept free. kc_state_back at the start of the next run. Write files to NAME.part and rename them.
   * *.kld files (the full model's odds, 10 GB of them in one gate folder) no longer ride in the live pack.
-  * safety_check.py refuses a new kit without these where they apply, and any that calls plan_gate.py itself: Dory2's kit went on after its gate
-    said stop. `# kc-no-sweep: why`, `# kc-no-small-pass: why` and `# kc-no-card-proof: why` are the ways out. Kits already zipped are not touched.
+  * safety_check.py refuses a new kit without these where they apply, any that calls plan_gate.py itself, and any that names a switch or a script that
+    goes around the tests (GO_ON, --override, --once, the calculated prices). `# kc-no-small-pass: why` and `# kc-no-card-proof: why` are left for kits that
+    neither plan nor round.
   * What no check can see: a size check that wants a file to the byte refuses good files whose header changed. Allow 4,096 bytes and
     compare the type of every tensor.
   * Proof: bash kit-common/test-checks.sh (Linux, about 10 s, no GPU, no network). No rented run has used it yet.
