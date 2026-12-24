@@ -11,6 +11,8 @@ say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 fail() { say "BUG LESSONS FAILED $1"; exit 1; }
 WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); NC=${NC:-$(( JOBS > 8 ? JOBS * 3 / 2 : 4 ))}
+if grep -qE '"(crash|mined)":' "$K/data/bug-$SHARD.jsonl"; then PREP_SLOTS=${PREP_SLOTS:-$(( JOBS >= 16 ? 4 : (JOBS + 7) / 4 ))}; fi   # these jobs build C++ with a quarter of the pod's threads each
+export POD_THREADS=$JOBS   # what the pod may really use; Python's own count is the whole machine's
 export OWN_BLOBS=1 DISK_WAIT=1200 NONET=$W/bin/nonet OLDCALLS=$W/bin/oldcalls PROOT=$W/bin/proot JOBS_DIR=${JOBS_DIR:-/srv/nl-jobs} TERM_DIR=${TERM_DIR:-/srv/nl-term} CPU_SLOTS=$(( JOBS > 4 ? JOBS - 2 : JOBS )) PREP_SLOTS=${PREP_SLOTS:-$(( JOBS > 8 ? JOBS / 2 - 1 : 2 ))}
 kc_plan setup="${SETUP_SECS:-300}" writing="$WRITE_SECS"; kc_plan_wrap report=60
 

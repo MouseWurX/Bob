@@ -4,7 +4,7 @@ The model's change is judged on a fresh copy: those checks must pass and every c
 The pod keeps one clone a project (root's, the boxes can't read it) and one Linux with the build tools a recipe, made with apt before any job runs."""
 import json, os, re, shutil, subprocess, threading, time
 import bug, crash, term
-SRC = os.environ.get('SRC_DIR', '/srv/nl-src'); LIMIT = int(os.environ.get('MINED_SECS', '1200')); BASE = 'docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09'
+SRC = os.environ.get('SRC_DIR', '/srv/nl-src'); LIMIT = int(os.environ.get('MINED_SECS', '2400')); BASE = 'docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09'
 CPP = 'build-essential cmake ninja-build git python3 pkg-config'; name = lambda t: os.path.basename(t)[:-4]
 def llama(j, flags): return f"cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DGGML_CCACHE=OFF {flags} > /tmp/configure.log 2>&1 || {{ tail -20 /tmp/configure.log; exit 1; }}; ninja -j$(nproc) -C build {' '.join(sorted({name(t) for t in j['tests'] if re.search(r'/test-[^/]*[.]cpp$', t)}))}"
 def llama_tests(j, backend, env=''):
