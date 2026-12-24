@@ -68,6 +68,16 @@ Two cheaper kinds that share one ready-made image, so its set-up is paid for onc
 
 The writer ends the run with code 6 when the door has not answered for 10 minutes (`--lost`), so a pod that lost its laptop doesn't keep costing money.
 
+## Proving jobs before any lesson is paid for (`proofs-pod.sh`)
+Setting a project up costs far more than one more job in it, so `prove.py` sets each project up once and tries many jobs in that one box: old fixes from its history and small planted mistakes. `prove_all.py` does many projects at once. It needs no DeepSeek money, no door and no key.
+
+- A job holds when the same tests fail in all three runs with the bug and pass with the fix. The change must touch the planted file.
+- Before that, the healthy code runs three times calmly and 5 to 8 times on two cores kept busy. A test that fails once there is dropped with every job that leaned on it. Three calm runs are not enough: one Clojure project's database test passed 26 of 26 quiet runs and failed 2 of 3 crowded ones, which made the judge refuse right answers.
+- `build/pack_proven.py` turns proven jobs into parts for `buglessons-pod.sh`. It leaves out jobs without the crowded runs, fixes a lesson was written for already, and anything like our own held-out jobs. There the writing kit only makes the box; the first job of an image is run once to see that the image works.
+- When the judge refuses a proven job's change it runs the tests again. If a test changes its mind the answer is "random tests, no verdict", never a pass. The test log is kept in `OUT/judge-logs`.
+- Settings: `SHARD`, `PROVE_SECS`, `EACH_SECS` (per kind and project), `PLANT` and `OLD` (most jobs per project), `HEALTHY` and `BUSY` (the crowded runs).
+- Not yet run on a rented pod. Leaves out projects whose tests take over a minute.
+
 ## Fixes from big projects (mined.py)
 
 `mine.py` lists merged fixes that changed source and tests together. The pod clones the project once, makes one Linux with the build tools, puts the project at the commit before the fix with the fix's tests added, and proves the job like any other. A project needs one entry in `mined.R`: packages, build line, test lines and how to read them. There are four now: SQLite, llama.cpp on the processor, llama.cpp with Vulkan on Mesa's software driver (no card needed) and llama.cpp with CUDA (needs an NVIDIA card; not run yet). Some rented machines may not make device files; then plain files stand in while packages are installed, and the boxes still get the pod's real ones. A part that needs a card asks the card for an answer as the model's user, inside a box, before anything big is fetched.

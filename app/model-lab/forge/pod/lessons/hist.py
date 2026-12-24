@@ -56,4 +56,34 @@ def ready(j, tasks, uid):
     finally:
         if b: b.close()
         term.done_with(ref)
-WHOLE = 'the whole test run'; BAD = {}   # BAD: jobs of an image that did not work, until one does
+def proven(j, tasks, uid):
+    """a job that prove.py has proven already (three runs with the bug, two or three without): only the box is made here. The first job of an image is run once, to see that the image works on this machine as it did there"""
+    task = f"{tasks}/{j['key']}"; p = f"{term.STORE}/prep/{j['key']}"; os.makedirs(f'{term.STORE}/prep', exist_ok=True); b = None; t0 = time.time(); ref = term.ref_of(task); G = bug.GIT
+    with term.GUARD: term.USES.setdefault(ref, j['sisters'])
+    try:
+        if BAD.get(ref, 0) > 0: raise RuntimeError('its image did not work here')
+        if os.path.exists(p + '.ok'): j.update(json.load(open(p + '.ok'))); return p, ''
+        with bug.SLOTS:
+            b, note = term.build(task, uid); had = b.cmd([*G, 'ls-files'], limit=60)[1].splitlines(); base = must(b.cmd([*G, 'rev-parse', 'HEAD'], limit=60), 'git').strip().splitlines()[-1]
+            if j.get('fix'):
+                must(b.cmd([*G, 'checkout', '-q', '-f', j['fix']], limit=300), 'checkout'); now = set(b.cmd([*G, 'ls-files'], limit=60)[1].splitlines())
+                if j['needs'] == 'image' and (keep := [x for x in had if x in now and NEEDS.search(x)]): must(b.cmd([*G, 'checkout', '-q', base, '--', *keep], limit=60), 'the package files')
+            else: must(b.cmd([*G, 'reset', '-q', '--hard'], limit=120), 'reset')
+            loose = untracked(b); b.put(task + '/solution/gold.patch', '/tmp/gold.patch'); must(b.cmd([*G, 'apply', '-R', '--whitespace=nowarn', '/tmp/gold.patch'], limit=60), 'putting the bug in'); b.plain('rm', '-f', b.real('/tmp/gold.patch')); start(b, p, note, loose); cwd = b.cwd
+            if ref not in SEEN:
+                with term.lock('first ' + ref):
+                    if ref not in SEEN and BAD.get(ref, 0) < 1:
+                        b.close(); b = term.fresh(p, uid); r, o = bug.tests(b, task); r = r or {}; bad = [x for x in j['target'] if r.get(x)]; hold = [x for x in j['keep'] if r.get(x)]
+                        if bad or not r or len(hold) < .7 * len(j['keep']): BAD[ref] = 1; raise RuntimeError(f"it is not here as it was where it was proven: {len(hold)} of {len(j['keep'])} hold: {o[-200:]}")
+                        SEEN.add(ref)
+            if BAD.get(ref, 0) > 0: raise RuntimeError('its image did not work here')
+        m = {'cwd': cwd}; j.update(m); json.dump(m, open(p + '.ok', 'w'))
+        with bug.NOTE: bug.TALLY['ok'] += 1
+        print(f"ready {j['key']} {time.time() - t0:.0f} s, proven before", flush=True); return p, ''
+    except Exception as e:
+        with bug.NOTE: bug.TALLY['out'] += 'its image did not' not in str(e)
+        print(f"out {j['key']} {time.time() - t0:.0f} s {type(e).__name__} {str(e)[:400]}".replace('\n', ' '), flush=True); bug.drop(j); return None, str(e)[:300]
+    finally:
+        if b: b.close()
+        term.done_with(ref)
+SEEN = set(); WHOLE = 'the whole test run'; BAD = {}   # BAD: jobs of an image that did not work, until one does

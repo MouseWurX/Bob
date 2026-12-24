@@ -35,9 +35,9 @@ for k, rows in I.items():
     try: G0 = grader_source(rows[0]['parser'])
     except ValueError: print('no reader for its tests', repo); continue
     c = f"{a.clones}/{repo.replace('/', '__')}"; b = rows[0]; J = []
-    if not os.path.isdir(c) and subprocess.run(['git', 'clone', '-q', '--bare', 'https://github.com/' + repo, c + '.tmp']).returncode == 0: os.rename(c + '.tmp', c)
-    if not os.path.isdir(c): print('no clone', repo); continue
-    for x in git(c, 'log', '--no-merges', '--no-renames', '--numstat', '--date=short', f'--since={(datetime.date.fromisoformat(b["created"][:10]) - datetime.timedelta(a.days)).isoformat()}', '--format=%x01%H%x00%ad%x00%s%x02', b['base'], '--').split('\x01')[1:]:
+    if a.per and not os.path.isdir(c) and subprocess.run(['git', 'clone', '-q', '--bare', 'https://github.com/' + repo, c + '.tmp']).returncode == 0: os.rename(c + '.tmp', c)
+    if a.per and not os.path.isdir(c): print('no clone', repo); continue
+    for x in (git(c, 'log', '--no-merges', '--no-renames', '--numstat', '--date=short', f'--since={(datetime.date.fromisoformat(b["created"][:10]) - datetime.timedelta(a.days)).isoformat()}', '--format=%x01%H%x00%ad%x00%s%x02', b['base'], '--') if a.per else '').split('\x01')[1:]:
         h, st = x.split('\x02', 1); H, D, t = h.split('\0', 2); f = [y.split('\t') for y in st.strip().splitlines() if y.count('\t') == 2]
         if len(J) >= a.per: break
         if not FIX.search(t) or NO.search(t) or H in USED: continue

@@ -1,0 +1,2 @@
+# proofs: proves bug jobs (old fixes, planted mistakes) on a CPU pod with public images only; no DeepSeek, uploads nothing
+cap_usd=4

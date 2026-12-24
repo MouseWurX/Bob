@@ -22,6 +22,7 @@ def tests(b, task):
     t = open(p, encoding='utf-8', errors='replace').read(); e = [l.strip()[:200] for l in t.splitlines() if re.search(r'\berror\b|not permitted|denied|unable to', l, re.I)][:4]; return {**j['pass_to_pass'], **j['fail_to_pass']}, ' / '.join(e) + ' ... ' + t[-400:]
 def ready(j, tasks, uid):
     if j.get('crash'): import crash; return crash.ready(j, tasks, uid)   # a memory bug in C or C++, not tests
+    if j.get('proven'): import hist; return hist.proven(j, tasks, uid)   # proven before the machine was rented (prove.py)
     if j.get('plant'): import plant; return plant.ready(j, tasks, uid)   # one small mistake put into a ready image's project, labelled as planted
     if j.get('hist'): import hist; return hist.ready(j, tasks, uid)   # one of many old fixes from a ready image's own history
     if j.get('mined'): import mined; return mined.ready(j, tasks, uid)   # a fix from a big project's own history
@@ -68,6 +69,7 @@ def judge(b, j, tasks, p):
     if rc or rc2: return False, 'git no longer works in the project: ' + (o + names)[-200:], ''
     names = [x for x in names.splitlines() if x and x not in set(m['loose'])]; src = [x for x in names if x in gold or not TEST.search(x)]
     if not src: return False, 'no source file changed', ''
+    if j.get('planted') and j['planted']['file'] not in src: return False, 'the planted mistake was not touched', ''
     if bad := [x for x in src if SETUP.search(x) and x not in gold]: return False, 'changed the build or test setup: ' + ', '.join(bad[:3]), ''
     if len(src) > 60: return False, f'changed {len(src)} files', ''
     rc, o = b.cmd([*GIT, 'diff', '--cached', '--binary', '--no-renames', '--no-ext-diff', '--no-textconv', '--output=/tmp/agent.diff', m['base'], '--', *src], limit=120); q = b.real('/tmp/agent.diff')
@@ -77,6 +79,12 @@ def judge(b, j, tasks, p):
     ok, o = tests(n, task)
     if ok is None: return False, o[:300], d
     miss = [x for x in j['target'] if not ok.get(x)]; broke = [x for x in j['keep'] if not ok.get(x)]
+    if miss or broke:   # what the tests said when they failed a change, so that a wrong no can be found later
+        try: L = os.environ.get('OUT', '/tmp') + '/judge-logs'; os.makedirs(L, exist_ok=True); open(f"{L}/{j['key']}-{time.time_ns()}.log", 'w').write(f"{miss[:20]} {broke[:20]}\n" + open(n.real('/logs/verifier/test_output.log'), encoding='utf-8', errors='replace').read()[-60000:])
+        except OSError: pass
+    if (miss or broke) and j.get('proven'):   # does the test change its mind about the same change? Then it can't judge anything
+        again, _ = tests(n, task); flips = [x for x in miss + broke if (again or {}).get(x)]
+        if flips: return False, f"random tests, no verdict: {', '.join(flips[:5])[:200]}", d
     return not miss and not broke, (f"{len(miss)} of {len(j['target'])} fix tests still fail" if miss else '') + (f'; {len(broke)} other tests broke' if broke else ''), d
 def prompt(j):
     if j.get('crash'): import crash; return crash.prompt(j)   # a memory bug in C or C++, not tests
