@@ -73,6 +73,9 @@ Setting a project up costs far more than one more job in it, so `prove.py` sets 
 
 - A job holds when the same tests fail in all three runs with the bug and pass with the fix. The change must touch the planted file.
 - Before that, the healthy code runs three times calmly and 5 to 8 times on two cores kept busy. A test that fails once there is dropped with every job that leaned on it. Three calm runs are not enough: one Clojure project's database test passed 26 of 26 quiet runs and failed 2 of 3 crowded ones, which made the judge refuse right answers.
+- Some projects' test names can't be read. If the output says how many tests ran, the whole run counts as the one test, and a mistake counts only while at least half of the tests still run, so a build that breaks is never taken for a caught bug.
+- Up to five source files are broken outright first. If no test notices, the tests don't build that source, and the project is dropped at once.
+- SWE-rebench V2.1 images hold their packages far more often than V2 ones: take V2.1 where a project is in both.
 - `build/pack_proven.py` turns proven jobs into parts for `buglessons-pod.sh`. It leaves out jobs without the crowded runs, fixes a lesson was written for already, and anything like our own held-out jobs. There the writing kit only makes the box; the first job of an image is run once to see that the image works.
 - When the judge refuses a proven job's change it runs the tests again. If a test changes its mind the answer is "random tests, no verdict", never a pass. The test log is kept in `OUT/judge-logs`.
 - Settings: `SHARD`, `PROVE_SECS`, `EACH_SECS` (per kind and project), `PLANT` and `OLD` (most jobs per project), `HEALTHY` and `BUSY` (the crowded runs).

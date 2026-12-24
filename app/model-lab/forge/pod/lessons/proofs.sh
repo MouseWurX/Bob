@@ -9,7 +9,7 @@ say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 fail() { say "PROOFS FAILED $1"; exit 1; }
 PROVE_SECS=${PROVE_SECS:-7200}; JOBS=$(kc_threads); NC=${NC:-$(( JOBS > 5 ? JOBS * 3 / 4 : 4 ))}
-export POD_THREADS=$JOBS OWN_BLOBS=1 DISK_WAIT=1200 NONET=$W/bin/nonet OLDCALLS=$W/bin/oldcalls PROOT=$W/bin/proot TERM_DIR=${TERM_DIR:-/srv/nl-term} CPU_SLOTS=4 BUG_SECS=${BUG_SECS:-240} PLANT=${PLANT:-40} OLD=${OLD:-40}
+export POD_THREADS=$JOBS OWN_BLOBS=1 DISK_WAIT=1200 NONET=$W/bin/nonet OLDCALLS=$W/bin/oldcalls PROOT=$W/bin/proot TERM_DIR=${TERM_DIR:-/srv/nl-term} CPU_SLOTS=4 BUG_SECS=${BUG_SECS:-600} PLANT=${PLANT:-40} OLD=${OLD:-40}
 kc_plan setup="${SETUP_SECS:-300}" proving="$PROVE_SECS"; kc_plan_wrap report=60
 
 step tools; kc_begin setup

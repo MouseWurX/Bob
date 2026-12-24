@@ -31,6 +31,10 @@ def sites(text, lang):
             if other: out.append(('variable', i, i, [l[:m.start()] + other[i % len(other)] + l[m.end():]]))
     return out
 KEY = set('and not local then else elseif end function return nil true false let var val fun func def defp when case cond with for while loop recur import module struct mutable const final static void int char bool double float string null this self super new class enum type switch break continue default try catch throw throws raise rescue after begin match rec open using where guard override private public internal protected async await yield late required extends implements get set out inout some any'.split())
+RAN = re.compile(r'\b(\d+)(?: \w+)? (?:tests?|examples?|specs?|assertions?|test cases?|checks?|passed|passing|successful|successes|ok)\b|[Tt]ests? run: *(\d+)|\bRan (\d+)|\bTests?: *(\d+)|[Tt]otal(?: [Tt]ests?)?: *(\d+)|\bPASSED\W+(\d+)|tests failed out of (\d+)|^\d\d:\d\d \+(\d+)', re.I)
+def ran(log):
+    """how many tests the run says it ran, for a project whose test names our reader can't read; 0 when it does not say"""
+    return max([int(next(x for x in m if x)) for l in log if len(l) < 400 for m in RAN.findall(l)] or [0])
 def run(b, task): r, o = bug.tests(b, task); return r or {}, o
 SRC = {'lua': r'\.(lua|moon|fnl|tl)$', 'clojure': r'\.clj[cs]?$', 'ocaml': r'\.ml[iyl]?$', 'dart': r'\.dart$', 'kotlin': r'\.kt$', 'julia': r'\.jl$', 'elixir': r'\.exs?$', 'swift': r'\.swift$', 'rust': r'\.rs$', 'php': r'\.php$', 'java': r'\.java$', 'c': r'\.[ch]$', 'cpp': r'\.(cc|cpp|cxx|h|hpp|hh|hxx|inl|ipp)$', 'scala': r'\.scala$', 'csharp': r'\.cs$', 'go': r'\.go$', 'js': r'\.[cm]?jsx?$', 'ts': r'\.[cm]?tsx?$', 'python': r'\.py$'}
 T = re.compile(r'(^|/)(unit)?[_-]?(tests?|specs?|testing)([_-]\w+)?/|(^|/)src/\w*[tT]est\w*/|(^|/)test_|_(test|spec)s?\.\w+$|[tT]ests?\.\w+$|Spec\.\w+$|(^|/)Tests/')
@@ -53,7 +57,7 @@ def planted(j, task, uid, want, secs, note):
     try:
         hist.must(b.cmd([*G, 'reset', '-q', '--hard'], limit=120), 'reset')
         base = [run(b, task)]; t1 = time.time() - t0; good = {x for x, y in base[0][0].items() if y}
-        only = good == {hist.WHOLE} and len(base[0][0]) < 3 and j['level'] == 'ocaml'   # dune names no test that holds: the whole run is the one test there is
+        said = ran(hist.log(b)); only = hist.WHOLE in good and len(good) < 3 and (said >= 5 or good == {hist.WHOLE} and len(base[0][0]) < 3 and j['level'] == 'ocaml')   # no test names we can read, but the run says how many it ran: then the whole run is the one test there is
         if len(good - {hist.WHOLE}) < 3 and not only:
             try: open(f"/p/logs/{re.sub(chr(92) + 'W', '_', j['repo'])}.base", 'w').write('\n'.join(hist.log(b))[-20000:])
             except OSError: pass
@@ -62,18 +66,24 @@ def planted(j, task, uid, want, secs, note):
         if len(good - {hist.WHOLE}) < 3 and not only or not good: return [], 'too few tests hold every time'
         bug.LIMIT = int(max(40, t1 * 1.3, 4 * t))   # a run that hangs is a miss, and should not cost minutes
         if t > 60: return [], f'one run of its tests takes {t:.0f} s'
+        src = [x for x in b.cmd([*G, 'ls-files'], limit=60)[1].splitlines() if re.search(j['source_re'], x) and not re.search(j['test_re'], x) and not bug.TEST.search(x) and not re.search(r'(^|/)(docs?|examples?|bench\w*|vendor|third_party|node_modules|scripts?|tools?)/', x)]; P = []
+        for f in src:
+            try: x = open(b.real(f), encoding='utf-8').read()
+            except (OSError, ValueError): continue
+            if len(x) < 400000: S = sites(x, j['level']); R.shuffle(S); P += [(f, s) for s in S[:60]]
+        R.shuffle(P); seen = 0
+        for f in list(dict.fromkeys(f for f, _ in P))[:5]:   # is this source built and loaded by the tests at all?
+            x = open(b.real(f), encoding='utf-8').read(); hist.write(b, f, ')]} this is broken on purpose ((\n' + x); v, _ = run(b, task); hist.write(b, f, x); seen += any(not v.get(z) for z in good)
+            if seen: break
+        if P and not seen: return [], 'its tests do not see its source: files broken outright change nothing'
+        run(b, task)   # built whole again
         t1 = time.time(); runs = 0; lim = bug.LIMIT; bug.LIMIT = max(300, 8 * lim); n0 = len(good)   # slow is not broken
         with busy():   # the healthy code again and again on a crowded machine: a test that only fails when it is slow has to go before it can judge anything
             while runs < HEALTHY and (runs < 5 or time.time() - t1 < 300):
                 v, o = run(b, task); runs += 1; lost = {z for z in good if not v.get(z)}; shaky |= lost; good -= lost; RANDOM.update(lost)
                 if len(good - {hist.WHOLE}) < 1 and not (only and good): return [], 'its own tests do not run steadily on a crowded machine: ' + o[-120:]
         bug.LIMIT = lim; note(f'{n0 - len(good)} of {n0} tests failed at least once in {runs} crowded runs of healthy code, {clock()}')
-        src = [x for x in b.cmd([*G, 'ls-files'], limit=60)[1].splitlines() if re.search(j['source_re'], x) and not re.search(j['test_re'], x) and not bug.TEST.search(x) and not re.search(r'(^|/)(docs?|examples?|bench\w*|vendor|third_party|node_modules|scripts?|tools?)/', x)]; P = []
-        for f in src:
-            try: x = open(b.real(f), encoding='utf-8').read()
-            except (OSError, ValueError): continue
-            if len(x) < 400000: S = sites(x, j['level']); R.shuffle(S); P += [(f, s) for s in S[:60]]
-        R.shuffle(P); used = set(); files = {}; tried = 0; t0 = time.time(); dead = {}
+        used = set(); files = {}; odd = {}; tried = 0; t0 = time.time(); dead = {}
         for f, (kind, i, e, new) in P:
             if len(out) >= want or time.time() - t0 > secs or tried >= 25 and not out: break
             if (f, i // 12) in used or files.get(f, 0) >= max(3, want // 6) or dead.get(f, 0) >= 4 or kinds.get(kind, 0) >= max(3, want // 3): continue
@@ -81,8 +91,13 @@ def planted(j, task, uid, want, secs, note):
             for _ in range(3):
                 v, o = run(b, task); bad = {z for z in good if not v.get(z)} - shaky; r.append(bad)
                 if only and v and bad and re.search(r'^Error( \(|:)', '\n'.join(hist.log(b)), re.M): bad = set()   # it does not build
+                if only and said and bad and ran(hist.log(b)) < said / 2: bad = set()   # most tests never ran, so this is no failing test
                 r[-1] = bad
-                if not v or not bad - (set() if only else {hist.WHOLE}) or len(bad) > .3 * len(good) + 1: break   # it does not build, nobody notices, or it breaks too much
+                if not v or not bad - (set() if only else {hist.WHOLE}) or not only and len(bad) > .3 * len(good) + 1:
+                    lost = 'random' if len(r) > 1 else 'the run ended early' if not v or only and said and ran(hist.log(b)) < said / 2 else 'most tests broke' if len(bad) > .3 * len(good) + 1 else 'no test noticed'
+                    odd[lost] = odd.get(lost, 0) + 1
+                    if odd[lost] == 1 and lost != 'no test noticed': note(f'{lost}, first time: ' + ' '.join(o[-300:].split()))
+                    break   # it does not build, nobody notices, or it breaks too much
             else:
                 same = set.intersection(*r); shaky |= set.union(*r) - same
                 if same - (set() if only else {hist.WHOLE}) and (issue := hist.said(hist.log(b), plain, same)).strip():
@@ -95,7 +110,7 @@ def planted(j, task, uid, want, secs, note):
                 note(f'{tried} tried, {len(out)} hold, {clock()}')
         v, _ = run(b, task); shaky |= {z for z in good if not v.get(z)}; RANDOM.update(shaky); keep = sorted(good - shaky)
         for x in out: x['healthy'] = runs + 4; x['target'] = [z for z in x['target'] if z not in shaky]; x['keep'] = [z for z in keep if z not in x['target']]
-        return [x for x in out if [z for z in x['target'] if only or z != hist.WHOLE]], f'{tried} tried'
+        return [x for x in out if [z for z in x['target'] if only or z != hist.WHOLE]], f'{tried} tried; ' + ', '.join(f'{k} {v}' for k, v in odd.items())
     finally: b.close()
 HEALTHY = int(os.environ.get('HEALTHY', 8)); RANDOM = set()   # RANDOM: tests of this project that have failed on healthy code
 @contextlib.contextmanager
@@ -118,12 +133,13 @@ def old(J, j0, task, uid, want, secs, note):
                     must(b.cmd([*G, 'cat-file', '-e', j['fix'] + '^'], limit=60), 'the fix is not in the image'); must(b.cmd([*G, 'checkout', '-q', '-f', j['fix']], limit=300), 'checkout'); now = set(b.cmd([*G, 'ls-files'], limit=60)[1].splitlines())
                     if mode == 'image' and (keep := [x for x in had if x in now and hist.NEEDS.search(x)]): must(b.cmd([*G, 'checkout', '-q', base, '--', *keep], limit=60), 'the package files')
                     src = [x for x in j['src'] if not hist.NEEDS.search(x)]; must(b.cmd([*G, 'diff', '--binary', '--no-renames', '--no-ext-diff', '--output=/tmp/gold.patch', j['fix'] + '^', j['fix'], '--', *src], limit=60), 'the fix'); patch = open(b.real('/tmp/gold.patch'), encoding='utf-8', errors='surrogateescape').read(); after = []; before = []
-                    v, o = run(b, task); hold = {x for x, y in v.items() if y}
-                    if len(hold) < (1 if j0['level'] == 'ocaml' and len(v) == 1 else 2) or len(hold) < .5 * len(v): raise RuntimeError(f'only {len(hold)} of {len(v)} checks hold with the fix: ' + o[-120:])
+                    v, o = run(b, task); hold = {x for x, y in v.items() if y}; said = ran(hist.log(b)); lone = hist.WHOLE in hold and len(hold) < 3 and said >= 5
+                    if not lone and (len(hold) < (1 if j0['level'] == 'ocaml' and len(v) == 1 else 2) or len(hold) < .5 * len(v)): raise RuntimeError(f'only {len(hold)} of {len(v)} checks hold with the fix: ' + o[-120:])
                     plain = hist.log(b); must(b.cmd([*G, 'apply', '-R', '--whitespace=nowarn', '/tmp/gold.patch'], limit=60), 'taking the fix out'); t = hold
                     for _ in range(3):
                         v, o = run(b, task); t = {x for x in t if not v.get(x)}; before.append(v)
-                        if not t - {hist.WHOLE} and not (t and (len(hold) > 1 or j0['level'] == 'ocaml')): raise RuntimeError('nothing fails without the fix every time')
+                        if lone and ran(hist.log(b)) < said / 2: raise RuntimeError('without the fix most tests never ran')
+                        if not t - {hist.WHOLE} and not (t and (lone or len(hold) > 1 or j0['level'] == 'ocaml')): raise RuntimeError('nothing fails without the fix every time')
                     bad = hist.log(b); must(b.cmd([*G, 'apply', '--whitespace=nowarn', '/tmp/gold.patch'], limit=60), 'putting the fix back'); again = []; lim = bug.LIMIT; bug.LIMIT = 900
                     with busy():
                         for _ in range(3): again.append(run(b, task)[0]); t = {x for x in t if again[-1].get(x)}; hold = {x for x in hold if again[-1].get(x)}
@@ -149,5 +165,5 @@ if __name__ == '__main__':
             else: x, w = old(H, P, task, uid, int(os.environ.get('OLD', 40)), int(os.environ.get('OLD_SECS', 1500)), say)
         except Exception as e: import traceback; traceback.print_exc(); x, w = [], f'{type(e).__name__} {str(e)[:200]}'
         keep(x); n[k] = len(x); say(f'{what} {len(x)} ({w})')
-        if 'own tests do not run' in w: break
+        if 'own tests do not run' in w or 'do not see its source' in w: break
     say(f'DONE {n[1]} old, {n[0]} planted, {clock()}')
