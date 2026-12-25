@@ -269,7 +269,7 @@ drive() { # tier arm label out [more drive args]
   fi
   mkdir -p "$TO"; log_engine; : > "$W/engine-now.log"; sampler "$TO/card.csv" & SAMPLER=$!
   start_bob "$TO/bob.log"
-  node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" --tool-jobs "$TJ" --tool-runs "$TOOL_RUNS" \
+  node "$HERE/drive.mjs" --bob-url "http://127.0.0.1:$BOB_PORT" --rel "$W/rel/app" --harness "$W/harness/app" --jobs "$JD/repo-first.jsonl" --tool-jobs "$TJ" --tool-runs "$TOOL_RUNS" --summary "$S" \
     --long "$HERE/long-text.md" --out "$TO" --reasons-field "$RFIELD" --tier "$T" --arm "$ARM" --label "$LBL" --data "$W/home/inn" "${DRV[@]}" "${SIN[@]}" "$@" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
   local rc=$?; BENV=("${OLD_BENV[@]}"); : > "$W/engine-unset"   # the stand-in ends with its row
   find "$W/home" -maxdepth 4 \( -name '*load-failed*.txt' -o -name 'logbook*' -o -name '*.log' \) -size -20M -exec cp {} "$TO/" \; 2>/dev/null
@@ -326,7 +326,7 @@ stock_jobs() { # tier label: the same tool jobs on each stock build, with Bob's 
     find "$W/home" -maxdepth 2 \( -name 'libcudart.so.12*' -o -name 'libcublas.so.12*' -o -name 'libcublasLt.so.12*' \) -exec cp -n {} "$LIBS/" \; 2>/dev/null
     sampler "$TO/card.csv" & SAMPLER=$!
     "${PIN[@]}" env "${BENV[@]}" PATH="$BPATH" $( [ "$MOCK" = 1 ] && echo FAKE_REJECT=--moe-cache-mib ) node "$HERE/stock-jobs.mjs" --row "$BR" --stock "$STOCK_DIR/$SB" --libs "$LIBS" --arm "stock-$SB" \
-      --rel "$W/rel/app" --harness "$W/harness/app" --tool-jobs "$TJ" --tool-runs "$TOOL_RUNS" --out "$TO" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
+      --rel "$W/rel/app" --harness "$W/harness/app" --tool-jobs "$TJ" --tool-runs "$TOOL_RUNS" --summary "$S" --out "$TO" $( [ "$MOCK" = 1 ] && echo --mock ) > "$TO/drive.out" 2>&1
     local rc=$?; kill "$SAMPLER" 2>/dev/null; SAMPLER=""; pkill -f "$STOCK_DIR" 2>/dev/null; pkill -f fake-engine.py 2>/dev/null
     local res; res=$(node -e "try{const r=require('$TO/row.json');console.log((r.result||'?').toUpperCase()+' '+(r.steps?.tool_job?.passed??'?')+'/'+(r.steps?.tool_job?.jobs??'?')+(r.why?': '+r.why:''))}catch{console.log('NO ROW (exit $rc)')}")
     say "$(basename "$TO") ($LBL, stock llama.cpp $STOCK_TAG $SB): $res"

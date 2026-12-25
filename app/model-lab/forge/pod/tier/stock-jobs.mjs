@@ -69,7 +69,7 @@ save();
 const pid = child.pid;
 const lab = path.join(path.resolve(A.harness), 'model-lab');
 const tj = await runToolJobs({ lab, bob: path.resolve(A.rel), url: `http://127.0.0.1:${PORT}`, jobs: path.resolve(A['tool-jobs']), out: OUT, dir: `tier-${row.tier}-${row.arm}`,
-  count: Math.max(1, Number(A['tool-runs']) || 1), modelName: [row.brain?.name, row.brain?.file, path.basename(bobRow.engine?.model || '')].filter(Boolean).join(' '), say, mock: MOCK }).catch((e) => { child.kill('SIGKILL'); done('fail', e.message); process.exit(2); });
+  count: Math.max(1, Number(A['tool-runs']) || 1), modelName: [row.brain?.name, row.brain?.file, path.basename(bobRow.engine?.model || '')].filter(Boolean).join(' '), say, post: (l) => { if (A.summary && A.summary !== true) fs.appendFileSync(String(A.summary), `${new Date().toISOString().slice(11, 19)} ${l}\n`); }, mock: MOCK }).catch((e) => { child.kill('SIGKILL'); done('fail', e.message); process.exit(2); });
 row.steps.tool_job = tj;
 if (child.exitCode !== null) { row.engine_crashes = 1; row.notes.push(`stock llama.cpp (pid ${pid}) exited during the tool jobs: ${tail.trim().split('\n').slice(-2).join(' | ').slice(0, 300)}`); }
 say(`tool jobs on stock: ${tj.passed}/${tj.jobs} pass, ${tj.calls} calls, broken calls ${tj.bad_calls}, asked as ${tj.family || '?'} by Bob ${tj.bob_src?.version || '?'}`);

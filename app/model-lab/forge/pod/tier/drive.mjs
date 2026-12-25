@@ -340,7 +340,7 @@ await coolDown('tool_job');
   // under test, and the harness was never told the brain, so Gemma and Qwen 4 rows were asked the Qwen 3.6 way. It now
   // uses the tested Bob's own src (--bob <rel>) and names the brain (LAB_MODEL_NAME), so the harness picks its family.
   const tj = await runToolJobs({ lab, bob: A.rel && A.rel !== true ? path.resolve(A.rel) : '..', url: `http://127.0.0.1:${eng.port}`, jobs, out: OUT, dir: `tier-${row.tier}`,
-    count: Math.max(1, Number(A['tool-runs']) || 1), modelName: [row.brain?.name, row.brain?.file, path.basename(eng.model || '')].filter(Boolean).join(' '), say, mock: MOCK }).catch((e) => fail('tool_job', e.message));
+    count: Math.max(1, Number(A['tool-runs']) || 1), modelName: [row.brain?.name, row.brain?.file, path.basename(eng.model || '')].filter(Boolean).join(' '), say, post: (l) => { if (A.summary && A.summary !== true) fs.appendFileSync(String(A.summary), `${new Date().toISOString().slice(11, 19)} ${l}\n`); }, mock: MOCK }).catch((e) => fail('tool_job', e.message));
   if (tj.world) row.notes.push(`tool jobs: the test world decided ${tj.world} run(s) (not the brain): rerun them`);
   row.steps.tool_job = { ...(row.steps.tool_job || {}), ...tj };
   say(`tool jobs ${tj.job}: ${tj.passed}/${tj.jobs} pass, ${tj.calls} calls, broken calls ${tj.bad_calls}, asked as ${tj.family || "?"} by Bob ${tj.bob_src?.version || "?"}`);

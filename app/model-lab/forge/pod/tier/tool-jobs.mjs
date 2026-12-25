@@ -28,7 +28,7 @@ export function sumRuns(runs) {
   return { runs: runs.length, jobs: total, passed, world, ran_away: away, calls, bad_calls: bad, pass: total > 0 && passed === total, pass_share: total ? +(passed / total).toFixed(3) : null, per_job: per, fault_kinds: kinds };
 }
 
-export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, modelName = '', say = console.log, mock = false }) {
+export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, modelName = '', say = console.log, post = () => {}, mock = false }) {
   const runs = [];
   const t0 = Date.now();
   for (let k = 1; k <= count; k++) {
@@ -59,6 +59,8 @@ export async function runToolJobs({ lab, bob, url, jobs, out, dir, count = 1, mo
       one.shape_mismatch = tf.sets?.[0]?.shape_mismatch ?? null;
     } catch (e) { one.faults_error = String(e.message).slice(0, 200); }
     say(`tool jobs run ${k}/${count}: ${one.rows} jobs, ${one.calls} calls, ${one.scores.filter((s) => s.verdict === 'pass').length} pass, ${one.bad_calls ?? '?'} broken calls${one.ran_away.length ? `, ${one.ran_away.length} ran away (${one.away.map((x) => `${x.id}: ${x.kind} after ${x.tokens} tokens, ${x.seconds} s, step ${x.step}`).join('; ')})` : ''}`);
+    // Dec 25: a line per run in the pod's summary too (it goes to STATUS), so a long row isn't hours of silence
+    post(`${path.basename(out)} tool jobs run ${k}/${count}: ${one.scores.filter((x) => x.verdict === 'pass' && !one.ran_away.includes(x.id)).length}/${one.rows} pass, ${one.ran_away.length} ran away, ${Math.round((Date.now() - t0) / 60000)} min so far`);
     runs.push(one);
     if (mock && !one.rows) break;
   }
