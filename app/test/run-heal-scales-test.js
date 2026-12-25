@@ -1,5 +1,5 @@
-// 25 Nov 2026: scale healing and mixed-bit squeezes (model-lab/forge/pod/heal_scales.py and mixed_bits.py), the two
-// llamAmpere ideas Bob can use with stock GGUF types. The Python needs torch and llama.cpp's tools, so it was proved on a
+// 25 Nov 2026: scale healing (model-lab/forge/pod/heal_scales.py), the
+// llamAmpere idea Bob can use with stock GGUF types. The Python needs torch and llama.cpp's tools, so it was proved on a
 // tiny trained Qwen3 in the cloud (results in the FAQ); this suite checks what Node can: the scripts keep every code,
 // only touch scale bytes at the right places, refuse held-out text, re-check the written file, credit the idea, and Help
 // explains it.
@@ -11,7 +11,6 @@ let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`); };
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const heal = read('model-lab/forge/pod/heal_scales.py');
-const mix = read('model-lab/forge/pod/mixed_bits.py');
 
 // ---- heal_scales.py ----
 // Scale byte offsets must match ggml-common.h (block layouts in llama.cpp b12359).
@@ -38,13 +37,6 @@ check('the layout comes from llama.cpp\'s own converter, fed values that are the
 check('a tensor the converter changes by arithmetic is left out, not guessed', /flat == np\.round\(flat\)/.test(lay) && /isfinite/.test(lay));
 check('heal_scales follows the layout when given a llama.cpp checkout, and builds the HF tensors from the file\'s values', /if a\.llama_cpp:/.test(heal) && /trace_layout\(a\.llama_cpp, a\.teacher/.test(heal) && /flat\.index_put\(\(hp,\), w\(s_\)\.reshape\(-1\)\[gp\]\)/.test(heal));
 check('an HF tensor only partly built from the file is listed in the report', /'partly_from_teacher': partial/.test(heal));
-
-// ---- mixed_bits.py ----
-check('mixed_bits writes anchored names, so blk.1 never catches blk.10', /lines\.append\(f"\^\{re\.escape\(t\['name'\]\)\}\$=\{typ\}"\)/.test(mix));
-check('mixed_bits upgrades the best error drop per byte inside the budget', /gain = \(cur\['err'\] - nxt\['err'\]\) \/ extra/.test(mix) && /if extra > room: continue/.test(mix));
-check('mixed_bits weighs errors by the importance matrix', /s2 \/ np\.maximum\(cnt, 1\)\[:, None\]/.test(mix) && /weights \* \(as_f32\(ct, rows\) - w\) \*\* 2/.test(mix));
-check('mixed_bits keeps only steps that are bigger and better', /if o\['err'\] < clean\[-1\]\['err'\] and o\['bytes'\] > clean\[-1\]\['bytes'\]/.test(mix));
-check('mixed_bits says the pick still needs the drift check and real jobs', /llama-perplexity --kl-divergence, the publish gate\nand the real-jobs run/.test(mix));
 
 // ---- Help ----
 const faq = HELP.find((h) => h.id === 'faq-scale-heal');
