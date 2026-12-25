@@ -96,7 +96,7 @@ shown up as better job scores on small brains.
 3. **Odd shapes.** Stock 2-bit types need rows of 256; Flash-Next's 640-wide down experts fall back to ~4.5 bits.
    Force Q2_0 (blocks of 64). Keep small mixer parts (hyper-connections) at higher bits: mixed-bit files beat IQ2_M
    while smaller.
-4. **Bits by part** (a type per tensor, picked by a Fisher score, landing on exact bytes): 38% closer on Qwen3-4B at the
+4. (Its scripts were removed on 25 Dec 2026: they planned without testing every part. The results stay.) **Bits by part** (a type per tensor, picked by a Fisher score, landing on exact bytes): 38% closer on Qwen3-4B at the
    Q4_K_M size, but no better on jobs. **Bits by word** (banded output head) needs Lamplight to load.
 5. **WickTrim** (ours): picks expert cuts and bits per part under one byte budget, by the drift each choice adds, with
    a mask that leaves the chat template's own words out of the statistics. Qwen3.5 4B at the IQ2_XXS size: median KLD

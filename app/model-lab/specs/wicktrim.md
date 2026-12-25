@@ -1,5 +1,8 @@
 # Spec: WickTrim
 
+> **Out of date (25 Dec 2026).** Don't build this. It plans from calculated drift. WickTrim is now [a program of its own](https://github.com/MouseWurX/WickTrim), which
+> tests every part alone at every size before it plans, and rounds only a plan that has beaten the rivals' files of the same size. The Lab should run that program.
+
 A spec for the Lab to run as a job: inputs, steps, outputs, costs and gates. No Lab code here: Lightsmith builds it.
 Today this lives only in rental kits: `forge/pod/trellis/wick-small.sh` (dense), `wick-moe.sh` (mixture of experts),
 `wick_plan.py`, `wick_cut_cost.py` and friends (Bob draft PR #452, branch `claude/project-thread-ouaxud`). Fills gap 1

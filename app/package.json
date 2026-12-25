@@ -84,7 +84,6 @@
     "test/run-lab-recipes-test.js",
     "test/run-forge-gptoss-test.js",
     "test/run-heal-scales-test.js",
-    "test/run-bits-by-word-test.js",
     "test/run-forge-runpod-v2-test.js",
     "test/run-privacy-card-test.js",
     "test/run-net-log-test.js",
