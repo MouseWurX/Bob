@@ -79,7 +79,7 @@ ns=$!; t0=$(date +%s); while kill -0 $ns 2> /dev/null; do sleep 5; if grep -qsr 
 [ $nrc != 96 ] || refuse "bare/seed.py ($WORK/seed.log)"; [ $nrc != 97 ] || refuse "its own mounts could not be made"
 find "$WORK/drive" -name '*.log' -size -20M -exec sh -c 'cp "$1" "$2/$(echo "$1" | md5sum | cut -c1-6)-$(basename "$1")"' _ {} "$WORK/logs" \;
 rc=$(cat "$WORK/rc" 2> /dev/null || echo "none (the run line gave up)")
-F=$(grep -rnE 'Traceback|SyntaxError|ModuleNotFoundError|KeyError|unbound variable|command not found|No such file or directory|syntax error|PRELAUNCH REFUSED|SAFETY REFUSED|(^| )[A-Z0-9 ]*(FAILED|STOPPED)[ :]' "$WORK/logs" | grep -vE 'bare-ok' | head -8)
+F=$(grep -rnE 'Traceback|SyntaxError|ModuleNotFoundError|KeyError|unbound variable|command not found|No such file or directory|syntax error|PRELAUNCH REFUSED|SAFETY REFUSED|(^| )[A-Z0-9 ]*(FAILED|STOPPED)[ :]' "$WORK/logs" | grep -vE '/usr/sbin/sshd: No such file' | head -8)  # the way in for our own laptop, which this machine need not have
 [ -z "$F" ] || { echo "$F" | cut -c1-300; tail -n 6 "$(ls -t "$WORK"/logs/* | head -1)" | cut -c1-300; refuse "a fault in its logs (above)"; }
 [ "$rc" = 0 ] || { tail -n 12 "$WORK/logs/console.log" | cut -c1-300; refuse "the run line ended with $rc"; }
 M=$(sort -u "$WORK/programs.txt" | comm -23 - <(sort -u "$WORK/reached.txt")); [ -z "$M" ] || refuse "never reached: $(echo $M)"
