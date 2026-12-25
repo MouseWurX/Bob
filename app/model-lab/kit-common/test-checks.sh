@@ -98,7 +98,8 @@ rm -rf "$T/new"; mkdir "$T/new"
 ok "a new pod puts the drive's files back" '( KC_OUT=$T/new KC_KEEP=$T/cap/drive; rm -rf $T/cap/work/state; source $KCDIR/safety.sh; kc_state_back > /dev/null; [ "$(cat $T/cap/work/state/1.pt)" = layer1 ] )'
 # the kit check
 K=$T/check; mkdir -p "$K"; pod='source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x; kc_plan a=1; kc_plan_wrap b=1; kc_check_fit'; python3 "$KCDIR/test-once.py" good "$K"
-chk() { printf '%s\n%s\n' "$pod" "$1" > "$K/a-pod.sh"; python3 "$KCDIR/safety_check.py" "$K/a-pod.sh"; }
+started() { python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import bare_check as b; json.dump(dict(state="passed", files=b.fingerprint(sys.argv[2])), open(sys.argv[2] + "/bare-start.json", "w"))' "$KCDIR" "$1"; }  # the record a bare start leaves: these small kits only try the other rules (test-bare.sh tries this one)
+chk() { printf '%s\n%s\n' "$pod" "$1" > "$K/a-pod.sh"; started "$K"; python3 "$KCDIR/safety_check.py" "$K/a-pod.sh"; }
 FULL='kc_small_pass x; kc_card_proof s python3 hess_hf.py --try-card; kc_sweep_ok a b c d; python3 plain_plan.py; kc_lists_ok r l'
 ok "the kit check passes a kit that asks everything" 'chk "$FULL" > /dev/null'
 for x in kc_small_pass kc_card_proof kc_sweep_ok kc_lists_ok; do ok "the kit check refuses one without $x" '! chk "${FULL//$x/true}" > "$K/said" && grep -q "$x" "$K/said"'; done
@@ -106,6 +107,7 @@ ok "no reason in words lets the sweep be left out" '! chk "${FULL//kc_sweep_ok/t
 # kc-no-sweep: these prices were measured last week" > /dev/null'
 ok "no reason in words lets the gate be left out" 'chk "$FULL; python3 iq_round.py
 # kc-no-gate: the owner wants it" > "$K/said"; [ $? != 0 ] && grep -q "rounds a model" "$K/said" && grep -q "kc-no-gate" "$K/said"'
+ok "llama.cpp's own --override-kv is no way past the checks" 'chk "export A; llama-imatrix --override-kv a.loops=int:2" > /dev/null'
 for x in GATE_OVERRIDE=x GO_ON=1 "x.py --override y" "x.py --once" KC_SMALL=1 "python3 plain_drift.py" "python3 hyplan.py --quantize"; do ok "the kit check refuses $x" '! chk "export A; $x" > /dev/null'; done
 ok "a rounding hidden in the kit's Python is found" 'echo "import iq_round" > "$K/x.py"; ! chk "python3 x.py; kc_small_pass x" > "$K/said" && grep -q "rounds a model" "$K/said"; rm "$K/x.py"'
 ok "a kit with its own reader passes with the count, the plan and the round check" 'echo "import iq_round" > "$K/x.py"; chk "kc_small_pass x; kc_parts_ok a; python3 hyplan.py --quantize; kc_plan_ok a; kc_round_ok a; python3 x.py" > /dev/null; r=$?; rm "$K/x.py"; [ $r = 0 ]'

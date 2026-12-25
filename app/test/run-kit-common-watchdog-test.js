@@ -55,5 +55,13 @@ check('what a restart needs is saved on every exit, and its time is kept free', 
 check('the dry run plays the failures of Dec 24 again', ['run oom', 'run tight', 'run gate', 'run prices', 'run lists', 'run cap', 'run nozero', 'run smallskip'].every((c) => dryc.includes(c)));
 check('the README explains the Dec 24 checks', /checks\.sh \(Dec 24/.test(readme) && /kc_small_pass/.test(readme));
 
+// Dec 25: a kit that passed every check failed twice at its start on a paid pod, over what only our own machines had
+const bare = read('bare_start.sh'), bchk = read('bare_check.py'), dryd = read('test-bare.sh'), zip = read('make-kit-zip.sh');
+check('a kit that was not started bare, or was changed since, is refused', /bare_check\.record\(top\)/.test(chk) && /bare_check\.faults\(top\)/.test(chk) && /changed after its bare start/.test(bchk));
+check('a kit is started bare before it is zipped, with the laptop\'s job', zip.indexOf('bare_start.sh" "$T') > 0 && zip.indexOf('bare_start.sh" "$T') < zip.indexOf('zip -qr'));
+check('the bare start gives a kit an empty environment', /env -i /.test(bare) && /unshare -m/.test(bare));
+check('the dry run plays the failures of Dec 25 again', ['kit var', 'kit hidden', 'kit module', 'kit fs', 'kit skip'].every((c) => dryd.includes(c)));
+check('the README explains the bare start', /bare_start\.sh \+ bare_check\.py \(Dec 25/.test(readme));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -28,7 +28,7 @@ the fix (copied, not shared), and its dry run's mock server accepted anything, s
     header), the server's chat template (/props) and the row's thinking switch rendered through /apply-template must
     match the row (checked on the real Gemma 4 template: thinking off has no <|think|>, on has it). A mismatch stops
     the pod there. MOCK_ARCH_FORCE=qwen3 / gemma4-stuck in a dry run shows both aborts.
-- make-kit-zip.sh KIT_DIR OUT_ZIP: zips a kit with kit-common inside it.
+- make-kit-zip.sh KIT_DIR OUT_ZIP JOB.json: starts the kit bare with the laptop's own job (bare_start.sh below), then zips it with kit-common inside it.
 
 Kits on it: looped27b, families-jobs, gemma-fix (the format check is wired into gemma-fix first; other kits pick it up
 by calling kc_format_warmup after their server starts and kc_format_after after a row's first set). Running pods are never changed; a kit picks this up at its next launch.
@@ -129,3 +129,16 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * What it can't see: a question asked again in other words under a new topic, a line written differently for the same measurement, a reason that isn't true,
     or a run nobody wrote into the list. Someone still reads the kit.
   * Proof: python3 kit-common/test-once.py (a second).
+- bare_start.sh + bare_check.py (Dec 25). Hy4.1's kit passed every check and a rehearsal, then failed twice at its start on a paid pod: a package and a
+  variable that only our own machines had. The rehearsal and the check had both set the variable by hand. A third fault waited behind the paid part: an f-string
+  only Python 3.12 can read, on an image with 3.11. So every kit is started the way the pod does it before anything is rented, and safety_check.py refuses
+  one that wasn't, or that was changed since. Nothing skips it.
+  * bash kit-common/bare_start.sh KIT_DIR JOB.json (Linux, as root; make-kit-zip.sh runs it): the job's own run line, an empty environment but for what
+    pod-run.mjs passes, the image's Python and torch and no other package, an empty drive, and the pod's processors, memory and disk. JOB.json must be the
+    one the laptop will use. Its Python (python3.11, say) has to be installed here.
+  * A kit whose programs need a card brings a folder bare/: programs.txt (their file names), standin.py (called as standin.py PROGRAM ARGS...; it imports the
+    real program first, then leaves a made-up result of the right form, or os.execv's the real one when that call needs no card), and if it wants them
+    seed.py (what the drive already holds) and bin/ (other commands to stand in for). Every program on the list must be reached, so the whole script runs.
+  * bare_check.py KIT_DIR: the two of the three faults that can be read from the files, in a second.
+  * What it can't see: the card's arithmetic, memory and speed, whether the results are any good, and anything a stand-in or seed.py makes up wrongly.
+  * Proof: bash kit-common/test-bare.sh (half a minute, no GPU, no network).
