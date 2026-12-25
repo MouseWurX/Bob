@@ -402,11 +402,12 @@ function jobHtml(job, ctx) {
 
 // Dec 3 2026 (the owner): Our Models, an expandable section with the models we made, one group per model and one row
 // per quant with its file size in MB. Closed until opened (remembered like the families). Never recommended (trial).
+// Dec 25 2026 (the owner: "for our stuff only our recent wicktrims"): just the four WickTrim models from 21 to 24 December.
 export const OURS_LINES = {
-  'Bobert 101Bob': 'Qwen3.8 Flash-Next with 80% of its experts removed (REAP80), no training after the cut. About 6B parameters work on each token.',
-  'Riker 89Bob': 'Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut. About 6B parameters work on each token.',
-  'Bill 77Bob': 'Qwen3.8 Flash-Next with 60% of its experts removed (REAP60), no training after the cut. About 6B parameters work on each token.',
-  'WickTrim 4B': 'Qwen3.5 4B Heretic in our own WickTrim quant format, healed on its own successful jobs.',
+  'Qwen 4 35B WickTrim': 'Qwen 4 35B-A3B in our own WickTrim quants, closer to the full model than llama.cpp\'s own files of the same size. Its 11.5 GB word table can sit in RAM, so less of it goes on the card.',
+  'Cascade 3 30B WickTrim': 'NVIDIA\'s Nemotron-Labs Cascade 3 30B-A3B coding and agent model in our own WickTrim quants. The 14 GB one is for 16 GB cards.',
+  'Muse Glimmer 1.5 30B WickTrim': 'Meta\'s Muse Glimmer 1.5 30B in our own WickTrim quants, text only. The 10.7 GB one is for 12 GB cards, the 14.1 GB one for 16 GB cards.',
+  'NemoChonk 95B WickTrim': 'Mistral 5 Nano "NemoChonk" 95B-A7B in our own WickTrim quants. It needs the graphics card and RAM together; the 27 and 34 GB ones can get stuck repeating themselves.',
 };
 export function oursHtml(ctx) {
   const every = (ctx.allModels || ctx.models || []).filter(isOurs);
