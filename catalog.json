@@ -6495,710 +6495,1138 @@
       }
     },
     {
-      "id": "bobert-101bob-iq2-xxs",
+      "id": "qwen4-35b-wicktrim-24gb-r-iq2-m",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-24GB-R-IQ2_M",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 24.08,
+      "vramGB": 13,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-24GB-R-IQ2_M"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-24GB-R-IQ2_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 24080109664,
+          "sha256": "170e45732c52a7af001eb8c96c6a77971b690956077a411d8dbdf8b9d3bc3299"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "qwen4-35b-wicktrim-25gb-r-q2-k",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-25GB-R-Q2_K",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 25.09,
+      "vramGB": 14,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-25GB-R-Q2_K"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-25GB-R-Q2_K.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 25089101920,
+          "sha256": "7410a9dfbf2e2b5448131a773f48c67ce3c4d946162c15bf4376b1510131bc5f"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "qwen4-35b-wicktrim-3-r-iq3-xxs",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-3-R-IQ3_XXS",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 26.09,
+      "vramGB": 15,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-3-R-IQ3_XXS"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-3-R-IQ3_XXS.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 26092482656,
+          "sha256": "a86c8398ad4c88f22007f4515555622c04aa34de97b83fb5d765eb4ce6329352"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "qwen4-35b-wicktrim-27gb-r-iq3-s",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-27GB-R-IQ3_S",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 27.24,
+      "vramGB": 16,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-27GB-R-IQ3_S"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-27GB-R-IQ3_S.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 27240124512,
+          "sha256": "a97e17ff304c53e49947eed0b2868aa4b351dae4a5d6cdba5550c831040c6db2"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "qwen4-35b-wicktrim-29gb-r-q3-k-m",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-29GB-R-Q3_K_M",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 29.4,
+      "vramGB": 18,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-29GB-R-Q3_K_M"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-29GB-R-Q3_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 29398945888,
+          "sha256": "561e6e2ec9f7af4c5a75d29c1d467f16c9c0db758ec16f76ca579a379b5e838e"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "qwen4-35b-wicktrim-4-r-iq4-xs",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-4-R-IQ4_XS",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 31.07,
+      "vramGB": 20,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-4-R-IQ4_XS"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-4-R-IQ4_XS.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 31071809632,
+          "sha256": "ea5e7cdc8bc8c89faf85e8fa6aa7bcfc2e1f17a42aae316c1e64c84248920217"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "qwen4-35b-wicktrim-4-r-q4-k-m",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-4-R-Q4_K_M",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 33.74,
+      "vramGB": 22,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-4-R-Q4_K_M"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-4-R-Q4_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 33738911840,
+          "sha256": "65fc07745b9b7284ac96c75ebcb39c22162ba3101160a2f297daa4bf414525cd"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "qwen4-35b-wicktrim-5-r-q5-k-m",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "deep",
+        "office",
+        "scout"
+      ],
+      "name": "Qwen 4 35B-A3B WickTrim WICK-5-R-Q5_K_M",
+      "published": "2026-12-21",
+      "what": "Qwen 4 35B-A3B in our own WickTrim quants, closer to the full brain than llama.cpp's own files of the same size. Its 11.5 GB word table can stay in RAM. Text only.",
+      "sizeGB": 36.97,
+      "vramGB": 26,
+      "params": 35,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "Apache 2.0",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Qwen 4 35B WickTrim",
+        "quant": "WICK-5-R-Q5_K_M"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Qwen4-35B-A3B-WickTrim-GGUF/resolve/370da3f57037d1ca9b2263ab45d3bd2f8d3be296/Qwen4-35B-A3B-WICK-5-R-Q5_K_M.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 36966396000,
+          "sha256": "9b1a9eab80b60508165a14f2a1ee5aece8c9b540c82ee829bc4b535232ca89b2"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "cascade-3-30b-wicktrim-14gb-r-mxfp4",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "office",
+        "scout"
+      ],
+      "name": "Nemotron Cascade 3 30B-A3B WickTrim WICK-14GB-R-MXFP4",
+      "published": "2026-12-21",
+      "what": "NVIDIA's Nemotron-Labs Cascade 3 30B-A3B coding and agent brain in our own WickTrim quants. The 14 GB one is for 16 GB cards.",
+      "sizeGB": 14.31,
+      "vramGB": 16,
+      "params": 30,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Cascade 3 30B WickTrim",
+        "quant": "WICK-14GB-R-MXFP4"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Nemotron-Labs-Cascade-3-30B-A3B-WickTrim-GGUF/resolve/56c0f25f679ea9bf8849d0fa89d3c001ecf25f81/Nemotron-Labs-Cascade-3-30B-A3B-WICK-14GB-R-MXFP4.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 14308277888,
+          "sha256": "2cb26da1d9cd1126a3ec6203061068e2c719658283925d25853d36ff470d3e2c"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "cascade-3-30b-wicktrim-15gb-r-mxfp4",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "office",
+        "scout"
+      ],
+      "name": "Nemotron Cascade 3 30B-A3B WickTrim WICK-15GB-R-MXFP4",
+      "published": "2026-12-21",
+      "what": "NVIDIA's Nemotron-Labs Cascade 3 30B-A3B coding and agent brain in our own WickTrim quants. The 14 GB one is for 16 GB cards.",
+      "sizeGB": 15.19,
+      "vramGB": 16,
+      "params": 30,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Cascade 3 30B WickTrim",
+        "quant": "WICK-15GB-R-MXFP4"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Nemotron-Labs-Cascade-3-30B-A3B-WickTrim-GGUF/resolve/56c0f25f679ea9bf8849d0fa89d3c001ecf25f81/Nemotron-Labs-Cascade-3-30B-A3B-WICK-15GB-R-MXFP4.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 15186329184,
+          "sha256": "596e9bc42cbbcbdf0f5542760f3fdaf3835a5ec84804afd64b23b231e0e344ff"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "cascade-3-30b-wicktrim-16gb-r-mxfp4",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "office",
+        "scout"
+      ],
+      "name": "Nemotron Cascade 3 30B-A3B WickTrim WICK-16GB-R-MXFP4",
+      "published": "2026-12-21",
+      "what": "NVIDIA's Nemotron-Labs Cascade 3 30B-A3B coding and agent brain in our own WickTrim quants. The 14 GB one is for 16 GB cards.",
+      "sizeGB": 16,
+      "vramGB": 16,
+      "params": 30,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Cascade 3 30B WickTrim",
+        "quant": "WICK-16GB-R-MXFP4"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Nemotron-Labs-Cascade-3-30B-A3B-WickTrim-GGUF/resolve/56c0f25f679ea9bf8849d0fa89d3c001ecf25f81/Nemotron-Labs-Cascade-3-30B-A3B-WICK-16GB-R-MXFP4.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 16004513376,
+          "sha256": "b213af825aa6d6f2a0abad8c10732837c799ed0d0b7db7c0ba759b41804d11a3"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "cascade-3-30b-wicktrim-17gb-r-mxfp4",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "office",
+        "scout"
+      ],
+      "name": "Nemotron Cascade 3 30B-A3B WickTrim WICK-17GB-R-MXFP4",
+      "published": "2026-12-21",
+      "what": "NVIDIA's Nemotron-Labs Cascade 3 30B-A3B coding and agent brain in our own WickTrim quants. The 14 GB one is for 16 GB cards.",
+      "sizeGB": 17,
+      "vramGB": 16,
+      "params": 30,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Cascade 3 30B WickTrim",
+        "quant": "WICK-17GB-R-MXFP4"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Nemotron-Labs-Cascade-3-30B-A3B-WickTrim-GGUF/resolve/56c0f25f679ea9bf8849d0fa89d3c001ecf25f81/Nemotron-Labs-Cascade-3-30B-A3B-WICK-17GB-R-MXFP4.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 17002298976,
+          "sha256": "85853e22e5f0cebbbc3596117a563fe9e9133d290f374743f524c55d97b0e473"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "cascade-3-30b-wicktrim-18gb-r-mxfp4",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "office",
+        "scout"
+      ],
+      "name": "Nemotron Cascade 3 30B-A3B WickTrim WICK-18GB-R-MXFP4",
+      "published": "2026-12-21",
+      "what": "NVIDIA's Nemotron-Labs Cascade 3 30B-A3B coding and agent brain in our own WickTrim quants. The 14 GB one is for 16 GB cards.",
+      "sizeGB": 17.98,
+      "vramGB": 16,
+      "params": 30,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Cascade 3 30B WickTrim",
+        "quant": "WICK-18GB-R-MXFP4"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Nemotron-Labs-Cascade-3-30B-A3B-WickTrim-GGUF/resolve/56c0f25f679ea9bf8849d0fa89d3c001ecf25f81/Nemotron-Labs-Cascade-3-30B-A3B-WICK-18GB-R-MXFP4.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 17980128864,
+          "sha256": "9273ecbf2d3d54aa4cb90cdadae14cecf9bfb7556c290c3fc7c7ffaa66dc8e48"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "cascade-3-30b-wicktrim-19gb-r-iq4-nl",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "office",
+        "scout"
+      ],
+      "name": "Nemotron Cascade 3 30B-A3B WickTrim WICK-19GB-R-IQ4_NL",
+      "published": "2026-12-21",
+      "what": "NVIDIA's Nemotron-Labs Cascade 3 30B-A3B coding and agent brain in our own WickTrim quants. The 14 GB one is for 16 GB cards.",
+      "sizeGB": 18.9,
+      "vramGB": 16,
+      "params": 30,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Cascade 3 30B WickTrim",
+        "quant": "WICK-19GB-R-IQ4_NL"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Nemotron-Labs-Cascade-3-30B-A3B-WickTrim-GGUF/resolve/56c0f25f679ea9bf8849d0fa89d3c001ecf25f81/Nemotron-Labs-Cascade-3-30B-A3B-WICK-19GB-R-IQ4_NL.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 18898091648,
+          "sha256": "047e9b39b93dda2dc5717b5e3e0519124436f985c8a3a6c4a155b3bab76a9cd3"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "cascade-3-30b-wicktrim-23gb-r-q5-0",
+      "family": "MouseWurX",
+      "category": "coding",
+      "jobs": [
+        "tinker",
+        "bob",
+        "reviewer",
+        "office",
+        "scout"
+      ],
+      "name": "Nemotron Cascade 3 30B-A3B WickTrim WICK-23GB-R-Q5_0",
+      "published": "2026-12-21",
+      "what": "NVIDIA's Nemotron-Labs Cascade 3 30B-A3B coding and agent brain in our own WickTrim quants. The 14 GB one is for 16 GB cards.",
+      "sizeGB": 22.57,
+      "vramGB": 16,
+      "params": 30,
+      "activeParams": 3,
+      "experts": true,
+      "thinks": true,
+      "license": "OpenMDW 1.1",
+      "commercial": true,
+      "pick": "optional",
+      "trial": true,
+      "ours": {
+        "line": "Cascade 3 30B WickTrim",
+        "quant": "WICK-23GB-R-Q5_0"
+      },
+      "files": [
+        {
+          "url": "https://huggingface.co/MouseWurX/Nemotron-Labs-Cascade-3-30B-A3B-WickTrim-GGUF/resolve/56c0f25f679ea9bf8849d0fa89d3c001ecf25f81/Nemotron-Labs-Cascade-3-30B-A3B-WICK-23GB-R-Q5_0.gguf",
+          "role": "gguf",
+          "verify": true,
+          "bytes": 22569942624,
+          "sha256": "f29f55328314152aab0517599d76131cf4426f08ca5914ece978739eb17a2915"
+        }
+      ],
+      "use": {
+        "models": {
+          "tinker": "$model"
+        }
+      },
+      "minBob": "1.5.257"
+    },
+    {
+      "id": "muse-glimmer-1.5-30b-wicktrim-10-7gb-iq2-xxs",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
         "bob",
         "deep",
-        "tinker",
         "reviewer",
         "office",
         "scout"
       ],
-      "name": "Bobert 101Bob IQ2_XXS",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 80% of its experts removed (REAP80), no training after the cut.",
-      "sizeGB": 56.75,
-      "vramGB": 58,
-      "params": 101,
-      "activeParams": 6,
-      "experts": true,
+      "name": "Muse Glimmer 1.5 30B WickTrim WICK-10.7GB-IQ2_XXS",
+      "published": "2026-12-22",
+      "what": "Meta's Muse Glimmer 1.5 30B in our own WickTrim quants, text only. The 10.7 GB one is for 12 GB cards, the 14.1 GB one for 16 GB cards.",
+      "sizeGB": 10.67,
+      "vramGB": 12,
+      "params": 30,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Bobert 101Bob",
-        "quant": "IQ2_XXS"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "Muse Glimmer 1.5 30B WickTrim",
+        "quant": "WICK-10.7GB-IQ2_XXS"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Bobert-101Bob-A6B-Flash-Next-REAP80-GGUF/resolve/3c1898f84b655237237a5664149d9e6c3d86e15f/Bobert-101Bob-A6B-Flash-Next-REAP80-IQ2_XXS-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/Muse-Glimmer-1.5-30B-WickTrim-GGUF/resolve/db6a4c66a692cb44293388d322ce6f3d4efe71b4/Muse-Glimmer-1.5-30B-WICK-10.7GB-IQ2_XXS.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44832484224,
-          "sha256": "7c383fd20174095c3feadb488ded8777580818eb5b4f747095a848ca5fbfdc54"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Bobert-101Bob-A6B-Flash-Next-REAP80-GGUF/resolve/3c1898f84b655237237a5664149d9e6c3d86e15f/Bobert-101Bob-A6B-Flash-Next-REAP80-IQ2_XXS-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 11913920736,
-          "sha256": "8c691d8e0c73cd51ef4f427ff2a04ad844abc0776c8a10a26b2b23db1a21d5f5"
+          "bytes": 10673513248,
+          "sha256": "6cbd7bf4dc9a4c03a833edd49ba47ca577bb6e3aa42137d78a5d7e8c8465e8d1"
         }
       ],
       "use": {
         "models": {
           "bob": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "bobert-101bob-iq2-m",
+      "id": "muse-glimmer-1.5-30b-wicktrim-11-5gb-iq3-xxs",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
         "bob",
         "deep",
-        "tinker",
         "reviewer",
         "office",
         "scout"
       ],
-      "name": "Bobert 101Bob IQ2_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 80% of its experts removed (REAP80), no training after the cut.",
-      "sizeGB": 61,
-      "vramGB": 62,
-      "params": 101,
-      "activeParams": 6,
-      "experts": true,
+      "name": "Muse Glimmer 1.5 30B WickTrim WICK-11.5GB-IQ3_XXS",
+      "published": "2026-12-22",
+      "what": "Meta's Muse Glimmer 1.5 30B in our own WickTrim quants, text only. The 10.7 GB one is for 12 GB cards, the 14.1 GB one for 16 GB cards.",
+      "sizeGB": 11.5,
+      "vramGB": 12,
+      "params": 30,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Bobert 101Bob",
-        "quant": "IQ2_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "Muse Glimmer 1.5 30B WickTrim",
+        "quant": "WICK-11.5GB-IQ3_XXS"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Bobert-101Bob-A6B-Flash-Next-REAP80-GGUF/resolve/3c1898f84b655237237a5664149d9e6c3d86e15f/Bobert-101Bob-A6B-Flash-Next-REAP80-IQ2_M-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/Muse-Glimmer-1.5-30B-WickTrim-GGUF/resolve/db6a4c66a692cb44293388d322ce6f3d4efe71b4/Muse-Glimmer-1.5-30B-WICK-11.5GB-IQ3_XXS.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44826237952,
-          "sha256": "c9deb31e4fc346922bf8a4716f930f0a0daba28179dca0586b30cb905c1719b3"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Bobert-101Bob-A6B-Flash-Next-REAP80-GGUF/resolve/3c1898f84b655237237a5664149d9e6c3d86e15f/Bobert-101Bob-A6B-Flash-Next-REAP80-IQ2_M-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 16175711328,
-          "sha256": "4ae22c9970ea4eb0e031013b5addce2e0254266220b47b056b4bb173803be75b"
+          "bytes": 11501093664,
+          "sha256": "c972ee6ef1862b10d29becb93ae9849d53c222906fbe1c51c8a4958ad2395a17"
         }
       ],
       "use": {
         "models": {
           "bob": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "bobert-101bob-q3-k-m",
+      "id": "muse-glimmer-1.5-30b-wicktrim-14-1gb-r-q3-k-m",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
         "bob",
         "deep",
-        "tinker",
         "reviewer",
         "office",
         "scout"
       ],
-      "name": "Bobert 101Bob Q3_K_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 80% of its experts removed (REAP80), no training after the cut.",
-      "sizeGB": 81.65,
-      "vramGB": 83,
-      "params": 101,
-      "activeParams": 6,
-      "experts": true,
+      "name": "Muse Glimmer 1.5 30B WickTrim WICK-14.1GB-R-Q3_K_M",
+      "published": "2026-12-22",
+      "what": "Meta's Muse Glimmer 1.5 30B in our own WickTrim quants, text only. The 10.7 GB one is for 12 GB cards, the 14.1 GB one for 16 GB cards.",
+      "sizeGB": 14.1,
+      "vramGB": 15,
+      "params": 30,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Bobert 101Bob",
-        "quant": "Q3_K_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "Muse Glimmer 1.5 30B WickTrim",
+        "quant": "WICK-14.1GB-R-Q3_K_M"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Bobert-101Bob-A6B-Flash-Next-REAP80-GGUF/resolve/3c1898f84b655237237a5664149d9e6c3d86e15f/Bobert-101Bob-A6B-Flash-Next-REAP80-Q3_K_M-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/Muse-Glimmer-1.5-30B-WickTrim-GGUF/resolve/db6a4c66a692cb44293388d322ce6f3d4efe71b4/Muse-Glimmer-1.5-30B-WICK-14.1GB-R-Q3_K_M.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44914172800,
-          "sha256": "a1600058efcbfaf2b64f7116d06ec7d024c9e0f753a9b6a5ba8b98e5dcdaef1e"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Bobert-101Bob-A6B-Flash-Next-REAP80-GGUF/resolve/3c1898f84b655237237a5664149d9e6c3d86e15f/Bobert-101Bob-A6B-Flash-Next-REAP80-Q3_K_M-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 36733029600,
-          "sha256": "969c063c6b7c6e337d5c588790b7056160ee81eff3173848de12ef691b346171"
+          "bytes": 14099948832,
+          "sha256": "68590f136cb9a42e4ca5c3bb4131b3a7b397e55c98bf6fed46c00e83c682eaa4"
         }
       ],
       "use": {
         "models": {
           "bob": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "riker-89bob-iq2-xxs",
+      "id": "muse-glimmer-1.5-30b-wicktrim-4-r-iq4-xs",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
         "bob",
         "deep",
-        "tinker",
         "reviewer",
         "office",
         "scout"
       ],
-      "name": "Riker 89Bob IQ2_XXS",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut.",
-      "sizeGB": 53.53,
-      "vramGB": 55,
-      "params": 89,
-      "activeParams": 6,
-      "experts": true,
+      "name": "Muse Glimmer 1.5 30B WickTrim WICK-4-R-IQ4_XS",
+      "published": "2026-12-22",
+      "what": "Meta's Muse Glimmer 1.5 30B in our own WickTrim quants, text only. The 10.7 GB one is for 12 GB cards, the 14.1 GB one for 16 GB cards.",
+      "sizeGB": 15.26,
+      "vramGB": 16,
+      "params": 30,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Riker 89Bob",
-        "quant": "IQ2_XXS"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "Muse Glimmer 1.5 30B WickTrim",
+        "quant": "WICK-4-R-IQ4_XS"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-IQ2_XXS-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/Muse-Glimmer-1.5-30B-WickTrim-GGUF/resolve/db6a4c66a692cb44293388d322ce6f3d4efe71b4/Muse-Glimmer-1.5-30B-WICK-4-R-IQ4_XS.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 45007621632,
-          "sha256": "854af33fb6e7dbf5f881ec910c988789b6ed690c21b27d259a3d63407d3de046"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-IQ2_XXS-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 8517607008,
-          "sha256": "a3bee9a6123c5bb7f701347911e19fd4725ed322f67c3a0bc80a20142509d47c"
+          "bytes": 15260372512,
+          "sha256": "6aa29e3f613b67c456ab4b68068dfdac2ad980d1743e0f8273d7c83e6a16b6ee"
         }
       ],
       "use": {
         "models": {
           "bob": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "riker-89bob-iq2-m",
+      "id": "muse-glimmer-1.5-30b-wicktrim-4-r-q4-k-m",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
         "bob",
         "deep",
-        "tinker",
         "reviewer",
         "office",
         "scout"
       ],
-      "name": "Riker 89Bob IQ2_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut.",
-      "sizeGB": 57.28,
-      "vramGB": 58,
-      "params": 89,
-      "activeParams": 6,
-      "experts": true,
+      "name": "Muse Glimmer 1.5 30B WickTrim WICK-4-R-Q4_K_M",
+      "published": "2026-12-22",
+      "what": "Meta's Muse Glimmer 1.5 30B in our own WickTrim quants, text only. The 10.7 GB one is for 12 GB cards, the 14.1 GB one for 16 GB cards.",
+      "sizeGB": 16.94,
+      "vramGB": 18,
+      "params": 30,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Riker 89Bob",
-        "quant": "IQ2_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "Muse Glimmer 1.5 30B WickTrim",
+        "quant": "WICK-4-R-Q4_K_M"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-IQ2_M-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/Muse-Glimmer-1.5-30B-WickTrim-GGUF/resolve/db6a4c66a692cb44293388d322ce6f3d4efe71b4/Muse-Glimmer-1.5-30B-WICK-4-R-Q4_K_M.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44946192512,
-          "sha256": "aed2fe0f171b8b0dcbfaffb13fb6c11636a84fdab5674ec31eb7d544fb57e543"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-IQ2_M-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 12333230048,
-          "sha256": "37bd47ac064aa45fb31c6c97576d06e7f76aa5ce3054e0691b56daabda3e1894"
+          "bytes": 16935208480,
+          "sha256": "8ca61571b86797e1234bbb827be52c45c3e148549606b326f9789ce7de7ad4d9"
         }
       ],
       "use": {
         "models": {
           "bob": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "riker-89bob-q3-k-m",
+      "id": "muse-glimmer-1.5-30b-wicktrim-5-r-q5-k-m",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
         "bob",
         "deep",
-        "tinker",
         "reviewer",
         "office",
         "scout"
       ],
-      "name": "Riker 89Bob Q3_K_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut.",
-      "sizeGB": 75.4,
-      "vramGB": 76,
-      "params": 89,
-      "activeParams": 6,
-      "experts": true,
+      "name": "Muse Glimmer 1.5 30B WickTrim WICK-5-R-Q5_K_M",
+      "published": "2026-12-22",
+      "what": "Meta's Muse Glimmer 1.5 30B in our own WickTrim quants, text only. The 10.7 GB one is for 12 GB cards, the 14.1 GB one for 16 GB cards.",
+      "sizeGB": 19.81,
+      "vramGB": 20,
+      "params": 30,
       "license": "Apache 2.0",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Riker 89Bob",
-        "quant": "Q3_K_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "Muse Glimmer 1.5 30B WickTrim",
+        "quant": "WICK-5-R-Q5_K_M"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-Q3_K_M-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/Muse-Glimmer-1.5-30B-WickTrim-GGUF/resolve/db6a4c66a692cb44293388d322ce6f3d4efe71b4/Muse-Glimmer-1.5-30B-WICK-5-R-Q5_K_M.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44983363392,
-          "sha256": "fad8e1656b9164d74ff93f80efa028f42dd0d49439baafdf0bd1fa2bd2b249ec"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-Q3_K_M-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 30418893088,
-          "sha256": "591239b1f77be99f2bee8cc301b934402855b8dba623adb685d3d1fc697e2a4a"
+          "bytes": 19811292704,
+          "sha256": "8cd91ce99a7644267181a84ff66506f8eabed446c135c0f90e63d151d6a3451f"
         }
       ],
       "use": {
         "models": {
           "bob": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "riker-89bob-iq4-xs",
+      "id": "nemochonk-95b-wicktrim-27gb-r-iq2-xxs",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
-        "bob",
         "deep",
-        "tinker",
+        "bob",
         "reviewer",
-        "office",
-        "scout"
+        "tinker",
+        "office"
       ],
-      "name": "Riker 89Bob IQ4_XS",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut.",
-      "sizeGB": 77.85,
-      "vramGB": 79,
-      "params": 89,
-      "activeParams": 6,
+      "name": "NemoChonk Nano 95B-A7B WickTrim WICK-27GB-R-IQ2_XXS",
+      "published": "2026-12-23",
+      "what": "Mistral 5 Nano \"NemoChonk\" 95B-A7B in our own WickTrim quants. Needs the graphics card and RAM together; the 27 and 34 GB ones can get stuck repeating themselves.",
+      "sizeGB": 27.32,
+      "vramGB": 16,
+      "params": 95,
+      "activeParams": 7,
       "experts": true,
-      "license": "Apache 2.0",
+      "thinks": true,
+      "license": "Mistral 5 Ecosystem licence: hosting it for other people, or a company over US$1 billion a year, needs Mistral's ok",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Riker 89Bob",
-        "quant": "IQ4_XS"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "NemoChonk 95B WickTrim",
+        "quant": "WICK-27GB-R-IQ2_XXS"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-IQ4_XS-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/NemoChonk-Nano-95B-A7B-Preview-WickTrim-GGUF/resolve/3598630a2803ddd1dfcaa65e56e80654ea306538/NemoChonk-Nano-95B-A7B-Preview-WICK-27GB-R-IQ2_XXS.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44770046368,
-          "sha256": "c83ac7550cd45331fa0761fd4911210525289f549ed81419b914502592f8f2a7"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-IQ4_XS-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 33075241152,
-          "sha256": "cfd488f16fb6fbca9e53bae50af1899227fb253659fb6d96152d1177161e4673"
+          "bytes": 27320278976,
+          "sha256": "cf673af4b2ad217bd69d8c89ef436d6c2d66196cd24d3d0ae2066ad5aadbc0ce"
         }
       ],
       "use": {
         "models": {
-          "bob": "$model"
+          "deep": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "riker-89bob-q4-k-m",
+      "id": "nemochonk-95b-wicktrim-2-r-iq2-xxs",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
-        "bob",
         "deep",
-        "tinker",
+        "bob",
         "reviewer",
-        "office",
-        "scout"
+        "tinker",
+        "office"
       ],
-      "name": "Riker 89Bob Q4_K_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 70% of its experts removed (REAP70), no training after the cut.",
-      "sizeGB": 95.01,
-      "vramGB": 96,
-      "params": 89,
-      "activeParams": 6,
+      "name": "NemoChonk Nano 95B-A7B WickTrim WICK-2-R-IQ2_XXS",
+      "published": "2026-12-23",
+      "what": "Mistral 5 Nano \"NemoChonk\" 95B-A7B in our own WickTrim quants. Needs the graphics card and RAM together; the 27 and 34 GB ones can get stuck repeating themselves.",
+      "sizeGB": 29.83,
+      "vramGB": 16,
+      "params": 95,
+      "activeParams": 7,
       "experts": true,
-      "license": "Apache 2.0",
+      "thinks": true,
+      "license": "Mistral 5 Ecosystem licence: hosting it for other people, or a company over US$1 billion a year, needs Mistral's ok",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Riker 89Bob",
-        "quant": "Q4_K_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "NemoChonk 95B WickTrim",
+        "quant": "WICK-2-R-IQ2_XXS"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-Q4_K_M-00001-of-00003.gguf",
+          "url": "https://huggingface.co/MouseWurX/NemoChonk-Nano-95B-A7B-Preview-WickTrim-GGUF/resolve/3598630a2803ddd1dfcaa65e56e80654ea306538/NemoChonk-Nano-95B-A7B-Preview-WICK-2-R-IQ2_XXS.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44925202336,
-          "sha256": "8a1b7c5b28b874a4054f2eaf2fdf831e83deacb77bb087bd12c6dc1a958fa63c"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-Q4_K_M-00002-of-00003.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 44753340288,
-          "sha256": "783bdd4372fa6ac39dbccbbd47614f46bf2a85cb3ba60ae798d6d98d2676e5e8"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF/resolve/440db37113e8602c5c94b3734ace4a12b51695e6/Riker-89Bob-A6B-Flash-Next-REAP70-Q4_K_M-00003-of-00003.gguf",
-          "role": "gguf-part-3",
-          "verify": true,
-          "bytes": 5332159392,
-          "sha256": "0ffd9fed365c7560b1e7f9cc98fcc1a6cd0aadaf4a31aef126a85041fa99a5d1"
+          "bytes": 29827428320,
+          "sha256": "88c26c57ef066eeaa8578c899b3b6c5cc97690a0e3fa3252fc9ea1f9e4414b08"
         }
       ],
       "use": {
         "models": {
-          "bob": "$model"
+          "deep": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "bill-77bob-iq2-m",
+      "id": "nemochonk-95b-wicktrim-34gb-r-iq2-m",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
-        "bob",
         "deep",
-        "tinker",
+        "bob",
         "reviewer",
-        "office",
-        "scout"
+        "tinker",
+        "office"
       ],
-      "name": "Bill 77Bob IQ2_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 60% of its experts removed (REAP60), no training after the cut.",
-      "sizeGB": 53.56,
-      "vramGB": 55,
-      "params": 77,
-      "activeParams": 6,
+      "name": "NemoChonk Nano 95B-A7B WickTrim WICK-34GB-R-IQ2_M",
+      "published": "2026-12-23",
+      "what": "Mistral 5 Nano \"NemoChonk\" 95B-A7B in our own WickTrim quants. Needs the graphics card and RAM together; the 27 and 34 GB ones can get stuck repeating themselves.",
+      "sizeGB": 33.99,
+      "vramGB": 16,
+      "params": 95,
+      "activeParams": 7,
       "experts": true,
-      "license": "Apache 2.0",
+      "thinks": true,
+      "license": "Mistral 5 Ecosystem licence: hosting it for other people, or a company over US$1 billion a year, needs Mistral's ok",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Bill 77Bob",
-        "quant": "IQ2_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "NemoChonk 95B WickTrim",
+        "quant": "WICK-34GB-R-IQ2_M"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-IQ2_M-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/NemoChonk-Nano-95B-A7B-Preview-WickTrim-GGUF/resolve/3598630a2803ddd1dfcaa65e56e80654ea306538/NemoChonk-Nano-95B-A7B-Preview-WICK-34GB-R-IQ2_M.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44880438976,
-          "sha256": "11a7c64bb419d83fc842ee38bf34a402403cb21aed78a6f2a01d14402f0f0c18"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-IQ2_M-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 8676456864,
-          "sha256": "3796014474361aa20430094bac2d78b7d0d81fc0edf4c1c14afd1855c51e1eb7"
+          "bytes": 33992372192,
+          "sha256": "9e50ddb010092b39d6bcffe7ebef3c4c7989a11f54d6e8083d2752dc33c86738"
         }
       ],
       "use": {
         "models": {
-          "bob": "$model"
+          "deep": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "bill-77bob-q3-k-m",
+      "id": "nemochonk-95b-wicktrim-40gb-r-iq3-xxs",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
-        "bob",
         "deep",
-        "tinker",
+        "bob",
         "reviewer",
-        "office",
-        "scout"
+        "tinker",
+        "office"
       ],
-      "name": "Bill 77Bob Q3_K_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 60% of its experts removed (REAP60), no training after the cut.",
-      "sizeGB": 69.16,
-      "vramGB": 70,
-      "params": 77,
-      "activeParams": 6,
+      "name": "NemoChonk Nano 95B-A7B WickTrim WICK-40GB-R-IQ3_XXS",
+      "published": "2026-12-23",
+      "what": "Mistral 5 Nano \"NemoChonk\" 95B-A7B in our own WickTrim quants. Needs the graphics card and RAM together; the 27 and 34 GB ones can get stuck repeating themselves.",
+      "sizeGB": 39.99,
+      "vramGB": 16,
+      "params": 95,
+      "activeParams": 7,
       "experts": true,
-      "license": "Apache 2.0",
+      "thinks": true,
+      "license": "Mistral 5 Ecosystem licence: hosting it for other people, or a company over US$1 billion a year, needs Mistral's ok",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Bill 77Bob",
-        "quant": "Q3_K_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "NemoChonk 95B WickTrim",
+        "quant": "WICK-40GB-R-IQ3_XXS"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-Q3_K_M-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/NemoChonk-Nano-95B-A7B-Preview-WickTrim-GGUF/resolve/3598630a2803ddd1dfcaa65e56e80654ea306538/NemoChonk-Nano-95B-A7B-Preview-WICK-40GB-R-IQ3_XXS.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44883093280,
-          "sha256": "f1af29f2436deb041d25af93ba9d8bb8f1d921eb18c0f5477f32c285b21c65e5"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-Q3_K_M-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 24274217248,
-          "sha256": "8a1a5e4a1a328c76e68122cc185848145d046d86838764046b6db144bbe6480a"
+          "bytes": 39994421216,
+          "sha256": "dfd403ac7237483e2ed2644680bd4d12ea086678b72fdd796d1d54225968d798"
         }
       ],
       "use": {
         "models": {
-          "bob": "$model"
+          "deep": "$model"
         }
-      }
+      },
+      "minBob": "1.5.257"
     },
     {
-      "id": "bill-77bob-iq4-xs",
+      "id": "nemochonk-95b-wicktrim-46gb-r-iq3-m",
       "family": "MouseWurX",
       "category": "chat",
       "jobs": [
-        "bob",
         "deep",
-        "tinker",
-        "reviewer",
-        "office",
-        "scout"
-      ],
-      "name": "Bill 77Bob IQ4_XS",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 60% of its experts removed (REAP60), no training after the cut.",
-      "sizeGB": 71.3,
-      "vramGB": 72,
-      "params": 77,
-      "activeParams": 6,
-      "experts": true,
-      "license": "Apache 2.0",
-      "commercial": true,
-      "pick": "optional",
-      "trial": true,
-      "ours": {
-        "line": "Bill 77Bob",
-        "quant": "IQ4_XS"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
-      },
-      "files": [
-        {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-IQ4_XS-00001-of-00002.gguf",
-          "role": "gguf",
-          "verify": true,
-          "bytes": 45009301440,
-          "sha256": "24761a547a7e32fac9e6e4b8a68efe11adb523625bfe5bfedee0f542487ad441"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-IQ4_XS-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 26293363360,
-          "sha256": "dfe5b4672f4ba8b9fb83a9c58addbed974a198a72fedaf89408fc9598812ab56"
-        }
-      ],
-      "use": {
-        "models": {
-          "bob": "$model"
-        }
-      }
-    },
-    {
-      "id": "bill-77bob-q4-k-m",
-      "family": "MouseWurX",
-      "category": "chat",
-      "jobs": [
         "bob",
-        "deep",
-        "tinker",
         "reviewer",
-        "office",
-        "scout"
+        "tinker",
+        "office"
       ],
-      "name": "Bill 77Bob Q4_K_M",
-      "published": "2026-11-24",
-      "what": "Qwen3.8 Flash-Next with 60% of its experts removed (REAP60), no training after the cut.",
-      "sizeGB": 86.96,
-      "vramGB": 88,
-      "params": 77,
-      "activeParams": 6,
+      "name": "NemoChonk Nano 95B-A7B WickTrim WICK-46GB-R-IQ3_M",
+      "published": "2026-12-23",
+      "what": "Mistral 5 Nano \"NemoChonk\" 95B-A7B in our own WickTrim quants. Needs the graphics card and RAM together; the 27 and 34 GB ones can get stuck repeating themselves.",
+      "sizeGB": 45.92,
+      "vramGB": 16,
+      "params": 95,
+      "activeParams": 7,
       "experts": true,
-      "license": "Apache 2.0",
+      "thinks": true,
+      "license": "Mistral 5 Ecosystem licence: hosting it for other people, or a company over US$1 billion a year, needs Mistral's ok",
       "commercial": true,
       "pick": "optional",
       "trial": true,
       "ours": {
-        "line": "Bill 77Bob",
-        "quant": "Q4_K_M"
-      },
-      "cutFrom": {
-        "name": "Qwen3.8 Flash-Next",
-        "by": "Alibaba"
+        "line": "NemoChonk 95B WickTrim",
+        "quant": "WICK-46GB-R-IQ3_M"
       },
       "files": [
         {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-Q4_K_M-00001-of-00002.gguf",
+          "url": "https://huggingface.co/MouseWurX/NemoChonk-Nano-95B-A7B-Preview-WickTrim-GGUF/resolve/3598630a2803ddd1dfcaa65e56e80654ea306538/NemoChonk-Nano-95B-A7B-Preview-WICK-46GB-R-IQ3_M.gguf",
           "role": "gguf",
           "verify": true,
-          "bytes": 44991876576,
-          "sha256": "a5af6cf8cb9a9ac903ffe6cace85e0fd369aaad95aaa6a32475a6dd379843f9c"
-        },
-        {
-          "url": "https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF/resolve/4a0c7080a8e30391281e99a25422672a7c26c4e0/Bill-77Bob-A6B-Flash-Next-REAP60-Q4_K_M-00002-of-00002.gguf",
-          "role": "gguf-part-2",
-          "verify": true,
-          "bytes": 41972151424,
-          "sha256": "7e49298018162200483ed88c83b9a5ae8a245c2c2396447d6f45f67332e45391"
+          "bytes": 45920972992,
+          "sha256": "060c175d1d2e8992b60e181e73e104d70dde04000e688719134ade961a718980"
         }
       ],
       "use": {
         "models": {
-          "bob": "$model"
-        }
-      }
-    },
-    {
-      "id": "wicktrim-4b-heal-wick-2",
-      "family": "Qwen",
-      "category": "chat",
-      "jobs": [
-        "bob",
-        "office",
-        "scout"
-      ],
-      "name": "WickTrim 4B HEAL-WICK-2",
-      "published": "2026-12-02",
-      "what": "Qwen3.5 4B with the refusals cut out (Heretic), in our own WickTrim 2-bit quant format (WQH2_M) and healed on its own successful jobs. Answers without refusing, so what it says is on you.",
-      "sizeGB": 1.54,
-      "vramGB": 3,
-      "params": 4,
-      "license": "Apache 2.0",
-      "commercial": true,
-      "pick": "optional",
-      "trial": true,
-      "ours": {
-        "line": "WickTrim 4B",
-        "quant": "HEAL-WICK-2"
-      },
-      "cutFrom": {
-        "name": "Qwen3.5 4B Heretic",
-        "by": "tvall43, on Alibaba's Qwen3.5 4B"
-      },
-      "community": {
-        "by": "MouseWurX",
-        "base": "Qwen3.5 4B Heretic (tvall43)",
-        "baseBy": "Alibaba",
-        "kind": "uncensored"
-      },
-      "files": [
-        {
-          "url": "https://huggingface.co/MouseWurX/Qwen3.5-4B-heretic-WickTrim-GGUF/resolve/dc1d06c53da8a298d6181cab6f1e7026bc4817e4/HEAL-WICK-2-IQ2_XXS.gguf",
-          "role": "gguf",
-          "verify": true,
-          "bytes": 1535528256,
-          "sha256": "e0dfc9c6e6af121dbe691be600da0687703cdfc78f36fee155b36e29b9b6931f"
-        }
-      ],
-      "use": {
-        "models": {
-          "bob": "$model"
+          "deep": "$model"
         }
       },
-      "notYet": "Its files are private on Hugging Face for now; they become downloadable once they are published.",
-      "minBob": "1.5.257",
-      "naughty": true
+      "minBob": "1.5.257"
     }
   ],
   "packs": [
@@ -7545,7 +7973,7 @@
       "cardGB": 0
     }
   ],
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "bigBrains": [
     {
       "id": "mistral-large-4",
