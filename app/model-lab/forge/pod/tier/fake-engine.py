@@ -22,6 +22,10 @@ def opt(*names, default=None):
 port = int(opt('--port', default='8080')); ctx = int(opt('-c', '--ctx-size', default='4096') or 4096)
 print(f'mock llama-server: -m {opt("-m", "--model")} ctx {ctx} port {port}', flush=True)
 print('load_tensors: offloaded 99/99 layers to GPU', flush=True)
+# Lamplight 56's GUPPI plan line (and its sliding-window note for Gemma), so patches.mjs's GUPPI check runs in a dry run
+_m = str(opt('-m', '--model') or '').lower(); _arch = 'gemma4' if 'gemma' in _m else 'qwen35moe'
+if _arch == 'gemma4': print('I guppi: gemma4: the position mask (0026) stays off: this brain has a sliding window', flush=True)
+print(f'I guppi: {_arch}: chat {ctx} tokens (native {ctx}) at f16, about 100 MiB; reading step 512; planned in 5 ms (mock)', flush=True)
 
 def timings(n_in, n_out):
     return {'prompt_n': n_in, 'prompt_ms': n_in / 2.0, 'prompt_per_second': 2000.0, 'predicted_n': n_out, 'predicted_ms': n_out * 10.0, 'predicted_per_second': 100.0}

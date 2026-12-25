@@ -87,13 +87,25 @@ fs.rmSync(tmp, { recursive: true, force: true });
   check('tool jobs: no time limit and no early stops', /--job-minutes 0 --hours 0 --world-stop off --search-stop off/.test(da) && !/max_tokens/.test(da));
 }
 
+// Dec 25: from Lamplight 56, a row whose engine printed no GUPPI plan line, or planned a 4096 chat, fails its check
+{
+  const { guppiOf } = await import(pathToFileURL(path.join(forge, 'pod', 'tier', 'patches.mjs')).href);
+  const r56 = { engine: { marker: { version: 'lamplight-56b12359' } } };
+  const ok = guppiOf(r56, 'x\nI guppi: gemma4: the position mask (0026) stays off: this brain has a sliding window\nI guppi: gemma4: chat 131072 tokens (native 131072) at f16, about 2178 MiB; reading step 512; no card; planned in 3964 ms\n');
+  check('GUPPI check: a plan line passes, with the chat size and the mask note', ok.ok === true && ok.chat === 131072 && ok.arch === 'gemma4' && /sliding window/.test(ok.mask_off), JSON.stringify(ok));
+  const small = guppiOf(r56, 'I guppi: qwen35moe: chat 4096 tokens (native 262144) at f16; planned in 9 ms');
+  check('GUPPI check: a 4096 chat fails (it saw no weights)', small.ok === false && /4096/.test(small.why));
+  check('GUPPI check: no plan line fails on 56', guppiOf(r56, 'nothing').ok === false);
+  check('GUPPI check: not applied before 56', guppiOf({ engine: { marker: { version: 'lamplight-55b12359' } } }, 'nothing').checked === undefined);
+}
+
 // Dec 20: Lamplight's stand-in runs the rentals; the owner's everyday brain gets its own rows on the bigger cards.
 {
   const sha = 'a'.repeat(40), pin = 'b'.repeat(64), req = standinRequest(plan, sha, pin);
   check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@1\.75, 4090@2\.25, 5090@3\.75, a40\|a6000@1\.75, none@1\.2$/m.test(req), req);
   check('stand-in request: the starter is pinned by commit URL and sha256, the kit by commit', req.includes(`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${sha}/app/model-lab/forge/pod/tier/standin-run.sh|${pin}|standin-run.sh`) && req.includes(`bobkit|${sha}`));
   check('stand-in request: no engine row until the release has a checksum', !/engine\|/.test(standinRequest({ ...plan, engine: { tag: 'lamplight-99b1', linux_sha256: null } }, sha, pin)));
-  check('stand-in request: the plan pins Lamplight 55 by its checksum', req.includes('engine|lamplight-55b12359|aac9391c981ae2f321e1c93cc046b29ecd868aa23336833c04ade125c49247b1'));
+  check('stand-in request: the plan pins Lamplight 56 by its checksum', req.includes('engine|lamplight-56b12359|04437ddce9ff618c64bfdabd7a50e5c97cad563cfd87a957347b9576e6b9bcc5'));
   const req2 = standinRequest({ ...plan, engine: { tag: 'lamplight-54b12359', linux_sha256: 'c'.repeat(64) } }, sha, pin);
   check('stand-in request: the engine row once it has one', req2.includes(`engine|lamplight-54b12359|${'c'.repeat(64)}`));
   check('stand-in request is small', Buffer.byteLength(req2) < 1024);
