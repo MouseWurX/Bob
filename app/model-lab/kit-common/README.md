@@ -78,9 +78,8 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * kc_begin STEP before each step. Extra work goes through kc_opt STEP SECS CMD: skipped or stopped (code 75) when only the
     wrap's time is left. WRAP-UP.txt, OVER-BUDGET.txt and machine.txt (processors, memory) land in the output folder.
   * Threads: kc_threads, the pod's own share. nproc counts the whole machine (96 shown, about 10 worth of work done).
-  * kc_have DEST REPO PATH || make it: reuse a file we already have, only if its .sha256 matches. Several files of one brain:
-    forge/pod/trellis/quant_many.py quantizes each tensor once per type.
-  * Long processor work (converting, llama-quantize) goes on a cheap processor pod that saves to a work repo; the big card is
+  * kc_have DEST REPO PATH || make it: reuse a file we already have, only if its .sha256 matches.
+  * Long processor work (converting, llama-quantize) goes on a cheap processor pod that saves to a rented drive; the big card is
     rented only for what needs it. Test files leave private Hugging Face repos once their numbers are logged.
   * safety_check.py refuses a kit with no plan, an untimed llama-quantize, or nproc. Proof: bash kit-common/test-budget.sh.
 - gate.sh (Dec 23; the owner, after a full Glimmer run came out behind another maker's file of the same size: "the planner

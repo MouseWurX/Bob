@@ -461,37 +461,6 @@ print(all(torch.allclose(st[q], ref[q], atol=1e-5) for q in ref), st["total_toke
 // Dec 22 (Glimmer full run: the drift tables under-priced layers 27-51 ~100x; the plan came out 3.3x worse than stock):
 // single-layer probes check the tables against real KLD before any plan
 // Dec 22 (owner: "I think we build the tool"): iq_round.py lowers the real output error inside the same types and bytes
-// Dec 22 (three files at 31 minutes each spent a rental's cap): a tensor several files hold at one type is quantized once
-{
-  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'quantmany-'));
-  const r = py(`import sys, os, re, subprocess, numpy as np
-sys.path[:0] = [sys.argv[2], sys.argv[3]]
-try: import gguf
-except ImportError as e: print("SKIP", e); sys.exit()
-t, tp, gp = sys.argv[1:4]; g = np.random.default_rng(0); w = gguf.GGUFWriter(t + "/ref.gguf", "llama")
-for i in range(4): w.add_tensor(f"blk.{i}.ffn_up.weight", g.standard_normal((4, 256)).astype(np.float16))
-w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
-# a stand-in for llama-quantize: writes the asked types and counts the tensors it had to work on
-open(t + "/quant", "w").write(f"""#!{sys.executable}
-import sys, re; sys.path.insert(0, {gp!r}); import gguf, numpy as np
-a = sys.argv; ty = [l.strip().split("=") for l in open(a[a.index("--tensor-type-file") + 1])]; ref, out = a[-4], a[-3]; w = gguf.GGUFWriter(out, "llama"); n = 0
-for x in gguf.GGUFReader(ref).tensors:
-    k = next(v for r, v in ty if re.search(r, x.name)); q = gguf.GGMLQuantizationType[k.upper()]; d = np.array(x.data)
-    if k == "f16": w.add_tensor(x.name, d)
-    else: n += 1; w.add_tensor(x.name, gguf.quants.quantize(d.astype(np.float32), q), raw_dtype=q)
-w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close(); open({t!r} + "/work", "a").write(f"{{n}} ")
-""")
-os.chmod(t + "/quant", 0o755)
-P = {"A": ["q8_0", "q8_0", "q4_0", "q4_0"], "B": ["q8_0", "q4_0", "q4_0", "q8_0"]}
-for f, ks in P.items(): open(f"{t}/{f}.txt", "w").write("".join(f"^blk\\\\.{i}\\\\.ffn_up\\\\.weight$={k}\\n" for i, k in enumerate(ks)))
-os.makedirs(t + "/many"); os.makedirs(t + "/alone"); run = lambda d, *fs: subprocess.run([sys.executable, tp + "/quant_many.py", t + "/ref.gguf", "im", f"{t}/{d}", t + "/quant", "2"] + [x for f in fs for x in ("--file", f"{f}={t}/{f}.txt")],
-    capture_output=True, text=True, env={**os.environ, "PYTHONPATH": gp})
-a = run("many", "A", "B"); b = run("alone", "B"); same = open(t + "/many/B.gguf", "rb").read() == open(t + "/alone/B.gguf", "rb").read()
-print("OK" if same and open(t + "/work").read().split() == ["4", "2", "4"] and "2 reused" in a.stdout else "BAD", a.stdout + a.stderr + b.stderr)`, t, dir, process.env.GGUF_PY || '');
-  const o = r.stdout + r.stderr;
-  check('quant_many.py: a tensor two files share is quantized once, and the file is the same to the byte', process.platform === 'win32' || (/^(OK|SKIP)/m.test(o) && !/^BAD/m.test(o)), o);
-  fs.rmSync(t, { recursive: true, force: true });
-}
 // Dec 22 (owner: "Is there other parts we didn't look at before?"): plan_guard.py names every squeezed weight that no plan covers
 // Dec 22 (owner: "Is there other parts we didn't look at before?"): every weight in the layers is planned, the head and the embeddings get a price
 console.log(`\n${pass} passed, ${fail} failed`);
