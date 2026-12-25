@@ -26,6 +26,7 @@ def own(ref):
         if not os.path.exists(d + '/ok'):
             tree, c = image(m['from']); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); x = Box(next(UIDS)); x.clone(tree)
             for f in sorted(os.listdir(k + '/files')): x.put(f'{k}/files/{f}', '/' + f)
+            for f, s in m.get('times', {}).items(): x.plain('find', x.real(f), '-exec', 'touch', '-h', '-d', s, '{}', '+')   # Julia's compiled packages are only used while the source files keep the time they had
             x.save(d + '/tree'); x.close(); json.dump({**c, 'WorkingDir': '/'}, open(d + '/config.json', 'w')); open(d + '/ok', 'w').close()
     return d + '/tree', json.load(open(d + '/config.json'))
 def image(ref):
@@ -99,7 +100,7 @@ class Box:
     def clone(self, tree):
         """a copy of a saved folder. /usr and /opt, nearly all of the size, share their files with the saved one: those stay root's, so the box can replace or
         delete them (its folders are its own) but never write into them. The rest is copied and belongs to the box's user"""
-        me = f'{self.uid}:{self.uid}'; big = [x for x in ('usr', 'opt', *DEEP) if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}') and not any(os.path.islink(f'{tree}/' + '/'.join(x.split('/')[:i])) for i in range(1, x.count('/') + 1))]
+        me = f'{self.uid}:{self.uid}'; big = [x for x in ('usr', 'opt', 'own', *DEEP) if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}') and not any(os.path.islink(f'{tree}/' + '/'.join(x.split('/')[:i])) for i in range(1, x.count('/') + 1))]
         def part(x):
             s, t = f'{tree}/{x}', f'{self.root}/{x}'
             if x in big: c = ['cp', '-al', s, t]

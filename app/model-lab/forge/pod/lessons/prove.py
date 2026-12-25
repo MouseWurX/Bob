@@ -31,7 +31,7 @@ def sites(text, lang):
             if other: out.append(('variable', i, i, [l[:m.start()] + other[i % len(other)] + l[m.end():]]))
     return out
 KEY = set('and not local then else elseif end function return nil true false let var val fun func def defp when case cond with for while loop recur import module struct mutable const final static void int char bool double float string null this self super new class enum type switch break continue default try catch throw throws raise rescue after begin match rec open using where guard override private public internal protected async await yield late required extends implements get set out inout some any'.split())
-RAN = re.compile(r'\b(\d+)(?: \w+)? (?:tests?|examples?|specs?|assertions?|test cases?|checks?|passed|passing|successful|successes|ok)\b|[Tt]ests? run: *(\d+)|\bRan (\d+)|\bTests?: *(\d+)|[Tt]otal(?: [Tt]ests?)?: *(\d+)|\bPASSED\W+(\d+)|tests failed out of (\d+)|^\d\d:\d\d \+(\d+)', re.I)
+RAN = re.compile(r'\b(\d+)(?: \w+)? (?:tests?|examples?|specs?|assertions?|test cases?|checks?|passed|passing|successful|successes|ok)\b|[Tt]ests? run: *(\d+)|\bRan (\d+)|\bTests?: *(\d+)|[Tt]otal(?: [Tt]ests?)?: *(\d+)|\bPASSED\W+(\d+)|tests failed out of (\d+)|^\d\d:\d\d \+(\d+)|^\S[^|]*\|(?: +\d+)*? +(\d+) +[\dm.]+s$', re.I)
 def ran(log):
     """how many tests the run says it ran, for a project whose test names our reader can't read; 0 when it does not say"""
     return max([int(next(x for x in m if x)) for l in log if len(l) < 400 for m in RAN.findall(l)] or [0])
@@ -57,7 +57,7 @@ def planted(j, task, uid, want, secs, note):
     try:
         hist.must(b.cmd([*G, 'reset', '-q', '--hard'], limit=120), 'reset')
         base = [run(b, task)]; t1 = time.time() - t0; good = {x for x, y in base[0][0].items() if y}
-        said = ran(hist.log(b)); only = hist.WHOLE in good and len(good) < 3 and (said >= 5 or good == {hist.WHOLE} and len(base[0][0]) < 3 and j['level'] == 'ocaml')   # no test names we can read, but the run says how many it ran: then the whole run is the one test there is
+        said = ran(hist.log(b)); only = hist.WHOLE in good and len(good - {hist.WHOLE}) < 3 and (said >= 5 or good == {hist.WHOLE} and len(base[0][0]) < 3 and j['level'] == 'ocaml')   # no test names we can read, but the run says how many it ran: then the whole run is the one test there is
         if len(good - {hist.WHOLE}) < 3 and not only:
             try: open(f"/p/logs/{re.sub(chr(92) + 'W', '_', j['repo'])}.base", 'w').write('\n'.join(hist.log(b))[-20000:])
             except OSError: pass
@@ -83,6 +83,7 @@ def planted(j, task, uid, want, secs, note):
                 v, o = run(b, task); runs += 1; lost = {z for z in good if not v.get(z)}; shaky |= lost; good -= lost; RANDOM.update(lost)
                 if len(good - {hist.WHOLE}) < 1 and not (only and good): return [], 'its own tests do not run steadily on a crowded machine: ' + o[-120:]
         bug.LIMIT = lim; note(f'{n0 - len(good)} of {n0} tests failed at least once in {runs} crowded runs of healthy code, {clock()}')
+        most = len(good) - 1 if len(good) < 7 else .3 * len(good) + 1   # with only a few tests, one that still passes shows that it builds and runs
         used = set(); files = {}; odd = {}; built = {}; tried = 0; t0 = time.time(); dead = {}
         for f, (kind, i, e, new) in P:
             if len(out) >= want or time.time() - t0 > secs or tried >= 25 and not out: break
@@ -97,8 +98,8 @@ def planted(j, task, uid, want, secs, note):
                 if only and v and bad and re.search(r'^Error( \(|:)', '\n'.join(hist.log(b)), re.M): bad = set()   # it does not build
                 if only and said and bad and ran(hist.log(b)) < said / 2: bad = set()   # most tests never ran, so this is no failing test
                 r[-1] = bad
-                if not v or not bad - (set() if only else {hist.WHOLE}) or not only and len(bad) > .3 * len(good) + 1:
-                    lost = 'random' if len(r) > 1 else 'the run ended early' if not v or only and said and ran(hist.log(b)) < said / 2 else 'most tests broke' if len(bad) > .3 * len(good) + 1 else 'no test noticed'
+                if not v or not bad - (set() if only else {hist.WHOLE}) or not only and len(bad) > most:
+                    lost = 'random' if len(r) > 1 else 'the run ended early' if not v or only and said and ran(hist.log(b)) < said / 2 else 'most tests broke' if len(bad) > most else 'no test noticed'
                     odd[lost] = odd.get(lost, 0) + 1
                     if odd[lost] == 1 and lost != 'no test noticed': note(f'{lost}, first time: ' + ' '.join(o[-300:].split()))
                     break   # it does not build, nobody notices, or it breaks too much
@@ -119,8 +120,8 @@ def planted(j, task, uid, want, secs, note):
 HEALTHY = int(os.environ.get('HEALTHY', 8)); RANDOM = set()   # RANDOM: tests of this project that have failed on healthy code
 @contextlib.contextmanager
 def busy(n=int(os.environ.get('BUSY', 8))):
-    """everything this process starts, on two cores that n other programs keep busy"""
-    had = os.sched_getaffinity(0); os.sched_setaffinity(0, random.sample(sorted(had), min(2, len(had)))); P = [subprocess.Popen([sys.executable, '-c', 'while True: pass']) for _ in range(n)]
+    """everything this process starts, on two cores that n other programs keep busy; those give way a little (nice), or many projects at once would spend the machine on nothing"""
+    had = os.sched_getaffinity(0); os.sched_setaffinity(0, random.sample(sorted(had), min(2, len(had)))); P = [subprocess.Popen(['nice', '-n', '5', sys.executable, '-c', 'while True: pass']) for _ in range(n)]
     try: yield
     finally:
         for p in P: p.kill(); p.wait()
