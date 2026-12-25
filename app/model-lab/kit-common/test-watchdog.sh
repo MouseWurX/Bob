@@ -88,6 +88,7 @@ ok "silent: no process left running" '[ "$LEFT" -eq 0 ]'
 # (every kit here has a plan, so only the download rules are in play)
 # 7. safety_check.py refuses a kit with a raw download and accepts kc_download or the small-download mark
 K=$T/check; mkdir -p "$K"/raw "$K"/good "$K"/off "$K"/long
+for k in raw k2 good off long noplan quant nproc; do python3 "$KCDIR/test-once.py" good "$K/$k"; done  # each asks its one question, so only the rule in play can refuse it
 pod='source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x; kc_plan a=1; kc_plan_wrap b=1; kc_check_fit'
 printf '%s\nhf download Qwen/Big --local-dir "$W/base"\n' "$pod" > "$K/raw/raw-pod.sh"
 ok "check: a raw hf download in the pod script is refused" '! python3 "$KCDIR/safety_check.py" "$K/raw/raw-pod.sh" >/dev/null'

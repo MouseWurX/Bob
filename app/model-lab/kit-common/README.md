@@ -120,3 +120,13 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * What no check can see: a size check that wants a file to the byte refuses good files whose header changed. Allow 4,096 bytes and
     compare the type of every tensor.
   * Proof: bash kit-common/test-checks.sh (Linux, about 10 s, no GPU, no network). No rented run has used it yet.
+- once.py (Dec 24; the owner: "How do we prevent from spending multiple times and doing the same work multiple times?"). safety_check.py asks it of every
+  kit, and nothing skips it. A kit carries question.json (the fields are at the top of once.py):
+  * One question. What a yes and a no each lead to is written down before the run, and a no can't lead to another try.
+  * The free test of the same question on our own processor, script and output both in the kit, and it said yes. Or a sentence on why it can't be done.
+  * The list of what was already paid for (paid-for.json, one list for all kits; the kit's copy must be the newest). The kit loads each entry or says why it
+    has no use for it. It names every measurement it pays for, one line each, and none may be in the list. A question that was answered can't be asked again.
+  * After a run, add its measurements and its answer to the one list, a no and a failed run too.
+  * What it can't see: a question asked again in other words under a new topic, a line written differently for the same measurement, a reason that isn't true,
+    or a run nobody wrote into the list. Someone still reads the kit.
+  * Proof: python3 kit-common/test-once.py (a second).

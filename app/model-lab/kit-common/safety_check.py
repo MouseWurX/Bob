@@ -107,6 +107,12 @@ if (plans or rounds) and not calls('kc_small_pass') and not excused('kc-no-small
 if re.search(r'\bnproc\b', kit): bad.append("uses nproc, which counts the whole machine; kc_threads gives the pod's own share")
 if re.search(r'\bfree\s+-[a-z]|\bMemTotal\b|\bMemAvailable\b|\bvirtual_memory\b', kit):
     bad.append("reads the machine's memory (free, MemTotal, psutil): a pod's own limit is in its cgroup; kc_ram_gb, kc_ram_left_mb and kc_ram_plan use it")
+# Dec 24 (the owner: "How do we prevent from spending multiple times and doing the same work multiple times?"): one question, tried for free first,
+# a no that ends it, and nothing measured that is already in the paid-for list (once.py). It is asked at the kit's top folder
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import once
+top = kit_dir if os.path.isfile(os.path.join(kit_dir, 'question.json')) or not os.path.isfile(os.path.join(os.path.dirname(kit_dir), 'question.json')) else os.path.dirname(kit_dir)
+bad += once.check(top)
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
     if not re.search(r'^\s*cap_usd\s*=\s*[0-9.]+', intent, re.M):
@@ -115,4 +121,4 @@ if bad:
     print('SAFETY REFUSED (' + sys.argv[1] + '):')
     for b in bad: print('  ' + b)
     sys.exit(1)
-print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap, nothing assumed that can be checked')
+print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap, nothing assumed that can be checked, nothing paid for twice')

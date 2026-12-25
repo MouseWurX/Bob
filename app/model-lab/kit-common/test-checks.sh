@@ -97,7 +97,7 @@ ok "the full model's odds stay on the pod, the rest of the gate's folder comes h
 rm -rf "$T/new"; mkdir "$T/new"
 ok "a new pod puts the drive's files back" '( KC_OUT=$T/new KC_KEEP=$T/cap/drive; rm -rf $T/cap/work/state; source $KCDIR/safety.sh; kc_state_back > /dev/null; [ "$(cat $T/cap/work/state/1.pt)" = layer1 ] )'
 # the kit check
-K=$T/check; mkdir -p "$K"; pod='source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x; kc_plan a=1; kc_plan_wrap b=1; kc_check_fit'
+K=$T/check; mkdir -p "$K"; pod='source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x; kc_plan a=1; kc_plan_wrap b=1; kc_check_fit'; python3 "$KCDIR/test-once.py" good "$K"
 chk() { printf '%s\n%s\n' "$pod" "$1" > "$K/a-pod.sh"; python3 "$KCDIR/safety_check.py" "$K/a-pod.sh"; }
 FULL='kc_small_pass x; kc_card_proof s python3 hess_hf.py --try-card; kc_sweep_ok a b c d; python3 plain_plan.py; kc_lists_ok r l'
 ok "the kit check passes a kit that asks everything" 'chk "$FULL" > /dev/null'
@@ -110,6 +110,8 @@ for x in GATE_OVERRIDE=x GO_ON=1 "x.py --override y" "x.py --once" KC_SMALL=1 "p
 ok "a rounding hidden in the kit's Python is found" 'echo "import iq_round" > "$K/x.py"; ! chk "python3 x.py; kc_small_pass x" > "$K/said" && grep -q "rounds a model" "$K/said"; rm "$K/x.py"'
 ok "a kit with its own reader passes with the count, the plan and the round check" 'echo "import iq_round" > "$K/x.py"; chk "kc_small_pass x; kc_parts_ok a; python3 hyplan.py --quantize; kc_plan_ok a; kc_round_ok a; python3 x.py" > /dev/null; r=$?; rm "$K/x.py"; [ $r = 0 ]'
 ok "the count and the two stops hold" 'python3 "$KCDIR/test-proof.py" > "$T/proof" || { cat "$T/proof"; false; }'
+ok "nothing is paid for twice" 'python3 "$KCDIR/test-once.py" > "$T/once" || { cat "$T/once"; false; }'
+ok "the kit check refuses a kit without its question" 'mv "$K/question.json" "$K/q"; ! chk "$FULL" > "$K/said" && grep -q "question.json" "$K/said"; r=$?; mv "$K/q" "$K/question.json"; [ $r = 0 ]'
 ok "the kit check refuses plan_gate.py called behind kc_gate's back" 'chk "python3 \"\$P/plan_gate.py\" run --out x" | grep -q "through kc_gate"'
 ok "nothing is left running" '! pgrep -f "sleep 96$" > /dev/null'
 [ $FAIL = 0 ] && echo "ALL $PASS CHECKS PASSED" || { echo "$FAIL of $((PASS + FAIL)) failed"; for d in "$T"/*/; do [ -f "$d/log" ] && { echo "== $d"; tail -4 "$d/log"; }; done; exit 1; }
