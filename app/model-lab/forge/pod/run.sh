@@ -385,11 +385,11 @@ PY
             fi
             PUB_PRIVATE=$(plan "$CJ.get('private',False)")
             # 24 Nov: "hf upload --private" only counts when a repo is made; an existing repo is set to the plan's visibility first
-            # 24 Nov (mixed-bit test, publish false): a measure-only run leaves the repo, its visibility and its card alone
+            # 24 Nov (publish false): a measure-only run leaves the repo, its visibility and its card alone
             CPUB=$(plan "$CJ.get('publish',True)"); [ "$CPUB" = "True" ] || echo "bench $BN: publish false: nothing goes to $CREPO (card, imatrix and quants stay as they are)"
             [ -z "${NOUP:-}" ] && [ "$CPUB" = "True" ] && set_visibility "$CREPO" model "$PUB_PRIVATE"
             [ -z "${NOUP:-}" ] && [ "$CPUB" = "True" ] && { PYTHONPATH= python3 $POD/cut_card.py --dir $CD --cut $OUT/bench/cut-$BN/cut.json --name "$CNAME" --base "$(plan "$CJ['base']")" --base-params $BP --source "$(plan "$CJ['source_note']")" --license-name "$(plan "$CJ['license_name']")" --extra "$IN/$(basename "$(plan "$CJ.get('card_extra','none')")")" && PUB_PRIVATE=$PUB_PRIVATE publish_dir $CD "$CREPO" "card, license, keep list, imatrix" model . "README.md" "LICENSE" "keep.json" "imatrix.gguf" || echo "bench $BN: first upload failed"; }
-            # 24 Nov (mixed-bit recipes): cut.kld true = every quant's next-word drift against this cut's own Q8_0 on neutral public
+            # 24 Nov: cut.kld true = every quant's next-word drift against this cut's own Q8_0 on neutral public
             # text (wikitext-2 test), measured before the gate so a file that fails still gets its number (pod/kld_check.sh)
             KLDT=""; if [ "$(plan "$CJ.get('kld',False)")" = "True" ]; then
               KLDT=$W/bench/kld-text.txt; mkdir -p $W/bench/kldtext
@@ -397,32 +397,6 @@ PY
               [ -s $KLDT ] || { hf download ggml-org/ci wikitext-2-raw-v1.zip --repo-type dataset --local-dir $W/bench/kldtext > /dev/null 2>&1 && python3 -c "import sys,zipfile; open(sys.argv[1],'wb').write(zipfile.ZipFile(sys.argv[2]).read('wikitext-2-raw/wiki.test.raw'))" $KLDT $W/bench/kldtext/wikitext-2-raw-v1.zip && [ -s $KLDT ]; } || \
                 { hf download Salesforce/wikitext --repo-type dataset --include "wikitext-2-raw-v1/test-*" --local-dir $W/bench/kldtext > /dev/null 2>&1 && python3 -c "import sys,glob,pyarrow.parquet as pq; fs=sorted(glob.glob(sys.argv[2]+'/wikitext-2-raw-v1/test-*.parquet')); open(sys.argv[1],'w').write(''.join(t for f in fs for t in pq.read_table(f).column('text').to_pylist())) if fs else sys.exit(1)" $KLDT $W/bench/kldtext && [ -s $KLDT ]; } || { echo "bench $BN: no KLD text; KLD skipped"; KLDT=""; }
             fi
-            # 24 Nov (mixed-bit recipes): a recipe file with no layer order for this cut yet gets one from this cut's imatrix
-            # (pod/layer_rank.py, a proxy); an order already in the file (from npc, or a KLD block sweep) is kept
-            RCF=$(plan "$CJ.get('recipe_file','')"); RCC=$(plan "$CJ.get('recipe_cut','bill')")
-            if [ -n "$RCF" ] && [ -f $IMX ] && ! python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get('layer_rank',{}).get(sys.argv[2]) else 1)" $POD/recipes/$RCF $RCC; then
-              PYTHONPATH=$S/llama.cpp/gguf-py:${PYTHONPATH:-} python3 $POD/layer_rank.py --imatrix $IMX --cut $RCC --recipe $POD/recipes/$RCF --write | tee $OUT/bench/cut-$BN/layer-rank.txt || echo "bench $BN: layer rank failed; the recipes use the placeholder order"
-            fi
-            # 26 Nov (ISTA DASLab's RCO idea, our own code): cut.rco = [{name, objective, target_ftype | target_recipe}] measures
-            # every tensor's error at every type once (pod/tensor_err, from this cut's Q8_0 and its imatrix), then
-            # pod/rco_pick.py writes one exact-size recipe per entry into the recipe file, so the quant loop below makes and
-            # scores it like any MX recipe. A failed step leaves that name out ("no such recipe" in the loop).
-            RCOJ=$(plan "$CJ.get('rco',[])"); RCON=$(echo "${RCOJ:-[]}" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo 0)
-            if [ -n "$RCF" ] && [ "$RCON" != "0" ] && [ -f $IMX ]; then
-              RD=$OUT/bench/cut-$BN/rco; mkdir -p $RD; status bench "$BN: measuring tensor errors (rco)"
-              RQIMX=$W/bench/imatrix-filled-$BN.gguf
-              [ -f $RQIMX ] || PYTHONPATH=$S/llama.cpp/gguf-py:${PYTHONPATH:-} python3 $POD/imatrix_fill.py --imatrix $IMX --out $RQIMX >> $RD/fill.txt 2>&1 || RQIMX=$IMX
-              PYTHONPATH=$S/llama.cpp/gguf-py:${PYTHONPATH:-} python3 $POD/imatrix_gaps.py --model $CUTQ8 --imatrix $RQIMX > $RD/fixed.txt 2>> $RD/fill.txt || : > $RD/fixed.txt
-              TE=$(bash $POD/tensor_err/build.sh $(bash $POD/tool_tree.sh $S) 2> $RD/build.txt | tail -1)
-              if [ -x "$TE" ] && { [ -s $RD/err.tsv ] || { LD_LIBRARY_PATH="$(dirname $TE):${LD_LIBRARY_PATH:-}" timeout 5400 $TE -m $CUTQ8 --imatrix $RQIMX --exclude '^per_layer_token_embd' --rows $(plan "$CJ.get('rco_rows',512)") --experts $(plan "$CJ.get('rco_experts',12)") > $RD/err.tsv.part 2> $RD/err.log && mv -f $RD/err.tsv.part $RD/err.tsv; }; }; then
-                for k in $(seq 0 $(( RCON - 1 ))); do
-                  read -r RN RO RTG < <(echo "$RCOJ" | python3 -c "import json,sys; e=json.load(sys.stdin)[$k]; print(e['name'], e.get('objective','abs'), ('--target-ftype '+e['target_ftype']) if 'target_ftype' in e else ('--target-recipe '+e['target_recipe']))")
-                  PYTHONPATH=$S/llama.cpp/gguf-py:${PYTHONPATH:-} python3 $POD/rco_pick.py --err $RD/err.tsv --model $CUTQ8 --cut $RCC --name $RN --objective $RO $RTG \
-                    --fixed $RD/fixed.txt --recipe $POD/recipes/$RCF --write 2>&1 | tee $RD/pick-$RN.txt || echo "bench $BN: rco pick $RN failed"
-                done
-              else echo "bench $BN: tensor_err failed (see out/bench/cut-$BN/rco/); the rco recipes are skipped"; tail -3 $RD/build.txt $RD/err.log 2>/dev/null; fi
-            fi
-            [ -n "$RCF" ] && cp $POD/recipes/$RCF $OUT/bench/cut-$BN/ 2>/dev/null
             for q in $(plist "$CJ['quants']" | tr ',' ' '); do
               QF=$CD/$CFILE-$q.gguf
               status bench "$BN: quantizing $q"
@@ -432,71 +406,13 @@ PY
               MADE=""; [ -f $QF ] && grep -q " $(basename $QF) bytes $(stat -c %s $QF) " $OUT/bench/cut-$BN/sizes.txt 2>/dev/null && MADE=1
               if [ -n "$MADE" ] && [ "$q" = "$SQ" ] && grep -q "^$q " $OUT/bench/cut-$BN/published.txt 2>/dev/null; then echo "$q already made and on Hugging Face"; continue; fi
               [ -n "$MADE" ] && echo "$q already made, not on Hugging Face yet: gate and upload again"
-              # 27 Nov (GSQ port, pilot: stock q2_0 rounding drifts 9-14x more than GPTQ at the same size): cut.gsq =
-              # {"<name>": {"base": "MX2_S", "mode": "gptq"|"gsq"}} makes <name> from the already-made base file by rounding its
-              # q2_0 down experts again (pod/gsq/gsq_q2.py, weights from this cut's Q8_0, inputs recorded by pod/gsq/x_dump on the
-              # base file itself, the inputs the served file's down experts really see, from wikitext-2 train). Same size and
-              # header as the base; only those tensors' bytes change. Then KLD and the gate as for any quant. A failed step skips it.
-              GQE=$(plan "$CJ.get('gsq',{}).get('$q','')")
-              if [ -z "$MADE" ] && [ -n "$GQE" ]; then
-                read -r GQB GQM < <(echo "$GQE" | python3 -c "import json,sys; e=json.load(sys.stdin); print(e['base'], e.get('mode','gsq'))")
-                GQF=$CD/$CFILE-$GQB.gguf; GD=$OUT/bench/cut-$BN/gsq; mkdir -p $GD
-                [ -f $GQF ] || { echo "bench $BN: $q is made from $GQB, which was not made; skipped"; continue; }
-                GTR=$W/bench/gsq-train.txt
-                [ -s $GTR ] || { [ -s $W/bench/kldtext/wikitext-2-raw-v1.zip ] || hf download ggml-org/ci wikitext-2-raw-v1.zip --repo-type dataset --local-dir $W/bench/kldtext > /dev/null 2>&1
-                  python3 -c "import sys,zipfile; open(sys.argv[1],'wb').write(zipfile.ZipFile(sys.argv[2]).read('wikitext-2-raw/wiki.train.raw'))" $GTR $W/bench/kldtext/wikitext-2-raw-v1.zip 2>> $GD/text.txt; } \
-                  || { echo "bench $BN: no wikitext-2 train text; $q skipped"; continue; }
-                XB=$(bash $POD/gsq/build.sh $(bash $POD/tool_tree.sh $S) 2> $GD/build.txt | tail -1)
-                # 27 Nov: the serving tools must still see the card after a tool build (they ran on the processor for two rentals)
-                command -v nvidia-smi > /dev/null && { LD_LIBRARY_PATH="$S/llama.cpp/build-cuda/bin:${LD_LIBRARY_PATH:-}" $S/llama.cpp/build-cuda/bin/llama-server --list-devices 2>&1 | grep -q CUDA \
-                  && echo "bench $BN: serving tools still use the card" || echo "bench $BN: WARNING: the serving tools no longer list a CUDA card"; }
-                [ -x "$XB" ] || { echo "bench $BN: x_dump did not build (out/bench/cut-$BN/gsq/build.txt); $q skipped"; continue; }
-                XD=$W/bench/gsqx-$BN-$GQB
-                # 27 Nov (Bill GSQ rental 1: x_dump wrote at 13 MB/s, hit the 1 h limit at 192 of 256 chunks, and the second name
-                # ran it again for another hour): big write buffers now, a soft time limit that keeps what was recorded, and a
-                # failure is not retried by the next name
-                [ -f $XD.failed ] && { echo "bench $BN: x_dump already failed on this pod; $q skipped"; continue; }
-                if [ ! -s $XD/info.json ]; then status bench "$BN: recording the down experts' inputs on $GQB (x_dump)"
-                  rm -rf $XD; mkdir -p $XD; XS=$(( $(plan "$CJ.get('gsq_x_minutes',30)") * 60 ))
-                  LD_LIBRARY_PATH="$(dirname $XB):${LD_LIBRARY_PATH:-}" timeout $(( XS + 900 )) $XB -m $GQF --x-text $GTR --x-match 'ffn_down_exps' --x-out $XD \
-                    --x-chunks $(plan "$CJ.get('gsq_chunks',128)") --x-rows $(plan "$CJ.get('gsq_rows',2048)") --x-seconds $XS -c 512 -ngl 99 > $GD/x_dump.log 2>&1 && [ -s $XD/info.json ] \
-                    || { echo "bench $BN: x_dump failed (out/bench/cut-$BN/gsq/x_dump.log); $q skipped"; tail -3 $GD/x_dump.log; rm -rf $XD; touch $XD.failed; continue; }
-                  grep -h "time limit\|chunks of" $GD/x_dump.log | tail -2
-                  cp $XD/info.json $GD/x-info-$GQB.json
-                fi
-                status bench "$BN: rounding $GQB's down experts again ($GQM) for $q"
-                GC=$W/bench/gsq-$BN-$GQB-$GQM
-                PYTHONPATH=$S/llama.cpp/gguf-py:${PYTHONPATH:-} timeout $(( $(plan "$CJ.get('gsq_minutes',150)") * 60 )) python3 $POD/gsq/gsq_q2.py --model $CUTQ8 --x $XD \
-                  --match 'ffn_down_exps\.weight' --mode $GQM --out $GC --batch $(plan "$CJ.get('gsq_batch',64)") --steps $(plan "$CJ.get('gsq_steps',640)") > $GD/gsq-$q.log 2>&1 \
-                  || { GPC=$W/bench/gsq-$BN-$GQB-gptq; NGD=$(ls $GC/*.q2_0 2>/dev/null | wc -l)
-                       # GSQ out of time: the tensors it finished keep its rounding, the rest take GPTQ's (from the gptq file made before), so
-                       # the file still says something; the count goes in the record
-                       if [ "$GQM" = gsq ] && [ "$NGD" -gt 0 ] && ls $GPC/*.q2_0 > /dev/null 2>&1; then
-                         for g in $GPC/*.q2_0; do [ -f $GC/$(basename $g) ] || cp $g $GC/; done
-                         echo "bench $BN: GSQ finished $NGD of $(ls $GPC/*.q2_0 | wc -l) down-expert tensors in time; $q has GPTQ's rounding for the rest" | tee $GD/partial-$q.txt
-                       else echo "bench $BN: $GQM rounding failed or ran out of time (out/bench/cut-$BN/gsq/gsq-$q.log); $q skipped"; tail -3 $GD/gsq-$q.log; continue; fi; }
-                cp $GC/report.tsv $GD/report-$q.tsv
-                PYTHONPATH=$S/llama.cpp/gguf-py:${PYTHONPATH:-} python3 $POD/gsq/q2_0_patch.py --base $GQF --codes $GC --out $QF.part >> $GD/patch.log 2>&1 && mv -f $QF.part $QF \
-                  || { echo "bench $BN: writing $q failed (out/bench/cut-$BN/gsq/patch.log)"; rm -f $QF.part; continue; }
-                [ "$(stat -c %s $QF)" = "$(stat -c %s $GQF)" ] || { echo "bench $BN: $q is not $GQB's size; skipped"; rm -f $QF; continue; }
-                echo "$q: $GQB with its down experts rounded by $GQM ($(tail -1 $GD/patch.log | sed 's/ -> .*//'))" | tee $OUT/bench/cut-$BN/recipe-$q.txt
-                echo "$q $(basename $QF) bytes $(stat -c %s $QF) sha256 $(sha256sum $QF | cut -d' ' -f1)" | tee -a $OUT/bench/cut-$BN/sizes.txt
-                MADE=1
-              fi
               if [ -z "$MADE" ]; then
               rm -f $QF   # not listed as made: a left-over
               # 23 Nov (first Bobert run): IQ1/IQ2 refuse any tensor the imatrix doesn't fully cover (an expert the training chats never
               # reached). Those few tensors get q2_k instead (needs no imatrix); every other tensor keeps the asked type.
               # First an expert the chats never reached gets the average importance of its seen neighbours (imatrix_fill.py), so it can
               # stay at the low type; a tensor with no entry at all goes to q2_k (imatrix_gaps.py).
-              # 24 Nov (mixed-bit recipes, pod/recipes/<cut.recipe_file>): a quant named after a recipe (MX2_S ...) gets the recipe's
-              # base type and its --tensor-type rules (pod/quant_recipe.py, the same rules its dry run sized); the imatrix gap rules
-              # below come first, so an expert the chats never reached still gets a type that needs no imatrix
-              FT=$q; RT=()
-              if [ -n "$RCF" ] && FT2=$(python3 $POD/quant_recipe.py --recipe $POD/recipes/$RCF --name $q --ftype-of 2>/dev/null); then
-                FT=$FT2; mapfile -t RT < <(python3 $POD/quant_recipe.py --recipe $POD/recipes/$RCF --cut $RCC --name $q --args)
-                echo "$q: recipe $RCF, base $FT, $(( ${#RT[@]} / 2 )) rules" | tee $OUT/bench/cut-$BN/recipe-$q.txt; printf '%s\n' "${RT[@]}" >> $OUT/bench/cut-$BN/recipe-$q.txt
-              fi
+              FT=$q
               TT=(); QIMX=$IMX
               case "$FT" in IQ1*|IQ2*) if [ -f $IMX ]; then
                 QIMX=$W/bench/imatrix-filled-$BN.gguf
@@ -504,7 +420,7 @@ PY
                 mapfile -t TT < <(PYTHONPATH=$S/llama.cpp/gguf-py:${PYTHONPATH:-} python3 $POD/imatrix_gaps.py --model $CUTQ8 --imatrix $QIMX --down "$(plan "$CJ.get('down_type',{}).get('$q','')")" 2>>$OUT/bench/cut-$BN/gaps-$q.txt)
                 head -1 $OUT/bench/cut-$BN/gaps-$q.txt; fi ;; esac
               [ ${#TT[@]} -gt 0 ] && echo "$q: $(( ${#TT[@]} / 2 )) tensor(s) with no imatrix entry get their own type: q8_0, or q2_k for expert and embedding tensors (out/bench/cut-$BN/gaps-$q.txt)"
-              LD_LIBRARY_PATH="$(dirname $QZ):${LD_LIBRARY_PATH:-}" $QZ --allow-requantize $( [ -f $QIMX ] && echo --imatrix $QIMX ) "${TT[@]}" "${RT[@]}" $CUTQ8 $QF.part $FT $(nproc) > $OUT/bench/cut-$BN/quant-$q.log 2>&1 && mv -f $QF.part $QF || { echo "bench $BN: $q failed (see out/bench/cut-$BN/quant-$q.log)"; tail -2 $OUT/bench/cut-$BN/quant-$q.log; rm -f $QF $QF.part; continue; }
+              LD_LIBRARY_PATH="$(dirname $QZ):${LD_LIBRARY_PATH:-}" $QZ --allow-requantize $( [ -f $QIMX ] && echo --imatrix $QIMX ) "${TT[@]}" $CUTQ8 $QF.part $FT $(nproc) > $OUT/bench/cut-$BN/quant-$q.log 2>&1 && mv -f $QF.part $QF || { echo "bench $BN: $q failed (see out/bench/cut-$BN/quant-$q.log)"; tail -2 $OUT/bench/cut-$BN/quant-$q.log; rm -f $QF $QF.part; continue; }
               echo "$q $(basename $QF) bytes $(stat -c %s $QF) sha256 $(sha256sum $QF | cut -d' ' -f1)" | tee -a $OUT/bench/cut-$BN/sizes.txt   # a home download is checked against these
               fi
               [ -n "$KLDT" ] && bash $POD/kld_check.sh $CUTQ8 $KLDT $OUT/bench/cut-$BN/kld $S/llama.cpp/build-cuda/bin/llama-perplexity "$q=$QF"

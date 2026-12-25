@@ -1,5 +1,7 @@
 # Flash-Next cuts: mixed-bit files (scope and plan, 24 Nov 2026)
 
+> **24 Dec 2026:** the scripts named here that planned or rounded a model (`quant_recipe.py`, `rco_pick.py`, `gsq/`) are gone. They did it without testing every part alone at every size first. The results stay. New plans go through WickTrim's part_sweep.py and plan_gate.py.
+
 The owner asked to integrate llamAmpere's tricks, "learn from it", and scope it properly. This is the scope for the mixed-bit
 trick on the three Flash-Next REAP cuts (Bobert 80%, Riker 70%, Bill 60%). Sizes are dry runs of
 `model-lab/forge/pod/quant_recipe.py`; the Bill rental of 24 Nov (results below) checked them against real files.

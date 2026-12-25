@@ -87,7 +87,7 @@ def main():
     model = FAM.load(a.model, dev)
     print(f"brain family: {FAM.family(a.model)}", flush=True)
     model.config.use_cache = False
-    print(f"model loaded in {time.time() - t0:.0f}s, {(torch.cuda.memory_allocated() / 1e9) if dev == "cuda" else 0:.1f} GB")
+    print(f"model loaded in {time.time() - t0:.0f}s, {(torch.cuda.memory_allocated() / 1e9) if dev == 'cuda' else 0:.1f} GB")
     report = {"model": a.model, "experts": a.experts, "args": vars(a)}
     tests = {"lessons": [r for r in data["test"] if not r.get("general")], "general": [r for r in data["test"] if r.get("general")]}
     targets = TG.parse(a.targets); jobs = TG.job_map(a.lessons) if targets else {}
@@ -177,7 +177,7 @@ def main():
             if step % 10 == 0 or step == 1:
                 n = max(acc["n"], 1); el = time.time() - t0
                 print(f"step {step}/{steps_total} loss {acc['loss'] / n:.3f} ce {acc['ce'] / n:.3f} kd {acc['kd'] / n:.3f} "
-                      f"{seen / el:.0f} tok/s, {el / 60:.0f} min, {(torch.cuda.max_memory_allocated() / 1e9) if dev == "cuda" else 0:.0f} GB", flush=True)
+                      f"{seen / el:.0f} tok/s, {el / 60:.0f} min, {(torch.cuda.max_memory_allocated() / 1e9) if dev == 'cuda' else 0:.0f} GB", flush=True)
                 acc = {"loss": 0.0, "ce": 0.0, "kd": 0.0, "n": 0}
             if step % 100 == 0:
                 torch.save({"params": L.trainable_state(model), "opt": opt.state_dict(), "step": step, "ptr": ptr}, state_path)

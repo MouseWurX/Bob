@@ -81,6 +81,27 @@ until start_server; do
   else tail -5 "$OUT/calib-server.log" 2>/dev/null; die "llama-server stopped or never answered (calib-server.log)"; fi
 done
 say "brain served: $(basename "$GGUF"), $PARALLEL at once x $SLOT_CTX"
+# Dec 21 (Glimmer canary: its template ignored thinking off and thought at xhigh until every idea hit the token limit,
+# ~86 s each, 0 kept): one short question at the effort these chats use (GOAL_EFFORT, the brain's lowest working one)
+# must come back with an answer before any job starts
+if [ "$MOCK" != 1 ]; then
+  SMOKE=$(python3 - "http://127.0.0.1:$PORT" "${GOAL_EFFORT:-}" <<'PY'
+import json, sys, time, urllib.request
+req = {"messages": [{"role": "user", "content": "Reply with the one word: ready"}], "max_tokens": 2048, "temperature": 0}
+if sys.argv[2] == "off": req["chat_template_kwargs"] = {"enable_thinking": False}
+elif sys.argv[2]: req["reasoning_effort"] = sys.argv[2]
+t = time.time()
+try:
+    r = json.load(urllib.request.urlopen(urllib.request.Request(sys.argv[1] + "/v1/chat/completions", json.dumps(req).encode(), {"content-type": "application/json"}), timeout=600))
+    m = r["choices"][0]["message"]; c = (m.get("content") or "").strip(); u = r.get("usage", {})
+    print(f"{'ok' if c else 'EMPTY'} answer {c[:40]!r}, {u.get('completion_tokens', '?')} words written, {time.time() - t:.0f} s")
+except Exception as e: print(f"EMPTY {type(e).__name__}: {str(e)[:200]}")
+PY
+)
+  say "smoke test (effort ${GOAL_EFFORT:-model default}): $SMOKE"
+  case "$SMOKE" in ok*) ;; *) die "the served brain gave no answer to a one-word question at effort ${GOAL_EFFORT:-default} (set CALIB_EFFORT to the brain's lowest working effort)";; esac
+fi
+export CALIB_EFFORT=${CALIB_EFFORT:-$([ "${GOAL_EFFORT:-}" != off ] && echo "${GOAL_EFFORT:-}")}
 
 LAB=$L/app/model-lab; I=$W/calib-ideas; mkdir -p "$I"
 ( cd "$LAB" && node calib-ideas.mjs --url "http://127.0.0.1:$PORT" --python "$BPY" --unreal-python python3 --out "$I" --blender "$N_BLENDER" --unreal "$N_UNREAL" --web "$N_WEB" $( [ "$EMPTY_SCENE" = 1 ] && echo --empty-scene ) ) > "$OUT/calib-ideas.log" 2>&1 || { tail -5 "$OUT/calib-ideas.log"; die "calib-ideas"; }
@@ -135,6 +156,22 @@ for k in $DEV_SETS; do
   say "$k: $(wc -l < "$W/calib-passed-$k.txt") of $(grep -c . "$W/calib-lab/calib-$k/runs.jsonl") runs passed Bob's $k scorer (the heal learns only these)"
 done
 
+# Dec 21 (the owner: use the new goal jobs "so we can determine which experts to keep for all those types of tasks"): the
+# goal jobs' DEV split (never the blind final split; goal_chats.py refuses any other) answered by the brain itself, so the
+# statistics see every goal field. GOAL_JOBS (a dev-only jsonl from the kit), GOAL_ROUNDS (2), GOAL_EFFORT (Qwen 4: off)
+if [ -n "${GOAL_JOBS:-}" ] && [ -s "$GOAL_JOBS" ] && [ ! -f "$W/calib-goal.done" ]; then
+  python3 "$TP/goal_chats.py" --jobs "$GOAL_JOBS" --server "http://127.0.0.1:$PORT" --out "$W/calib-chats.jsonl" --rounds "${GOAL_ROUNDS:-2}" --parallel "${PARALLEL:-1}" \
+    --effort "${GOAL_EFFORT:-}" > "$OUT/calib-goal.log" 2>&1 && touch "$W/calib-goal.done" && say "$(tail -1 "$OUT/calib-goal.log")" \
+    || { tail -5 "$OUT/calib-goal.log"; die "goal jobs (calib-goal.log)"; }
+fi
+# Dec 21 (the owner: "ultra terminal?"): ULTRA_N tasks from each UltraTerminal split (terminal coding, cyber, knowledge
+# work, hard; ultra_jobs.py keeps only allowed licences, never quarantine or its held-out dev panel), answered once
+if [ "${ULTRA_N:-0}" -gt 0 ] && [ ! -f "$W/calib-ultra.done" ]; then
+  python3 "$TP/ultra_jobs.py" --out "$W/ultra-jobs.jsonl" --per-split "$ULTRA_N" > "$OUT/calib-ultra.log" 2>&1 &&
+    python3 "$TP/goal_chats.py" --jobs "$W/ultra-jobs.jsonl" --server "http://127.0.0.1:$PORT" --out "$W/calib-chats.jsonl" --rounds 1 \
+      --max-tokens "${ULTRA_MAX_TOKENS:-2048}" --parallel "${PARALLEL:-1}" --effort "${GOAL_EFFORT:-}" >> "$OUT/calib-ultra.log" 2>&1 && touch "$W/calib-ultra.done" &&
+    say "$(grep -h "^ultra_jobs\|^goal_chats" "$OUT/calib-ultra.log" | tail -2 | tr '\n' ' ')" || say "UltraTerminal tasks left out (calib-ultra.log); the rest of the calibration goes on"
+fi
 python3 "$TP/calib_text.py" --tokenizer "$TOKENIZER" --chats "$W/calib-chats.jsonl" --plain "$PLAIN" --tokens "$TOKENS" --tool-share "$TOOL_SHARE" \
   --test-out "$OUT/calib-test.txt" --heal-check-out "$OUT/calib-heal-check.txt" --heal-ids "$OUT/calib-passed.txt" --heal-out "$OUT/calib-heal.txt" $( [ "${SPANS:-0}" = 1 ] && echo --spans-out "$OUT/calib.spans.json" --spans-reply-out "$OUT/calib.spans-reply.json" ) --server "http://127.0.0.1:$PORT" --out "$OUT/calib.txt" --report "$OUT/calib.json" 2> "$OUT/calib-text.log" || { tail -5 "$OUT/calib-text.log"; die "calib_text"; }
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; trap - EXIT

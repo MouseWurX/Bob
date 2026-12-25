@@ -57,7 +57,14 @@ def render(tok, chat):
     # and only a share of it goes in (--head-share), not once per chat
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
     head = head_of(lambda ms: tok.apply_chat_template(ms, tools=tools, tokenize=False), msgs[:k], full) if k else ""
-    return full, head, prefix
+    return full, with_tools(head, full, k), prefix
+
+
+def with_tools(head, full, has_system):
+    """22 Dec (NemoChonk): Mistral's format puts the tool list after the system turns, in front of the first request, so a
+    head written from the system turns alone lacks it and the whole list would stay in every chat"""
+    end = "[/AVAILABLE_TOOLS]"; at = full.find(end, len(head))
+    return full[:at + len(end)] if has_system and head and full.startswith(head + "[AVAILABLE_TOOLS]") and at > 0 else head
 
 
 HEAD_MARK = "\u27e6calib-head\u27e7"
@@ -97,7 +104,22 @@ def render_server(url, chat):
     full = p[:p.index(MARK)]
     k = next((i for i, m in enumerate(msgs) if m.get("role") != "system"), 0)
     head = head_of(lambda ms: ask(ms, gen=False), msgs[:k], full) if k else ""
-    return full, head, ask(msgs, gen=True)
+    return full, with_tools(head, full, k), ask(msgs, gen=True)
+
+
+class ServerTok:
+    """--tokenizer server (Dec 21, Mistral 5 Nano ships no Hugging Face tokenizer): words counted and cut by the served
+    brain's own tokenizer (llama-server /tokenize, /detokenize). It has no chat template here, so every chat is written
+    by render_server (the served brain's own --jinja template)."""
+    def __init__(self, url): self.url = url.rstrip("/")
+    def _post(self, path, body):
+        import urllib.request
+        q = urllib.request.Request(self.url + path, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+        with urllib.request.urlopen(q, timeout=None) as r: return json.loads(r.read())  # connect limit only
+    def __call__(self, text, add_special_tokens=False):
+        return {"input_ids": self._post("/tokenize", {"content": text, "add_special": bool(add_special_tokens)})["tokens"]}
+    def decode(self, ids): return self._post("/detokenize", {"tokens": list(ids)})["content"]
+    def apply_chat_template(self, *a, **k): raise NotImplementedError("no Hugging Face template: the server writes it")
 
 
 def split(full, head, prefix=""):
@@ -141,8 +163,12 @@ def main():
     ap.add_argument("--spans-reply-out", default=None, help="also write reply-mode spans over the same --out (arm R from one calibration text)")
     ap.add_argument("--out", required=True); ap.add_argument("--report", default=None); a = ap.parse_args()
     import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(a.tokenizer, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
+    if a.tokenizer == "server":  # Dec 21: a brain with no Hugging Face tokenizer (Mistral 5 Nano): the served brain's own
+        if not a.server: raise SystemExit("calib_text: --tokenizer server needs --server")
+        tok = ServerTok(a.server)
+    else:
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(a.tokenizer, trust_remote_code=__import__("os").environ.get("BOB_TRC_TOK") == "1")  # Dec 4: Qwen 4 ships a custom tokenizer; the model class stays transformers' own
     n_tok = lambda t: len(tok(t, add_special_tokens=False)["input_ids"])
 
     docs, bad, seen, via_server, first_err = [], 0, set(), 0, ""
@@ -214,15 +240,15 @@ def main():
     # mixed through the chats so a short read still sees one
     step = max(1, len(docs) // max(1, len(head_docs)))
     for i, hd in enumerate(head_docs): docs.insert(min(len(docs), i * (step + 1)), hd)
-    parts, tool_t, plain_t, di, pi = [], 0, 0, 0, 0
+    parts, part_kind, tool_t, plain_t, di, pi = [], [], 0, 0, 0, 0
     while tool_t + plain_t < a.tokens:
         total = tool_t + plain_t
         if di < len(docs) and (total == 0 or tool_t / total < a.tool_share):
-            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+            jid, t, n = docs[di]; di += 1; parts.append(t); part_kind.append(kind(jid)); tool_t += n
         elif pi < len(pids):
-            take = pids[pi:pi + a.piece]; pi += a.piece; parts.append(tok.decode(take)); plain_t += len(take)
+            take = pids[pi:pi + a.piece]; pi += a.piece; parts.append(tok.decode(take)); part_kind.append("plain"); plain_t += len(take)
         elif di < len(docs):
-            jid, t, n = docs[di]; di += 1; parts.append(t); tool_t += n
+            jid, t, n = docs[di]; di += 1; parts.append(t); part_kind.append(kind(jid)); tool_t += n
         else: break
     open(a.out, "w", encoding="utf-8").write("\n\n".join(parts))
     def write_spans(path, spans_of, mode):  # plain text weight 1, Bob's prompt and tool lists 0 (the brain only reads them), chats by their spans
@@ -230,7 +256,11 @@ def main():
         for t in parts:
             sp = spans_of.get(t) or [(0, len(t), 0.0 if t in heads_t else 1.0)]
             out += [[at + s, at + e, w] for s, e, w in sp]; at += len(t) + 2
-        json.dump({"chars": at - 2, "mode": mode, "spans": out}, open(path, "w"))
+        # Dec 21 (owner: "can't we just use the data we collect to know the experts each type of job targets?"): each
+        # part's job type (Bob's kinds, goal_<field>, plain, head), so the Hessian pass can tally every expert by type
+        names = sorted(set(part_kind)); kinds, at2 = [], 0
+        for t, k in zip(parts, part_kind): kinds.append([at2, at2 + len(t), names.index(k)]); at2 += len(t) + 2
+        json.dump({"chars": at - 2, "mode": mode, "spans": out, "kind_names": names, "kinds": kinds}, open(path, "w"))
         return sum((e - s) * w for s, e, w in out) / max(1, at - 2)
     share = {}
     if a.spans_out: share[a.spans_mode] = write_spans(a.spans_out, span_of, a.spans_mode)

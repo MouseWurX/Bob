@@ -16,7 +16,8 @@ mkdir -p "$OUT"; TSV=$OUT/kld.tsv; [ -f "$TSV" ] || printf '# name\tmean_kld\tkl
 LDP="$(dirname "$LP"):${LD_LIBRARY_PATH:-}"
 if [ ! -s "$BASE" ]; then
   # the Q8_0 cut is bigger than one card: experts stay in system RAM, the rest on the card
-  LD_LIBRARY_PATH="$LDP" timeout "${KLD_TIMEOUT:-0}" "$LP" -m "$REF" -f "$TXT" -c $CTX --chunks $CH -ngl 999 --n-cpu-moe 999 \
+  # (Dec 21: KLD_REF_ON_CARD=1 keeps it all on the cards, for big-card pods such as 2x H200)
+  LD_LIBRARY_PATH="$LDP" timeout "${KLD_TIMEOUT:-0}" "$LP" -m "$REF" -f "$TXT" -c $CTX --chunks $CH -ngl 999 $( [ "${KLD_REF_ON_CARD:-0}" = 1 ] || echo --n-cpu-moe 999 ) \
     --kl-divergence-base "$BASE.part" > "$OUT/base.log" 2>&1 && mv -f "$BASE.part" "$BASE" \
     || { echo "kld: the reference run failed (see $OUT/base.log)"; tail -3 "$OUT/base.log"; exit 1; }
 fi

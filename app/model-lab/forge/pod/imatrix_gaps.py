@@ -12,7 +12,12 @@ import gguf
 ap = argparse.ArgumentParser()
 ap.add_argument("--model", required=True); ap.add_argument("--imatrix", required=True); ap.add_argument("--fallback", default="q2_k")
 ap.add_argument("--down", default="", help="type for every ffn_down_exps (e.g. q2_0: 64-wide groups fit Flash-Next's 640-wide rows)")
+ap.add_argument("--partial-ok", default="", help="regex: an expert tensor it matches with at least one expert seen is not a gap "
+                "(Dec 21, Qwen 4 WickTrim: 1-4 of 256 experts unseen in some layers; llama-quantize gives an unseen expert "
+                "weights of all ones and the rest their own data, so the asked type still writes)")
 a = ap.parse_args()
+import re
+partial = re.compile(a.partial_ok) if a.partial_ok else None
 im = gguf.GGUFReader(a.imatrix)
 have = {}
 for t in im.tensors:
@@ -29,6 +34,8 @@ for t in md.tensors:
     h = have.get(t.name)
     if not h or "sum" not in h: gaps.append((t.name, "no entry")); continue
     c = h.get("counts")
+    if c is not None and c.size > 1 and (c <= 0).any() and partial and partial.match(t.name) and (c > 0).any():
+        print(f"{t.name}: {int((c <= 0).sum())} of {c.size} experts never seen; keeps its asked type", file=sys.stderr); continue
     if c is not None and c.size > 1 and (c <= 0).any(): gaps.append((t.name, f"{int((c <= 0).sum())} of {c.size} experts never seen"))
 if a.down:  # 24 Nov: at the 256-group types llama-quantize would drop the 640-wide down experts to iq4_nl (~4.5 bits)
     for t in md.tensors:

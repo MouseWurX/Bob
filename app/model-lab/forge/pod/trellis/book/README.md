@@ -1,5 +1,7 @@
 # WickBook step 0: free study on npc (Dec 4 2026, review fixes Dec 6)
 
+> **24 Dec 2026:** the scripts named here that planned or rounded a model (`wickbook_quant.py`, `run.ps1`) are gone. They did it without testing every part alone at every size first. The results stay. New plans go through WickTrim's part_sweep.py and plan_gate.py.
+
 Our own code (design: /mnt/project-files/quant-format/wickbook-design.md) on Qwen3.5 4B Heretic, at the exact bytes of
 WQH2-XXS / stock IQ2_XXS (2.0625 bits a coded weight), measured with Lamplight's KLD on the same base.kld as the
 I-vs-K run, so the rows sit next to WICK-2 and stock IQ2_XXS.
@@ -32,7 +34,7 @@ the plain (unmasked) H_out.
 Run (Lamplight bin folder; -Ik must still hold hf\, the BF16 gguf and kit\out\ base-*.kld, imatrix.gguf,
 STOCK-IQ2_XXS.gguf; -Wick holds WICK-2.gguf and HEAL-WICK-2.gguf):
 
-    powershell -ExecutionPolicy Bypass -File run.ps1 -Bin <Lamplight bin> [-Wick <folder>] [-Seeds 2]
+    powershell -ExecutionPolicy Bypass -File run.ps1 -Bin <Lamplight bin> -Ik <ik folder> -Wick <folder> [-Seeds 2]
 
 Waits for 3 quiet minutes on the card, makes its own Python venv (torch cu128), then: masked Hessians (2 layers a
 process, ~1.5 h), ladder (~1.5-2 h: the rotation and Cholesky are now made once a tensor), controls, 4 arms + 2 seeds

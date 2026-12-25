@@ -3626,7 +3626,7 @@ export const FOLD = {
   'faq-share-built-set': 'lab-forge', 'faq-bob-picture': 'around', 'faq-add-page': 'catalogue', 'faq-too-big': 'catalogue',
   'faq-brain-list-updates': 'catalogue', 'faq-community': 'catalogue', 'faq-engine-page': 'settings-engines',
   'faq-own-brain': 'catalogue', 'faq-scut-seal': 'settings-bobnet', 'faq-scut': 'settings-bobnet', 'faq-spread': 'settings-bobnet',
-  'faq-spread-first-load': 'settings-bobnet', 'faq-bigger-than-memory': 'memory-brains', 'faq-switch-off-experts': 'lab-aifeui', 'faq-experts-per-word': 'lab-aifeui', 'faq-wicktrim': 'lab-forge',
+  'faq-spread-first-load': 'settings-bobnet', 'faq-bigger-than-memory': 'memory-brains', 'faq-switch-off-experts': 'lab-aifeui', 'faq-experts-per-word': 'lab-aifeui', 'faq-wicktrim': 'lab-forge', 'faq-wicktrim-arms': 'lab-forge',
   'faq-aifeui-any-brain': 'lab-aifeui', 'faq-aifeui-weights': 'lab-aifeui', 'faq-aifeui-dials': 'lab-aifeui', 'faq-aifeui': 'lab-aifeui',
   'faq-home-network': 'settings-bobnet', 'faq-lab-taste': 'lab-challenges', 'faq-lab-judge': 'lab-teach', 'faq-lab-clean': 'lab-forge',
   'faq-lab-share-recipe': 'lab', 'faq-lab-phone': 'lab', 'faq-lab-tabs': 'lab', 'faq-lab-wobble': 'lab-challenges',
