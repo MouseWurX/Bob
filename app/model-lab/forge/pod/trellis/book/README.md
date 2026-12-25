@@ -1,5 +1,7 @@
 # WickBook step 0: free study on npc (Dec 4 2026, review fixes Dec 6)
 
+> **24 Dec 2026:** the scripts named here that planned or rounded a model (`wickbook_quant.py`, `run.ps1`) are gone. They did it without testing every part alone at every size first. The results stay. New plans go through WickTrim's part_sweep.py and plan_gate.py.
+
 Our own code (design: /mnt/project-files/quant-format/wickbook-design.md) on Qwen3.5 4B Heretic, at the exact bytes of
 WQH2-XXS / stock IQ2_XXS (2.0625 bits a coded weight), measured with Lamplight's KLD on the same base.kld as the
 I-vs-K run, so the rows sit next to WICK-2 and stock IQ2_XXS.

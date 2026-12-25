@@ -39,8 +39,21 @@ check('the README explains the Dec 22 budget', /Dec 22/.test(readme) && /kc_chec
 
 // Dec 23 (the owner: "the planner needs to prevent that shit before it goes full send with the model"): a plan that would lose stops first
 const gate = read('gate.sh');
-check('a kit that rounds a model without the three gate calls is refused', /kc_gate/.test(chk) && /'run', 'trial', 'require'/.test(chk) && /kc-no-gate/.test(chk));
-check('a stopped gate ends the kit, saves what was measured, and only GATE_OVERRIDE goes past it', /GATE STOPPED THE RUN/.test(gate) && /\$OUT\/gate/.test(gate) && /GATE_OVERRIDE/.test(gate));
+check('a kit that rounds a model without the three gate calls is refused, and no comment excuses it', /kc_gate/.test(chk) && /'run', 'trial', 'require'/.test(chk) && !/kc-no-(gate|sweep)/.test(chk));
+check('a stopped gate ends the kit, saves what was measured, and nothing goes past it', /GATE STOPPED THE RUN/.test(gate) && /\$OUT\/gate/.test(gate) && !/GATE_OVERRIDE|--rehearse/.test(gate));
+// Dec 24 (the owner: "MAKE SURE YOU DELETE ANY SCRIPT THAT LETS YOU EVEN TRY TO NOT CHECK EVERYTHING FIRST"): what planned from calculated prices, or rounded without the tests, stays gone
+const pod = fileURLToPath(new URL('../model-lab/forge/pod/', import.meta.url));
+const gone = ['rco_pick.py', 'quant_recipe.py', 'recipes', 'tensor_err', 'gsq', ...['plain_drift', 'plain_plan', 'plain_correct', 'plain_probe', 'parts_drift', 'plan_guard', 'plan_stability', 'split_plan', 'ik_plan', 'wick_plan', 'wick_cut_cost', 'iq_round', 'trl_parts', 'trl_run', 'book/wickbook_quant'].map((f) => `trellis/${f}.py`), ...['wick-moe', 'wick-nano', 'wick-small', 'inkling-trl', 'trl-pilot'].map((f) => `trellis/${f}.sh`)];
+check('no script here plans or rounds a model without every part tested', gone.every((f) => !fs.existsSync(path.join(pod, f))), gone.filter((f) => fs.existsSync(path.join(pod, f))).join(' '));
+
+// Dec 24 (the owner: "Our kit must make too many assumptions before proceeding"): the pod, the card memory, the steps, the prices and the plans are checked first
+const chks = read('checks.sh'), dryc = read('test-checks.sh');
+check('safety.sh loads the checks, looks at the pod first and works to the laptop\'s cap when that is lower', /checks\.sh/.test(sh) && /kc_pod_facts \|\| return 1/.test(sh) && /kc_driver_cap/.test(bud) && /DRIVER_CAP_USD/.test(chks));
+check('every check ends the run through kc_stop', ['kc_pod_needs', 'kc_card_proof', 'kc_small_pass', 'kc_sweep_ok', 'kc_lists_ok', 'kc_state'].every((f) => new RegExp(`^${f}\\(\\) \\{[\\s\\S]*?kc_stop[\\s\\S]*?^\\}`, 'm').test(chks)));
+check('a new kit without the sweep, the lists, the card proof or the small pass is refused', ['kc_sweep_ok', 'kc_lists_ok', 'kc_card_proof', 'kc_small_pass'].every((f) => chk.includes(f)) && /go through kc_gate/.test(chk));
+check('what a restart needs is saved on every exit, and its time is kept free', (sh.match(/trap 'kc_state_save; kc_live_pack/g) || []).length === 2 && /^kc_last\(\) \{.*kc_state_secs/m.test(bud));
+check('the dry run plays the failures of Dec 24 again', ['run oom', 'run tight', 'run gate', 'run prices', 'run lists', 'run cap', 'run nozero', 'run smallskip'].every((c) => dryc.includes(c)));
+check('the README explains the Dec 24 checks', /checks\.sh \(Dec 24/.test(readme) && /kc_small_pass/.test(readme));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -14,7 +14,7 @@ import argparse, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wick_offpod import hf_name  # noqa: E402
-from wick_budget import STOCK  # noqa: E402
+STOCK = {"2": "IQ2_XXS", "3": "IQ3_XXS", "4": "IQ4_XS", "F": "Q2_0E", "M": "MXFP4E"}  # the size a file stands beside
 
 VERDICT = {"pass": "drifts less than the stock file", "smaller": "smaller than the stock file, drifts more",
            "tie": "not published (no proven gain over the stock file)",

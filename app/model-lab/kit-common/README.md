@@ -78,17 +78,54 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * kc_begin STEP before each step. Extra work goes through kc_opt STEP SECS CMD: skipped or stopped (code 75) when only the
     wrap's time is left. WRAP-UP.txt, OVER-BUDGET.txt and machine.txt (processors, memory) land in the output folder.
   * Threads: kc_threads, the pod's own share. nproc counts the whole machine (96 shown, about 10 worth of work done).
-  * kc_have DEST REPO PATH || make it: reuse a file we already have, only if its .sha256 matches. Several files of one brain:
-    forge/pod/trellis/quant_many.py quantizes each tensor once per type.
-  * Long processor work (converting, llama-quantize) goes on a cheap processor pod that saves to a work repo; the big card is
+  * kc_have DEST REPO PATH || make it: reuse a file we already have, only if its .sha256 matches.
+  * Long processor work (converting, llama-quantize) goes on a cheap processor pod that saves to a rented drive; the big card is
     rented only for what needs it. Test files leave private Hugging Face repos once their numbers are logged.
   * safety_check.py refuses a kit with no plan, an untimed llama-quantize, or nproc. Proof: bash kit-common/test-budget.sh.
 - gate.sh (Dec 23; the owner, after a full Glimmer run came out behind another maker's file of the same size: "the planner
   needs to prevent that shit before it goes full send with the model"). kc_gate runs WickTrim's plan_gate.py in three calls:
-  * run: is the price table right about every group of weights (it is corrected and the plan made again if not), and does our
-    plan beat the best rival's types at the same bytes, both with ordinary rounding, on every text?
+  * run: was every part tested alone at every size (counted again from the files), and does our plan, with ordinary rounding, beat the
+    rivals' finished files at the same size on every text?
   * trial: does our rounding help on three layers alone, on every text?
-  * require: right before the full rounding; only the exact plan that passed goes on.
-  * The judge texts must be text nothing was planned, priced or rounded on; it refuses text that overlaps.
-  * A stop ends the kit with everything saved in $OUT/gate. GATE_OVERRIDE='why' goes on in spite of it: the owner's call.
-  * safety_check.py refuses a kit that calls iq_round.py without the three. `# kc-no-gate: why` in the kit is the way out.
+  * require: right before the full rounding; only the exact plan that passed goes on. iq_round.py asks the gate itself as well.
+  * The judge texts must be text nothing was planned, priced or rounded on; it refuses text that overlaps. Source code is one of them.
+  * A stop ends the kit with everything saved in $OUT/gate. Nothing goes past it: no key, no comment (owner, Dec 24).
+- proof.py (Dec 24; the owner: "MAKE SURE YOU DELETE ANY SCRIPT THAT LETS YOU EVEN TRY TO NOT CHECK EVERYTHING FIRST"). For kits with their own
+  way of testing parts. It reads the model's own tensor list, the map of tests and the score files, and answers yes (0) or no (3).
+  * proof.py count: parts in the model, tested at every size, missing, by name. Paste it before any full run.
+  * proof.py plan: no while one test is missing. proof.py round: no until the plan beat rivals' finished files at the same size on kept-back text, code included.
+  * kc_parts_ok, kc_plan_ok and kc_round_ok call it from a kit. Proof: python3 kit-common/test-proof.py.
+- checks.sh (Dec 24; the owner: "Our kit must make too many assumptions before proceeding"). safety.sh loads it. Each check ends the run
+  when it fails, and none has a key to go past it. They run on the rented pod, on the real model, in its first minutes.
+  * By itself, in kc_safety_start: umask 022, /dev/zero, folders that take files and run programs, a drive ($KC_KEEP) that is not the pod's own
+    disk, and the laptop's cap. The launcher passes DRIVER_CAP_USD and DRIVER_CAP_MIN; the lower cap counts, less 8 minutes of the pod
+    (KC_CAP_MARGIN_USD sets it) and the time that output not yet packed takes to copy home.
+  * kc_pod_needs disk=180 ram=64 card=78000 cmd:nvcc 'py:jinja2>=3.1.6' mknod=1: everything the pod lacks, in one message.
+  * kc_ram_plan sums "$W/hf" 'num_hidden_layers * hidden_size * 4 * 131072 / passes' 4: what a step holds, from the model's own config.json (its
+    width checked against the weights), against the pod's cgroup limit. Sets KC_PASSES to the fewest passes that fit, or ends the run. Hy4.1's
+    kit had the width typed in at half its size (Dec 24). A kit that reads free or MemTotal itself is refused.
+  * kc_card_proof NAME CMD: the step that takes most card memory, at the run's real sizes, stopped after its first piece
+    (hess_hf.py --try-card). Over 92% of the card, or out of memory: stop. Small rehearsals can't show this.
+  * kc_small_pass SCRIPT: the kit's own script once with KC_SMALL=1. The kit cuts pieces, files and sizes with it, never a step. It ends at the first
+    check that wants every test, since a small pass has not run them, and it can't plan or round. KC_SMALL set at launch is refused.
+  * kc_sweep_ok REF IMATRIX DIR PRICES before any plan: WickTrim's part_sweep.py tested every part alone at every size, counted from the files, and the
+    prices were held against real mixed files. kc_lists_ok REF LIST... right after planning: nothing in the plan at a size that was not tested.
+  * kc_state PATH... names what a new pod needs to go on. It goes to $KC_KEEP/state every 5 minutes and before the cap; the time that takes is
+    kept free. kc_state_back at the start of the next run. Write files to NAME.part and rename them.
+  * *.kld files (the full model's odds, 10 GB of them in one gate folder) no longer ride in the live pack.
+  * safety_check.py refuses a new kit without these where they apply, any that calls plan_gate.py itself, and any that names a switch or a script that
+    goes around the tests (GO_ON, --override, --once, the calculated prices). `# kc-no-small-pass: why` and `# kc-no-card-proof: why` are left for kits that
+    neither plan nor round.
+  * What no check can see: a size check that wants a file to the byte refuses good files whose header changed. Allow 4,096 bytes and
+    compare the type of every tensor.
+  * Proof: bash kit-common/test-checks.sh (Linux, about 10 s, no GPU, no network). No rented run has used it yet.
+- once.py (Dec 24; the owner: "How do we prevent from spending multiple times and doing the same work multiple times?"). safety_check.py asks it of every
+  kit, and nothing skips it. A kit carries question.json (the fields are at the top of once.py):
+  * One question. What a yes and a no each lead to is written down before the run, and a no can't lead to another try.
+  * The free test of the same question on our own processor, script and output both in the kit, and it said yes. Or a sentence on why it can't be done.
+  * The list of what was already paid for (paid-for.json, one list for all kits; the kit's copy must be the newest). The kit loads each entry or says why it
+    has no use for it. It names every measurement it pays for, one line each, and none may be in the list. A question that was answered can't be asked again.
+  * After a run, add its measurements and its answer to the one list, a no and a failed run too.
+  * What it can't see: a question asked again in other words under a new topic, a line written differently for the same measurement, a reason that isn't true,
+    or a run nobody wrote into the list. Someone still reads the kit.
+  * Proof: python3 kit-common/test-once.py (a second).

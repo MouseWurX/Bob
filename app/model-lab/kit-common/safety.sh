@@ -16,8 +16,10 @@
 #   5. The pod never deletes itself; only the laptop deletes, after its copy matches .live.sha.
 #   6. Stall watchdog (below): stops the run within minutes when nothing real moves.
 #   8. Budget (Dec 22, budget.sh): the plan is timed against the cap early, and scoring and saving come before the cap.
+#   9. No assumptions (Dec 24, checks.sh): the pod, the card memory, every step once, the prices and the plans are checked before the money goes.
 #   7. Download floor (Dec 6): every download goes through kc_download, which stops the run when it crawls.
 source "${BASH_SOURCE[0]%/*}/budget.sh"
+source "${BASH_SOURCE[0]%/*}/checks.sh"
 kc_safety_start() {
   [ -n "${CAP_USD:-}" ] || { echo "SAFETY REFUSED: CAP_USD not set (the dollar cap is the only limit)"; return 1; }
   for v in JOB_TIMEOUT JOB_TIMEOUT_S RUN_TIMEOUT MAX_HOURS MAX_MINUTES; do
@@ -27,6 +29,7 @@ kc_safety_start() {
   local d; KC_ROOTS=()
   for d in "$@"; do mkdir -p "$d"; KC_ROOTS+=("$(cd "$d" && pwd)"); done
   KC_OUT=${KC_ROOTS[0]}; : > "$KC_OUT/.kc-start"; printf '%s\n' "${KC_ROOTS[@]}" > "$KC_OUT/.kc-roots"
+  kc_pod_facts || return 1
   # Dec 6: a stage run as a child script (or kc_download in one) finds the run to stop through these
   KC_MAIN_PID=$BASHPID; export KC_OUT KC_MAIN_PID; echo "$KC_MAIN_PID" > "$KC_OUT/.kc-main-pid"
   echo "$(date -u +%FT%TZ) safety start cap=\$${CAP_USD} live=${KC_LIVE_SECS:-90}s quiet-stop=${KC_STALL_SECS:-900}s download-floor=${KC_DL_MIN_MBS:-20}MB/s roots=${KC_ROOTS[*]}" >> "$KC_OUT/safety.log"
@@ -34,8 +37,8 @@ kc_safety_start() {
   kc_watchdog & KC_WATCH_PID=$!
   kc_budget_start
   # Dec 6: stop the loops' own sleeps too, so nothing is left running after the run
-  trap 'kc_live_pack; pkill -TERM -P "$KC_LIVE_PID,$KC_WATCH_PID" 2>/dev/null; pkill -TERM -P "$KC_CAP_PID" 2>/dev/null; kill $KC_LIVE_PID $KC_WATCH_PID $KC_CAP_PID 2>/dev/null; { cat "$KC_OUT.live.sha" 2>/dev/null || echo none; } > "$KC_OUT.done"' EXIT
-  trap 'kc_live_pack; exit 143' TERM INT HUP
+  trap 'kc_state_save; kc_live_pack; pkill -TERM -P "$KC_LIVE_PID,$KC_WATCH_PID" 2>/dev/null; pkill -TERM -P "$KC_CAP_PID" 2>/dev/null; kill $KC_LIVE_PID $KC_WATCH_PID $KC_CAP_PID 2>/dev/null; { cat "$KC_OUT.live.sha" 2>/dev/null || echo none; } > "$KC_OUT.done"' EXIT
+  trap 'kc_state_save; kc_live_pack; exit 143' TERM INT HUP
 }
 # kc_add_output DIR: a later stage that makes a new output folder registers it (the sweep would catch it anyway).
 kc_add_output() { mkdir -p "$1"; KC_ROOTS+=("$(cd "$1" && pwd)"); printf '%s\n' "${KC_ROOTS[@]}" > "$KC_OUT/.kc-roots"; echo "$(date -u +%FT%TZ) add root $1" >> "$KC_OUT/safety.log"; }
@@ -63,7 +66,8 @@ kc_strays() {
 # The laptop pulls the new NNNNNN.tgz files and applies them in order with kit-common/kc_unpack.py (no full rebuilds,
 # no big downloads). Size guard: strays over KC_STRAY_MAX_MB (default 50) in one tick are left out and named in a
 # WARNING line in safety.log and $OUT.live/WARNINGS.txt (declare that folder instead); a whole delta over
-# KC_LIVE_WARN_MB (default 100) logs a warning. Declared output is never dropped.
+# KC_LIVE_WARN_MB (default 100) logs a warning. Declared output is never dropped, but for *.kld: the full model's odds, 10 GB of them in
+# Dory2's gate folder on Dec 24, which slowed the copy home and can be made again.
 kc_live_pack() {
   local L="$KC_OUT.live" r f sz off seq tmp st n strays_mb strays_new
   [ -d "$KC_OUT" ] || return 0
@@ -80,7 +84,7 @@ kc_live_pack() {
       [ "$strays_new" = 1 ] && echo "$(date -u +%FT%TZ) WARNING: ${strays_mb} MB of undeclared files (over KC_STRAY_MAX_MB=${KC_STRAY_MAX_MB:-50}) not packed; declare their folder with kc_add_output. Files: $(head -c 400 "$KC_OUT/stray-files.txt" | tr '\n' ' ')" | tee -a "$KC_OUT/safety.log" >> "$L/WARNINGS.txt"
       : > "$KC_OUT/stray-files.txt.use"
     else cp "$KC_OUT/stray-files.txt" "$KC_OUT/stray-files.txt.use"; fi
-    { for r in "${KC_ROOTS[@]}"; do [ -d "$r" ] && find "$r" -type f -newer "$L/.mark" ! -name '*.tmp.*' ! -name stray-files.txt.use; done
+    { for r in "${KC_ROOTS[@]}"; do [ -d "$r" ] && find "$r" -type f -newer "$L/.mark" ! -name '*.tmp.*' ! -name stray-files.txt.use ! -name '*.kld' ! -name '*.kld.part'; done
       xargs -r -d '\n' -I{} find {} -newer "$L/.mark" < "$KC_OUT/stray-files.txt.use" 2>/dev/null; } | sort -u | while IFS= read -r f; do
       [ -f "$f" ] || continue; sz=$(stat -c %s "$f")
       off=$(awk -F'\t' -v p="$f" '$1==p{o=$2} END{print o+0}' "$L/.offsets" 2>/dev/null); off=${off:-0}

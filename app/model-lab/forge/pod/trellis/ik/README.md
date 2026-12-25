@@ -1,5 +1,7 @@
 # I-quant vs K-quant A/B, 4B Heretic, on the home PC (Dec 3 2026)
 
+> **24 Dec 2026:** the scripts named here that planned or rounded a model (`ik_plan.py`, `run.ps1`) are gone. They did it without testing every part alone at every size first. The results stay. New plans go through WickTrim's part_sweep.py and plan_gate.py.
+
 The owner's WickTrim format rule: sensitive parts get I-quant at higher bits, the rest K-quant for speed, the least used
 down to 1-bit I-quant. The 4B is dense (no experts, nothing routed), so this tests only the sensitivity and speed half.
 
