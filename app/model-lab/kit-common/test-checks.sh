@@ -106,6 +106,7 @@ ok "no reason in words lets the sweep be left out" '! chk "${FULL//kc_sweep_ok/t
 # kc-no-sweep: these prices were measured last week" > /dev/null'
 ok "no reason in words lets the gate be left out" 'chk "$FULL; python3 iq_round.py
 # kc-no-gate: the owner wants it" > "$K/said"; [ $? != 0 ] && grep -q "rounds a model" "$K/said" && grep -q "kc-no-gate" "$K/said"'
+ok "llama.cpp's own --override-kv is no way past the checks" 'chk "export A; llama-imatrix --override-kv a.loops=int:2" > /dev/null'
 for x in GATE_OVERRIDE=x GO_ON=1 "x.py --override y" "x.py --once" KC_SMALL=1 "python3 plain_drift.py" "python3 hyplan.py --quantize"; do ok "the kit check refuses $x" '! chk "export A; $x" > /dev/null'; done
 ok "a rounding hidden in the kit's Python is found" 'echo "import iq_round" > "$K/x.py"; ! chk "python3 x.py; kc_small_pass x" > "$K/said" && grep -q "rounds a model" "$K/said"; rm "$K/x.py"'
 ok "a kit with its own reader passes with the count, the plan and the round check" 'echo "import iq_round" > "$K/x.py"; chk "kc_small_pass x; kc_parts_ok a; python3 hyplan.py --quantize; kc_plan_ok a; kc_round_ok a; python3 x.py" > /dev/null; r=$?; rm "$K/x.py"; [ $r = 0 ]'

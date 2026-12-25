@@ -83,7 +83,7 @@ py = '\n'.join('\n'.join(l for l in open(p, encoding='utf-8', errors='replace').
 both = kit + '\n' + py
 def calls(fn): return re.search(r'(^|[\s;&|({])' + fn + r'(\s|$)', kit, re.M)
 def gate(what): return re.search(r'\bkc_gate\s+\S+\s+' + what + r'\b', kit)
-for word in re.findall(r'\b(?:GATE_OVERRIDE|KC_GATE_LOST|GO_ON|SKIP_(?:TESTS?|SWEEP|GATE|PRICES|CHECKS?)|FORCE_(?:PLAN|ROUND))\b|--(?:override|anyway|once|no-more-passes|partial-ok-prices)\b|kc-no-(?:gate|sweep)\b', both + '\n' + src):
+for word in re.findall(r'\b(?:GATE_OVERRIDE|KC_GATE_LOST|GO_ON|SKIP_(?:TESTS?|SWEEP|GATE|PRICES|CHECKS?)|FORCE_(?:PLAN|ROUND))\b|--(?:override(?!-kv\b)|anyway|once|no-more-passes|partial-ok-prices)\b|kc-no-(?:gate|sweep)\b', both + '\n' + src):
     bad.append(f'has {word}, a way past the checks. There is none')
 if re.search(r'\bKC_SMALL=["\']?1', kit): bad.append('sets KC_SMALL itself: only kc_small_pass does')
 CALC = re.search(r'\b(plain_drift|parts_drift|plain_probe|plain_correct|plan_speed|rco_pick|tensor_err|quant_recipe|wick_plan)\b', both)
