@@ -67,6 +67,7 @@ def planted(j, task, uid, want, secs, note):
         bug.LIMIT = int(max(40, t1 * 1.3, 4 * t))   # a run that hangs is a miss, and should not cost minutes
         if t > 60: return [], f'one run of its tests takes {t:.0f} s'
         src = [x for x in b.cmd([*G, 'ls-files'], limit=60)[1].splitlines() if re.search(j['source_re'], x) and not re.search(j['test_re'], x) and not bug.TEST.search(x) and not re.search(r'(^|/)(docs?|examples?|bench\w*|vendor|third_party|node_modules|scripts?|tools?)/', x)]; P = []
+        if m := re.match(r'cd (\S+) && ', j.get('test_cmd') or ''): src = [x for x in src if x.startswith(m[1].strip('/') + '/')] or src   # one package of several: its tests rarely see the others
         for f in src:
             try: x = open(b.real(f), encoding='utf-8').read()
             except (OSError, ValueError): continue
