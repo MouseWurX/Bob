@@ -86,6 +86,7 @@ ok "silent: a step growing the work folder finishes" 'grep -q finished "$C/out/s
 ok "silent: no process left running" '[ "$LEFT" -eq 0 ]'
 
 # (every kit here has a plan, so only the download rules are in play)
+started() { python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import bare_check as b; json.dump(dict(state="passed", files=b.fingerprint(sys.argv[2])), open(sys.argv[2] + "/bare-start.json", "w"))' "$KCDIR" "$1"; }  # the record a bare start leaves: these small kits only try the other rules (test-bare.sh tries this one)
 # 7. safety_check.py refuses a kit with a raw download and accepts kc_download or the small-download mark
 K=$T/check; mkdir -p "$K"/raw "$K"/good "$K"/off "$K"/long
 for k in raw k2 good off long noplan quant nproc; do python3 "$KCDIR/test-once.py" good "$K/$k"; done  # each asks its one question, so only the rule in play can refuse it
@@ -96,7 +97,7 @@ mkdir -p "$K/k2/stages"; printf '%s\nbash stages/get.sh\n' "$pod" > "$K/k2/two-p
 printf 'python -c "from huggingface_hub import snapshot_download; snapshot_download(\\"x\\")"\n' > "$K/k2/stages/get.sh"
 ok "check: a raw snapshot_download in another script of the kit is refused" 'python3 "$KCDIR/safety_check.py" "$K/k2/two-pod.sh" | grep -q "stages/get.sh:1"'
 printf '%s\nkc_download "$W/base" hf download Qwen/Big --local-dir "$W/base" >> "$OUT/dl.log" 2>&1\nhf download Qwen/Big tokenizer.json --local-dir "$W/t"  # kc-small-download\n' "$pod" > "$K/good/good-pod.sh"
-ok "check: kc_download and the small-download mark pass" 'python3 "$KCDIR/safety_check.py" "$K/good/good-pod.sh" >/dev/null'
+ok "check: kc_download and the small-download mark pass" 'started "$K/good"; python3 "$KCDIR/safety_check.py" "$K/good/good-pod.sh" >/dev/null'
 printf '%s\nexport KC_DL_MIN_MBS=0\n' "$pod" > "$K/off/off-pod.sh"
 ok "check: turning the floor off is refused" '! python3 "$KCDIR/safety_check.py" "$K/off/off-pod.sh" >/dev/null'
 printf '%s\nexport KC_STALL_SECS=7200\n' "$pod" > "$K/long/long-pod.sh"
@@ -107,7 +108,7 @@ mkdir -p "$K"/noplan "$K"/quant "$K"/nproc
 printf 'source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x\n' > "$K/noplan/a-pod.sh"
 ok "check: a kit with no plan against the cap is refused" 'python3 "$KCDIR/safety_check.py" "$K/noplan/a-pod.sh" | grep -c "budget.sh" | grep -qx 3'
 printf '%s\n"$B/llama-quantize" a b Q8_0\n' "$pod" > "$K/quant/a-pod.sh"
-ok "check: an untimed llama-quantize is refused, a timed one passes" '! python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null && echo "kc_quant_trial x y z" >> "$K/quant/a-pod.sh" && python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null'
+ok "check: an untimed llama-quantize is refused, a timed one passes" '! python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null && echo "kc_quant_trial x y z" >> "$K/quant/a-pod.sh" && started "$K/quant" && python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null'
 printf '%s\nJOBS=$(nproc)\n' "$pod" > "$K/nproc/a-pod.sh"
 ok "check: nproc is refused" '! python3 "$KCDIR/safety_check.py" "$K/nproc/a-pod.sh" >/dev/null'
 

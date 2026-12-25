@@ -113,6 +113,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import once
 top = kit_dir if os.path.isfile(os.path.join(kit_dir, 'question.json')) or not os.path.isfile(os.path.join(os.path.dirname(kit_dir), 'question.json')) else os.path.dirname(kit_dir)
 bad += once.check(top)
+# Dec 25 (Hy4.1's kit passed every check here and failed twice at its start on a paid pod: a package and a variable that only our own machines had):
+# the kit is started bare, the way the pod does it, before anything is rented (bare_start.sh), and not changed after
+import bare_check
+bad += bare_check.faults(top) + ['this kit ' + x for x in bare_check.record(top)]
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
     if not re.search(r'^\s*cap_usd\s*=\s*[0-9.]+', intent, re.M):
@@ -121,4 +125,4 @@ if bad:
     print('SAFETY REFUSED (' + sys.argv[1] + '):')
     for b in bad: print('  ' + b)
     sys.exit(1)
-print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap, nothing assumed that can be checked, nothing paid for twice')
+print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap, nothing assumed that can be checked, nothing paid for twice, started bare')
