@@ -2,7 +2,8 @@
 """pack_proven.py PROVEN.jsonl JOBS.jsonl TASKS OUT.jsonl OUTTASKS [--per N] [--skip IDS]: jobs that prove.py has proven, packed for the writing kit. The languages take turns, one project after
 another, so that every hour of a rented machine brings some of each. JOBS and TASKS are pack_hist.py's, several of each with commas between."""
 import argparse, collections, json, os, re, shutil
-A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('proven', 'jobs', 'tasks', 'out', 'outtasks')]; A.add_argument('--per', type=int, default=40); A.add_argument('--skip', default=''); A.add_argument('--start', default='low'); A.add_argument('--own', nargs='*', default=[]); A.add_argument('--gold', nargs='*', default=[]); a = A.parse_args()
+A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('proven', 'jobs', 'tasks', 'out', 'outtasks')]; A.add_argument('--per', type=int, default=40); A.add_argument('--skip', default=''); A.add_argument('--start', default='low'); A.add_argument('--own', nargs='*', default=[]); A.add_argument('--gold', nargs='*', default=[]); A.add_argument('--apart', required=True, help='projects kept back for a held-out test, one owner/name a line or in the second column of a table; no lesson may come from them. /dev/null if there are none'); a = A.parse_args()
+APART = {w.lower() for l in open(a.apart, encoding='utf-8') for w in l.split() if re.fullmatch(r'[\w.-]+/[\w.-]+', w)}
 plus = lambda t: frozenset(re.sub(r'\s+', '', l[1:]) for l in t.splitlines() if l[:1] == '+' and l[:3] != '+++' and len(l.strip()) > 8)
 HAD = {plus(open(f, encoding='utf-8', errors='replace').read()) for f in a.gold} - {frozenset()}   # a fix that a lesson was written for already, whatever its job was called
 def strings(x):
@@ -13,6 +14,7 @@ def grams(t, n=9): w = re.findall(r'[a-z0-9]+', t.lower()); return {' '.join(w[i
 OWN = set().union(*[grams(s) for f in a.own for l in open(f, encoding='utf-8') for s in strings(json.loads(l))]) if a.own else set(); out_ = collections.Counter()   # our own held-out jobs: anything like them stays out
 P = [json.loads(l) for l in open(a.proven, encoding='utf-8')]; J = [{**json.loads(l), '_dir': d} for f, d in zip(a.jobs.split(','), a.tasks.split(','), strict=True) for l in open(f, encoding='utf-8')]; H = {j['key']: j for j in J if j.get('hist')}; Q = {j['image']: j for j in J if j.get('plant')}; KEYS = {}; skip = set(open(a.skip).read().split()) if a.skip else set(); G = {}
 for x in P:
+    if x['repo'].lower() in APART: out_['kept back for a held-out test'] += 1; continue
     if 'bug-' + x['key'] in skip or x['key'] in {y['key'] for y in G.get(x['image'], [])}: continue
     if KEYS.setdefault(x['key'], x['image']) != x['image']: x['key'] += '-' + x['image'].split('@sha256:')[1][:4]   # the same project from another image
     if not x.get('healthy'): out_['not run on a crowded machine yet'] += 1; continue
