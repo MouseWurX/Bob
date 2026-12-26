@@ -132,6 +132,9 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * What it can't see: a question asked again in other words under a new topic, a line written differently for the same measurement, a reason that isn't true,
     or a run nobody wrote into the list. Someone still reads the kit.
   * Proof: python3 kit-common/test-once.py (a second).
+- job_check.py [--launch] JOB.json (Dec 26). bare_start.sh runs it on every job: refuses a "fetch" that names a folder when there is no "liveOut",
+  because the laptop's driver copies single files only (a pod was deleted with all its answers that way). The laptop runs it with --launch on the file it
+  is about to rent with: that also refuses a TUNNEL_PUB that is not a real public ssh key.
 - bare_start.sh + bare_check.py (Dec 25). Hy4.1's kit passed every check and a rehearsal, then failed twice at its start on a paid pod: a package and a
   variable that only our own machines had. The rehearsal and the check had both set the variable by hand. A third fault waited behind the paid part: an f-string
   only Python 3.12 can read, on an image with 3.11. So every kit is started the way the pod does it before anything is rented, and safety_check.py refuses

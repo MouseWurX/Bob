@@ -21,6 +21,7 @@ P
 refuse() { note failed "$1" "" $$ ""; echo "BARE START REFUSED: $1"; echo "logs: $WORK"; exit 1; }
 [ "$(id -u)" = 0 ] && unshare -m true 2> /dev/null || { echo "BARE START REFUSED: this needs Linux and root (its own mounts)"; exit 1; }
 python3 "$HERE/bare_check.py" "$KIT" || refuse "bare_check.py, above"
+python3 "$HERE/job_check.py" "$JOB" || refuse "job_check.py, above"
 IMAGE=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["image"])' "$JOB") || refuse "no image in $JOB"
 PY=$(grep -oE 'py(thon)?-?3\.[0-9]+' <<< "$IMAGE" | grep -oE '3\.[0-9]+' | head -1); PY=${BARE_PYTHON:-${PY:?the image name does not say its Python; give BARE_PYTHON=3.x}}
 TORCH=$(grep -oE 'pytorch:[0-9]+\.[0-9]+\.[0-9]+' <<< "$IMAGE" | cut -d: -f2)

@@ -25,9 +25,21 @@ if [ "$(id -u)" = 0 ] && unshare -m true 2> /dev/null; then
   kit hidden; sed -i 's/export ROWS=.*/true/' "$T/hidden/k/a.sh"; ROWS=9 go hidden; ok "a variable only this shell has is found by the start itself" 'says hidden "KeyError" && ! rec "$T/hidden/k"'
   kit module; echo 'import a_package_nobody_installed' >> "$T/module/k/list.py"; go module; ok "a package the image lacks is found, and the hold line does not hold us" 'says module "ModuleNotFoundError" && ! rec "$T/module/k"'
   kit skip; sed -i 's/^python3 "$K\/oncard.py".*/true/' "$T/skip/k/a.sh"; go skip; ok "a kit that never reaches its card program is refused" 'says skip "never reached: oncard.py"'
+  kit lost; sed -i 's/"networkVolume"/"fetch": ["t-out"], "networkVolume"/' "$T/lost/job.json"; go lost; ok "a job that would leave its results on the pod is refused before the start" 'says lost "nothing in it comes home" && ! rec "$T/lost/k"'
 else echo "skip the starts themselves: they need Linux and root"; fi
 kit fs; printf 'import os\nprint(f"{os.environ.get("HOME", 1)}")\n' > "$T/fs/k/late.py"; ok "a line only Python 3.12 can read is refused" '! python3 "$KC/bare_check.py" "$T/fs/k" > /dev/null'
 printf "import os\nprint(f\"{os.environ.get('HOME', 1)} {'a' + str({1: 2}[1]):>4} {{}}\")\n" > "$T/fs/k/late.py"; ok "the same with the other quotes passes" 'python3 "$KC/bare_check.py" "$T/fs/k" > /dev/null'
 kit none; ok "a kit never started bare is refused" '! rec "$T/none/k" && grep -q "never started bare" "$T/rec"'
 echo "{\"state\": \"running\", \"pid\": $$}" > "$T/none/k/bare-start.json"; ok "a start that only says it is running is refused" '! rec "$T/none/k"'
+job() { printf '%s' "$2" > "$T/j.json"; python3 "$KC/job_check.py" $1 "$T/j.json" > "$T/jsaid" 2>&1; }
+ok "a folder in fetch without liveOut is refused" '! job "" "{\"fetch\": [\"run.log\", \"d-out\"]}" && grep -q "(d-out)" "$T/jsaid"'
+ok "the same with a slash at the end" '! job "" "{\"fetch\": [\"v1.5/\"]}"'
+ok "a folder in fetch beside liveOut passes" 'job "" "{\"fetch\": [\"d-out\"], \"liveOut\": \"d-out\"}"'
+ok "single files without liveOut pass" 'job "" "{\"fetch\": [\"pods/d/run.log\", \"d-out/a.tgz\"]}"'
+PUB="ssh-ed25519 $(printf 'A%.0s' {1..68}) laptop"
+ok "words in place of the ssh key pass before the launch" 'job "" "{\"env\": {\"TUNNEL_PUB\": \"set (laptop ssh public key)\"}}"'
+ok "and are refused at the launch" '! job --launch "{\"env\": {\"TUNNEL_PUB\": \"set (laptop ssh public key)\"}}"'
+ok "a run line that wants a key nobody gives is refused at the launch" '! job --launch "{\"run\": \"echo \$TUNNEL_PUB\"}"'
+ok "a real key passes at the launch" 'job --launch "{\"env\": {\"TUNNEL_PUB\": \"$PUB\"}}"'
+ok "a job without a tunnel passes at the launch" 'job --launch "{\"run\": \"bash a.sh\"}"'
 [ $bad = 0 ] && echo "ALL $n BARE START CHECKS PASSED" || { echo "$bad of $n FAILED"; exit 1; }

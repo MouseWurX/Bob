@@ -12,4 +12,4 @@ bash "$KC/bare_start.sh" "$T/$(basename "$KIT")" "$JOB"  # Dec 25: the way the p
 for ps in "$T/$(basename "$KIT")"/*-pod.sh "$T/$(basename "$KIT")"/*/*-pod.sh; do [ -f "$ps" ] || continue; python3 "$KC/safety_check.py" "$ps" || exit 1; done
 find "$T" -name __pycache__ -prune -exec rm -rf {} +
 rm -f "$OUTZ"; ( cd "$T" && zip -qr "$OUTZ" "$(basename "$KIT")" )
-echo "zip $(sha256sum "$OUTZ" | cut -c1-12)  kit-common $( cd "$KC" && sha256sum system-notes.js fold-system.py mock_rules.py harness.sh prelaunch.py format_check.py setup_check.py safety.sh safety_check.py once.py bare_check.py bare_start.sh | sha256sum | cut -c1-12)"
+echo "zip $(sha256sum "$OUTZ" | cut -c1-12)  kit-common $( cd "$KC" && sha256sum system-notes.js fold-system.py mock_rules.py harness.sh prelaunch.py format_check.py setup_check.py safety.sh safety_check.py once.py bare_check.py job_check.py bare_start.sh | sha256sum | cut -c1-12)"
