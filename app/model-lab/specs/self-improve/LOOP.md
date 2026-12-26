@@ -15,7 +15,11 @@ The owner starts or schedules each run. There is no fixed nightly run. Work wait
 5. An edit that passes takes the practice and hidden tests in RULES.md. A win waits for the owner's tap. The next weak point may build on it, so the owner gets one version to approve. Each win is still saved on its own, so one can be undone without losing the others.
 6. Save progress after every step.
 
-Weight patches (R3) are a separate side test, not a stage. Models picks the method, the model and the size limits. The app adds a patch as a GGUF LoRA beside the model and never changes the model file.
+Changing the model's weights is a separate repair, not a stage of the loop. The app needs nothing new for it.
+- Best candidate so far: small scale changes that pull a squeezed file back towards its own 8-bit version. On Qwen3 0.6B at IQ3_XXS, loops fell from 39 to 2 of 96 fresh maths replies, and right answers went from 12 to 21, which may be partly luck (8-bit file: 0 loops, 51 right). One small model, one try. On a mixture-of-experts model it is unproven in our lab, as we have yet to test.
+- It can't add a skill the 8-bit file lacks. Lessons are for that.
+- Models makes the repaired file outside the app, as a new file of the same size. The original stays. To the loop it is a changed model file, so finished weak points are measured again.
+- The R3 way (arXiv 2612.35479, random patches picked by score) is set aside: its gains on fresh tests could not be told from chance.
 
 ## Never starting over
 `progress.json` holds one entry for each weak point (`kind`):
