@@ -18,6 +18,9 @@ if [ "$(id -u)" = 0 ] && unshare -m true 2> /dev/null; then
   kit good; ROWS=9 go good; ok "a kit that brings everything itself passes" 'says good "BARE START PASSED" && rec "$T/good/k"'
   ok "nothing of it is left on this machine" '[ ! -e /workspace/from-an-earlier-run ]'
   echo "# a word" >> "$T/good/k/list.py"; ok "a kit changed after its bare start is refused" '! rec "$T/good/k" && grep -q "changed after" "$T/rec"'
+  kit four; sed -i 's/"minRam": 188, "minVcpu": 24/"minRam": 47, "minVcpu": 6, "gpuCount": 4, "rates": {"NVIDIA RTX PRO 6000 Blackwell Server Edition": 0.5}/' "$T/four/job.json"
+  sed -i '2i [ "$(nvidia-smi --query-gpu=index --format=csv,noheader | tr "\\n" " ")" = "0 1 2 3 " ] \&\& [ "$RATE_USD_H" = 2.0 ] || { echo "RUN FAILED: not four cards"; exit 1; }' "$T/four/k/a.sh"
+  go four; ok "a pod with four cards has four times the memory, cores and price of one" 'says four "BARE START PASSED"'
   kit var; sed -i 's/export ROWS/ROWS/' "$T/var/k/a.sh"; ROWS=9 go var; ok "a variable set but not exported is refused, though this shell has it" 'says var "without exporting" && ! rec "$T/var/k"'
   kit hidden; sed -i 's/export ROWS=.*/true/' "$T/hidden/k/a.sh"; ROWS=9 go hidden; ok "a variable only this shell has is found by the start itself" 'says hidden "KeyError" && ! rec "$T/hidden/k"'
   kit module; echo 'import a_package_nobody_installed' >> "$T/module/k/list.py"; go module; ok "a package the image lacks is found, and the hold line does not hold us" 'says module "ModuleNotFoundError" && ! rec "$T/module/k"'

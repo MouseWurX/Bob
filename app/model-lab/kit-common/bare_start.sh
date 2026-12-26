@@ -36,7 +36,8 @@ if [ -n "\$f" ] && grep -qxF -- "\$f" "$WORK/programs.txt"; then echo "\$f" >> "
 exec "$V/bin/python3" "\$@"
 S
 cp "$B/python3" "$B/python"; printf '#!/bin/bash\nexec "%s/bin/python3" -m pip "$@"\n' "$V" > "$B/pip"
-read -r CPU RAM DISK < <(python3 -c 'import json, sys; j = json.load(open(sys.argv[1], encoding="utf-8-sig")); print(j.get("minVcpu") or 8, j.get("minRam") or 32, j.get("disk") or 100)' "$JOB")
+# minVcpu, minRam and rates in the job file are for one card: a pod with gpuCount cards has that many times as much
+read -r CPU RAM DISK CARDS < <(python3 -c 'import json, sys; j = json.load(open(sys.argv[1], encoding="utf-8-sig")); n = int(j.get("gpuCount") or 1); print(n * (j.get("minVcpu") or 8), n * (j.get("minRam") or 32), j.get("disk") or 100, n)' "$JOB")
 printf '#!/bin/bash\necho %s\n' "$CPU" > "$B/nproc"
 cat > "$B/df" <<S
 #!/bin/bash
@@ -45,18 +46,18 @@ S
 cat > "$B/nvidia-smi" <<'S'
 #!/bin/bash
 u=" MiB"; [[ "$*" == *nounits* ]] && u=""; q=$(grep -oE 'query-gpu=[^ ]+' <<< "$*" | cut -d= -f2); [ -n "$q" ] || { echo "a stand-in card"; exit; }
-o=""; IFS=, read -ra F <<< "$q"; for f in "${F[@]}"; do case $f in name) v="BARE_CARD";; memory.total|memory.free) v="BARE_MIB$u";; memory.used) v="0$u";; index|utilization.gpu) v=0;; *) v=0;; esac; o+="${o:+, }$v"; done; echo "$o"
+IFS=, read -ra F <<< "$q"; for ((i = 0; i < BARE_COUNT; i++)); do o=""; for f in "${F[@]}"; do case $f in name) v="BARE_CARD";; memory.total|memory.free) v="BARE_MIB$u";; memory.used) v="0$u";; index) v=$i;; *) v=0;; esac; o+="${o:+, }$v"; done; echo "$o"; done
 S
 CARD=$(python3 -c 'import json, sys; j = json.load(open(sys.argv[1], encoding="utf-8-sig")); print((j.get("gpus") or ["a card"])[0])' "$JOB")
 case $CARD in *6000*BLACKWELL*|*6000*Blackwell*) MIB=97887;; *B200*) MIB=183359;; *H200*) MIB=143771;; *H100*|*A100*80*) MIB=81559;; *4090*|*3090*|*L4*|*A5000*) MIB=24564;; *5090*) MIB=32607;; *) MIB=48000;; esac
-sed -i "s/BARE_CARD/$CARD/; s/BARE_MIB/$MIB/" "$B/nvidia-smi"; [ ! -d "$KIT/bare/bin" ] || cp "$KIT/bare/bin"/* "$B/"; chmod +x "$B"/*
+sed -i "s/BARE_CARD/$CARD/; s/BARE_MIB/$MIB/; s/BARE_COUNT/$CARDS/" "$B/nvidia-smi"; [ ! -d "$KIT/bare/bin" ] || cp "$KIT/bare/bin"/* "$B/"; chmod +x "$B"/*
 printf 'MemTotal: %s kB\nMemFree: %s kB\nMemAvailable: %s kB\n' $((RAM * 1048576)) $((RAM * 1040000)) $((RAM * 1040000)) > "$WORK/meminfo"; rm -rf "$WORK/none"; mkdir -p "$WORK/none"
 # what the pod gets from pod-run.mjs: the job's env, RATE_USD_H, DRIVER_CAP_USD, DRIVER_CAP_MIN, the pod's id, and HF_TOKEN when the job asks for it (here a word that opens nothing).
 # The names of a proxy and its certificates are passed on, because this machine may need them to reach the internet at all
 python3 - "$JOB" "$WORK" "$KIT" <<'P'
 import json, os, re, sys
 j = json.load(open(sys.argv[1], encoding="utf-8-sig")); w = sys.argv[2]; n = re.sub("^bob-", "", j["name"]); d = f"/workspace/pods/{n}" if j.get("networkVolume") else "/workspace"
-e = {k: str(v) for k, v in (j.get("env") or {}).items()}; e.update(RATE_USD_H=str((j.get("rates") or {}).get((j.get("gpus") or [""])[0], 2)), DRIVER_CAP_USD=str(j.get("capUsd", "")), DRIVER_CAP_MIN=str(j.get("capMin", "")), RUNPOD_POD_ID="bare-start")
+e = {k: str(v) for k, v in (j.get("env") or {}).items()}; e.update(RATE_USD_H=str(round(int(j.get("gpuCount") or 1) * float((j.get("rates") or {}).get((j.get("gpus") or [""])[0], 2)), 4)), DRIVER_CAP_USD=str(j.get("capUsd", "")), DRIVER_CAP_MIN=str(j.get("capMin", "")), RUNPOD_POD_ID="bare-start")
 if j.get("hfToken"): e["HF_TOKEN"] = "bare-start-opens-nothing"
 for k, v in os.environ.items():
     if re.fullmatch(r"(?i)(https?|no|all)_proxy|ssl_cert_file|requests_ca_bundle|curl_ca_bundle|pip_cert|git_ssl_cainfo", k) or re.fullmatch(r"GIT_CONFIG_\w+", k): e.setdefault(k, v)
