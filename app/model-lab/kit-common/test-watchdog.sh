@@ -36,7 +36,7 @@ echo "finished" >> "\$OUT/steps.log"
 EOF
   ln -s "$KCDIR" "$C/kit/kit-common"
   local t0=$(date +%s)
-  ( cd "$C" && env KCWD_MARK=$$ KC="$C/kit/kit-common" OUT="$C/out" W="$C/work" KC_SCAN="$C" CAP_USD=1 KC_LIVE_SECS=2 KC_WATCH_TICK=1 \
+  ( cd "$C" && env KCWD_MARK=$$ KC="$C/kit/kit-common" OUT="$C/out" W="$C/work" KC_SCAN="$C" CAP_USD=1 KC_BILL_START="$(date +%s)" KC_LIVE_SECS=2 KC_WATCH_TICK=1 \
       KC_STALL_SECS=8 KC_DL_TICK=1 KC_DL_GRACE_SECS=5 KC_DL_WINDOW_SECS=5 KC_DL_MIN_MBS=1 KC_DL_NET=0 "$@" \
       timeout 120 bash "$C/kit/case-pod.sh" kcwd-test-$$ > "$C/console.log" 2>&1 )
   RC=$?; SECS=$(( $(date +%s) - t0 ))

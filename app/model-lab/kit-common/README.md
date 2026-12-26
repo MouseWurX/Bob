@@ -74,7 +74,9 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * kc_plan STEP=SECS..., kc_plan_wrap (scoring and saving: their time is kept free), kc_plan_extra (the first to go).
   * Time the slow steps on the pod in the first minutes: kc_quant_trial for llama-quantize, a rehearsal for card work; put the
     numbers in with kc_measure, then kc_check_fit before the big downloads. It writes BUDGET OK or OVER BUDGET to budget.txt
-    and safety.log and stops there if the run can't fit.
+    and safety.log. If the run can't fit it says NEEDS MORE with the stop it needs, and waits half an hour on the pod with its
+    work kept (KC_WAIT_MORE_SECS, 0 for no wait). To raise it, at any time in the run: end the laptop's own stop later first,
+    then write that stop for this pod in dollars to $OUT/MORE_USD. A command given --stop-at keeps the end it started with.
   * kc_begin STEP before each step. Extra work goes through kc_opt STEP SECS CMD: skipped or stopped (code 75) when only the
     wrap's time is left. WRAP-UP.txt, OVER-BUDGET.txt and machine.txt (processors, memory) land in the output folder.
   * Threads: kc_threads, the pod's own share. nproc counts the whole machine (96 shown, about 10 worth of work done).

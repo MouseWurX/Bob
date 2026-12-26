@@ -37,7 +37,8 @@ kc_safety_start() {
   kc_watchdog & KC_WATCH_PID=$!
   kc_budget_start
   # Dec 6: stop the loops' own sleeps too, so nothing is left running after the run
-  trap 'kc_state_save; kc_live_pack; pkill -TERM -P "$KC_LIVE_PID,$KC_WATCH_PID" 2>/dev/null; pkill -TERM -P "$KC_CAP_PID" 2>/dev/null; kill $KC_LIVE_PID $KC_WATCH_PID $KC_CAP_PID 2>/dev/null; { cat "$KC_OUT.live.sha" 2>/dev/null || echo none; } > "$KC_OUT.done"' EXIT
+  # a stop signal that comes while the exit is already saving must not cut it off: without .done the laptop never pulls
+  trap 'trap "" TERM INT HUP; kc_state_save; kc_live_pack; pkill -TERM -P "$KC_LIVE_PID,$KC_WATCH_PID" 2>/dev/null; pkill -TERM -P "$KC_CAP_PID" 2>/dev/null; kill $KC_LIVE_PID $KC_WATCH_PID $KC_CAP_PID 2>/dev/null; { cat "$KC_OUT.live.sha" 2>/dev/null || echo none; } > "$KC_OUT.done"' EXIT
   trap 'kc_state_save; kc_live_pack; exit 143' TERM INT HUP
 }
 # kc_add_output DIR: a later stage that makes a new output folder registers it (the sweep would catch it anyway).
