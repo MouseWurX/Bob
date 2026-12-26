@@ -11,6 +11,10 @@ if '--version' in argv:
     print('version: 12359 (mock0000)\nbuilt with mock for x86_64-linux-gnu'); sys.exit(0)
 if '--help' in argv or '-h' in argv:
     print('usage: llama-server [options] (mock)'); sys.exit(0)
+# FAKE_REJECT: flags this stand-in refuses the way stock llama.cpp refuses a Lamplight-only flag (stock-jobs.mjs's check)
+import os
+for f in os.environ.get('FAKE_REJECT', '').split():
+    if f in argv: print(f'error: invalid argument: {f}', file=sys.stderr, flush=True); sys.exit(1)
 def opt(*names, default=None):
     for n in names:
         if n in argv and argv.index(n) + 1 < len(argv): return argv[argv.index(n) + 1]
@@ -18,6 +22,10 @@ def opt(*names, default=None):
 port = int(opt('--port', default='8080')); ctx = int(opt('-c', '--ctx-size', default='4096') or 4096)
 print(f'mock llama-server: -m {opt("-m", "--model")} ctx {ctx} port {port}', flush=True)
 print('load_tensors: offloaded 99/99 layers to GPU', flush=True)
+# Lamplight 56's GUPPI plan line (and its sliding-window note for Gemma), so patches.mjs's GUPPI check runs in a dry run
+_m = str(opt('-m', '--model') or '').lower(); _arch = 'gemma4' if 'gemma' in _m else 'qwen35moe'
+if _arch == 'gemma4': print('I guppi: gemma4: the position mask (0026) stays off: this brain has a sliding window', flush=True)
+print(f'I guppi: {_arch}: chat {ctx} tokens (native {ctx}) at f16, about 100 MiB; reading step 512; planned in 5 ms (mock)', flush=True)
 
 def timings(n_in, n_out):
     return {'prompt_n': n_in, 'prompt_ms': n_in / 2.0, 'prompt_per_second': 2000.0, 'predicted_n': n_out, 'predicted_ms': n_out * 10.0, 'predicted_per_second': 100.0}
@@ -58,6 +66,13 @@ class H(BaseHTTPRequestHandler):
             return self._send({'choices': [{'index': 0, 'message': msg, 'finish_reason': 'tool_calls' if msg.get('tool_calls') else 'stop'}], 'usage': {'prompt_tokens': n_in, 'completion_tokens': n_out}, 'timings': timings(n_in, n_out)})
         self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.send_header('connection', 'close'); self.end_headers()
         def ev(o): self.wfile.write(b'data: ' + json.dumps(o).encode() + b'\n\n'); self.wfile.flush()
+        # MOCK_RUNAWAY=1 (Dec 24): after its first tool result, the job about a photo thinks in a loop forever, so a dry run
+        # shows do-jobs stopping a reply that loops (the job is recorded as ran away, the next job starts)
+        import os
+        if os.environ.get('MOCK_RUNAWAY') == '1' and had_tool and 'photo' in ' '.join(str(m.get('content') or '') for m in msgs if m.get('role') == 'user').lower():
+            try:
+                while True: ev({'choices': [{'index': 0, 'delta': {'reasoning_content': 'Let me look at the folder listing once more. '}}]}); time.sleep(0.002)
+            except (BrokenPipeError, ConnectionResetError): self.close_connection = True; return
         if msg.get('tool_calls'):
             tc = msg['tool_calls'][0]
             ev({'choices': [{'index': 0, 'delta': {'role': 'assistant', 'tool_calls': [{'index': 0, 'id': tc['id'], 'type': 'function', 'function': {'name': tc['function']['name'], 'arguments': tc['function']['arguments']}}]}}]})

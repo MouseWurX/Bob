@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-export const KIT = ['pod/tier/tier-sweep-pod.sh', 'pod/tier/standin-run.sh', 'pod/tier/check-downloads.mjs', 'pod/tier/drive.mjs', 'pod/tier/vk-engine.mjs', 'pod/tier/table.mjs', 'pod/tier/nvsmi-shim.py', 'pod/tier/ballast.py', 'pod/tier/fake-engine.py', 'pod/tier/fake-nvsmi.py', 'pod/tier/long-text.md', '../kit-common/safety.sh', '../kit-common/safety_check.py'];
+export const KIT = ['pod/tier/tier-sweep-pod.sh', 'pod/tier/standin-run.sh', 'pod/tier/check-downloads.mjs', 'pod/tier/drive.mjs', 'pod/tier/tool-jobs.mjs', 'pod/tier/stock-jobs.mjs', 'pod/tier/vk-engine.mjs', 'pod/tier/table.mjs', 'pod/tier/nvsmi-shim.py', 'pod/tier/ballast.py', 'pod/tier/fake-engine.py', 'pod/tier/fake-nvsmi.py', 'pod/tier/long-text.md', '../kit-common/safety.sh', '../kit-common/safety_check.py'];
 export const START_MAX = 16 * 1024; // the whole pod request body, with room to spare under RunPod's limit
 export const ARMS = ['vulkan', 'cuda'];
 

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { patchesOf } from '../model-lab/forge/pod/tier/patches.mjs';
@@ -55,7 +56,7 @@ check('the pod script pins Node 22.23.5 and the plan\'s Bob and harness', /NODE_
 check('the pod script goes through kit-common safety and never deletes its pod', /source "\$KC\/safety\.sh"/.test(sh) && /kc_safety_start "\$OUT"/.test(sh) && /kc_job_saved/.test(sh) && !/api\.runpod\.io\/v2\/pods/.test(sh));
 const sc = spawnSync('python3', [path.join(forge, '..', 'kit-common', 'safety_check.py'), path.join(forge, 'pod', 'tier', 'tier-sweep-pod.sh')], { encoding: 'utf8' });
 check('kit-common\'s safety check accepts the pod script', sc.error ? true : sc.status === 0, String(sc.stdout || '').trim().slice(0, 200));
-const dr = read(path.join(forge, 'pod', 'tier', 'drive.mjs'));
+const dr = read(path.join(forge, 'pod', 'tier', 'drive.mjs')) + read(path.join(forge, 'pod', 'tier', 'tool-jobs.mjs')) + read(path.join(forge, 'pod', 'tier', 'stock-jobs.mjs'));
 check('no token caps or time limits on the brain (max_tokens, ignore_eos, job minutes, kills)', !/max_tokens|ignore_eos|'--job-minutes', '15'|setTimeout\(\(\) => c\.kill/.test(dr) && /'--job-minutes', '0', '--hours', '0', '--world-stop', 'off', '--search-stop', 'off'/.test(dr));
 
 // the table, from fake rows
@@ -64,13 +65,39 @@ fs.mkdirSync(path.join(tmp, 'a', 't08-sim'), { recursive: true }); fs.mkdirSync(
 fs.writeFileSync(path.join(tmp, 'a', 't08-sim', 'row.json'), JSON.stringify({ tier: 't08-sim', label: '8 GB card (simulated)', simulated: true, card_gb_sim: 8, card: { name: 'NVIDIA RTX A5000' }, result: 'pass', steps: { long_read: { read_tps: 999 } }, engine: {}, card_log: { peak_mib: 7000, budget_mib: 7680 }, hardware: { suggestedPack: 'mid' }, brain: { name: 'Gemma 4 E4B' } }));
 fs.writeFileSync(path.join(tmp, 'b', 't32', 'row.json'), JSON.stringify({ tier: 't32', label: '32 GB card', card: { name: 'NVIDIA GeForce RTX 5090' }, result: 'fail', failed_at: 'download', why: 'no answer', steps: {}, engine: {}, notes: [] }));
 fs.writeFileSync(path.join(tmp, 'b', 't32-vk', 'row.json'), JSON.stringify({ tier: 't32', arm: 'vulkan', label: '32 GB card', card: { name: 'NVIDIA GeForce RTX 5090', real_mib: 32607 }, result: 'pass', steps: { everyday: { write_tps_median: 123.4 } }, engine: { backend: 'vulkan' }, notes: [] }));
+fs.mkdirSync(path.join(tmp, 'b', 't32-vk', 'get-ready'), { recursive: true });
+fs.writeFileSync(path.join(tmp, 'b', 't32-vk', 'get-ready', 'row.json'), JSON.stringify({ tier: 't32', arm: 'vulkan', label: 'GET READY ONLY', result: 'ready', steps: {} }));
 const t = spawnSync(process.execPath, [path.join(forge, 'pod', 'tier', 'table.mjs'), tmp], { encoding: 'utf8' });
 const md = String(t.stdout || '');
 check('the table has one row per tier, simulated first', md.indexOf('8 GB card (simulated)') > 0 && md.indexOf('8 GB card (simulated)') < md.indexOf('32 GB card |'));
 check('a simulated row shows no speed', /\(as 8 GB\)[^\n]*\| \(sim\) \| \(sim\) \|/.test(md) && !/999/.test(md));
 check('a failed row says where it stopped', /32 GB card \(cuda\): stopped at download: no answer/.test(md));
+check('a Get Bob ready run kept beside a row is not a row of its own', !md.includes('GET READY ONLY') && /^Rows: 3\./m.test(md));
 check('the Vulkan row is its own line, marked Vulkan', /\| 32 GB card \| Vulkan \|[^\n]*123\.4/.test(md));
 fs.rmSync(tmp, { recursive: true, force: true });
+
+// Dec 24: several runs of a whole jobs file add up per job, and a job that passed on every run but one is not a pass
+{
+  const { sumRuns, doJobsArgs } = await import(pathToFileURL(path.join(forge, 'pod', 'tier', 'tool-jobs.mjs')).href);
+  const s = sumRuns([{ scores: [{ id: 'a', verdict: 'pass' }, { id: 'b', verdict: 'fail' }], calls: 9, bad_calls: 1, kinds: { bad_json: 1 } }, { scores: [{ id: 'a', verdict: 'pass' }, { id: 'b', verdict: 'pass' }], calls: 7, bad_calls: 0 }]);
+  check('tool jobs: runs add up per job', s.passed === 3 && s.jobs === 4 && s.calls === 16 && s.bad_calls === 1 && !s.pass && JSON.stringify(s.per_job) === '{"a":["pass","pass"],"b":["fail","pass"]}', JSON.stringify(s));
+  const s2 = sumRuns([{ scores: [{ id: 'a', verdict: 'fail' }, { id: 'b', verdict: 'pass' }], calls: 3, bad_calls: 0, ran_away: ['a'] }]);
+  check('tool jobs: a job stopped for looping or stalling is its own kind of fail', s2.ran_away === 1 && s2.passed === 1 && s2.per_job.a[0] === 'ran away', JSON.stringify(s2));
+  const da = doJobsArgs({ url: 'u', bob: 'b', jobs: 'j', dir: 'd', out: 'o' }).join(' ');
+  check('tool jobs: no time limit and no early stops', /--job-minutes 0 --hours 0 --world-stop off --search-stop off/.test(da) && !/max_tokens/.test(da));
+}
+
+// Dec 25: from Lamplight 56, a row whose engine printed no GUPPI plan line, or planned a 4096 chat, fails its check
+{
+  const { guppiOf } = await import(pathToFileURL(path.join(forge, 'pod', 'tier', 'patches.mjs')).href);
+  const r56 = { engine: { marker: { version: 'lamplight-56b12359' } } };
+  const ok = guppiOf(r56, 'x\nI guppi: gemma4: the position mask (0026) stays off: this brain has a sliding window\nI guppi: gemma4: chat 131072 tokens (native 131072) at f16, about 2178 MiB; reading step 512; no card; planned in 3964 ms\n');
+  check('GUPPI check: a plan line passes, with the chat size and the mask note', ok.ok === true && ok.chat === 131072 && ok.arch === 'gemma4' && /sliding window/.test(ok.mask_off), JSON.stringify(ok));
+  const small = guppiOf(r56, 'I guppi: qwen35moe: chat 4096 tokens (native 262144) at f16; planned in 9 ms');
+  check('GUPPI check: a 4096 chat fails (it saw no weights)', small.ok === false && /4096/.test(small.why));
+  check('GUPPI check: no plan line fails on 56', guppiOf(r56, 'nothing').ok === false);
+  check('GUPPI check: not applied before 56', guppiOf({ engine: { marker: { version: 'lamplight-55b12359' } } }, 'nothing').checked === undefined);
+}
 
 // Dec 20: Lamplight's stand-in runs the rentals; the owner's everyday brain gets its own rows on the bigger cards.
 {
@@ -78,7 +105,7 @@ fs.rmSync(tmp, { recursive: true, force: true });
   check('stand-in request: one pod per plan pod, cards by short name, none for the processor-only pod, each with its own cap', /^Standin-Card: a5000\|3090@1\.75, 4090@2\.25, 5090@3\.75, a40\|a6000@1\.75, none@1\.2$/m.test(req), req);
   check('stand-in request: the starter is pinned by commit URL and sha256, the kit by commit', req.includes(`pin|https://raw.githubusercontent.com/MouseWurX/Bob/${sha}/app/model-lab/forge/pod/tier/standin-run.sh|${pin}|standin-run.sh`) && req.includes(`bobkit|${sha}`));
   check('stand-in request: no engine row until the release has a checksum', !/engine\|/.test(standinRequest({ ...plan, engine: { tag: 'lamplight-99b1', linux_sha256: null } }, sha, pin)));
-  check('stand-in request: the plan pins Lamplight 54 by its checksum', req.includes('engine|lamplight-54b12359|f553defb16e225973249f83ba8b9bb62b7426008d27e064c8ce863d7af7c2a12'));
+  check('stand-in request: the plan pins Lamplight 56 by its checksum', req.includes('engine|lamplight-56b12359|04437ddce9ff618c64bfdabd7a50e5c97cad563cfd87a957347b9576e6b9bcc5'));
   const req2 = standinRequest({ ...plan, engine: { tag: 'lamplight-54b12359', linux_sha256: 'c'.repeat(64) } }, sha, pin);
   check('stand-in request: the engine row once it has one', req2.includes(`engine|lamplight-54b12359|${'c'.repeat(64)}`));
   check('stand-in request is small', Buffer.byteLength(req2) < 1024);
