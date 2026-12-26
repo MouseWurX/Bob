@@ -1,0 +1,18 @@
+loopfn RERUN kit, cloud dry run, Dec 3 2026 (Edmonton ~2:30 AM)
+Rental 1: fn@t1 x2 home (59/65 tool pass, code 20/40 both). fn@t2/fn@cd never started: vLLM needs room for ONE full
+131072-token request (4.58 GiB KV); at --gpu-memory-utilization 0.95 only 3.37 GiB was left (weights 122.14 GiB, 6.03 GiB
+held for prefill activations at 8192-token chunks). The old start loop halved jobs at once (8 -> 1), which can never fix it.
+Fix (lossless; same 128K, same BF16 KV, same base commit 7fb48d708ca6, same add-on):
+- --gpu-memory-utilization 0.97 and --max-num-batched-tokens 4096. By rental 1's own log, 0.97 alone leaves ~6.3 GiB KV.
+- A vllm row (or the server-start canary) that still fails the one-request check steps once to 0.98, then stops with the cause.
+- The canary now starts the T=2 config (first row), so a misfit stops the pod before any job, not after the baseline.
+- models.txt: only fn@t2#1, fn@cd#1, fn@t2#2, fn@cd#2. LAMPLIGHT=0 default (vLLM rows only). cap_usd=30.
+- Safety: kit-common/safety.sh wired in (live pack every 90 s, kc_job_saved after every job, stall watchdog,
+  .done on exit); safety_check OK; kit-common refreshed (only harness.sh/make-kit-zip.sh gained the safety check).
+Dry run (MOCK=1, strict vLLM mock, MOCK_VLLM_UTIL_FITS forces the real error text):
+- PRELAUNCH OK, 4 rows. FITS=0.98: every row hit the KV error at 0.97, stepped to 0.98, then ran all sets
+  (mail 28/28, office 8/14 [6 need LibreOffice, off here], repo 12/12, web 11/11, code-eval 4/4); BRAIN JOBS DONE.
+- FITS=0.99: one step to 0.98, then "SERVER DID NOT START" with vLLM's words (no pointless halving). No leftover processes.
+- The step helper on rental 1's real T=2 server.log: picks 0.98 from 0.97; already at 0.98 -> no step.
+- With safety: 252 jobs stamped in jobs-saved.txt, .live.sha and .done written, no leftover processes (an orphaned
+  'sleep 90' from the live-pack loop is now killed in the exit trap).

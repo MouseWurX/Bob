@@ -1,0 +1,71 @@
+--- a/app/model-lab/do-jobs.mjs
++++ b/app/model-lab/do-jobs.mjs
+@@ -570,6 +570,12 @@
+   // as a mid-job message instead of new work. Off here, so every message is a job of its own.
+   brain.cfg.answerMidJob = false;
+   const steps = []; const missing = new Set(); let real = 0, asks = 0;
++  // 30 Nov (wire capture, training checklist 1.5): every request is kept exactly as the server got it, so a lesson is
++  // built from what the brain saw, never from a rebuilt prompt. Per step: how many messages carried over unchanged from
++  // the step before (keep) and the rest in full (add), the tool list by hash (the lists themselves once per row, in
++  // row.wire.tools), the template switches, and the server's own template output (sha256 + length; the last step's in
++  // full in row.wire.last_render). extends_prev says whether this render starts with the step before's.
++  const wire = { tools: {}, prev: [], prevRender: null, lastRender: '', renderVia: null };
+   // the job's own starting files (an ideas row's setup), then its scene
+   const start = plantScene(kit, { files: j.setup.filter((f) => f && typeof f.path === 'string').map((f) => ({ path: f.path, content: String(f.content ?? '') })) }, { day: today });
+   let sc = { scene: null, problems: [], made: 'none' };
+@@ -669,12 +675,35 @@
+       const body = { cache_prompt: true, messages: LlamaCpp.toOpenAI(msgs), ...(q.tools?.length ? { tools: deepNeutral(kit, q.tools) } : {}), max_tokens: replyMax, stream: false,
+         ...thinkBody(family === 'qwen' || family === 'deepseek' || thinkAll ? think : asked), ...sampling(Boolean(q.tools?.length), asked), ...loraBody, ...(seedOf !== null ? { seed: seedOf } : {}) };
+       const stepEffort = effortOf(asked); // GPT-OSS reasoning level of this step (the job's Effort is `effort`)
++      const sent = wholeBody(body), wq = JSON.parse(sent); // the exact request (wholeBody mends lone surrogates)
++      const wm = (wq.messages || []).map((x) => JSON.stringify(x)); let keep = 0;
++      while (keep < wm.length && keep < wire.prev.length && wm[keep] === wire.prev[keep]) keep++;
++      const th = wq.tools ? crypto.createHash('sha256').update(JSON.stringify(wq.tools)).digest('hex').slice(0, 16) : null;
++      if (th && !wire.tools[th]) wire.tools[th] = wq.tools;
++      const wst = { keep, add: (wq.messages || []).slice(keep), tools: th, ...(wq.chat_template_kwargs ? { kw: wq.chat_template_kwargs } : {}) };
++      const tq = { messages: wq.messages, ...(wq.tools ? { tools: wq.tools } : {}), ...(wq.chat_template_kwargs ? { chat_template_kwargs: wq.chat_template_kwargs } : {}) };
++      const render = await (async () => { // llama-server/Lamplight: /apply-template; vLLM: /tokenize then /detokenize
++        const post = async (p, b) => { const x = await fetch(`${url}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify(b), signal: q.signal }); if (!x.ok) throw new Error(`${p} ${x.status}`); return x.json(); };
++        const via = wire.renderVia ? [wire.renderVia] : ['apply-template', 'tokenize'];
++        let err = '';
++        for (const v of via) {
++          try {
++            if (v === 'apply-template') { const x = await post('/apply-template', tq); if (typeof x.prompt !== 'string') throw new Error('no prompt'); wire.renderVia = v; return x.prompt; }
++            const t = await post('/tokenize', { ...tq, add_generation_prompt: true }); const d = await post('/detokenize', { tokens: t.tokens });
++            if (typeof d.prompt !== 'string') throw new Error('no prompt'); wire.renderVia = v; return d.prompt;
++          } catch (e) { if (q.signal?.aborted) throw e; err += `${v}: ${String(e.message || e).slice(0, 80)}; `; }
++        }
++        wst.render_error = err; return null;
++      })();
++      if (render !== null) {
++        Object.assign(wst, { render_sha: crypto.createHash('sha256').update(render).digest('hex'), render_len: render.length, render_via: wire.renderVia, ...(wire.prevRender !== null ? { extends_prev: render.startsWith(wire.prevRender) } : {}) });
++      }
+       const t0 = Date.now();
+       // 23 Nov (gq2-games: a 30-minute build died on one "fetch failed"): a dropped connection is asked again, twice,
+       // after 15 and 45 s; the cause is kept on the step (net_retries) so a server that fell over shows in the record
+       let r, netErr = [];
+       for (let k = 0; ; k++) {
+-        try { r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: wholeBody(body), signal: q.signal }); break; }
++        try { r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: sent, signal: q.signal }); break; }
+         catch (e) { if (q.signal?.aborted || k >= 2) { e.message = `${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}${netErr.length ? ` after ${netErr.length} retries` : ''}`; throw e; } netErr.push(String(e.cause?.code || e.message).slice(0, 80)); await wait(k ? 45000 : 15000); }
+       }
+       if (!r.ok) {
+@@ -689,7 +718,8 @@
+       // 22 Nov (flashnext-tools, the owner: whether the tools "need adapting to a new tool shape"): each step keeps the
+       // calls as the brain wrote them, before Bob mends or bounces them, so tool-faults.mjs can count by kind.
+       const st = steps.at(-1), offered = (q.tools || []).map((x) => x.function?.name).filter(Boolean);
+-      st.offered = offered;
++      st.offered = offered; st.wire = wst; wire.prev = wm;
++      if (render !== null) { wire.prevRender = render; wire.lastRender = render; }
+       st.raw_calls = (m.tool_calls || []).map((c, i) => rawCallFacts(c.function?.name, c.function?.arguments, calls[i].function, q.tools, 'native'));
+       if (!calls.length && q.tools?.length) {
+         const tc = textCalls(m.content || '', new Set(offered));
+@@ -780,7 +810,7 @@
+   // Bob had written so far (his working text, then each step's words), marked as cut off; said itself stays what the window showed.
+   const partial = error === 'took too long' && !said ? (saidAll || steps.map((x) => String(x.content || '').trim()).filter(Boolean).slice(-3).join('\n')).slice(-4000) : '';
+   const row = {
+-    id: j.id, job: j.job, text: j.text, ...(j.from ? { from: j.from } : {}), planted, scene, said: kit.neutral(said), ...(saidAll !== said ? { said_all: kit.neutral(saidAll) } : {}), ...(partial ? { said_partial: kit.neutral(partial) } : {}), steps, asks, real, standins: [], missing: [...missing],
++    id: j.id, job: j.job, text: j.text, ...(j.from ? { from: j.from } : {}), planted, scene, said: kit.neutral(said), ...(saidAll !== said ? { said_all: kit.neutral(saidAll) } : {}), ...(partial ? { said_partial: kit.neutral(partial) } : {}), steps, asks, real, standins: [], missing: [...missing], wire: { v: 1, tools: wire.tools, last_render: wire.lastRender, ...(wire.renderVia ? { render_via: wire.renderVia } : {}) },
+     secs: (Date.now() - t0) / 1000, ...(error ? { error: kit.neutral(error).slice(0, 400) } : {}),
+     effort, solo_effort: solo, ...(thinkAll ? { think_every_step: true } : {}), search_capped: steps.some((st) => (st.calls || []).some((c) => c.name === 'web_search' && /at its monthly cap/.test(String(c.result || '')))), ...(loraScale !== null ? { lora_scale: loraScale } : {}), family, tool_shapes: kit.toolShapes, bob_src: kit.bobSrc, brain: process.env.LAB_MODEL_NAME || 'served', at: new Date().toISOString(),
+     messages: deepNeutral(kit, brain.session(session)),

@@ -1,0 +1,90 @@
+diff --git a/app/model-lab/do-jobs.mjs b/app/model-lab/do-jobs.mjs
+index ac0dcf7..23edcc0 100644
+--- a/app/model-lab/do-jobs.mjs
++++ b/app/model-lab/do-jobs.mjs
+@@ -78,6 +78,7 @@ import { officeAfter } from './office-jobs.mjs';
+ import { buildBytes } from './office-files.mjs';
+ import { plantRepo, repoAfter, runGuard, repoReady, gitEnv } from './repo-jobs.mjs';
+ import { worldGet } from './web-jobs.mjs';
++import { worldState } from './world-state.mjs';
+ import { runGame, commonProblems } from './godot-check.mjs';
+ import { jobByKey as gameJob, briefAnswer, plantStarter } from './game-jobs.mjs';
+ import os from 'node:os';
+@@ -93,6 +94,9 @@ const o = opts({ parallel: 2, max: 'bob', 'job-minutes': 0, hours: 0, 'search-ga
+ // 28 Nov (the owner: no time cuts): one tool call used to be cut at 2 minutes, which a real Blender render or a big
+ // test run can pass; now 30 (--tool-minutes, 0 = never), only so a hung program can't hold a job forever
+ const toolMs = Number(o['tool-minutes'] ?? 30) * 60000;
++// --world-after (30 Nov, off by default): a plain job records the test world before and after Bob works (world-state.mjs),
++// so its own code checker (ask-checkers.py) can judge what Bob did, not only which tools he called
++const worldAfter = o['world-after'] === true || String(o['world-after'] || '').toLowerCase() === 'on';
+ // 23 Nov (the laptop: LibreOffice looked for the Windows default printer, a Wi-Fi one, on every document it opened): the lab's
+ // LibreOffice never prints, so it is told not to look for printers. Every soffice the jobs start inherits this; Bob's app
+ // itself is unchanged (printing there stays as it was).
+@@ -587,6 +591,8 @@ async function runJob(j) {
+   const codeDirs = [...new Set([...start.codeDirs, ...put.codeDirs])];
+   if (codeDirs.length) kit.cfg.projects = { ...(kit.cfg.projects || {}), ...Object.fromEntries(codeDirs.map((d, i) => [path.basename(d) || `project${i + 1}`, d])) };
+   const scene = { made: sc.made, ...(codeDirs.length ? { projects: codeDirs.map((d) => kit.neutral(d)) } : {}), files: put.files, folders: put.folders, board: put.board, memory: put.memory, skipped: [...start.skipped, ...put.skipped], problems: sc.problems };
++  const plainJob = !(j.mail || j.office || j.web || j.game || j.blender || j.repo);
++  const worldBefore = worldAfter && plainJob ? worldState(kit) : null;
+   // 15 Nov (Opus read of the first trial): the runner used to replace Bob's runTool, so his own step record, checks,
+   // retries and "already open" rules never ran and his closing check nudged "only 0 tool steps ran" after real steps.
+   // Now Bob's own runTool runs every call; only the paths are moved into this job's throwaway home first, and every
+@@ -786,6 +792,7 @@ async function runJob(j) {
+     ...(mw ? { key: j.key, mail: { spec: j.mail, ...(saidNo ? { said_no: saidNo } : {}), cards: sortCards.map((c) => ({ batches: (c.batches || []).map((b) => ({ name: b.name, action: b.action, folder: b.folder, ids: b.ids })), replyFirst: (c.replyFirst || []).map((x) => ({ id: x.id, why: x.why })) })), ...mw.server.after() } } : {})
+   };
+   // what the test world got wrong in this run, if anything (harness-faults.mjs): kept with the run for the read
++  if (worldBefore) { try { row.world = { before: worldBefore, after: worldState(kit) }; } catch (e) { row.world = { error: String(e.message || e).slice(0, 200) }; } }
+   const hf = harnessFaults(row); if (hf.length) row.harness = hf;
+   // the self-test reads back the files its jobs left (jobs-selftest.mjs), by the names the brain saw
+   if (process.env.LAB_SELFTEST_KEEP && kit.homeDir) {
+diff --git a/app/model-lab/world-state.mjs b/app/model-lab/world-state.mjs
+new file mode 100644
+index 0000000..c811fe8
+--- /dev/null
++++ b/app/model-lab/world-state.mjs
+@@ -0,0 +1,45 @@
++// The test world as it stands (30 Nov 2026, the owner: "Can't we give the questions a code scorer?"). A test of 50 code
++// checkers on the Nov 16 real-jobs runs showed that checking which tools Bob called is not enough: forget_topic answered
++// "there's no topic like that", Bob said the memory was gone, and a calls-only checker passed it. So a plain job (not an
++// inbox, office, repo, web, game or Blender job, which have their own after-the-job read) records the world before and
++// after Bob works when do-jobs runs with --world-after: the files and folders in the test home and the world folders
++// (C:\Projects and the like), Bob's memory, his notice board, his reminders and his how-tos. ask-checkers.py judges the
++// job from that. Paths and text go through the kit's neutralizer, so they read as the brain saw them (C:\Users\you\...).
++import fs from 'node:fs';
++import path from 'node:path';
++import crypto from 'node:crypto';
++
++const TEXT = /\.(txt|md|csv|tsv|json|py|js|mjs|ts|html?|css|xml|ya?ml|ini|cfg|conf|log|sh|ps1|bat|cmd|sql|toml)$/i;
++const MAX_FILES = 2000, MAX_TEXT = 20000, MAX_HASH = 20_000_000;
++
++export function worldState(kit) {
++  const files = [], folders = [];
++  const nl = (t) => String(t).replace(/\r\n/g, '\n');
++  const walk = (dir, depth) => {
++    if (depth > 10 || files.length >= MAX_FILES) return;
++    let list = [];
++    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
++    for (const e of list) {
++      const f = path.join(dir, e.name);
++      if (e.isDirectory()) { folders.push(kit.neutral(f)); walk(f, depth + 1); continue; }
++      if (!e.isFile() || files.length >= MAX_FILES) continue;
++      let st; try { st = fs.statSync(f); } catch { continue; }
++      const row = { path: kit.neutral(f), size: st.size, read_only: (st.mode & 0o222) === 0 };
++      try { if (st.size <= MAX_HASH) row.sha1 = crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex').slice(0, 16); } catch {}
++      try { if (TEXT.test(f) && st.size <= MAX_TEXT) row.text = kit.neutral(nl(fs.readFileSync(f, 'utf8'))); } catch {}
++      files.push(row);
++    }
++  };
++  for (const root of [kit.homeDir, kit.worldDir].filter(Boolean)) walk(root, 0);
++  const text = (p) => { try { return p ? kit.neutral(nl(fs.readFileSync(p, 'utf8'))) : ''; } catch { return ''; } };
++  const json = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
++  const data = kit.cfg?.dataDir || '';
++  const howtos = (json(data && path.join(data, 'howtos.json'))?.howtos || []).map((h) => ({ name: h.name, when: h.when, steps: h.steps }));
++  const reminders = json(data && path.join(data, 'reminders.json'));
++  return {
++    files, folders, ...(files.length >= MAX_FILES ? { cut: true } : {}),
++    memory: text(kit.cfg?.memoryFile), board: text(kit.cfg?.noticeBoard),
++    reminders: Array.isArray(reminders) ? JSON.parse(kit.neutral(JSON.stringify(reminders))) : [],
++    howtos: JSON.parse(kit.neutral(JSON.stringify(howtos)))
++  };
++}
