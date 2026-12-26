@@ -1,0 +1,44 @@
+# The loop: weak points first
+
+The owner picked this order on December 26, 2026. It replaces "skills, then weight training, then weak points".
+
+The owner starts or schedules each run. There is no fixed nightly run. Work waits in a list until then.
+
+## What one run does
+1. Read `progress.json`. Carry on with the open weak point, or take the worst one that isn't finished.
+2. Pick its fix, cheapest first:
+   - doesn't know how to do the job: a skill edit
+   - missing fact: a Lightwell entry, looked up and sourced
+   - still can't do it after 3 failed skill edits: checked lessons go in the lesson queue
+3. For a skill edit, make at most 3 small changes (add, remove or replace a line). Show the writer the edits that already failed.
+4. Try the edit on the questions of that kind he got wrong, plus as many he got right. Drop it if it doesn't gain at least 2 answers net.
+5. An edit that passes takes the practice and hidden tests in RULES.md. A win waits for the owner's tap.
+6. Save progress after every step.
+
+Weight patches (R3) are a separate side test, not a stage. Models picks the method, the model and the size limits. The app adds a patch as a GGUF LoRA beside the model and never changes the model file.
+
+## Never starting over
+`progress.json` holds one entry for each weak point (`kind`):
+
+    {"kind": "order", "state": "open", "right": 21, "asked": 40, "fix": "skill",
+     "tried": [{"edit": "...", "result": "failed first try", "at": "2026-12-26T02:00:00-06:00"}],
+     "for": {"model_sha256": "...", "app": "0fd2ba05", "skill_sha256": "..."}}
+
+- States: `open`, `waiting for tap`, `won`, `lessons queued`, `nothing helped`. The last three are finished.
+- The weak point is the `<kind>` in a practice id: `p-<kind>-01`. There are 10 kinds, 20 questions each.
+- A finished weak point is not tried again unless the model file, the app's chat loop or tools, or the practice questions change. Then only its score is measured again, and it reopens only if it got worse.
+- An edit already in `tried` is never tested twice.
+- When every weak point is finished, the run says so and stops. It needs new practice questions from Models; it does not go round again.
+
+## The lesson queue
+- A lesson joins only when a program has checked its answer. The model's own say-so is not a check.
+- Format: one line of `messages` and `tools`, as in [the lesson scorer's rules](../lesson-scorer/RULES.md), which also hold the never-train list. A lesson must pass that scorer.
+- How many lessons make a training run worth it is unproven in our lab, as we have yet to test. Models checks the queue before any training.
+- Missing facts go to Lightwell, not into lessons.
+- No practice question, hidden question or benchmark question becomes a lesson, reworded or not.
+- The owner can see the queue. Training on it runs only when the owner schedules it.
+
+## Where it comes from
+- Small edits, a gate and a memory of failed edits: SkillOpt (arXiv 2605.23904).
+- Lessons from the model's own weak spots: SwS (arXiv 2506.08989).
+- The numbers 3 changes, 3 failed edits and 2 answers are our starting guesses, unproven in our lab, as we have yet to test.
