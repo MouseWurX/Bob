@@ -22,20 +22,20 @@ const seen = [];
 brain.engine = { chat: async ({ messages }) => { seen.push(messages); return script.shift() || { role: 'assistant', content: 'ok' }; } };
 await brain.runOn([], "so what's good, bob?", () => {}, new AbortController().signal, [], null, 't1');
 
-// Dec 26 2026 (Lamplight #145): the note is at the end of the latest message, after the app's mark
-const noteOf = (msgs) => { const c = String(msgs.findLast((m) => m.role === 'user')?.content || ''); const i = c.indexOf('[App note:]\n'); return i < 0 ? '' : c.slice(i).split('\n').slice(1).join('\n'); };
+// Dec 26 2026 (Lamplight #145, Lightsmith PR 212's layout): the note opens the latest message, between the marks
+const noteOf = (msgs) => { const c = String(msgs.findLast((m) => m.role === 'user')?.content || ''); const m = /^\[Note from the system\]\n([\s\S]*?)\n\[End of note\]\n\n/.exec(c); return m ? m[1] : ''; };
 const firstLine = (s) => s.split('\n')[0];
 check('the turn made two engine calls', seen.length === 2, String(seen.length));
 check('both calls carry the turn note', Boolean(noteOf(seen[0])) && Boolean(noteOf(seen[1])));
 check('the clock moves on every read, and the time in the note stays the same for the whole turn', firstLine(noteOf(seen[0])) === firstLine(noteOf(seen[1])), `${firstLine(noteOf(seen[0]))} / ${firstLine(noteOf(seen[1]))}`);
 check('the steady instructions are the same on both calls', seen[0][0].content === seen[1][0].content);
-const at = (msgs) => msgs.findLastIndex((m) => m.role === 'user' && /\[App note:\]\nCurrent date and time for/.test(m.content));
+const at = (msgs) => msgs.findLastIndex((m) => m.role === 'user' && /^\[Note from the system\]\nCurrent date and time for/.test(m.content));
 check('everything up to and including the note is the same on both calls (the engine keeps its reading)', at(seen[0]) > 0 && JSON.stringify(seen[0].slice(0, at(seen[0]) + 1)) === JSON.stringify(seen[1].slice(0, at(seen[1]) + 1)));
 
 // Dec 26 2026 (Lamplight, handoffs #145): an engine that can only go on from points it saved (the start of the newest
 // message, about 2,048 tokens from the end, 4 from the end) reads the chat again from the first word that changed.
-// So every call's words must be the start of the next call's, step after step and turn after turn: the turn note sits
-// at the end of the newest message and stays there, and the "where we are" note stays where it was read.
+// So every call's words must be the start of the next call's, step after step and turn after turn: the turn note opens
+// the newest message and stays with it, and the "where we are" note stays where it was read.
 {
   const calls = [];
   let n = 0;
@@ -53,7 +53,7 @@ check('everything up to and including the note is the same on both calls (the en
   const bad = calls.slice(1).map((c, i) => (same(calls[i].slice(1), c.slice(1)) ? -1 : i + 1)).filter((i) => i >= 0);
   check('each call\'s words are the start of the next call\'s, across the steps of a turn and into the next turn', calls.length === 7 && bad.length === 0, `${calls.length} calls; changed before call ${bad.join(', ')}`);
   check('the steady instructions are the same on every call', calls.every((c) => c[0].content === calls[0][0].content));
-  check('the turn note is at the end of the newest message, after what was typed', /^find four things\n\n\[App note:\]\nCurrent date and time for Sam: /.test(calls[0].findLast((m) => m.role === 'user').content));
+  check('the turn note opens the newest message, between Lightsmith\'s marks, before what was typed', /^\[Note from the system\]\nCurrent date and time for Sam: [^\n]+\.[\s\S]*\n\[End of note\]\n\nfind four things$/.test(calls[0].findLast((m) => m.role === 'user').content), calls[0].findLast((m) => m.role === 'user').content);
   check('a "where we are" note stays where it was read', calls.at(-2).filter((m) => m.role === 'system' && /^Where we are/.test(m.content)).length >= 1);
 }
 

@@ -427,7 +427,7 @@ export const runOnParts = {
       // Dec 21 2026 (Lightsmith handoffs #100): with Better tool calling off the time went in the instructions at the top,
       // so the engine read the whole chat again every turn. Now it goes in a short note just before the latest message.
       const plainTimeNote = `Current date and time for ${pub ? 'the owner' : this.cfg.userName || 'the user'}: ${turnTime}.`;
-      // Dec 26 2026 (Lamplight, handoffs #145): the note goes at the end of the newest message and stays with it, set
+      // Dec 26 2026 (Lamplight, handoffs #145): the note opens the newest message (Lightsmith PR 212's layout), set
       // once a turn, so the start of the chat is the same every step and every turn (withNotes). What changes while
       // the turn runs (a running job's progress, an offer waiting) goes last of all (noteLast).
       { const ask = msgs.findLast((m) => m.role === 'user'); if (ask && !Array.isArray(ask.askNote)) ask.askNote = this.plainLoop ? [plainTimeNote] : [plainTimeNote, ...extrasList, ...earlierParts].filter(Boolean); }

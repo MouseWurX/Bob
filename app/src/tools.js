@@ -838,7 +838,7 @@ export function buildTools(cfg) {
     // "Read my own help files first" (tool-gaps.js, off by default): Bob's Help isn't the user's own help file.
     get schema() {
       const own = gapOn(cfg, 'ownHelpFiles');
-      return (this._schemas ||= {})[own] ||= fn('bob_help', `Look up how you (Bob) work: settings, switches, pages, features, where each is and what is set now. For a setting, feature or one of your own words (Bob-Net, the Lab, fNRI, the Forge, the moot, Hands), look here first, before searching files or the web, and name the exact place to press.${own ? OWN_HELP_LINE : ''}`, {
+      return (this._schemas ||= {})[own] ||= fn('bob_help', `Look up how you (Bob) work: settings, switches, pages, features, where each is and what is set now. For a setting, feature or one of your own words (Bob-Net, the Lab, fNRI, the Forge, the moot, Hands), look here before files or the web, and name the exact place to press.${own ? OWN_HELP_LINE : ''}`, {
         topic: str('What to look up, like "web search switch".')
       });
     },

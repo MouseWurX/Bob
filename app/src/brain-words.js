@@ -15,7 +15,7 @@ import { HAND_TOOLS } from './brain.js';
 // first, until the chat fits in about three quarters of the brain's memory (the rest is room for the answer).
 // The saved chat keeps them whole; only what's sent this time is shortened.
 // Item 1 (Nov 11): the instructions say where the time is; the time itself is in the note before the latest message.
-export const NOW_IN_NOTE = 'in the app note ending the latest message';
+export const NOW_IN_NOTE = "in the latest message's note";
 export const CUT_NOTE = (n) => `\n(${n} more characters were cut here so the chat fits in the brain's memory. Answer from what is here if you can.)`;
 // per: characters per token for this brain (item 3, Nov 11: learned from the engine's own counts; 3 is the old guess).
 // dropShare (Dec 6): when set, and cutting tool results isn't enough, the oldest messages are left out until the chat fits
@@ -156,12 +156,12 @@ export function noteAfterAsk(list, line) {
   const note = { role: 'system', content: line };
   return at < 0 ? [...list, note] : [...list.slice(0, at + 1), note, ...list.slice(at + 1)];
 }
-// Dec 26 2026 (Lamplight, handoffs #145): the turn's note (time, Right now line, skills, knowledge map...) goes at the
-// end of the newest message, after its fixed text, and stays with that message for later turns (askNote holds it), so
-// nothing before the newest message changes from one turn to the next and the engine goes on from where it saved.
-// A part an earlier note in the chat already has word for word isn't repeated, so the chat doesn't grow by a sheet a
-// turn. The first part (the time) is always there.
-export const NOTE_HEAD = '[App note:]';
+// Dec 26 2026 (Lamplight, handoffs #145; Lightsmith PR 212's layout, so lessons fit both): the turn's note (time, Right
+// now line, skills, knowledge map...) opens the newest message, between Lightsmith's marks, before what was typed. It
+// is set once a turn (askNote) and stays with its message for later turns: dropped, the engine read that whole message
+// again next turn (a pasted 700-line file: 85% of the prompt read again; kept, under 1%). A part an earlier note in the
+// chat already has word for word isn't repeated, so the chat doesn't grow by a sheet a turn; the time always shows.
+export const NOTE_START = '[Note from the system]', NOTE_END = '[End of note]';
 export function withNotes(list) {
   const seen = new Set();
   return list.map((m) => {
@@ -170,8 +170,8 @@ export function withNotes(list) {
     const keep = [first, ...rest.filter((x) => x && !seen.has(x))].filter(Boolean);
     for (const x of rest) seen.add(x);
     if (!keep.length) return m;
-    const add = `\n\n${NOTE_HEAD}\n${keep.join('\n\n')}`;
-    const content = Array.isArray(m.content) ? [...m.content, { type: 'text', text: add.trim() }] : `${String(m.content ?? '')}${add}`;
+    const head = `${NOTE_START}\n${keep.join('\n\n')}\n${NOTE_END}\n\n`;
+    const content = Array.isArray(m.content) ? [{ type: 'text', text: head.trim() }, ...m.content] : `${head}${String(m.content ?? '')}`;
     return { ...m, content };
   });
 }
