@@ -26,6 +26,21 @@ export function fitContext(messages, ctx, tools, share = 0.75, per = 3, { dropSh
   const size = (m) => Math.ceil(String(m.content ?? '').length / per) + (m.images?.length || 0) * 800 + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / per) : 0) + 8;
   const budget = Math.floor(ctx * share) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0);
   let total = messages.reduce((a, m) => a + size(m), 0);
+  // Lightsmith e72580d1: when the notes kept on older messages fill a quarter of the chat memory, or the request is
+  // too big (in Bob: the engine said so, and the chat is fitted again with dropShare), all of them go at once, for
+  // good. The engine reads the chat again that one time; the newest note then shows its parts in full.
+  const lastUser = messages.findLastIndex((m) => m?.role === 'user');
+  const noteChars = (m) => (m?.role === 'user' && m.noteRaw !== undefined && Array.isArray(m.askNote) && m.askNote.length ? Math.max(0, String(Array.isArray(m.content) ? m.content[0]?.text ?? '' : m.content ?? '').length - (Array.isArray(m.noteRaw) ? 0 : String(m.noteRaw ?? '').length)) : 0);
+  const oldNotes = messages.reduce((a, m, i) => a + (i < lastUser ? noteChars(m) : 0), 0);
+  if (oldNotes && (oldNotes / per > ctx / 4 || (dropShare > 0 && total > budget))) {
+    messages = withNotes(messages.map((m, i) => {
+      if (i >= lastUser || !noteChars(m)) return m;
+      if (m.noteOf) delete m.noteOf.askNote; // the saved message keeps its words only
+      const { askNote, ...rest } = m;
+      return rest;
+    }));
+    total = messages.reduce((a, m) => a + size(m), 0);
+  }
   const dropBudget = dropShare > 0 ? Math.floor(ctx * dropShare) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0) : 0;
   if (total <= budget) return dropBudget && total > dropBudget ? dropOld(messages, dropBudget, size) : messages;
   const out = messages.slice();
@@ -181,6 +196,7 @@ export function withNotes(list) {
     if (m0.noteRaw === undefined && m.content === raw && !Array.isArray(m0.askNote)) return m0;
     if (!Array.isArray(m0.askNote) || !m0.askNote.length) return m;
     m.noteRaw = raw;
+    Object.defineProperty(m, 'noteOf', { value: m0.noteOf || m0, enumerable: false }); // the saved message, for fitContext
     const [first, ...rest] = m0.askNote.map((x) => quoteMarks(String(x ?? '').trim()));
     const fresh = rest.filter((x) => x && !seen.has(x)), skipped = rest.filter((x) => x && seen.has(x));
     for (const x of rest) seen.add(x);

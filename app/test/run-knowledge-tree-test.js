@@ -151,6 +151,16 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   check('the first page of open ends with up to 5 links, and says how to see the rest', (o.split('\nLinks:\n')[1] || '').split('\n').filter((l) => l.startsWith('- ')).length === 5 && /\(\+2 more: related\)/.test(o), o);
 }
 
+{ // Models (#156): Lightsmith's "named here" matched the last part of a passage title, often a section heading ("In
+  // physics" in "Asymmetry > In physics"): 391 of 694 links wrong on 300 Wikipedia articles. Bob matches item names only,
+  // and an article by the first part of its passages' titles.
+  const pieces = [{ id: 'a0', title: 'Asymmetry', text: 'Not the same on both sides.' }, { id: 'a1', title: 'Asymmetry > In physics', text: 'Parity.' }, { id: 'm0', title: 'Mirror', text: 'A shiny surface.' }, { id: 'm1', title: 'Mirror > In physics', text: 'Reflection.' }];
+  const t = buildTree('Wiki', { facts: [{ thing: 'Mirror', property: 'studied', value: 'In physics' }, { thing: 'Mirror', property: 'see also', value: 'Asymmetry' }], tree: [{ thing: 'Asymmetry', path: 'Science' }, { thing: 'Mirror', path: 'Science' }], pieces });
+  const { lookupOpen: lo, lookupRelated: lr } = await import('../src/knowledge-tree.js');
+  const rel = lr(cfg, { path: 'Wiki > Science > Mirror' }, { all: [{ t }] });
+  check('links match item names only, never a section heading in a passage title', /\nLinks:\n- Mirror -> Asymmetry \(see also\)$/.test(rel) && t.items.find((i) => i.name === 'Asymmetry').passages.join() === 'a0,a1' && t.items.find((i) => i.name === 'Mirror').passages.join() === 'm0,m1', rel);
+}
+
 // repeats in one branch become "Name (2)"
 const rep = buildTree('P', { facts: [], tree: [{ thing: 'Lead', path: 'A' }, { thing: 'Lead', path: 'A' }] });
 check('two items with one name in one branch: "Name (2)"', rep.items.map((i) => i.path).join() === 'P > A > Lead,P > A > Lead (2)');
