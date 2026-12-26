@@ -448,8 +448,19 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
 // #156: the first page of open ends with up to 5 links, after the More line, so following a few needs no related
 // call; related has them all.
 export const OPEN_LINKS = 5;
-const openLinks = (t, it) => { const l = linksOf(t, it); return l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : ''; };
+const openLinks = (t, it, text = '') => { const l = linksOf(t, it, undefined, text); return l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : ''; };
 const lastPart = (title) => { const s = clean(title).split(SEP); return s[s.length - 1] || ''; };
+// A part's name, as Lightsmith: the last part of its title, without the article's name before a colon (Models:
+// "4: Applications", not "4: Perfect graph theorem: Applications")
+const partName = (title, own) => { const l = lastPart(title), i = l.indexOf(': '); if (i > 0 && (ekey(l.slice(0, i)) === ekey(own) || key(l.slice(0, i)) === key(own))) return l.slice(i + 2).trim(); return i > 0 && l.slice(i + 2).trim() ? l.slice(i + 2).trim() : l; };
+// Lightsmith shows the first 39 parts, then "- +N more"; parts in a row with the same name are one line ("3-4: Applications")
+export const PARTS = 40;
+function partList(names) {
+  const shown = names.slice(0, PARTS - 1), out = [];
+  for (let i = 0; i < shown.length;) { let j = i; while (j + 1 < shown.length && shown[j + 1] === shown[i]) j++; out.push(`- ${i === j ? i + 1 : `${i + 1}-${j + 1}`}: ${shown[i]}`); i = j + 1; }
+  if (names.length > shown.length) out.push(`- +${names.length - shown.length} more`);
+  return out.join('\n');
+}
 const sourceLine = (x) => { const s = clean(x?.source || x?.book || ''); return s ? `\nSource: ${s}` : ''; };
 
 export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0 } = {}, { all = null } = {}) {
@@ -481,15 +492,17 @@ export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0
   // older "part N" (counted from the opening passage, 1) still works
   const o = Number(part) >= 1 ? Math.floor(Number(part)) - 1 : off(offset);
   if (it.passages.length) {
-    const parts = it.passages.map((id) => t.src.get(id) || { id, title: '', text: '' }), rest = parts.length - 1;
-    const name = (x, i) => lastPart(x.title) || `part ${i}`;
+    // the opening passage, and the titles of the first parts (a list of 40), read only as far as they are shown
+    const ids = it.passages, rest = ids.length - 1, read = (id) => t.src.get(id) || { id, title: '', text: '' };
+    const name = (x, i) => partName(x.title, it.name) || `part ${i}`;
     if (o >= 1) {
       if (o > rest) return noMore(rest);
-      const x = parts[o];
+      const x = read(ids[o]);
       return `${lead}${it.path} (part ${o} of ${rest}: ${name(x, o)})\n${clean(x.text) || '(this part has no text)'}${sourceLine(x)}${more(o + 1, o < rest)}`;
     }
-    const x = parts[0];
-    return `${lead}${it.path} (${plural(parts.length, 'part')})${also}\n${clean(x.text) || '(this part has no text)'}${sourceLine(x)}${rest ? `\nParts:\n${parts.slice(1).map((y, i) => `- ${i + 1}: ${name(y, i + 1)}`).join('\n')}` : ''}${more(1, rest > 0)}${openLinks(t, it)}`;
+    const x = read(ids[0]);
+    const names = ids.slice(1, PARTS).map((id, i) => name(read(id), i + 1)).concat(Array(Math.max(0, rest - (PARTS - 1))).fill(''));
+    return `${lead}${it.path} (${plural(ids.length, 'part')})${also}\n${clean(x.text) || '(this part has no text)'}${sourceLine(x)}${rest ? `\nParts:\n${partList(names)}` : ''}${more(1, rest > 0)}${openLinks(t, it, x.text)}`;
   }
   const rows = rowsOf(it);
   if (!rows.length) return `${lead}${it.path}${it.summary ? `: ${it.summary}` : ''}${also}\n(no facts kept for it)${openLinks(t, it)}`;
@@ -526,11 +539,30 @@ export function lookupRelated(cfg, { path: p = '', title = '', query = '', offse
 
 // An item's links, both ways: links.jsonl, and a fact whose value is another item's name. What it names comes before
 // what names it; `fits` ranks the ones that fit the question first (none are dropped).
-function linksOf(t, it, fits = () => true) {
+// Names in an article's text that are items, as links "named here" (Models, #156: Lightsmith's found 303 of 694 right
+// once section headings were left out). Bob's name rule: an item's whole name, capitals as written, in a run of up to
+// five words with no full stop or comma inside it; one-word names of fewer than 3 letters and asking words don't count.
+export const TEXT_LINKS = 40;
+export function namesIn(t, text, own) {
+  const out = [], seen = new Set([ekey(own)]);
+  const ws = [...String(text ?? '').matchAll(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu)];
+  for (let i = 0; i < ws.length && out.length < TEXT_LINKS; i++) {
+    for (let n = Math.min(5, ws.length - i); n >= 1; n--) {
+      const a = ws[i].index, e = ws[i + n - 1].index + ws[i + n - 1][0].length, run = String(text).slice(a, e);
+      if (/[.,;:!?()\n]/.test(run) || (n === 1 && (run.length < 3 || STOP.has(run.toLowerCase())))) continue;
+      const hit = t.nameExact.get(ekey(run));
+      if (!hit?.length || seen.has(ekey(run))) continue;
+      seen.add(ekey(run)); out.push(hit[0].name); i += n - 1; break;
+    }
+  }
+  return out;
+}
+function linksOf(t, it, fits = () => true, text = null) {
   const nk = ekey(it.name), links = [], had = new Set();
   const add = (name, why, incoming) => { const other = named(t, name)[0]; const k = `${ekey(name)}|${incoming}`; if (other === it || had.has(k)) return; had.add(k); links.push({ name: clean(name), why: clean(why), incoming, other, ok: fits({ toks: other?.toks, why }) }); };
   for (const l of t.links) { if (ekey(l.from) === nk) add(l.to, l.why, false); else if (ekey(l.to) === nk) add(l.from, l.why, true); }
   for (const f of it.facts) if (named(t, f.value).length) add(f.value, f.property, false);
+  if (it.passages.length) for (const n of namesIn(t, text ?? t.src?.get(it.passages[0])?.text ?? '', it.name)) add(n, '', false);
   return links.sort((a, c) => Number(c.ok) - Number(a.ok) || Number(a.incoming) - Number(c.incoming));
 }
 // A link's reason, as Lightsmith: the one from links.jsonl (or the fact's property), else "named here" or "names it"

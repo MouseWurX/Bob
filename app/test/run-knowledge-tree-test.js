@@ -196,6 +196,22 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   check('a file that isn\'t there makes no index', buildPassageIndex(path.join(tmp, 'none.jsonl')) === false);
 }
 
+{ // Models (#156, Bob main 7dc70a7): the part list, and names in an article's text as links
+  const { lookupOpen: lo, lookupRelated: lr } = await import('../src/knowledge-tree.js');
+  const parts = ['Overview', 'History', 'Applications', 'Applications', ...Array.from({ length: 71 }, (_, i) => `Topic ${i + 1}`)];
+  const pieces = parts.map((x, i) => ({ id: `pg-${i}`, title: i ? `Graphs > Perfect graph theorem: ${x}` : 'Graphs > Perfect graph theorem', text: i ? `Part ${i}.` : 'The perfect graph theorem is about graphs. Lovász proved it, building on Claude Berge and the Strong perfect graph theorem; see also graph.' }));
+  const t = buildTree('Maths', { facts: [], tree: [{ thing: 'Perfect graph theorem', path: 'Graphs', id: 'pg' }, { thing: 'Claude Berge', path: 'People' }, { thing: 'Lovász', path: 'People' }, { thing: 'Graph', path: 'Graphs' }, { thing: 'Strong perfect graph theorem', path: 'Graphs' }], pieces });
+  const o = lo(cfg, { path: 'Maths > Graphs > Perfect graph theorem' }, { all: [{ t }] });
+  const list = o.split('\nParts:\n')[1].split('\n(More')[0].split('\n');
+  check('the part list leaves out the article\'s name: "1: History", not "1: Perfect graph theorem: History"', list[0] === '- 1: History', list[0]);
+  check('parts in a row with the same name are one line ("2-3: Applications")', list[1] === '- 2-3: Applications', list[1]);
+  check('the list stops at part 39, then "+N more"', list.at(-2) === '- 39: Topic 36' && list.at(-1) === '- +35 more', list.slice(-2).join(' | '));
+  check('the header of one part leaves out the name too', lo(cfg, { path: 'Maths > Graphs > Perfect graph theorem', offset: 2 }, { all: [{ t }] }).startsWith('Maths > Graphs > Perfect graph theorem (part 2 of 74: Applications)'));
+  check('names in the text that are items become links "named here", whole names with their capitals, not "graph"', /\nLinks:\n- Lovász \(named here\)\n- Claude Berge \(named here\)\n- Strong perfect graph theorem \(named here\)$/.test(o), o.split('Links:')[1]);
+  const r = lr(cfg, { path: 'Maths > Graphs > Perfect graph theorem' }, { all: [{ t }] });
+  check('related has the same text links', /- Perfect graph theorem -> Lovász \(named here\)/.test(r), r);
+}
+
 // repeats in one branch become "Name (2)"
 const rep = buildTree('P', { facts: [], tree: [{ thing: 'Lead', path: 'A' }, { thing: 'Lead', path: 'A' }] });
 check('two items with one name in one branch: "Name (2)"', rep.items.map((i) => i.path).join() === 'P > A > Lead,P > A > Lead (2)');
