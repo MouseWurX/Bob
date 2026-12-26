@@ -32,8 +32,8 @@ const WORK_GROUPS = {
     tools: ['write_file', 'edit_file', 'save_spreadsheet', 'search_files', 'find_in_documents', 'code_map', 'git_look'],
     words: /\b(save|write|edit|git|commits?|diffs?|what (?:i |we )?changed|uncommitted|documents?|txt|csv|xlsx|spreadsheet|excel|pdfs?|word (?:doc|file)s?|search (?:my|the|in|for)|find (?:in|where|the (?:file|doc|document|pdf))|grep|jot|text file|notes? file|(?:in|through) my (?:files|documents|docs|folders)|where did I (?:mention|write|put|say|save)|which (?:file|document|doc|pdf))\b/i
   },
-  knowledge: { // Dec 8 Digest into knowledge (knowledge-build.js): only while "Let Bob start these from chat" is ticked
-    what: 'turn files and folders into a knowledge pack: a brain reads them and writes down the facts in them (a Lab job that can take hours)',
+  knowledge: { // Dec 8 Digest into knowledge (knowledge-build.js): while "Let Bob start these from chat" is ticked, or (Dec 26) a pack is in use for its lookup
+    what: 'look up facts in your knowledge packs (a page at a time); turn files and folders into a knowledge pack: a brain reads them and writes down the facts in them (a Lab job that can take hours)',
     tools: ['build_knowledge'],
     words: /\b(knowledge(?: ?base| pack)?|digest|distil+\w*|(?:pull|get|take) (?:the )?facts|facts? (?:from|out of)|lightwell)\b/i
   },

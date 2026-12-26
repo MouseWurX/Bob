@@ -1081,14 +1081,34 @@ export function useInBob(lab, pack, on = true) {
   return { ok: true, inBob: !!on, note: on ? `${pk.name} is now active in Bob (two-stage pack.db lookup enabled).` : `${pk.name} is no longer active in Bob.` };
 }
 // Dec 10 2026 (To-Do #6): two-stage read-only pack.db lookup across all packs marked "Use in Bob".
+const activePacks = (cfg) => listPacks(cfg).filter((p) => p.inBob && p.results?.ready && p.golden?.passed); // Dec 13 2026: and its facts checked against the pages // Dec 10 2026: read again since its A/B test: out until tested again
 export function lookupActivePacks(cfg, query, { limit = 3, embedFn = null } = {}) {
-  const active = listPacks(cfg).filter((p) => p.inBob && p.results?.ready && p.golden?.passed); // Dec 13 2026: and its facts checked against the pages // Dec 10 2026: read again since its A/B test: out until tested again
-  const hits = [];
-  for (const pk of active) {
-    for (const c of lookupFacts(pk.folder, query, { limit, embedFn })) hits.push({ ...c, pack: pk.id, packName: pk.name });
-  }
-  return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+  return lookupActivePage(cfg, query, { limit, embedFn }).hits;
 }
+// Dec 26 2026 (handoffs #153, the owner: the brain must be able to see past the first results): one page of results,
+// skipping the first `offset`, and whether more matched. Each pack is asked for one more than the page needs, so "more"
+// is known without reading everything.
+export const LOOKUP_PAGE = 3, LOOKUP_MAX_OFFSET = 60;
+export function lookupActivePage(cfg, query, { offset = 0, limit = LOOKUP_PAGE, embedFn = null } = {}) {
+  const skip = Math.max(0, Math.min(LOOKUP_MAX_OFFSET, Math.floor(Number(offset) || 0)));
+  const hits = [];
+  for (const pk of activePacks(cfg)) {
+    for (const c of lookupFacts(pk.folder, query, { limit: skip + limit + 1, embedFn })) hits.push({ ...c, pack: pk.id, packName: pk.name });
+  }
+  hits.sort((a, b) => b.score - a.score);
+  return { hits: hits.slice(skip, skip + limit), offset: skip, more: hits.length > skip + limit };
+}
+// Whether the chat has any pack to look things up in (the lookup is offered then, tick box or not). Read at most every
+// 30 seconds, since the tool list is made every turn.
+let anyMemo = { key: '', at: 0, on: false };
+export function lookupReady(cfg, { now = Date.now() } = {}) {
+  let key = ''; try { key = knowledgeDir(cfg); } catch { return false; } // no Bob folder (some tests): no packs
+  if (anyMemo.key === key && now - anyMemo.at < 30e3) return anyMemo.on;
+  let on = false; try { on = labOn(cfg) && activePacks(cfg).length > 0; } catch {}
+  anyMemo = { key, at: now, on };
+  return on;
+}
+export const knowledgeToolOn = (cfg) => chatOn(cfg) || lookupReady(cfg);
 export function openPack(lab, pack) {
   if (!validPackId(pack)) throw new Error('No pack by that name.');
   const know = knowledgeDir(lab.cfg), dir = path.join(know, `${pack}-facts`);
@@ -1183,14 +1203,17 @@ const say = (j) => `${j.packName}: ${j.state}${j.live.of ? `, ${j.live.done || 0
 export function knowledgeTool(labOrGet, { spawnFn = spawn } = {}) { // spawnFn: tests pass a fake
   const L = () => (typeof labOrGet === 'function' ? labOrGet() : labOrGet);
   return {
-    schema: { type: 'function', function: { name: 'build_knowledge', description: 'Turn {{USER}}\'s files or folders into a knowledge pack, check/stop jobs, or look up facts in active packs (action: lookup with query).', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['start', 'status', 'stop', 'lookup'] }, paths: { type: 'array', items: { type: 'string' }, description: 'Full paths.' }, pack: { type: 'string', description: 'Pack name; an existing pack gets the new facts.' }, query: { type: 'string', description: 'lookup: what to look up in active packs.' } }, required: ['action'] } } },
-    async run({ action, paths = [], pack = '', query = '' } = {}) {
+    schema: { type: 'function', function: { name: 'build_knowledge', description: 'Turn {{USER}}\'s files or folders into a knowledge pack, check/stop jobs, or look up facts in active packs (action: lookup with query).', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['start', 'status', 'stop', 'lookup'] }, paths: { type: 'array', items: { type: 'string' }, description: 'Full paths.' }, pack: { type: 'string', description: 'Pack name; an existing pack gets the new facts.' }, query: { type: 'string', description: 'lookup: what to look up in active packs.' }, offset: { type: 'integer', description: 'lookup: skip this many results, to see the next ones.' } }, required: ['action'] } } },
+    async run({ action, paths = [], pack = '', query = '', offset = 0 } = {}) {
       const lab = L();
       if (!lab) return 'The Lab isn\'t ready yet. Try again in a moment.';
       if (action === 'lookup') {
         if (!String(query || '').trim()) return 'lookup needs a query.';
-        const hits = lookupActivePacks(lab.cfg, query, { limit: 3 });
-        return hits.length ? hits.map((h) => `[${h.packName}] ${h.text}`).join('\n\n') : 'No matching facts found in active packs.';
+        const pg = lookupActivePage(lab.cfg, query, { offset });
+        if (!pg.hits.length) return pg.offset ? `No more matching facts (after the first ${pg.offset}).` : 'No matching facts found in active packs.';
+        const body = pg.hits.map((h) => `[${h.packName}] ${h.text}`).join('\n\n');
+        const next = pg.offset + pg.hits.length;
+        return pg.more ? `${body}\n\n(More: call again with offset ${next}.)` : body;
       }
       if (!chatOn(lab.cfg)) return 'Building knowledge from chat is off. It\'s in the Lab: Workbench, Digest into knowledge, "Let Bob start these from chat".';
       if (action === 'status') { const js = jobsView(lab).slice(0, 5); return js.length ? js.map(say).join('\n') : 'No knowledge jobs yet.'; }
@@ -1201,6 +1224,6 @@ export function knowledgeTool(labOrGet, { spawnFn = spawn } = {}) { // spawnFn: 
       const when = j.state === 'opening' ? 'First it reads the files (Docling takes a few minutes a book), then the brain reads the passages; status says how far it is.' : `${j.queue ? 'It waits its turn in the job queue.' : 'It runs here now.'} About ${guessMinutes(j.live.of, j.job.slots)} minutes.`; // Dec 10 2026
       return `Started. ${say(j)}. ${when} Facts go in the pack "${j.packName}" (folder ${path.join(knowledgeDir(lab.cfg), `${j.pack}-facts`)}).`;
     },
-    summary: ({ action, pack }) => `knowledge: ${action}${pack ? ` ${pack}` : ''}`
+    summary: ({ action, pack, query, offset }) => (action === 'lookup' ? `knowledge: look up "${String(query || '').slice(0, 80)}"${Number(offset) > 0 ? ` (from ${Math.floor(Number(offset))})` : ''}` : `knowledge: ${action}${pack ? ` ${pack}` : ''}`)
   };
 }
