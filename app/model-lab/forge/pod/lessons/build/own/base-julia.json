@@ -1,0 +1,1 @@
+{"language": "julia", "image": "own/julia@sha256:739851efeb3ad3d63cebcf1a9736fae6f6d7fea7a6e73b72c91c5d7ecafae403", "parser": "parse_log_julia", "times": {"/own/julia/depot/packages": "2026-01-01 00:00:00 UTC"}, "from": "docker.io/swerebenchv2/juliacollections-datastructures.jl@sha256:6eda115105e0f4beec5e7bb04f6da3e9107f2c6ce441133883a4fa20d495e294"}

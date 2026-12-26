@@ -1,42 +1,61 @@
 """term.py: UltraTerminal tasks without Docker (a rented pod can't run it). The task's public image is unpacked to a folder, its Dockerfile steps are replayed
 there, and everything runs in that folder through proot: it looks like root on the task's own Linux, but it is a plain user of the pod with no network
 (sandbox.py, nonet.c). A task is kept only if its checker says 0 before and 1 after the task's own solution, in this box.   term.py prep TASKS_DIR JOBS.jsonl OUT"""
-import itertools, json, os, re, shlex, shutil, subprocess, sys, tarfile, threading, time
+import itertools, json, os, re, shlex, shutil, stat, subprocess, sys, tarfile, threading, time
 import sandbox
 STORE = os.environ.get('TERM_DIR', '/srv/nl-term'); PYTEST = os.environ.get('PYTEST_DIR', ''); LOCKS = {}; UIDS = itertools.count(20000); GUARD = threading.Lock()   # PYTEST_DIR: pytest and what it needs, plain Python files
 sh = lambda *c, **k: subprocess.run(c, capture_output=True, text=True, **k)
 def lock(n):
     with GUARD: return LOCKS.setdefault(n, threading.Lock())
-BIGGEST = float(os.environ.get('IMAGE_MB', 0)); USES = {}   # how many tasks still need an image: the last one deletes it (a prepared task keeps its own names for the files)
+DISK_WAIT = int(os.environ.get('DISK_WAIT', 0))   # seconds to wait for free disk before an image is given up
+BIGGEST = float(os.environ.get('IMAGE_MB', 0)); OWN = bool(BIGGEST or os.environ.get('OWN_BLOBS')); USES = {}   # how many tasks still need an image: the last one deletes it (a prepared task keeps its own names for the files)
 def size(ref):
     r = sh('skopeo', 'inspect', '--raw', '--override-os', 'linux', '--override-arch', 'amd64', ref)
     try: return sum(l['size'] for l in json.loads(r.stdout).get('layers', [])) / 1e6
     except (ValueError, KeyError): return 0
 def ref_of(task): return next((re.sub(r'--platform=\S+\s*', '', v.strip()).split()[0] for k, v, _ in steps(open(task + '/environment/Dockerfile').read()) if k == 'FROM'), '')
 def done_with(ref):
+    if ref.startswith('own/'): return   # many projects share it
     with GUARD: USES[ref] = USES.get(ref, 1) - 1; last = USES[ref] <= 0
     if last: shutil.rmtree(f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}", ignore_errors=True)
+def own(ref):
+    """a base of our own: a public image with a folder of tools added (data/own/NAME: base.json and files/). Many small projects share one"""
+    k = os.path.dirname(os.path.abspath(__file__)) + '/data/own/' + ref[4:].split('@')[0]; m = json.load(open(k + '/base.json')); d = f"{os.environ.get('OWN_BASES', STORE)}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}"
+    if m['image'] != ref: raise RuntimeError(f"image: this kit has {m['image']}")
+    with lock(d):
+        if not os.path.exists(d + '/ok'):
+            tree, c = image(m['from']); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); x = Box(next(UIDS)); x.clone(tree)
+            for f in sorted(os.listdir(k + '/files')): x.put(f'{k}/files/{f}', '/' + f)
+            for f, s in m.get('times', {}).items(): x.plain('find', x.real(f), '-exec', 'touch', '-h', '-d', s, '{}', '+')   # Julia's compiled packages are only used while the source files keep the time they had
+            x.save(d + '/tree'); x.close(); json.dump({**c, 'WorkingDir': '/'}, open(d + '/config.json', 'w')); open(d + '/ok', 'w').close()
+    return d + '/tree', json.load(open(d + '/config.json'))
 def image(ref):
     """pulls and unpacks an image once; gives (its folder, its config)"""
+    if ref.startswith('own/'): return own(ref)
     d = f"{STORE}/img/{re.sub(r'[^A-Za-z0-9.]+', '_', ref)}"
     with lock(d):
         if not os.path.exists(d + '/ok'):
-            shutil.rmtree(d, ignore_errors=True); os.makedirs(d); B = d + '/blobs' if BIGGEST else f'{STORE}/blobs'; os.makedirs(B, exist_ok=True)
+            shutil.rmtree(d, ignore_errors=True); os.makedirs(d); B = d + '/blobs' if OWN else f'{STORE}/blobs'; os.makedirs(B, exist_ok=True)
             for k in range(6):   # the copy on Hugging Face's registry first, then the image it was copied from
-                o = re.sub(r':[^/:@]+@', '@', FROM.get(ref) or '') if k % 2 or os.environ.get('IMAGES_AT_SOURCE') else None; src = o or ref
+                o = re.sub(r':[^/:@]+@', '@', FROM.get(ref) or '') if k % 2 or os.environ.get('IMAGES_AT_SOURCE') else None; src = o or re.sub(r':[^/:@]+@', '@', ref)   # skopeo 1.13 refuses a tag and a digest together
                 ref_ = src if ':/' in src else 'docker://' + src
                 if BIGGEST and (mb := size(ref_)) > BIGGEST: raise RuntimeError(f'image: {mb:.0f} MB, over the {BIGGEST} MB this pod takes')
-                if shutil.disk_usage(STORE).free < 30e9: raise RuntimeError('image: under 30 GB of disk left')
+                t = time.time()
+                while shutil.disk_usage(STORE).free < 30e9:   # other jobs give their disk back when they end
+                    if time.time() - t > DISK_WAIT: raise RuntimeError('image: under 30 GB of disk left')
+                    time.sleep(10)
                 r = sh('skopeo', 'copy', '--quiet', '--override-os', 'linux', '--override-arch', 'amd64', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
                 if r.returncode == 0: break
-                time.sleep(5 * (k + 1))
+                time.sleep(15 * (k + 1))
             else: raise RuntimeError('image: ' + r.stderr[-300:])
             b = lambda h: f"{B}/{h.replace(':', '/')}"; m = json.load(open(b(json.load(open(f'{d}/i/index.json'))['manifests'][0]['digest']))); json.dump(json.load(open(b(m['config']['digest'])))['config'], open(d + '/config.json', 'w'))
             x = Box(next(UIDS)); x.layers([b(y['digest']) for y in m['layers']]); x.save(d + '/tree'); x.close(); open(d + '/ok', 'w').close()
-            if BIGGEST: shutil.rmtree(B, ignore_errors=True)   # unpacked: the packed copy is only disk
+            if OWN: shutil.rmtree(B, ignore_errors=True)   # unpacked: the packed copy is only disk
     return d + '/tree', json.load(open(d + '/config.json'))
 FROM = json.load(open(os.environ['IMAGES'])) if os.path.exists(os.environ.get('IMAGES', '')) else {}
 def user(uid): return ['setpriv', '--reuid', str(uid), '--regid', str(uid), '--clear-groups']
+DEEP = ('root/.rustup/toolchains', 'root/.sdkman/candidates', 'root/.nvm/versions', 'root/.pyenv/versions', 'root/.julia/packages', 'root/.julia/artifacts', 'root/.m2/repository', 'root/.opam', 'home/opam/.opam', 'workspace/.opam', 'root/.pub-cache/hosted')   # big toolchains outside /usr and /opt: shared like those
+LOOSE = ('root/.julia/packages', 'root/.m2/repository', 'root/.opam', 'home/opam/.opam', 'workspace/.opam', 'root/.pub-cache/hosted')
 class Box:
     """what write.py's tools need: real(), cmd(), shown, root, uid"""
     shown = ''
@@ -75,19 +94,31 @@ class Box:
     def own(self): pass
     def cmd(self, cmd, cwd=None, limit=120, env=None):
         w = cwd[len(self.root):] or '/' if cwd and cwd.startswith(self.root) else cwd or self.cwd
-        e = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LANG': 'C.UTF-8', 'TMPDIR': '/tmp', 'PROOT_TMP_DIR': self.top + '/tmp', **self.env, **(env or {})}
-        rc, o = sandbox.run(['proot', '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000)
+        e = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LANG': 'C.UTF-8', 'TMPDIR': '/tmp', 'PROOT_TMP_DIR': self.top + '/tmp', 'PROOT_NO_SECCOMP': '1', 'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'safe.directory', 'GIT_CONFIG_VALUE_0': '*', **self.env, **(env or {})}
+        rc, o = sandbox.run([*OLDCALLS, os.environ.get('PROOT', 'proot'), '-r', self.root, '-0', '-w', w, '-b', '/proc', *[y for x in DEV for y in ('-b', '/dev/' + x)], *BINDS, *cmd], self.top, self.uid, env=e, limit=limit, fsize=2000, nproc=3000)
         return rc, '\n'.join(l for l in o.splitlines() if not re.match(r"proot (info|warning): |tcsetpgrp|bash: (cannot set terminal|no job control)", l))
     def clone(self, tree):
         """a copy of a saved folder. /usr and /opt, nearly all of the size, share their files with the saved one: those stay root's, so the box can replace or
         delete them (its folders are its own) but never write into them. The rest is copied and belongs to the box's user"""
-        me = f'{self.uid}:{self.uid}'; big = [x for x in ('usr', 'opt') if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}')]
-        for c in (['cp', '-a', *[f'{tree}/{x}' for x in os.listdir(tree) if x not in big], self.root], *[['cp', '-al', f'{tree}/{x}', self.root] for x in big]):
+        me = f'{self.uid}:{self.uid}'; big = [x for x in ('usr', 'opt', 'own', *DEEP) if os.path.isdir(f'{tree}/{x}') and not os.path.islink(f'{tree}/{x}') and not any(os.path.islink(f'{tree}/' + '/'.join(x.split('/')[:i])) for i in range(1, x.count('/') + 1))]
+        def part(x):
+            s, t = f'{tree}/{x}', f'{self.root}/{x}'
+            if x in big: c = ['cp', '-al', s, t]
+            elif any(y.startswith(x + '/') for y in big): os.mkdir(t); shutil.copystat(s, t); os.chown(t, self.uid, self.uid); [part(f'{x}/{y}') for y in os.listdir(s)]; return
+            else: c = ['cp', '-a', s, t]
             r = sh(*c)
             if r.returncode: raise RuntimeError('clone: ' + r.stderr[-200:])
+            if x not in big: sh('chown', '-hR', me, t)
+        for x in os.listdir(tree): part(x)
         for x in (open(tree + '.own', encoding='utf-8', errors='surrogateescape').read().split('\0') if big and os.path.exists(tree + '.own') else []):   # what the task's own setup put there is the box's to change, as it is for root in Docker
             if x: t = f'{self.root}/{x}'; sh('rm', '-f', t); sh('cp', '-a', f'{tree}/{x}', t); sh('chown', '-h', me, t)
-        sh('chown', '-hR', me, *[f'{self.root}/{x}' for x in os.listdir(self.root) if x not in big]); sh('find', *[f'{self.root}/{x}' for x in big], '-type', 'd', '-exec', 'chown', me, '{}', '+')
+        if big: sh('find', *[f'{self.root}/{x}' for x in big], '-type', 'd', '-exec', 'chown', me, '{}', '+')
+        for x in big:   # package folders whose tools write into their own small files (Maven's notes, opam's locks): the box gets its own copy of those
+            if x not in LOOSE: continue
+            for d, _, F in os.walk(f'{self.root}/{x}'):
+                for f in F:
+                    q = f'{d}/{f}'; s = os.lstat(q)
+                    if stat.S_ISREG(s.st_mode) and s.st_size < 16384: shutil.copy2(q, q + '.~own'); os.chown(q + '.~own', self.uid, self.uid); os.replace(q + '.~own', q)
     def put(self, src, dst):
         """COPY: from the pod into the box. The copy itself runs as the box's user, so a link inside the box can't lead it anywhere else"""
         t = self.top + '/stage'; sh('rm', '-rf', t); sh('cp', '-rT', src, t); sh('chown', '-hR', f'{self.uid}:{self.uid}', t); p = self.real(dst); d = os.path.isdir(src)
@@ -99,8 +130,10 @@ class Box:
         if own:   # the image's files have a second name (the saved image); a file with one name was made by the task's setup
             o = sh('find', *[x for x in ('usr', 'opt') if os.path.isdir(f'{self.root}/{x}') and not os.path.islink(f'{self.root}/{x}')], '-type', 'f', '-links', '1', '-size', '-20M', '-print0', cwd=self.root, errors='surrogateescape').stdout
             open(d + '.own', 'w', encoding='utf-8', errors='surrogateescape').write(o if o.count('\0') < 20000 else '')
-        os.rename(self.root, d); os.makedirs(self.root); sh('chown', '-hR', '0:0', d); sh('chmod', '-R', 'a+rX', *[f'{d}/{x}' for x in ('usr', 'opt') if os.path.isdir(f'{d}/{x}')]); os.chmod(os.path.dirname(d), 0o755)
+        os.rename(self.root, d); os.makedirs(self.root); sh('chown', '-hR', '0:0', d); sh('chmod', '-R', 'a+rX', *[f'{d}/{x}' for x in ('usr', 'opt', *DEEP) if os.path.isdir(f'{d}/{x}')]); os.chmod(os.path.dirname(d), 0o755)
     def close(self): shutil.rmtree(self.top, ignore_errors=True)
+OLDCALLS = [os.environ['OLDCALLS']] if os.environ.get('OLDCALLS') else []   # file calls the packaged proot does not turn (oldcalls.c)
+BINDS = [y for x in os.environ.get('BOX_BINDS', '').split(':') if x for y in ('-b', x)]   # a graphics card: its device files and the pod's driver libraries
 DEV = ('null', 'zero', 'random', 'urandom', 'full')
 def steps(text):
     """the Dockerfile's steps, with joined lines and heredocs"""

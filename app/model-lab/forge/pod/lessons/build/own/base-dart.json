@@ -1,0 +1,1 @@
+{"language": "dart", "image": "own/dart@sha256:e324e26813e9f1b05896a5647938da170a37b534970a4627da72a5ccd1b1d5f7", "parser": "parse_log_dart", "from": "docker.io/library/dart@sha256:6cf47e3b392f2960c69c59f819fa32e2476745e01ecc22d6e9ceede6b3ae9b45"}
