@@ -32,7 +32,11 @@ const MAX_OFFSET = 1e6;
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 // a name inside a path: " > " in it becomes " › " (U+203A), so the path still splits right
 export const seg = (s) => clean(s).replace(/\s*>\s*/g, ' \u203a ');
-const key = (s) => clean(s).toLowerCase();
+// Names match with their capitals kept ("Radius" and "RADIUS" are two Wikipedia articles), and "_" reads as a space
+// (Wikipedia's article names). ekey is that exact match; key, without capitals, is only the fallback when nothing
+// matches exactly.
+const ekey = (s) => clean(String(s ?? '').replace(/_/g, ' '));
+const key = (s) => ekey(s).toLowerCase();
 const words = (s) => String(s || '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 const STOP = new Set('a an the of in on at to for and or is are was were be by with what which who whom whose how when where why does do did from as that this it its about tell me show'.split(' '));
 const qwords = (q) => [...new Set(words(q).filter((w) => !STOP.has(w)))];
@@ -55,80 +59,162 @@ export function packTree(pk) {
   return tree;
 }
 
-// The tree from plain rows, so tests can pass their own.
+// The tree from plain rows, so tests can pass their own. Built in one pass over each file (Models' Wikipedia tree has
+// 273,784 items in 36,814 branches): no step looks through a whole list again.
 export function buildTree(packName, { facts = [], tree = [], links = [], piecesFile = '', pieces = null } = {}) {
   const pack = seg(packName) || 'Pack';
-  const branches = new Map(); // rel path key -> branch
+  const branches = new Map(), loose = new Map(); // rel path (exact) -> branch; without capitals -> the first such branch
+  let seq = 0;
+  const made = (name, rel, order) => ({ name, rel, about: '', order, seq: seq++, kids: [], items: [], taken: new Set(), total: 0 });
+  branches.set('', made(pack, '', 0)); loose.set('', branches.get(''));
   const branch = (rel) => {
-    const parts = rel.split(SEP).map(seg).filter(Boolean);
-    let p = '';
-    let b = branches.get('');
-    if (!b) { b = { name: pack, rel: '', about: '', order: 0, kids: [], items: [], total: 0 }; branches.set('', b); }
+    const parts = String(rel ?? '').split(SEP).map(seg).filter(Boolean);
+    let p = '', b = branches.get('');
     for (const part of parts) {
       const np = p ? `${p}${SEP}${part}` : part;
-      let c = branches.get(key(np));
-      if (!c) { c = { name: part, rel: np, about: '', order: Infinity, kids: [], items: [], total: 0 }; branches.set(key(np), c); b.kids.push(c); }
+      let c = branches.get(ekey(np));
+      if (!c) { c = made(part, np, Infinity); branches.set(ekey(np), c); if (!loose.has(key(np))) loose.set(key(np), c); b.kids.push(c); }
       b = c; p = np;
     }
     return b;
   };
-  branch('');
-  const factsOf = new Map(); // thing key -> facts
-  for (const f of facts) { const k = key(f.thing); if (!k) continue; if (!factsOf.has(k)) factsOf.set(k, []); factsOf.get(k).push(f); }
   const items = [];
+  // repeats in one branch: "Name (2)". Only the same name with the same capitals is a repeat. An item may share its
+  // name with a branch beside it (Models: open means the item, browse the branch).
   const place = (b, it) => {
-    // repeats in one branch: "Name (2)"
     const base = seg(it.name);
     let label = base, n = 1;
-    while (b.items.some((x) => key(x.label) === key(label)) || b.kids.some((x) => key(x.name) === key(label))) label = `${base} (${++n})`;
-    b.items.push({ item: it, label });
+    while (b.taken.has(ekey(label))) label = `${base} (${++n})`;
+    b.taken.add(ekey(label)); b.items.push({ item: it, label });
     return label;
   };
-  const branchRows = tree.filter((r) => r && r.path !== undefined && r.thing === undefined && r.title === undefined);
-  const itemRows = tree.filter((r) => r && (r.thing !== undefined || r.title !== undefined));
-  for (const r of branchRows) { const b = branch(String(r.path || '')); if (r.about) b.about = clean(r.about); if (Number.isFinite(r.order)) b.order = r.order; }
-  const placed = new Set();
-  for (const r of itemRows) {
+  const at = (b, label) => (b.rel ? `${pack}${SEP}${b.rel}${SEP}${label}` : `${pack}${SEP}${label}`);
+  // branch rows first, so the order they give holds wherever their items come in the file
+  for (const r of tree) {
+    if (!r || r.path === undefined || r.thing !== undefined || r.title !== undefined) continue;
+    const b = branch(r.path); if (r.about) b.about = clean(r.about); if (Number.isFinite(r.order)) b.order = r.order;
+  }
+  for (const r of tree) {
+    if (!r || (r.thing === undefined && r.title === undefined)) continue;
     const name = clean(r.thing ?? r.title);
     if (!name) continue;
-    const it = { name, id: r.id ? clean(r.id) : '', summary: clean(r.summary), facts: factsOf.get(key(name)) || [], passages: Array.isArray(r.passages) ? r.passages.map(String) : [], also: [] };
-    const main = branch(String(r.path || 'Other'));
-    it.label = place(main, it); it.path = main.rel ? `${pack}${SEP}${main.rel}${SEP}${it.label}` : `${pack}${SEP}${it.label}`;
-    for (const a of Array.isArray(r.also) ? r.also : []) { const b = branch(String(a)); if (b === main) continue; const l = place(b, it); it.also.push(b.rel ? `${pack}${SEP}${b.rel}${SEP}${l}` : `${pack}${SEP}${l}`); }
-    items.push(it); placed.add(key(name));
+    const it = { name, id: r.id ? clean(r.id) : '', summary: clean(r.summary), facts: [], passages: Array.isArray(r.passages) ? r.passages.map(String) : [], also: [] };
+    const main = branch(r.path || 'Other');
+    it.label = place(main, it); it.path = at(main, it.label);
+    for (const a of Array.isArray(r.also) ? r.also : []) { const b = branch(a); if (b === main) continue; it.also.push(at(b, place(b, it))); }
+    items.push(it);
   }
-  // Lightsmith's way to name an article's parts (#156): an item with an id and no passages list has the passages
-  // <id>-0, <id>-1, ... when the pack's pieces.jsonl holds them.
-  const want = items.filter((it) => it.id && !it.passages.length);
-  if (want.length) {
-    const ids = new Set((pieces || (piecesFile ? readLines(piecesFile) : [])).map((p) => String(p?.id ?? '')));
-    for (const it of want) for (let n = 0; ids.has(`${it.id}-${n}`); n++) it.passages.push(`${it.id}-${n}`);
+  const nameExact = new Map(), nameLoose = new Map(), nameCount = new Map();
+  const index = (it) => {
+    const e = ekey(it.name), l = key(it.name);
+    if (!nameExact.has(e)) nameExact.set(e, []); nameExact.get(e).push(it);
+    if (!nameLoose.has(l)) nameLoose.set(l, nameExact.get(e));
+    nameCount.set(l, (nameCount.get(l) || 0) + 1);
+  };
+  items.forEach(index);
+  // facts go to the item of the same name (capitals kept), else the same name without capitals
+  const factsOf = new Map(); // exact thing -> facts, in file order
+  for (const f of facts) { const k = ekey(f?.thing); if (!k) continue; if (!factsOf.has(k)) factsOf.set(k, []); factsOf.get(k).push(f); }
+  const left = [];
+  for (const [k, fs1] of factsOf) {
+    const to = nameExact.get(k) || nameLoose.get(k.toLowerCase());
+    if (to) for (const it of to) it.facts = it.facts.length ? it.facts.concat(fs1) : fs1; else left.push(fs1);
+  }
+  // An article's parts, when the tree doesn't list them: Lightsmith's way (#156), an id has the passages <id>-0,
+  // <id>-1, ...; else (Wikipedia: no ids) the passages whose title starts with the item's name.
+  const src = pieceSource({ piecesFile, pieces });
+  const want = items.filter((it) => !it.passages.length);
+  if (want.length && src.any()) {
+    for (const it of want) {
+      if (it.id) for (let n = 0; src.has(`${it.id}-${n}`); n++) it.passages.push(`${it.id}-${n}`);
+      if (!it.passages.length) it.passages = src.byName(it.name);
+    }
   }
   // things the tree doesn't place: by the title of the passage their first fact came from, else Other
-  const left = [...factsOf.entries()].filter(([k]) => !placed.has(k));
-  let titles = null;
-  if (left.length) {
-    titles = new Map();
-    for (const p of pieces || (piecesFile ? readLines(piecesFile) : [])) if (p?.id) titles.set(String(p.id), clean(p.title));
-  }
-  for (const [, fs1] of left) {
+  for (const fs1 of left) {
     const name = clean(fs1[0].thing);
-    const t = titles?.get(String(fs1[0].piece || '')) || '';
-    const main = branch(t || 'Other');
+    const main = branch(src.title(String(fs1[0].piece || '')) || 'Other');
     const it = { name, id: '', summary: '', facts: fs1, passages: [], also: [] };
-    it.label = place(main, it); it.path = main.rel ? `${pack}${SEP}${main.rel}${SEP}${it.label}` : `${pack}${SEP}${it.label}`;
-    items.push(it);
+    it.label = place(main, it); it.path = at(main, it.label);
+    items.push(it); index(it);
   }
   // counts: items in the branch and under it, each once
   const count = (b) => { const s = new Set(b.items.map((x) => x.item)); for (const k of b.kids) for (const i of count(k)) s.add(i); b.total = s.size; return s; };
   count(branches.get(''));
-  const order = (b) => { b.kids.sort((x, y) => (x.order - y.order) || x.name.localeCompare(y.name)); b.kids.forEach(order); };
+  // a branch's "order" goes first; branches without one keep the file's order
+  const fin = Number.isFinite;
+  const byOrder = (x, y) => (fin(x.order) && fin(y.order) ? x.order - y.order : fin(x.order) ? -1 : fin(y.order) ? 1 : 0) || x.seq - y.seq;
+  const order = (b) => { b.kids.sort(byOrder); b.kids.forEach(order); };
   order(branches.get(''));
-  const byPath = new Map();
-  for (const it of items) { byPath.set(key(it.path), it); for (const a of it.also) byPath.set(key(a), it); }
+  const byPath = new Map(), byPathLoose = new Map();
+  const put = (p, it) => { if (!byPath.has(ekey(p))) byPath.set(ekey(p), it); if (!byPathLoose.has(key(p))) byPathLoose.set(key(p), it); };
+  for (const it of items) { put(it.path, it); for (const a of it.also) put(a, it); }
   for (const it of items) it.toks = new Set([...words(it.name), ...words(it.summary), ...it.facts.slice(0, 40).flatMap((f) => words(`${f.property} ${f.value} ${f.unit || ''}`))]);
   const linkRows = links.filter((l) => l && l.from && l.to).map((l) => ({ from: clean(l.from), to: clean(l.to), why: clean(l.why) }));
-  return { pack, branches, items, byPath, links: linkRows, piecesFile, pieces };
+  return { pack, branches, loose, items, byPath, byPathLoose, nameExact, nameLoose, nameCount, links: linkRows, src };
+}
+
+// ---- the passages: from a list (tests), or an index of where each line of pieces.jsonl starts, read 4 MB at a time,
+// so a pack of several gigabytes (Wikipedia) is never read into memory whole. A passage is read when it's opened. ----
+const ID_RE = /"id"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+)/, TITLE_RE = /"title"\s*:\s*("(?:[^"\\]|\\.)*")/;
+const first = (title) => ekey(String(title || '').split(SEP)[0]);
+export function piecesIndex(file) {
+  const ix = { file, at: new Map(), byTitle: new Map() }; // id -> [byte start, length]; first part of the title -> ids
+  let fd; try { fd = fs.openSync(file, 'r'); } catch { return ix; }
+  const line = (b, s, e, start) => {
+    let str = b.toString('utf8', s, e); if (str.endsWith('\r')) str = str.slice(0, -1);
+    if (!str.trim()) return;
+    let id, title;
+    try {
+      const m = ID_RE.exec(str); if (m) { id = String(JSON.parse(m[1])); const t = TITLE_RE.exec(str); title = t ? JSON.parse(t[1]) : ''; }
+      else { const o = JSON.parse(str); id = o?.id === undefined ? undefined : String(o.id); title = o?.title; }
+    } catch { return; }
+    if (id === undefined || ix.at.has(id)) return;
+    ix.at.set(id, [start, e - s]);
+    const k = first(title); if (k) { if (!ix.byTitle.has(k)) ix.byTitle.set(k, []); ix.byTitle.get(k).push(id); }
+  };
+  try {
+    const buf = Buffer.alloc(1 << 22);
+    let pos = 0, carry = null, carryAt = 0;
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, buf.length, pos);
+      if (!n) break;
+      const chunk = carry ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n), base = carry ? carryAt : pos;
+      let s = 0, i;
+      while ((i = chunk.indexOf(10, s)) !== -1) { line(chunk, s, i, base + s); s = i + 1; }
+      carry = s < chunk.length ? Buffer.from(chunk.subarray(s)) : null; carryAt = base + s; pos += n;
+    }
+    if (carry) line(carry, 0, carry.length, carryAt);
+  } finally { fs.closeSync(fd); }
+  return ix;
+}
+function readPiece(ix, id) {
+  const a = ix.at.get(String(id)); if (!a) return null;
+  let fd; try { fd = fs.openSync(ix.file, 'r'); const b = Buffer.alloc(a[1]); fs.readSync(fd, b, 0, a[1], a[0]); return JSON.parse(b.toString('utf8')); } catch { return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+export function pieceSource({ piecesFile = '', pieces = null } = {}) {
+  let mem = null, ix = null;
+  const load = () => {
+    if (mem || ix) return;
+    if (pieces) { mem = { at: new Map(), byTitle: new Map() }; for (const p of pieces) { if (p?.id === undefined) continue; const id = String(p.id); if (mem.at.has(id)) continue; mem.at.set(id, p); const k = first(p.title); if (k) { if (!mem.byTitle.has(k)) mem.byTitle.set(k, []); mem.byTitle.get(k).push(id); } } }
+    else ix = piecesFile ? piecesIndex(piecesFile) : { at: new Map(), byTitle: new Map() };
+  };
+  const m = () => { load(); return mem || ix; };
+  const get = (id) => { load(); return (mem ? mem.at.get(String(id)) : readPiece(ix, id)) || null; };
+  return {
+    any: () => m().at.size > 0,
+    has: (id) => m().at.has(String(id)),
+    get,
+    title: (id) => (id ? clean(get(id)?.title) : ''),
+    // the passages of the article with this name: capitals kept, else without them when only one article fits
+    byName: (name) => {
+      const x = m(), e = ekey(name);
+      if (x.byTitle.has(e)) return [...x.byTitle.get(e)];
+      if (!x.lower) { x.lower = new Map(); for (const k of x.byTitle.keys()) { const l = k.toLowerCase(); x.lower.set(l, x.lower.has(l) ? null : k); } }
+      const k = x.lower.get(e.toLowerCase());
+      return k ? [...x.byTitle.get(k)] : [];
+    }
+  };
 }
 
 // ---- finding a path ----
@@ -139,14 +225,17 @@ function resolve(all, p) {
   const hit = all.find((x) => key(x.t.pack) === key(parts[0]));
   if (!hit) return { missing: parts[0] };
   const t = hit.t, rest = parts.slice(1).join(SEP);
-  const item = t.byPath.get(key(`${t.pack}${rest ? SEP + rest : ''}`));
-  if (item) return { t, item, asked: `${t.pack}${SEP}${rest}` };
-  let b = t.branches.get(key(rest));
-  if (b) return { t, branch: b };
+  // an item and a branch may share a path: both come back (open takes the item, browse the branch)
+  const item = itemAt(t, `${t.pack}${rest ? SEP + rest : ''}`), b = branchAt(t, rest);
+  if (item || b) return { t, item, branch: b, asked: `${t.pack}${SEP}${rest}` };
   // the nearest real branch above it
-  for (let n = parts.length - 1; n >= 1; n--) { b = t.branches.get(key(parts.slice(1, n).join(SEP))); if (b) return { t, branch: b, near: parts.join(SEP) }; }
+  for (let n = parts.length - 1; n >= 1; n--) { const up = branchAt(t, parts.slice(1, n).join(SEP)); if (up) return { t, branch: up, near: parts.join(SEP) }; }
   return { t, branch: t.branches.get(''), near: parts.join(SEP) };
 }
+// capitals kept first, then without them
+const itemAt = (t, p) => t.byPath.get(ekey(p)) || t.byPathLoose.get(key(p)) || null;
+const branchAt = (t, rel) => t.branches.get(ekey(rel)) || t.loose.get(key(rel)) || null;
+const named = (t, name) => t.nameExact.get(ekey(name)) || t.nameLoose.get(key(name)) || [];
 const full = (t, b) => (b.rel ? `${t.pack}${SEP}${b.rel}` : t.pack);
 const factNote = (it) => { const d = it.facts.filter((f) => f.disputed).length; return it.passages.length ? `article, ${plural(it.passages.length, 'part')}` : `${plural(it.facts.length, 'fact')}${d ? `, sources disagree on ${d}` : ''}`; };
 const itemLine = (it, label = it.label, withPath = '') => `- ${withPath || label}${it.id ? ` [${it.id}]` : ''}${it.summary ? `: ${it.summary}` : ''} (${factNote(it)})`;
@@ -171,7 +260,7 @@ export function lookupBrowse(cfg, { path: p = '', offset = 0 } = {}, { all = nul
   const r = resolve(list, p);
   if (r.root) return lookupMap(cfg, { all: list });
   if (r.missing) return `No pack called "${r.missing}". The packs in use: ${list.map(({ t }) => t.pack).join('; ')}.`;
-  if (r.item) return lookupOpen(cfg, { path: p }, { all: list });
+  if (r.item && !(r.branch && !r.near)) return lookupOpen(cfg, { path: p }, { all: list });
   const { t, branch: b } = r;
   const rows = [...b.kids.map((k) => ({ k })), ...b.items.map((x) => ({ x }))];
   const o = off(offset), page = rows.slice(o, o + BROWSE_PAGE);
@@ -219,10 +308,6 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
   return [`Matches for "${clean(query)}"${where} (${o + 1}-${o + page.length} of ${hits.length}):`, ...page.map((h) => itemLine(h.it, h.it.label, h.at))].join('\n') + more(o + page.length, hits.length > o + page.length);
 }
 
-function piecesOf(t) {
-  if (!t.pieceMap) { t.pieceMap = new Map(); for (const p of t.pieces || (t.piecesFile ? readLines(t.piecesFile) : [])) if (p?.id) t.pieceMap.set(String(p.id), p); }
-  return t.pieceMap;
-}
 // #156: the first page of open ends with up to 5 links, so following a few needs no related call; related has them all.
 const openLinks = (t, it) => { const l = linksOf(t, it); return l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : ''; };
 const lastPart = (title) => { const s = clean(title).split(SEP); return s[s.length - 1] || ''; };
@@ -237,15 +322,17 @@ export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0
   if (r && !it && r.branch && !r.near) return lookupBrowse(cfg, { path: asked, offset }, { all: list });
   if (!it) {
     // a bare title: open it when only one item has that name
-    const name = key(asked.split(SEP).pop());
-    const same = list.flatMap(({ t: x }) => x.items.filter((i) => key(i.name) === name || key(i.label) === name).map((i) => ({ t: x, it: i })));
+    const name = asked.split(SEP).pop();
+    let same = list.flatMap(({ t: x }) => x.items.filter((i) => key(i.name) === key(name) || key(i.label) === key(name)).map((i) => ({ t: x, it: i })));
+    const exact = same.filter((x) => ekey(x.it.name) === ekey(name) || ekey(x.it.label) === ekey(name));
+    if (same.length > 1 && exact.length === 1) same = exact; // "Radius" and "RADIUS": the capitals choose
     if (same.length === 1) ({ t, it } = same[0]);
     else if (same.length > 1) return [`Several items are called "${asked}"; open one by its path:`, ...same.slice(0, SEARCH_PAGE).map((x) => itemLine(x.it, x.it.label, x.it.path))].join('\n') + (same.length > SEARCH_PAGE ? `\n(+${same.length - SEARCH_PAGE} more: use search with a path)` : '');
     else { const s = lookupSearch(cfg, { query: asked }, { all: list }); return `No item "${asked}".${/^Matches/.test(s) ? ` Closest:\n${s.split('\n').slice(1, 6).join('\n')}` : ''}`; }
   }
   const also = it.also.length ? `\nAlso in: ${it.also.map((a) => a.split(SEP).slice(0, -1).join(SEP)).join('; ')}` : '';
   if (it.passages.length) {
-    const pm = piecesOf(t), parts = it.passages.map((id) => pm.get(id) || { id, title: '', text: '' });
+    const parts = it.passages.map((id) => t.src.get(id) || { id, title: '', text: '' });
     const n = Math.floor(Number(part) || 0);
     if (n >= 1) {
       if (n > parts.length) return `${it.path} has ${plural(parts.length, 'part')}; there is no part ${n}.`;
@@ -270,19 +357,19 @@ export function lookupRelated(cfg, { path: p = '', title = '', query = '', offse
   let t = null, it = null;
   const r = asked.includes(SEP.trim()) ? resolve(list, asked) : null;
   if (r?.item) ({ t, item: it } = r);
-  else { const same = list.flatMap(({ t: x }) => x.items.filter((i) => key(i.name) === key(asked)).map((i) => ({ t: x, it: i }))); if (same.length === 1) ({ t, it } = same[0]); }
+  else { const same = list.flatMap(({ t: x }) => named(x, asked).map((i) => ({ t: x, it: i }))); if (same.length === 1) ({ t, it } = same[0]); }
   if (!it) return `No item "${asked}". Open or search for it first, then use its path.`;
   const q = qwords(query);
   const fits = (other) => !q.length || q.some((w) => other.toks?.has(w) || words(other.why || '').includes(w));
   const mark = (ok) => (q.length && !ok ? ' (off the question)' : '');
   const dir = it.path.split(SEP).slice(0, -1).join(SEP);
-  const b = t.branches.get(key(dir.split(SEP).slice(1).join(SEP)));
+  const b = branchAt(t, dir.split(SEP).slice(1).join(SEP));
   const sibs = (b?.items || []).filter((x) => x.item !== it).map((x) => ({ x, ok: fits(x.item) })).sort((a, c) => Number(c.ok) - Number(a.ok));
   const links = linksOf(t, it, fits);
   const o = off(offset), page = links.slice(o, o + LINKS_PAGE);
   const shown = sibs.slice(0, LINKS_PAGE);
   const out = [`Next to ${it.label} in ${dir}: ${shown.length ? shown.map((s) => `${s.x.label}${mark(s.ok)}`).join(', ') : 'nothing else'}${sibs.length > shown.length ? ` (+${sibs.length - shown.length} more: browse ${dir})` : ''}`];
-  out.push(links.length ? `Links (${o + 1}-${o + page.length} of ${links.length}):` : 'Links: none kept for it.');
+  out.push(!links.length ? 'Links: none kept for it.' : page.length ? `Links (${o + 1}-${o + page.length} of ${links.length}):` : `No more links (after the first ${o}).`);
   for (const l of page) out.push(`${linkLine(t, l)}${mark(l.ok)}`);
   return out.join('\n') + more(o + page.length, links.length > o + page.length);
 }
@@ -290,20 +377,25 @@ export function lookupRelated(cfg, { path: p = '', title = '', query = '', offse
 // An item's links, both ways: links.jsonl, and a fact whose value is another item's name. `fits` ranks the ones that fit
 // the question first (none are dropped).
 function linksOf(t, it, fits = () => true) {
-  const nk = key(it.name), byName = new Map(); for (const i of t.items) if (!byName.has(key(i.name))) byName.set(key(i.name), i);
-  const links = [];
-  const add = (name, why, incoming) => { const other = byName.get(key(name)); if (other === it || links.some((l) => key(l.name) === key(name) && l.incoming === incoming)) return; links.push({ name: clean(name), why: clean(why), incoming, other, ok: fits({ toks: other?.toks, why }) }); };
-  for (const l of t.links) { if (key(l.from) === nk) add(l.to, l.why, false); else if (key(l.to) === nk) add(l.from, l.why, true); }
-  for (const f of it.facts) if (byName.has(key(f.value))) add(f.value, f.property, false);
+  const nk = ekey(it.name), links = [], had = new Set();
+  const add = (name, why, incoming) => { const other = named(t, name)[0]; const k = `${ekey(name)}|${incoming}`; if (other === it || had.has(k)) return; had.add(k); links.push({ name: clean(name), why: clean(why), incoming, other, ok: fits({ toks: other?.toks, why }) }); };
+  for (const l of t.links) { if (ekey(l.from) === nk) add(l.to, l.why, false); else if (ekey(l.to) === nk) add(l.from, l.why, true); }
+  for (const f of it.facts) if (named(t, f.value).length) add(f.value, f.property, false);
   return links.sort((a, c) => Number(c.ok) - Number(a.ok) || Number(a.incoming) - Number(c.incoming));
 }
 // One link, the look shared with Lightsmith: "- Ostmor (run by)". A link to this item from another says "links here";
 // a name more than one item has gets its branch, so open by bare name or path both work.
 function linkLine(t, l) {
-  const many = l.other && t.items.filter((i) => key(i.name) === key(l.name)).length > 1;
+  const many = l.other && (t.nameCount.get(key(l.name)) || 0) > 1;
   return `- ${seg(l.name)} (${[l.why, l.incoming ? 'links here' : ''].filter(Boolean).join(', ') || 'linked'})${many ? ` in ${l.other.path.split(SEP).slice(0, -1).join(SEP)}` : ''}`;
 }
 export const OPEN_LINKS = 5;
+
+// Models (#156): every new screen, page or part is progress, so a long walk (four facts by browsing alone take 20 to 24
+// calls) never trips Bob's no-progress guard. Only the same call and page again (the guard sees the same words), or a
+// page past the end of a list, is none. These are the replies past the end.
+export const PAST_END = /\bNo more(?: matches| links| matching facts)? \(after the first \d+\)\.|: no more facts \(after the first \d+\)\.|; there is no part \d+\.$/;
+export const pastEnd = (text) => PAST_END.test(String(text ?? ''));
 
 // The old lookup (a query and nothing else): the best things and their facts, 3 a page.
 export function lookupFind(cfg, { query = '', offset = 0 } = {}) {

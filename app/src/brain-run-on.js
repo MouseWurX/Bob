@@ -31,7 +31,7 @@ import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
 import { decisionsIn, confidenceIn, saveDecisions, DECIDE_MIN, LOW_CONFIDENCE_NOTE } from './assume.js';
 import { skillsOn, skillsFor, skillsPrompt, skillsLine } from './skills.js';
-import { lookupMap, foldLookups } from './knowledge-tree.js'; // Dec 26 2026 the knowledge tree
+import { lookupMap, foldLookups, pastEnd } from './knowledge-tree.js'; // Dec 26 2026 the knowledge tree
 import { lookupReady } from './knowledge-build.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
 import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING, extraSteps } from './loop-guard.js';
@@ -836,7 +836,8 @@ export const runOnParts = {
           ctx.callsRun = (ctx.callsRun || 0) + 1; round.ran++; ranIt = true;
           const was = ctx.progress.record(key, res.text);
           ctx.progress.refusal(res.text); // Nov 23: refusals in a row end the tools (loop-guard.js REFUSED_IN_A_ROW)
-          if (was === 'new') round.fresh++;
+          // #156: a new lookup screen, page or part is progress; a page past the end of a list isn't
+          if (was === 'new' && !(name === 'lookup' && pastEnd(res.text))) round.fresh++;
           if (/^Error:/.test(String(res.text))) round.failed++;
           if (was === 'same' && !isLook(name)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
           trailOf(ctx, name, call.function?.arguments, res.text, doing, this.tools);

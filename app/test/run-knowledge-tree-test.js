@@ -4,7 +4,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { lookupTool, buildTree, foldLookups, seg, FOLD_CHARS } from '../src/knowledge-tree.js';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { lookupTool, buildTree, foldLookups, seg, FOLD_CHARS, pastEnd, piecesIndex, pieceSource } from '../src/knowledge-tree.js';
+import { STALE_ROUNDS } from '../src/loop-guard.js';
+import { Brain } from '../src/brain.js';
 import { lookupReady } from '../src/knowledge-build.js';
 import { GUEST_BLOCKED } from '../src/guest-chat.js';
 import { isOutside } from '../src/outside-text.js';
@@ -85,7 +89,7 @@ check('both packs are in use, so the tool is offered', lookupReady(cfg, { now: 5
 check('lookup is a look, kept from guests, read as outside text, and in the core list', TOOL_KINDS.lookup?.risk === 'look' && GUEST_BLOCKED.has('lookup') && isOutside('lookup') && CORE.includes('lookup'));
 
 const map = await run({ action: 'map' });
-check('map: one line a pack, its top branches in order, small', /^Knowledge map \(lookup: browse a path, search, open an item, related\):/.test(map) && /- Chemistry basics \(\d+ things\): Elements; Alloys; Materials; Planets/.test(map) && /- Kitchen notes \(3 things\): Baking book; Other/.test(map) && map.length < 1200, map);
+check('map: one line a pack, its top branches in order (no "order": file order), small', /^Knowledge map \(lookup: browse a path, search, open an item, related\):/.test(map) && /- Chemistry basics \(\d+ things\): Elements; Alloys; Planets; Materials/.test(map) && /- Kitchen notes \(3 things\): Baking book; Other/.test(map) && map.length < 1200, map);
 
 const b1 = await run({ action: 'browse', path: 'Chemistry basics > Elements > Metals' });
 check('browse: header with counts and about, branches first, then items with their facts and ids', /^Chemistry basics > Elements > Metals \(27 things, 1 branch\): shiny, conduct heat/.test(b1) && /Branches \(1-1 of 1\):\n- More metals \(25\)/.test(b1) && /Items \(1-2 of 2\):\n- Iron \[Q677\]: a common metal, the base of steel \(13 facts, sources disagree on 2\)/.test(b1) && /- Mercury: the liquid metal \(2 facts\)/.test(b1), b1);
@@ -149,6 +153,83 @@ check('an unknown action says what the actions are', /^action must be one of: ma
 // repeats in one branch become "Name (2)"
 const rep = buildTree('P', { facts: [], tree: [{ thing: 'Lead', path: 'A' }, { thing: 'Lead', path: 'A' }] });
 check('two items with one name in one branch: "Name (2)"', rep.items.map((i) => i.path).join() === 'P > A > Lead,P > A > Lead (2)');
+
+// ---- Models' real branch files (#156) ----
+// The whole SQLite manual tree Models posted on handoffs #156 (937 documents, 30 branches; sha256 of the file
+// 6e4725bc...cb5e), with a made-up line of text for each passage it names.
+const sqliteTree = zlib.gunzipSync(fs.readFileSync(fileURLToPath(new URL('./fixtures/models-sqlite-tree.jsonl.gz', import.meta.url)))).toString('utf8').replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
+const sqlitePieces = sqliteTree.filter((r) => r.thing).flatMap((r) => r.passages.map((id, i) => ({ id, title: `${r.thing} > Section ${i + 1}`, text: `${r.thing}, passage ${i + 1}.` })));
+makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlitePieces });
+{
+  const tr = buildTree('SQLite manual', { tree: sqliteTree, pieces: sqlitePieces });
+  check('SQLite tree: 937 documents in 30 branches, each with its listed passages', tr.items.length === 937 && tr.branches.size - 1 === 30 && tr.items.every((it) => it.passages.length > 0), `${tr.items.length} ${tr.branches.size - 1}`);
+  const top = await run({ action: 'browse', path: 'SQLite manual' });
+  check('SQLite tree: the top branches in the order the file gives', /Branches \(1-14 of 14\):\n- Overview Documents \(\d+\)\n- Programming Interfaces \(\d+\)\n- SQL Language Documentation/.test(top), top);
+  const ov = await run({ action: 'browse', path: 'SQLite manual > Overview Documents' });
+  const want = sqliteTree.filter((r) => r.thing && r.path === 'Overview Documents').map((r) => r.thing).slice(0, 3);
+  check('SQLite tree: items keep the file\'s reading order', ov.includes(`Items (1-`) && ov.split('\n').filter((l) => l.startsWith('- ')).slice(0, 3).map((l) => l.slice(2).replace(/ \(article.*$/, '')).join('|') === want.join('|'), ov);
+  const about = await run({ action: 'open', path: 'SQLite manual > Overview Documents > About SQLite', part: 3 });
+  check('SQLite tree: an article opens one listed passage at a time', /^SQLite manual > Overview Documents > About SQLite, part 3 of 5: Section 3\nAbout SQLite, passage 3\.\n\(Next: call again with part 4\.\)$/.test(about), about);
+}
+{ // Wikipedia's rules: capitals kept ("Radius" and "RADIUS"), no ids, "_" read as a space, an item beside a branch of its name
+  const wtree = [{ path: 'Science', order: 1 }, { path: 'Science > Physics', order: 1 },
+    { thing: 'Radius', path: 'Science' }, { thing: 'RADIUS', path: 'Science' }, { thing: 'E (mathematical constant)', path: 'Science' }, { thing: 'Physics', path: 'Science' }, { thing: 'Force', path: 'Science > Physics' }];
+  const wp = [{ id: 'w1', title: 'Radius > Lead', text: 'A radius is half a diameter.' }, { id: 'w2', title: 'RADIUS', text: 'RADIUS is a network protocol.' },
+    { id: 'w3', title: 'E_(mathematical_constant) > Lead', text: 'e is about 2.718.' }, { id: 'w4', title: 'E_(mathematical_constant) > History', text: 'Named by Euler.' }, { id: 'w5', title: 'Physics', text: 'Physics studies matter.' }];
+  const t = buildTree('Wikipedia', { tree: wtree, pieces: wp });
+  const by = (n) => t.items.find((i) => i.name === n);
+  check('Wikipedia: names differing only by capitals stay two items, each with its own article', by('Radius').label === 'Radius' && by('RADIUS').label === 'RADIUS' && by('Radius').passages.join() === 'w1' && by('RADIUS').passages.join() === 'w2');
+  check('Wikipedia: no id, so the article is found by name with "_" read as a space', by('E (mathematical constant)').passages.join() === 'w3,w4');
+  const { lookupOpen, lookupBrowse } = await import('../src/knowledge-tree.js');
+  const all = [{ t }];
+  const o1 = lookupOpen(cfg, { title: 'RADIUS' }, { all }), o2 = lookupOpen(cfg, { title: 'Radius' }, { all });
+  check('Wikipedia: open by bare title picks by its capitals', /network protocol/.test(o1) && /half a diameter/.test(o2), `${o1}\n${o2}`);
+  const ob = lookupOpen(cfg, { path: 'Wikipedia > Science > Physics' }, { all }), bb = lookupBrowse(cfg, { path: 'Wikipedia > Science > Physics' }, { all });
+  check('an item sharing its path with a branch: open means the item, browse the branch', /Physics studies matter/.test(ob) && /^Wikipedia > Science > Physics \(1 thing\)/.test(bb) && /- Force/.test(bb), `${ob}\n${bb}`);
+}
+{ // pieces.jsonl read a line at a time: the index finds each passage by place, and a passage is read only when opened
+  const f = path.join(tmp, 'big-pieces.jsonl');
+  fs.writeFileSync(f, ['{"id":"a-0","title":"Alpha > Lead","text":"first"}', '{"text":"has \\"id\\": inside","id":"b-0","title":"Beta"}', '', '{"id":7,"title":"Gamma_ray","text":"é ü 漢字"}'].join('\r\n'));
+  const ix = piecesIndex(f), src = pieceSource({ piecesFile: f });
+  check('the passages index reads ids, titles and places, Windows line ends too', ix.at.size === 3 && src.get('b-0')?.text === 'has "id": inside' && src.get('7')?.text === 'é ü 漢字' && src.byName('Gamma ray').join() === '7' && src.byName('alpha').join() === 'a-0', JSON.stringify([...ix.at]));
+}
+{ // a big branch builds fast: no step looks through the whole branch again for each item
+  const n = 60000, t0 = Date.now();
+  const t = buildTree('Big', { tree: Array.from({ length: n }, (_, i) => ({ thing: `Thing ${i % 50000}`, path: 'One branch' })) });
+  check(`${n} items in one branch build in well under a few seconds, repeats named "(2)"`, Date.now() - t0 < 4000 && t.items.length === n && t.items[50000].label === 'Thing 0 (2)', `${Date.now() - t0} ms`);
+}
+
+// ---- the loop guard (#156): every new screen, page or part is progress; only the same call and page again, or a page
+// past the end, is none. Real turns with Bob's loop, the real lookup tool on the SQLite pack and a scripted brain. ----
+{
+  check('past-the-end replies are known; a real page is not', pastEnd('X (3 things)\nNo more (after the first 40).') && pastEnd('No more matches (after the first 10).') && pastEnd('P > A > B: no more facts (after the first 8).') && pastEnd('P > A has 5 parts; there is no part 9.') && pastEnd('No more links (after the first 10).') && !pastEnd('Matches for "x" (1-10 of 30):\n- a') && !pastEnd('Nothing matches "zz".'));
+  const innDir = path.join(cfg.agentDir, 'inn'), dataDir = path.join(innDir, 'bob');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const bcfg = { agentDir: cfg.agentDir, innDir, dataDir, settingsFile: path.join(dataDir, 'settings.json'), readRoots: [innDir], readOnlyRoots: [], recycleBin: false, userName: 'Sam', models: { bob: 'small:latest' }, engine: 'ollama', ollamaUrl: 'http://127.0.0.1:1', session: 'normal', autoSession: false };
+  const logs = [];
+  const brain = new Brain(bcfg, () => {});
+  clearInterval(brain.reminderTimer);
+  brain.ensureModel = async () => {}; brain.fitCtx = async () => 32768; brain.recall = async () => '';
+  const realLog = brain.log.bind(brain); brain.log = (k, t) => { logs.push(`${k}: ${t}`); try { realLog(k, t); } catch {} };
+  let script = [], seen = [], got = [];
+  brain.engine = { chat: async (o) => { seen.push((o.tools || []).length); const tl = [...o.messages].reverse().find((m) => m.role === 'tool'); if (tl) got.push(String(tl.content)); const r = script.shift(); return r || { role: 'assistant', content: 'Done.' }; }, unloadAll: async () => [], loaded: async () => [], unload: async () => [] };
+  const call = (args) => ({ role: 'assistant', content: '', tool_calls: [{ function: { name: 'lookup', arguments: args } }] });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const turn = async (text) => { const { jobId } = brain.enqueue(`s-${Math.random()}`, text); for (let i = 0; i < 1000; i++) { if (['done', 'failed', 'cancelled'].includes(brain.queue.find((j) => j.id === jobId)?.state)) break; await wait(10); } };
+  const S = 'SQLite manual';
+  const walk = [{ action: 'map' }, { action: 'browse', path: S }, { action: 'browse', path: `${S} > Overview Documents` }, { action: 'browse', path: `${S} > Overview Documents`, offset: 20 },
+    { action: 'browse', path: `${S} > C functions, one by one` }, { action: 'browse', path: `${S} > C functions, one by one > The rest, A to Z` },
+    { action: 'open', path: `${S} > Overview Documents > About SQLite` }, ...Array.from({ length: 17 }, (_, i) => ({ action: 'open', path: `${S} > Overview Documents > Appropriate Uses For SQLite`, part: i + 2 }))];
+  script = [...walk.map(call), { role: 'assistant', content: 'Here is what the manual says.' }];
+  await turn('four facts from the SQLite manual, by browsing');
+  check(`a ${walk.length}-call walk by browsing alone never trips the guard`, walk.length >= 24 && seen.length === walk.length + 1 && seen.every((n) => n > 0) && !logs.some((l) => /a guard stopped the tools/.test(l)), `${seen.join(',')} ${logs.filter((l) => /guard|repeat/.test(l)).join(' | ')}`);
+  check('every call in the walk was answered from the real pack and tree', got.length === walk.length && got.every((x) => !/^Error|No knowledge pack/.test(x)) && got.some((x) => /part 18 of 18/.test(x)), got.slice(-2).join('\n---\n'));
+  seen = []; got = []; logs.length = 0;
+  script = [...Array.from({ length: STALE_ROUNDS + 2 }, (_, i) => call({ action: 'browse', path: `${S} > Overview Documents`, offset: 100 + 20 * i })), { role: 'assistant', content: 'Nothing past the end.' }];
+  await turn('keep paging past the end');
+  check(`pages past the end of a list are no progress: after ${STALE_ROUNDS} the tools go`, seen.at(-1) === 0 && seen.length <= STALE_ROUNDS + 2 && logs.some((l) => /a guard stopped the tools: stale/.test(l)), `${seen.join(',')} ${got.at(-1)}`);
+  clearInterval(brain.reminderTimer);
+}
 
 // tidy-up
 {
