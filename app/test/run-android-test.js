@@ -188,6 +188,9 @@ check('photo: never goes to the phone brain', /if \(photo && !to\)/.test(js) && 
   const cpp = fs.readFileSync(path.join(root, 'android/app/src/main/cpp/bob_brain.cpp'), 'utf8').replace(/\r\n/g, '\n'), help = fs.readFileSync(path.join(www, 'help.js'), 'utf8');
   check('dory2: on the phone list, pinned and checksummed, no switch', !!d && !d.naughty && /\/resolve\/[0-9a-f]{40}\//.test(d.file.url) && /^[0-9a-f]{64}$/.test(d.file.sha256) && d.file.bytes > 2e9 && d.file.bytes < 3e9);
   check('dory2: the phone engine runs it at 2 loops', /model_arch\(p\) == "dory2"/.test(cpp) && /"dory2\.num_loops"/.test(cpp) && /val_i64 = 2;/.test(cpp));
+  check('dory2: Android lists it, the iPhone (plain llama.cpp still) leaves it out', d.engine === 'lamplight' && L.phoneList([d], false, '', false).length === 1 && L.phoneList([d], false, '', true).length === 0);
+  check('the iPhone stays on plain llama.cpp for now', /^[0-9a-f]{40}\s*$/.test(fs.readFileSync(path.join(root, 'ios/llama.cpp.pin'), 'utf8')) && /SRC=third_party\/llama\.cpp/.test(fs.readFileSync(path.join(root, 'ios/tools/build-engine.sh'), 'utf8')));
+  check('android: every CPU kind is built and unpacked at install', /GGML_CPU_ALL_VARIANTS=ON/.test(fs.readFileSync(path.join(root, 'android/app/build.gradle.kts'), 'utf8')) && /GGML_BACKEND_DL=ON/.test(fs.readFileSync(path.join(root, 'android/app/build.gradle.kts'), 'utf8')) && /useLegacyPackaging = true/.test(fs.readFileSync(path.join(root, 'android/app/build.gradle.kts'), 'utf8')));
   check('dory2: Help, glossary and FAQ', /<strong>Dory 2\.0 4B<\/strong>/.test(help) && /<dt>Looped brain<\/dt>/.test(help) && /Why is Dory 2\.0 slower/.test(help)); }
 
 // Save to this phone: every type is a button (the original too), and the file lands on the phone, not only on the PC.

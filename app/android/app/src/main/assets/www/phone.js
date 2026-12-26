@@ -1330,7 +1330,7 @@
     drawDocs();
     $('idle-min').value = String(settings.idleMinutes);
     $('naughty-list').checked = settings.naughtyList === true;
-    const shown = L.phoneList(S.models, settings.naughtyList, settings.phoneModel);
+    const shown = L.phoneList(S.models, settings.naughtyList, settings.phoneModel, Boolean(globalThis.BobPhone?.ios));
     const box = $('brain-models');
     box.textContent = '';
     // Each model family (Gemma, Qwen, ...) behind its own header, closed until you open it, like the Brain catalogue.

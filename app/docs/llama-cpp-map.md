@@ -93,8 +93,10 @@ saved copy too, so nothing stops if that repo is ever gone:
   [`engine/fetch-llama.sh`](../engine/fetch-llama.sh): our copy first, ggml-org second, and the commit must be
   `bob.bundledLlamaSha` either way.
 - **Rental pods** (`model-lab/forge/pod/llama-tools.sh`, `aifeui.sh`) try our copy first too.
-- **The Android and iPhone apps** (`android/tools/fetch-engine.*`) build Lamplight itself (its `llama.cpp/` folder), at
-  the published release commit in `android/lamplight.pin`, from [MouseWurX/Lamplight](https://github.com/MouseWurX/Lamplight).
+- **The Android app** (`android/tools/fetch-engine.*`) builds Lamplight itself (its `llama.cpp/` folder), at the commit
+  in `android/lamplight.pin`, from [MouseWurX/Lamplight](https://github.com/MouseWurX/Lamplight).
+- **The iPhone app** (`ios/tools/fetch-llama.sh`) still uses ggml-org's llama.cpp at `ios/llama.cpp.pin`, and our bundle
+  if ggml-org doesn't answer (its pinned commit is in b12359's history).
 - **Bob on your computer** asks ggml-org for the tested llama.cpp release first, and our saved copy only if ggml-org
   doesn't answer (`src/engines.js`, `findRelease`). The files and checksums are the same.
 - **Every Bob release** carries `Bob-<version>-llama.cpp-b12359-source.tar.gz` (`installer/make-llama-source.sh`):

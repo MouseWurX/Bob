@@ -40,7 +40,7 @@ Lending the phone's brain to other Bobs, pairing and Find my other Bobs, the Sha
 ## How it's built
 
 - `ios/project.yml`: the Xcode project, made with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
-- `ios/tools/build-engine.sh`: Lamplight (our llama.cpp) at `android/lamplight.pin`, built with Metal for iPhones and for the simulator.
+- `ios/tools/build-engine.sh`: plain llama.cpp at `ios/llama.cpp.pin` (Bob for Android has moved to Lamplight; the iPhone follows later), built with Metal for iPhones and for the simulator.
 - `ios/tools/make-www.sh`: copies Bob for Android's phone screen and desktop Bob's icons and font in, and adds `ios.css`.
 - `ios/Bob/`: `Bridge.swift` (the page's door, like `Bridge.kt`), `NetBob.swift` (talking to a PC Bob), `PhoneBrain.swift` (the phone brain) and `SelfTest.swift` (GitHub's simulator check).
 - `.github/workflows/ios.yml`: builds it, runs the simulator self-test, and adds the `.ipa` to each release.

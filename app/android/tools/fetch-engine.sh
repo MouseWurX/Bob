@@ -1,8 +1,9 @@
 #!/usr/bin/env sh
 # Gets the phone brain's engine: Lamplight (Bob's own build of llama.cpp, github.com/MouseWurX/Lamplight) at the exact
 # commit in lamplight.pin, into android/third_party/lamplight. Its llama.cpp/ folder is what the app builds.
-# The pin is a published Lamplight release (lamplight-57b12359 now), so the phone runs what the computers run, Dory 2.0
-# included. Run once before opening android/ in Android Studio. GitHub's Android and iPhone builds run it too.
+# The pin is the commit Lamplight checked on arm64 with the real Dory 2.0 file (Dec 26), so the phone runs what the
+# computers run, Dory 2.0 included. Bob for iPhone stays on plain llama.cpp for now (ios/llama.cpp.pin).
+# Run once before opening android/ in Android Studio. GitHub's Android build runs it too.
 set -eu
 cd "$(dirname "$0")/.."
 PIN=$(tr -d ' \r\n' < lamplight.pin)
