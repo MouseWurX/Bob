@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Bob for iPhone's brain engine: plain llama.cpp at the commit in ios/llama.cpp.pin (Bob for Android has moved to Lamplight;
-# the iPhone follows later; fetched by ios/tools/fetch-llama.sh), built for iPhones (Metal graphics) and the iPhone simulator, each as one
+# Bob for iPhone's brain engine: Lamplight's llama.cpp at the commit in android/lamplight.pin (the same one Bob for Android uses,
+# fetched by android/tools/fetch-engine.sh), built for iPhones (Metal graphics) and the iPhone simulator, each as one
 # set of static libraries in ios/build/engine/<iphoneos|iphonesimulator>/ (kept apart: two of them hold a unicode.o). Flags follow llama.cpp's own
 # build-xcframework.sh. Run from app/ios on a Mac with Xcode and CMake.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SRC=third_party/llama.cpp
-[ -f "$SRC/CMakeLists.txt" ] || sh tools/fetch-llama.sh
+SRC=../android/third_party/lamplight/llama.cpp
+[ -f "$SRC/CMakeLists.txt" ] || sh ../android/tools/fetch-engine.sh
 MIN=16.4
 for sdk in iphoneos iphonesimulator; do
   B=build/engine-$sdk

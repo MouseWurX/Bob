@@ -169,10 +169,8 @@
 
   // The naughty list (refusals cut out): listed only while its switch is on. Like the PC, one already in use stays
   // listed, so switching off never strands the brain you chose; Bob just stops offering the rest.
-  // A brain marked engine: 'lamplight' (Dory 2.0) needs Lamplight's engine, which Bob for Android has and the iPhone
-  // doesn't yet, so the iPhone leaves it out.
-  function phoneList(models, naughtyOn, usingId, ios = false) {
-    return (models || []).filter((m) => (m.naughty !== true || naughtyOn === true || m.id === usingId) && !(ios && m.engine === 'lamplight'));
+  function phoneList(models, naughtyOn, usingId) {
+    return (models || []).filter((m) => m.naughty !== true || naughtyOn === true || m.id === usingId);
   }
 
   // Back up and move: this phone's own things as one file. Never a passcode or a sign-in (those stay with Android).

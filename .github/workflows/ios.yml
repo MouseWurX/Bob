@@ -1,6 +1,6 @@
 # Builds Bob for iPhone (the ios/ folder) on GitHub's Mac: on every new version on main, on a pull request that
 # changes it once it is ready for review, and on demand.
-#  1. Builds the brain engine (llama.cpp at ios/llama.cpp.pin, Metal) for iPhones and the simulator.
+#  1. Builds the brain engine (Lamplight, our llama.cpp, at android/lamplight.pin, Metal) for iPhones and the simulator.
 #  2. Builds the app twice: for the iPhone simulator, and for iPhones as an unsigned .ipa (people sign it themselves
 #     with Sideloadly or AltStore and their own Apple ID; see docs/IPHONE.md).
 #  3. Self-test in an iPhone 16 Pro simulator: the phone screen comes up, and the phone brain (Qwen3.5 0.8B, pinned
@@ -18,7 +18,7 @@ on:
   # A draft runs nothing until it is ready for review.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ['app/ios/**', 'app/android/app/src/main/cpp/**', 'app/android/app/src/main/assets/www/**', '.github/workflows/ios.yml']
+    paths: ['app/ios/**', 'app/android/app/src/main/cpp/**', 'app/android/app/src/main/assets/www/**', 'app/android/lamplight.pin', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       ref:
@@ -48,8 +48,8 @@ jobs:
           node-version: 22
       - name: Tools (XcodeGen)
         run: brew install xcodegen
-      - name: Fetch llama.cpp (pinned)
-        run: sh tools/fetch-llama.sh
+      - name: Fetch Lamplight (pinned)
+        run: sh ../android/tools/fetch-engine.sh
       - name: Build the brain engine (iPhone and simulator)
         run: ./tools/build-engine.sh
       - name: The phone screen and app icon

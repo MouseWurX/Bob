@@ -135,6 +135,10 @@ extern "C" int bob_brain_load(const char * path, int nCtx, int threads, int gpu_
         kv[0].tag     = LLAMA_KV_OVERRIDE_TYPE_INT;
         kv[0].val_i64 = 2;
         mp.kv_overrides = kv;
+#if defined(__APPLE__)
+        // Lamplight's Metal part lacks one Dory 2.0 step yet; on the processor it gives the PC's answers (Dec 26).
+        mp.n_gpu_layers = 0;
+#endif
         LOGI("Dory 2.0: 2 loops");
     }
     g_model = llama_model_load_from_file(p.c_str(), mp);

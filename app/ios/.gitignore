@@ -2,4 +2,3 @@ build/
 Bob.xcodeproj/
 *.xcworkspace/
 DerivedData/
-third_party/
