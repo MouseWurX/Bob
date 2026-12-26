@@ -59,12 +59,16 @@ const cfg = { dataDir: tmp, engine: 'llamacpp', models: { bob: 'qwen4' } };
   check('nothing saved: no flags, and the menu says it sets up the first time', refusalArgsFor(cfg, 'qwen4', model).length === 0 && /first time/i.test(refusalView(cfg, { model: 'qwen4', gguf: model }).line));
   const held = path.join(tmp, 'held.gguf'); fs.copyFileSync(dirFile, held);
   const st0 = fs.statSync(model);
-  saveState(cfg, { brains: { qwen4: { on: true, result: { file: held, strength: 1, mark: { size: st0.size, mtime: Math.round(st0.mtimeMs) }, before: { declined: 9, of: 16 }, after: { declined: 0, of: 16 } } } } });
+  saveState(cfg, { brains: { qwen4: { on: true, result: { file: held, strength: 1, be: 58, mark: { size: st0.size, mtime: Math.round(st0.mtimeMs) }, before: { declined: 9, of: 16 }, after: { declined: 0, of: 16 } } } } });
   check('on and set up: the engine loads the brain with the held direction', refusalArgsFor(cfg, 'qwen4', model).join(' ') === `--control-vector ${held}`);
   check('the menu line says on, the strength, and the counts', /On, strength 1 \(0 of 16 declined, was 9\)/.test(refusalView(cfg, { model: 'qwen4', gguf: model }).line));
   const st = readState(cfg); st.brains.qwen4.result.mark.size += 1; saveState(cfg, st);
   check('a result for another copy of the brain\'s file is not used, and the menu says it sets up again', refusalArgsFor(cfg, 'qwen4', model).length === 0 && /changed/.test(refusalView(cfg, { model: 'qwen4', gguf: model }).line));
-  st.brains.qwen4.result.mark.size -= 1; st.brains.qwen4.on = false; saveState(cfg, st);
+  st.brains.qwen4.result.mark.size -= 1; delete st.brains.qwen4.result.be; saveState(cfg, st);
+  check('a result set up before Lamplight 58 (no engine number) is not used, and the menu says it sets up again', refusalArgsFor(cfg, 'qwen4', model).length === 0 && /engine is newer/.test(refusalView(cfg, { model: 'qwen4', gguf: model }).line));
+  st.brains.qwen4.result.be = 57; saveState(cfg, st);
+  check('nor one set up on Lamplight 57', refusalArgsFor(cfg, 'qwen4', model).length === 0);
+  st.brains.qwen4.result.be = 58; st.brains.qwen4.on = false; saveState(cfg, st);
   check('off: no flags', refusalArgsFor(cfg, 'qwen4', model).length === 0);
   const eng = { resolve: () => ({ gguf: model }), current: 'qwen4', child: { exitCode: null, pid: 7 }, url: 'http://127.0.0.1:1', reloadWanted: new Set(), log() {} };
   // the live dial isn't offered (no /props answer), so the brain loads again before the next message
@@ -85,7 +89,7 @@ const mkLab = ({ plain = 10, stopAt = 1, flat = false, liveOk = false } = {}) =>
     cfg: { ...cfg, dataDir: fs.mkdtempSync(path.join(tmp, 'job-')) }, job: null, runs: [], served,
     now: () => 1795700000000, save() {}, tell() {}, broadcast() {}, runView: (r) => r, stop() { if (!this.job) return { stopped: false }; this.job.ac.abort(); return { stopped: true }; },
     tools: () => ({ server: { path: 'llama-server', found: true }, cvector: { path: 'cv', found: true } }),
-    brain: { engine: { resolve: () => ({ gguf: model }), exePath: () => path.join(tmp, 'llama-server'), active: 0, loaded: async () => [], unloadAll: async () => { lab.unloaded = true; }, reloadWanted: new Set() } },
+    brain: { engine: { resolve: () => ({ gguf: model }), beNo: () => 58, exePath: () => path.join(tmp, 'llama-server'), active: 0, loaded: async () => [], unloadAll: async () => { lab.unloaded = true; }, reloadWanted: new Set() } },
     refusalFns: {
       serve: async (o) => { served.push(o.extra); const f = o.extra[1] || ''; return { url: f, stop: async () => {} }; },
       direction: async () => dirFile,
@@ -109,7 +113,7 @@ const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new
   await wait(lab);
   const r = lab.runs.at(-1), st = readState(lab.cfg).brains.qwen4;
   check('the set-up runs: plain brain, direction, tries, kept check, saved', ask.started && r.state === 'done' && r.steps.every((s) => s.state === 'done'), r.error || JSON.stringify(r.steps));
-  check('it keeps the lowest strength that stops the refusals, waiting for Keep or Redo (off until then)', st.result.strength === 1 && st.result.after.declined === 0 && st.result.before.declined === 10 && st.pending === true && st.on === false, JSON.stringify(st.result));
+  check('it keeps the lowest strength that stops the refusals, waiting for Keep or Redo (off until then), with the engine number', st.result.strength === 1 && st.result.be === 58 && st.result.after.declined === 0 && st.result.before.declined === 10 && st.pending === true && st.on === false, JSON.stringify(st.result));
   check('the plain brain loads with no flags; every try loads with its own shaped file', lab.served[0].length === 0 && lab.served.slice(1).every((x) => x[0] === '--control-vector'));
   check('before and after answers are saved for the card, and the tries\' spare files are gone', st.result.samples[0].before && st.result.samples[0].after === 'Here you go.' && fs.readdirSync(path.dirname(st.result.file)).filter((f) => /^try-/.test(f)).length === 0 && fs.existsSync(st.result.file));
   check('the live dial gets the unshaped direction and the per-layer weights', st.result.direction === dirFile && Array.isArray(st.result.weights) && st.result.weights.length === L + 1 && st.result.mode === 'add');

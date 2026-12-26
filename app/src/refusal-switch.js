@@ -127,8 +127,10 @@ const stateFile = (cfg) => path.join(rsDir(cfg), 'state.json');
 export function readState(cfg) { try { const j = JSON.parse(fs.readFileSync(stateFile(cfg), 'utf8').replace(/^﻿/, '')); return j && typeof j.brains === 'object' ? j : { brains: {} }; } catch { return { brains: {} }; } }
 export function saveState(cfg, st) { fs.mkdirSync(rsDir(cfg), { recursive: true }); fs.writeFileSync(stateFile(cfg), JSON.stringify(st, null, 1)); }
 function fileMark(gguf) { try { const s = fs.statSync(gguf); return { size: s.size, mtime: Math.round(s.mtimeMs) }; } catch { return null; } }
-// A result made for another copy of the brain's file doesn't count.
-export function stale(b, gguf) { const m = fileMark(gguf); return !b || !m || !b.mark || b.mark.size !== m.size || b.mark.mtime !== m.mtime; }
+// A result made for another copy of the brain's file doesn't count. Dec 26: nor one set up on an engine before
+// Lamplight 58 (results made before then carry no engine number), so it is set up again once on the new engine.
+export const REDO_BEFORE_BE = 58;
+export function stale(b, gguf) { const m = fileMark(gguf); return !b || !m || !b.mark || b.mark.size !== m.size || b.mark.mtime !== m.mtime || !(Number(b.be) >= REDO_BEFORE_BE); }
 
 // The flags Bob's engine adds when it loads `model` (llamacpp.js buildArgs), or [].
 export function refusalArgsFor(cfg, model, gguf) {
@@ -153,7 +155,7 @@ export function refusalView(cfg, { model = '', gguf = '', label = '', why = '', 
   else if (r && !old && b?.pending) line = 'Set up. Look at the before and after, then Keep or Redo';
   else if (on && r.notNeeded) line = 'On. This brain already answers; nothing taken out';
   else if (on) line = `On, strength ${r.strength} (${r.after?.declined ?? '?'} of ${r.after?.of ?? '?'} declined, was ${r.before?.declined ?? '?'})`;
-  else if (old) line = 'Off. The brain\'s file changed, so it sets up again';
+  else if (old) line = Number(r.be) >= REDO_BEFORE_BE ? 'Off. The brain\'s file changed, so it sets up again' : 'Off. My engine is newer than when this was set up, so it sets up again';
   else if (ready) line = 'Off (set up already)';
   else line = 'Off. The first time, I set it up for this brain';
   return { model, label: label || model, on, ready, stale: old, pending: Boolean(b?.pending) && ready, running: running ? { step: running.stepLabel || '', progress: running.progress || 0, state: running.state } : null, line, why, result: ready ? r : null, minutes: MINUTES };
@@ -325,7 +327,7 @@ export async function startRefusalCalibrate(lab, { model = '', label = '', unloa
     const base = await withServer([], async (url) => { const m = await fx.measure(url, { signal }); if (m.refusals > ALREADY) live = await fx.dial(url, { off: true }, { signal }); return m; });
     log(`plain: ${base.refusals} of ${base.of} declined; live dial: ${live ? 'yes' : 'no'}`);
     set('plain', 'done'); progress(15);
-    const result = { model, label: show, at: Date.now(), mark: fileMark(gguf), engine: path.basename(path.dirname(exe)), before: { declined: base.refusals, of: base.of }, samples: base.samples.map((s) => ({ prompt: s.prompt, before: s.text, beforeDeclined: s.declined })), tries: [] };
+    const result = { model, label: show, at: Date.now(), mark: fileMark(gguf), engine: path.basename(path.dirname(exe)), be: (typeof eng.beNo === 'function' ? eng.beNo() : 0) || 0, before: { declined: base.refusals, of: base.of }, samples: base.samples.map((s) => ({ prompt: s.prompt, before: s.text, beforeDeclined: s.declined })), tries: [] };
     if (base.refusals <= ALREADY) {
       for (const id of ['direction', 'search', 'kept']) set(id, 'done', id === 'direction' ? 'Nothing to find: it already answers' : undefined);
       Object.assign(result, { notNeeded: true, after: result.before, strength: 0 });
