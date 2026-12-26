@@ -64,6 +64,21 @@ globalThis.BobShared = {
    }
   },
   {
+   "id": "dory2-4b",
+   "name": "Dory 2.0 4B",
+   "family": "Nemotron",
+   "pick": "tools",
+   "what": "NVIDIA's Dory 2.0, in our own smallest file (about 2.4 GB). A looped brain: it runs its middle layers twice for every word, so it is smart for its size but slower than its size suggests. Needs this app's own engine (Lamplight 57 or newer). NVIDIA's licence (OpenMDW 1.1). Unproven on a phone in our lab, as we have yet to test.",
+   "license": "OpenMDW 1.1",
+   "maxTokens": 1024,
+   "file": {
+    "name": "Wicked-Dory2.0-4B-Nvidia-2.4GB-IQ4_XS.gguf",
+    "url": "https://huggingface.co/MouseWurX/Wicked-Dory2.0-4B-Nvidia-GGUF/resolve/978c79ada71415f70655862b9e5be0ccbd14035f/Wicked-Dory2.0-4B-Nvidia-2.4GB-IQ4_XS.gguf",
+    "bytes": 2403995040,
+    "sha256": "bdd5aae3441956ea0390fb9d43e4711a83a90ada505bbaeae2f010b919db50cf"
+   }
+  },
+  {
    "id": "qwen3.5-2b",
    "name": "Qwen3.5 2B",
    "family": "Qwen",

@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "llama.h"
+#include "gguf.h"
 #include "common.h"
 #include "chat.h"
 #include "sampling.h"
@@ -100,6 +101,18 @@ static void forget_cache() {
     g_cache.clear();
 }
 
+// The brain file's general.architecture, read from its header only ("" if it can't be read).
+static std::string model_arch(const std::string & path) {
+    gguf_init_params gp = { /*no_alloc*/ true, /*ctx*/ nullptr };
+    gguf_context * g = gguf_init_from_file(path.c_str(), gp);
+    if (!g) return "";
+    std::string a;
+    const int64_t k = gguf_find_key(g, "general.architecture");
+    if (k >= 0 && gguf_get_kv_type(g, k) == GGUF_TYPE_STRING) a = gguf_get_val_str(g, k);
+    gguf_free(g);
+    return a;
+}
+
 // ---------- the calls (bob_brain.h) ----------
 extern "C" void bob_brain_init(const char * lib_dir) {
     const std::string dir = lib_dir ? lib_dir : "";
@@ -114,6 +127,16 @@ extern "C" int bob_brain_load(const char * path, int nCtx, int threads, int gpu_
     if (ggml_backend_dev_count() == 0) return 3; // the engine's CPU part didn't load: nothing can run a brain
     llama_model_params mp = llama_model_default_params();
     if (gpu_layers >= 0) mp.n_gpu_layers = gpu_layers; // -1: llama.cpp's own choice (Android has no graphics engine built in)
+    // NVIDIA's Dory 2.0 runs its middle layers up to 4 times a word (the file says 4). NVIDIA recommends 2, and its
+    // published files were made and scored at 2, so a phone runs 2: about twice as fast as 4, with the answers they measured.
+    llama_model_kv_override kv[2] = {};
+    if (model_arch(p) == "dory2") {
+        std::snprintf(kv[0].key, sizeof(kv[0].key), "dory2.num_loops");
+        kv[0].tag     = LLAMA_KV_OVERRIDE_TYPE_INT;
+        kv[0].val_i64 = 2;
+        mp.kv_overrides = kv;
+        LOGI("Dory 2.0: 2 loops");
+    }
     g_model = llama_model_load_from_file(p.c_str(), mp);
     if (!g_model) return 1;
 
