@@ -85,6 +85,11 @@ run_case silent 'for i in $(seq 1 15); do head -c 2097152 /dev/urandom >> "$W/me
 ok "silent: a step growing the work folder finishes" 'grep -q finished "$C/out/steps.log" && [ ! -e "$C/out/STOPPED.txt" ]'
 ok "silent: no process left running" '[ "$LEFT" -eq 0 ]'
 
+# 6b. Dec 26: a shared drive's folder given as an output; its big files are there already and must not be packed again
+run_case stays 'kc_add_output "$SHARED"; echo small > "$SHARED/scores.tsv"; head -c 3145728 /dev/urandom > "$SHARED/a.gguf"; head -c 3145728 /dev/urandom > "$OUT/own.bin"; sleep 3' KC_STRAY_FILE_MB=1 KC_STAYS="$T/stays/shared" SHARED="$T/stays/shared"
+packed() { for f in "$C"/out.live/*.tgz; do tar tzf "$f"; done; }
+ok "stays: a big file on the kept drive is not packed, its small ones and the run's own big ones are" 'packed > "$C/list"; ! grep -q "shared/a.gguf" "$C/list" && grep -q "shared/scores.tsv" "$C/list" && grep -q "out/own.bin" "$C/list" && [ -s "$C/shared/a.gguf" ] && [ -s "$C/out.done" ]'
+
 # (every kit here has a plan, so only the download rules are in play)
 started() { python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import bare_check as b; json.dump(dict(state="passed", files=b.fingerprint(sys.argv[2])), open(sys.argv[2] + "/bare-start.json", "w"))' "$KCDIR" "$1"; }  # the record a bare start leaves: these small kits only try the other rules (test-bare.sh tries this one)
 # 7. safety_check.py refuses a kit with a raw download and accepts kc_download or the small-download mark

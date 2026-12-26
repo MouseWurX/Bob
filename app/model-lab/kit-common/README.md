@@ -115,6 +115,7 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
   * kc_state PATH... names what a new pod needs to go on. It goes to $KC_KEEP/state every 5 minutes and before the cap; the time that takes is
     kept free. kc_state_back at the start of the next run. Write files to NAME.part and rename them.
   * *.kld files (the full model's odds, 10 GB of them in one gate folder) no longer ride in the live pack.
+  * KC_STAYS=/workspace/shared (Dec 26): a folder on a rented drive that outlives the pod. Its files over 50 MB are not packed a second time. Never set it for the pod's own disk: those files would be lost.
   * safety_check.py refuses a new kit without these where they apply, any that calls plan_gate.py itself, and any that names a switch or a script that
     goes around the tests (GO_ON, --override, --once, the calculated prices). `# kc-no-small-pass: why` and `# kc-no-card-proof: why` are left for kits that
     neither plan nor round.

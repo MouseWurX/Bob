@@ -42,7 +42,8 @@ kc_safety_start() {
   trap 'kc_state_save; kc_live_pack; exit 143' TERM INT HUP
 }
 # kc_add_output DIR: a later stage that makes a new output folder registers it (the sweep would catch it anyway).
-kc_add_output() { mkdir -p "$1"; KC_ROOTS+=("$(cd "$1" && pwd)"); printf '%s\n' "${KC_ROOTS[@]}" > "$KC_OUT/.kc-roots"; echo "$(date -u +%FT%TZ) add root $1" >> "$KC_OUT/safety.log"; }
+# It reads the list first: in a stage run as a child script the list is empty, and writing it back lost the run's own folder (Dec 26).
+kc_add_output() { mkdir -p "$1"; kc_load_roots; KC_ROOTS+=("$(cd "$1" && pwd)"); printf '%s\n' "${KC_ROOTS[@]}" > "$KC_OUT/.kc-roots"; echo "$(date -u +%FT%TZ) add root $1" >> "$KC_OUT/safety.log"; }
 # the background loops re-read the roots each tick, so folders added later are packed and watched too
 kc_load_roots() { [ -f "$KC_OUT/.kc-roots" ] && mapfile -t KC_ROOTS < "$KC_OUT/.kc-roots"; }
 # Files the run wrote outside every listed root (since safety start), so no stage's output is ever left behind.
@@ -69,8 +70,10 @@ kc_strays() {
 # WARNING line in safety.log and $OUT.live/WARNINGS.txt (declare that folder instead); a whole delta over
 # KC_LIVE_WARN_MB (default 100) logs a warning. Declared output is never dropped, but for *.kld: the full model's odds, 10 GB of them in
 # Dory2's gate folder on Dec 24, which slowed the copy home and can be made again.
+# KC_STAYS (colon-separated folders, Dec 26): folders on a rented drive that outlives the pod. Their files over
+# KC_STRAY_FILE_MB are not packed: the copy lands on the same drive. Hy4.1's kit packed 60 GB of finished .gguf that way.
 kc_live_pack() {
-  local L="$KC_OUT.live" r f sz off seq tmp st n strays_mb strays_new
+  local L="$KC_OUT.live" r f sz off seq tmp st n strays_mb strays_new big x
   [ -d "$KC_OUT" ] || return 0
   mkdir -p "$L"
   ( flock 9
@@ -85,7 +88,8 @@ kc_live_pack() {
       [ "$strays_new" = 1 ] && echo "$(date -u +%FT%TZ) WARNING: ${strays_mb} MB of undeclared files (over KC_STRAY_MAX_MB=${KC_STRAY_MAX_MB:-50}) not packed; declare their folder with kc_add_output. Files: $(head -c 400 "$KC_OUT/stray-files.txt" | tr '\n' ' ')" | tee -a "$KC_OUT/safety.log" >> "$L/WARNINGS.txt"
       : > "$KC_OUT/stray-files.txt.use"
     else cp "$KC_OUT/stray-files.txt" "$KC_OUT/stray-files.txt.use"; fi
-    { for r in "${KC_ROOTS[@]}"; do [ -d "$r" ] && find "$r" -type f -newer "$L/.mark" ! -name '*.tmp.*' ! -name stray-files.txt.use ! -name '*.kld' ! -name '*.kld.part'; done
+    big=(); IFS=: read -ra x <<< "${KC_STAYS:-}"; for r in "${x[@]}"; do [ -n "$r" ] && big+=(! '(' -path "$(cd "$r" 2>/dev/null && pwd || echo "$r")/*" -size +"${KC_STRAY_FILE_MB:-50}"M ')'); done
+    { for r in "${KC_ROOTS[@]}"; do [ -d "$r" ] && find "$r" -type f -newer "$L/.mark" ! -name '*.tmp.*' ! -name stray-files.txt.use ! -name '*.kld' ! -name '*.kld.part' "${big[@]}"; done
       xargs -r -d '\n' -I{} find {} -newer "$L/.mark" < "$KC_OUT/stray-files.txt.use" 2>/dev/null; } | sort -u | while IFS= read -r f; do
       [ -f "$f" ] || continue; sz=$(stat -c %s "$f")
       off=$(awk -F'\t' -v p="$f" '$1==p{o=$2} END{print o+0}' "$L/.offsets" 2>/dev/null); off=${off:-0}
