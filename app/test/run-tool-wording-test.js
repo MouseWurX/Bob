@@ -44,7 +44,8 @@ check('every tool has a description', all.every((f) => f.description.trim().leng
 // Dec 10 2026: walk_me_through (the Wizard card, on, in its own walk group so it isn't in every chat's start) adds about 520; the cap moved to 57,100.
 // Dec 13 2026: ask_head (chat heads talk to each other; hidden until a head has its key) adds about 200; the cap moved to 57,400.
 // Dec 26 2026: lookup (the knowledge tree, handoffs #153-#156; hidden until a knowledge pack is in use) adds about 650; the cap moved to 58,100.
-check('all tools together stay under 58,100 characters', size(all) < 58100, String(size(all)));
+// Dec 26 2026, later: lookup's arguments now carry Lightsmith's own words (cb73b42), about 80 more; the cap moved to 58,200.
+check('all tools together stay under 58,200 characters', size(all) < 58200, String(size(all)));
 const core = all.filter((f) => CORE.includes(f.name));
 // 1.5.207: reminders gained urgent (quiet hours) and offer_setup's list grew with the new opt-in switches; the
 // descriptions were trimmed to make room, and the cap moved from 8,000 to 8,100.
