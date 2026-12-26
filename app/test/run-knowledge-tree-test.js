@@ -161,6 +161,41 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   check('links match item names only, never a section heading in a passage title', /\nLinks:\n- Mirror -> Asymmetry \(see also\)$/.test(rel) && t.items.find((i) => i.name === 'Asymmetry').passages.join() === 'a0,a1' && t.items.find((i) => i.name === 'Mirror').passages.join() === 'm0,m1', rel);
 }
 
+{ // Lightsmith's search (cb73b42): an article is found by what its text says, and its line shows the sentence that matched
+  const { lookupSearch: ls, saysOf, sentencesOf } = await import('../src/knowledge-tree.js');
+  const { passageIndex, indexFile, buildPassageIndex } = await import('../src/passage-index.js');
+  const pieces = [{ id: 'l-0', title: 'Lorgul', text: 'Lorgul is a county of lakes. Its capital is Kelvane. It has 40,000 people, e.g. fishers and J. Smith the potter.' }, { id: 'l-1', title: 'Lorgul > History', text: 'The county was founded in 1201.\nIts first lord built a mill.' }, { id: 'v-0', title: 'Vey', text: 'Vey is a river town.' }];
+  const tree = [{ thing: 'Lorgul', path: 'Counties', id: 'l' }, { thing: 'Vey', path: 'Towns', id: 'v' }];
+  const t = buildTree('Atlas', { facts: [], tree, pieces });
+  const a = ls(cfg, { query: 'capital Kelvane' }, { all: [{ t }] });
+  check('search finds an article by its text, with the sentence and its short neighbours', a === 'Found for "capital Kelvane", 1-1:\n- Atlas > Counties > Lorgul: Lorgul is a county of lakes. Its capital is Kelvane. It has 40,000 people, e.g. fishers and J. Smith the potter. (article, 2 parts)', a);
+  const b2 = ls(cfg, { query: 'founded 1201' }, { all: [{ t }] });
+  check('a later part of the article counts too', /^Found for "founded 1201", 1-1:\n- Atlas > Counties > Lorgul: The county was founded in 1201\. Its first lord built a mill\. \(article, 2 parts\)$/.test(b2), b2);
+  check('"e.g." and "J." don\'t end a sentence; a long line is cut at 140 characters', sentencesOf(pieces[0].text).length === 3 && /^It has 40,000 people, e\.g\. fishers and J\. Smith the potter\.$/.test(sentencesOf(pieces[0].text)[2]) && saysOf('x '.repeat(200), ['x']).length <= 143 && saysOf('x '.repeat(200), ['x']).endsWith('...'));
+  const n = ls(cfg, { query: 'Vey', path: 'Atlas > Towns' }, { all: [{ t }] });
+  check('an article found by its name shows its first passage\'s best sentence', n === 'Found for "Vey" in Atlas > Towns, 1-1:\n- Atlas > Towns > Vey: Vey is a river town. (article, 1 part)', n);
+  // from a file: the word index beside pieces.jsonl, made the first time and again when the file changes
+  const dir = path.join(tmp, 'fts'); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'pieces.jsonl');
+  fs.writeFileSync(file, pieces.map((x) => JSON.stringify(x)).join('\r\n') + '\r\n');
+  const tf = buildTree('Atlas', { facts: [], tree, piecesFile: file });
+  const f1 = ls(cfg, { query: 'capital Kelvane' }, { all: [{ t: tf }] });
+  check('from pieces.jsonl: the index is made beside it and finds the same', f1 === a && fs.existsSync(indexFile(file)), f1);
+  const f2 = ls(cfg, { query: 'Kelvane', path: 'Atlas > Counties' }, { all: [{ t: tf }] });
+  check('inside a branch the passages are read one by one', /^Found for "Kelvane" in Atlas > Counties, 1-1:\n- Atlas > Counties > Lorgul: /.test(f2), f2);
+  fs.appendFileSync(file, JSON.stringify({ id: 'v-1', title: 'Vey > Trade', text: 'Vey sells amber to the coast.' }) + '\n');
+  const tf2 = buildTree('Atlas', { facts: [], tree, piecesFile: file });
+  check('a changed pieces.jsonl is indexed again', /Vey: Vey sells amber to the coast\./.test(ls(cfg, { query: 'amber' }, { all: [{ t: tf2 }] })));
+  // a big file is indexed in a worker thread; Bob doesn't wait for it
+  const big = path.join(tmp, 'fts-big'); fs.mkdirSync(big, { recursive: true });
+  const bf = path.join(big, 'pieces.jsonl'); fs.copyFileSync(file, bf);
+  const first = passageIndex(bf, { now: 0 });
+  let later = null;
+  for (let i = 0; i < 200 && !later; i++) { await new Promise((r) => setTimeout(r, 25)); later = passageIndex(bf, { now: 0 }); }
+  check('a big pieces.jsonl is indexed in the background, then used', first === null && later !== null);
+  check('a file that isn\'t there makes no index', buildPassageIndex(path.join(tmp, 'none.jsonl')) === false);
+}
+
 // repeats in one branch become "Name (2)"
 const rep = buildTree('P', { facts: [], tree: [{ thing: 'Lead', path: 'A' }, { thing: 'Lead', path: 'A' }] });
 check('two items with one name in one branch: "Name (2)"', rep.items.map((i) => i.path).join() === 'P > A > Lead,P > A > Lead (2)');

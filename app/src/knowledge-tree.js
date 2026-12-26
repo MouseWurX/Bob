@@ -4,7 +4,8 @@
 //
 //   map      the top branches of every pack in use (also put in the turn's late note by itself, so the prompt cache stays)
 //   browse   one branch: its sub-branches, then its items, 20 rows a page
-//   search   items that match, best first, 10 a page, everywhere or inside one branch
+//   search   items that match, best first, 10 a page, everywhere or inside one branch; an article by what its
+//            text says too, with the sentence that matched (passage-index.js)
 //   open     an item: its facts, 8 a page; an article: its opening passage and its parts, then one part a call
 //   related  what sits next to an item in its branch, and what it links to
 //   (no action, only query) the facts that fit best, one a line, 8 a page
@@ -26,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readLines, lowNote, valueOf, propOf } from './knowledge-worker.js';
 import { activePacks } from './knowledge-build.js';
+import { passageIndex, searchIndex } from './passage-index.js';
 
 export const BROWSE_PAGE = 20, SEARCH_PAGE = 10, FACTS_PAGE = 8, LINKS_PAGE = 10;
 export const MAP_BRANCHES = 8, MAP_BRANCHES_BIG = 20, BIG_PACK = 100000;
@@ -207,6 +209,9 @@ export function pieceSource({ piecesFile = '', pieces = null } = {}) {
     any: () => m().at.size > 0,
     has: (id) => m().at.has(String(id)),
     get,
+    file: piecesFile,
+    // every passage, when they were handed in (tests, small lesson cases); null when they live in a file
+    all: () => (pieces ? (load(), [...mem.at.values()]) : null),
     title: (id) => (id ? clean(get(id)?.title) : ''),
     // the passages of the article with this name: capitals kept, else without them when only one article fits
     byName: (name) => {
@@ -318,12 +323,80 @@ export function lookupBrowse(cfg, { path: p = '', offset = 0 } = {}, { all = nul
 }
 
 export const NEAREST = 5;
+// ---- what an article's text says (Lightsmith's search, cb73b42) ----
+export const SAYS_CHARS = 140, READ_ALL = 3000;
+const cut = (x) => (x.length <= SAYS_CHARS ? x : `${x.slice(0, SAYS_CHARS).trimEnd()}...`);
+// short words a full stop ends without ending the sentence ("e.g.", "Dr.", "J. Smith")
+const SHORT = new Set('e g i e etc dr mr mrs ms st vs no fig cf al approx ca jr sr prof inc ltd co mt'.split(' '));
+export function sentencesOf(text) {
+  const t = String(text ?? ''), out = [];
+  let from = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    let ends = c === '\n';
+    if (!ends && (c === '.' || c === '?' || c === '!') && /\s/.test(t[i + 1] || '')) {
+      const before = (t.slice(Math.max(0, i - 6), i).match(/[\p{L}]+$/u) || [''])[0];
+      ends = !(c === '.' && (before.length === 1 || SHORT.has(before.toLowerCase())));
+    }
+    if (ends) { out.push(t.slice(from, i + 1).trim()); from = i + 1; }
+  }
+  out.push(t.slice(from).trim());
+  return out.filter(Boolean);
+}
+// The sentence with the most of the asked words (words not in the item's own name first), and the short ones around
+// it while the line holds 140 characters: "Lorgul is a county of lakes. Its capital is Kelvane." shown half reads as all.
+export function saysOf(text, q, name = '') {
+  const ss = sentencesOf(text);
+  if (!ss.length) return '';
+  const qs = new Set(q), own = new Set(words(name));
+  const score = (x) => { const w = new Set(words(x)); let a = 0, b = 0; for (const k of qs) if (w.has(k)) { b++; if (!own.has(k)) a++; } return [a, b]; };
+  let best = 0, bs = score(ss[0]);
+  for (let i = 1; i < ss.length; i++) { const sc = score(ss[i]); if (sc[0] > bs[0] || (sc[0] === bs[0] && sc[1] > bs[1])) { best = i; bs = sc; } }
+  const long = (a, b) => ss.slice(a, b).reduce((n, x) => n + x.length + 1, 0) > SAYS_CHARS;
+  let a = best, b = best + 1;
+  while (b < ss.length && !long(a, b + 1)) b++;
+  while (a > 0 && !long(a - 1, b)) a--;
+  return cut(ss.slice(a, b).join(' '));
+}
+// The item a passage belongs to: the item that lists it, else "<id>-<n>" of an item's id, else its title's first part.
+function pieceItem(t, pc) {
+  if (!t.byPiece) { t.byPiece = new Map(); t.byId = new Map(); for (const it of t.items) { for (const id of it.passages) if (!t.byPiece.has(id)) t.byPiece.set(id, it); if (it.id && !t.byId.has(it.id)) t.byId.set(it.id, it); } }
+  const id = String(pc?.id ?? '');
+  const it = t.byPiece.get(id) || t.byId.get(id.replace(/-\d+$/, ''));
+  if (it) return it;
+  const n = named(t, String(pc?.title || '').split(SEP)[0]).filter((x) => x.passages.length);
+  return n[0] || null;
+}
+// item -> { text, words } of its passage that holds the most asked words. Inside a branch of up to 3,000 items its
+// passages are read one by one; else the pack's word index (made the first time, passage-index.js).
+function textHits(t, q, under) {
+  const out = new Map(), qs = new Set(q);
+  const take = (it, pc) => {
+    if (!it || !pc?.text) return;
+    const w = new Set(words(`${pc.title || ''} ${pc.text}`).filter((x) => qs.has(x)));
+    if (!w.size) return;
+    const had = out.get(it);
+    if (!had || w.size > had.words.size) out.set(it, { text: String(pc.text), words: w });
+  };
+  const inside = under ? t.items.filter((it) => it.passages.length && [it.path, ...it.also].some((x) => key(x) === under || key(x).startsWith(under + SEP))) : null;
+  const mem = t.src?.all?.();
+  if (inside && inside.length <= READ_ALL) { for (const it of inside) for (const id of it.passages) take(it, t.src.get(id)); return out; }
+  if (mem) { for (const pc of mem) take(pieceItem(t, pc), pc); return out; }
+  const db = t.src?.file ? passageIndex(t.src.file) : null;
+  for (const pc of searchIndex(db, q, inside ? 2000 : 400)) take(pieceItem(t, pc), pc);
+  return out;
+}
+
 // A search line, as Lightsmith: the item's path, then the fact that has the most of the asked words (its values side by
 // side when the sources disagree), so the brain sees why it came up without opening it.
 function hitLine(h, q) {
   const it = h.it, qs = new Set(q), hit = (txt) => words(txt).filter((w) => qs.has(w)).length;
   let best = null, most = 0;
   for (const r of rowsOf(it)) { const c = hit(`${r[0].property} ${r[0].scope || ''} ${r.map((f) => `${f.value} ${f.unit || ''}`).join(' ')}`); if (c > most) { most = c; best = r; } }
+  if (!best && it.passages.length) {
+    const says = saysOf(h.text ?? (it.passages[0] && h.t?.src?.get(it.passages[0])?.text) ?? '', q, it.name);
+    if (says) return `- ${h.at}: ${says} (${factNote(it)})`;
+  }
   if (!best) return itemLine(it, it.label, h.at);
   return `- ${h.at}: ${propOf(best[0])}: ${values(best)} (${factNote(it)})`;
 }
@@ -342,6 +415,7 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
   for (const { t, under } of scope) {
     const n = t.items.length, df = new Map();
     for (const w of q) df.set(w, t.items.reduce((a, it) => a + (it.toks.has(w) ? 1 : 0), 0));
+    const said = textHits(t, q, under);
     for (const it of t.items) {
       const paths = [it.path, ...it.also];
       const at = under ? paths.find((x) => key(x) === under || key(x).startsWith(under + SEP)) : it.path;
@@ -352,9 +426,10 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
       let s = 0, have = 0;
       for (const w of q) {
         const idf = Math.log(1 + n / (1 + (df.get(w) || 0)));
-        if (name.has(w)) { s += 3 * idf; have++; } else if (it.toks.has(w)) { s += idf; have++; } else if (place.has(w)) { s += 0.5 * idf; have++; }
+        const txt = said.get(it)?.words.has(w);
+        if (name.has(w)) { s += 3 * idf; have++; } else if (it.toks.has(w)) { s += idf; have++; } else if (txt) { s += 0.8 * idf; have++; } else if (place.has(w)) { s += 0.5 * idf; have++; }
       }
-      if (s > 0) hits.push({ it, at, s, have });
+      if (s > 0) hits.push({ it, at, s, have, t, text: said.get(it)?.text });
     }
   }
   hits.sort((a, b) => b.have - a.have || b.s - a.s || a.at.localeCompare(b.at));
