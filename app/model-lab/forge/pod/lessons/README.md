@@ -26,3 +26,14 @@ DeepSeek sends an empty thinking field for some steps and refuses the next call 
 `build/gen_blue.py` makes ten more kinds of blue-team job (incident timelines, which machine held an address, stolen accounts, patch lists, access reviews, ransomware clean-up). Every answer is exact and compared by code.
 
 Terminal tasks: some checkers call pytest though their image has none, so the kit puts a copy into those images. Files that a task's own setup made under `/usr` or `/opt` can be changed, as in Docker. `IMAGE_MB` skips images over that many MB, and each image is deleted after the last task that needs it.
+
+## Lookup lessons with exact answers (`looks/`, Dec 23)
+
+Our programs make the question, the library entries and the right answer; the teacher only writes the worked answer. Five cases: the library holds it all, holds part, holds nothing, disagrees with itself, or carries a planted instruction.
+
+- `gen_wiki.py` walks Wikipedia's links (fact box to article to fact box, up to four entries). `gen_own.py` invents whole small worlds, so nothing can be known from memory. `gen_docs.py` reads the PostgreSQL and Node.js manuals.
+- `looks.py` is the search and the judge: every entry the answer rests on must have been found and named, and the answer line must match. `test_looks.py` holds its known cases and tries right and altered answers on every question.
+- `wikidump.py` and `wikidb.py` get Wikipedia, `build.sh` makes the set (about a minute), `join.py` keeps drift-test articles and held-out questions out, `kit.sh` packs the kit without the held-out file.
+- `run.py` runs the kit on the owner's own computer, no pod needed. `--first 200` tries a mixed sample.
+
+Sources: English Wikipedia, 13 May 2026, from wikimedia/structured-wikipedia (CC BY-SA 4.0, kept in its own file; each lesson lists titles and revisions), PostgreSQL manuals (PostgreSQL Licence), Node.js 22 docs (MIT), our own made-up facts (CC0).

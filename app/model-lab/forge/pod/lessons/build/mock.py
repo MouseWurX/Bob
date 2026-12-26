@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """mock.py PORT DATA: a stand-in for NemoChonk's server, for a dry run with no card. It answers from the kit's references, one in five wrong at low effort.
 DATA-refs/<key>.json holds the fixed source files of the CVE jobs (never part of the kit)."""
-import http.server, json, re, sys, time, zlib
+import http.server, json, os, re, sys, time, zlib
 P, D = int(sys.argv[1]), sys.argv[2]; rd = lambda n: [json.loads(l) for l in open(f'{D}/{n}.jsonl', encoding='utf-8')]
-import os
-J = {j['prompt']: j for n in ('defend', 'math', 'puzzle', 'lookup', 'code') if os.path.exists(f'{D}/{n}.jsonl') for j in rd(n)}; T = {j['prompt']: j for j in rd('term')} if os.path.exists(f'{D}/term.jsonl') else {}; C = {(j['pkg'], j['vuln']): j for j in rd('cve')}
+J = {j['prompt']: j for n in ('defend', 'math', 'puzzle', 'lookup', 'code') if os.path.exists(f'{D}/{n}.jsonl') for j in rd(n)}; T = {j['prompt']: j for j in rd('term')} if os.path.exists(f'{D}/term.jsonl') else {}; C = {(j['pkg'], j['vuln']): j for j in (rd('cve') if os.path.exists(f'{D}/cve.jsonl') else ())}
 def call(*c): return {'content': '', 'reasoning_content': 'I need a tool.', 'tool_calls': [{'id': 'x', 'type': 'function', 'function': {'name': n, 'arguments': json.dumps(g)}} for n, g in c]}
 def reply(b):
     m = b['messages']; u = next(x['content'] for x in m if x['role'] == 'user'); turn = sum(x['role'] == 'assistant' for x in m); low = b.get('reasoning_effort') == 'low'; wrong = low and zlib.crc32(u.encode()) % 5 == 0; th = 'short thought' if low else 'a much longer thought ' * 5
@@ -29,6 +28,9 @@ def reply(b):
     if j['type'] == 'math': return say(f"So the answer is \\boxed{{{j['check']['answer']}}}.")
     if j['type'] == 'detect' or 'ref' in j: return say(j['ref'])
     if j['type'] == 'puzzle': return say(f"<answer>{j['check']['entry'].get('answer')}</answer>")
+    if 'cover' in j:   # looks/: search each entry the answer rests on, then the answer the checker expects
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), '..', 'looks')); import looks
+        return call(*[('lookup', {'query': t}) for t in j['check']['gold'] or [j['pages'][0][0]]]) if turn < 1 else say(looks.model_answer(j['check']))
     if turn < 1: return call(*[('lookup', {'query': p[0]}) for p in j['pages'][:6]])
     a = j['check']['answers']; return say(f"From {', '.join(p[0] for p in j['pages'][:6])}.\nAnswer: {a[0] if a else 'not found'}")
 class H(http.server.BaseHTTPRequestHandler):
