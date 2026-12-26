@@ -97,6 +97,13 @@ export function buildTree(packName, { facts = [], tree = [], links = [], piecesF
     for (const a of Array.isArray(r.also) ? r.also : []) { const b = branch(String(a)); if (b === main) continue; const l = place(b, it); it.also.push(b.rel ? `${pack}${SEP}${b.rel}${SEP}${l}` : `${pack}${SEP}${l}`); }
     items.push(it); placed.add(key(name));
   }
+  // Lightsmith's way to name an article's parts (#156): an item with an id and no passages list has the passages
+  // <id>-0, <id>-1, ... when the pack's pieces.jsonl holds them.
+  const want = items.filter((it) => it.id && !it.passages.length);
+  if (want.length) {
+    const ids = new Set((pieces || (piecesFile ? readLines(piecesFile) : [])).map((p) => String(p?.id ?? '')));
+    for (const it of want) for (let n = 0; ids.has(`${it.id}-${n}`); n++) it.passages.push(`${it.id}-${n}`);
+  }
   // things the tree doesn't place: by the title of the passage their first fact came from, else Other
   const left = [...factsOf.entries()].filter(([k]) => !placed.has(k));
   let titles = null;
@@ -216,6 +223,8 @@ function piecesOf(t) {
   if (!t.pieceMap) { t.pieceMap = new Map(); for (const p of t.pieces || (t.piecesFile ? readLines(t.piecesFile) : [])) if (p?.id) t.pieceMap.set(String(p.id), p); }
   return t.pieceMap;
 }
+// #156: the first page of open ends with up to 5 links, so following a few needs no related call; related has them all.
+const openLinks = (t, it) => { const l = linksOf(t, it); return l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : ''; };
 const lastPart = (title) => { const s = clean(title).split(SEP); return s[s.length - 1] || ''; };
 
 export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0 } = {}, { all = null } = {}) {
@@ -244,13 +253,13 @@ export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0
       return `${it.path}, part ${n} of ${parts.length}${lastPart(x.title) ? `: ${lastPart(x.title)}` : ''}\n${clean(x.text) || '(this part has no text)'}${n < parts.length ? `\n(Next: call again with part ${n + 1}.)` : ''}`;
     }
     const first = parts[0];
-    return `${it.path} (article, ${plural(parts.length, 'part')})${it.summary ? `: ${it.summary}` : ''}${also}\nPart 1${lastPart(first.title) ? `: ${lastPart(first.title)}` : ''}\n${clean(first.text) || '(this part has no text)'}\nParts:\n${parts.map((x, i) => `${i + 1}. ${lastPart(x.title) || `Part ${i + 1}`}`).join('\n')}${parts.length > 1 ? '\n(Open a part: call again with part N.)' : ''}`;
+    return `${it.path} (article, ${plural(parts.length, 'part')})${it.summary ? `: ${it.summary}` : ''}${also}${openLinks(t, it)}\nPart 1${lastPart(first.title) ? `: ${lastPart(first.title)}` : ''}\n${clean(first.text) || '(this part has no text)'}\nParts:\n${parts.map((x, i) => `${i + 1}. ${lastPart(x.title) || `Part ${i + 1}`}`).join('\n')}${parts.length > 1 ? '\n(Open a part: call again with part N.)' : ''}`;
   }
   const o = off(offset), fs1 = it.facts, page = fs1.slice(o, o + FACTS_PAGE);
-  if (!fs1.length) return `${it.path}${it.summary ? `: ${it.summary}` : ''}${also}\n(no facts kept for it)`;
+  if (!fs1.length) return `${it.path}${it.summary ? `: ${it.summary}` : ''}${also}\n(no facts kept for it)${openLinks(t, it)}`;
   if (!page.length) return `${it.path}: no more facts (after the first ${o}).`;
   const line = (f) => `- ${propOf(f)}: ${valueOf(f)}${f.source ? ` (${clean(f.source)})` : ''}${f.disputed ? ' (sources disagree)' : ''}${lowNote(f)}`;
-  return `${it.path}${it.id ? ` [${it.id}]` : ''} (${plural(fs1.length, 'fact')}, ${o + 1}-${o + page.length})${it.summary ? `: ${it.summary}` : ''}${also}\n${page.map(line).join('\n')}${more(o + page.length, fs1.length > o + page.length)}`;
+  return `${it.path}${it.id ? ` [${it.id}]` : ''} (${plural(fs1.length, 'fact')}, ${o + 1}-${o + page.length})${it.summary ? `: ${it.summary}` : ''}${also}\n${page.map(line).join('\n')}${o ? '' : openLinks(t, it)}${more(o + page.length, fs1.length > o + page.length)}`;
 }
 
 export function lookupRelated(cfg, { path: p = '', title = '', query = '', offset = 0 } = {}, { all = null } = {}) {
@@ -269,18 +278,32 @@ export function lookupRelated(cfg, { path: p = '', title = '', query = '', offse
   const dir = it.path.split(SEP).slice(0, -1).join(SEP);
   const b = t.branches.get(key(dir.split(SEP).slice(1).join(SEP)));
   const sibs = (b?.items || []).filter((x) => x.item !== it).map((x) => ({ x, ok: fits(x.item) })).sort((a, c) => Number(c.ok) - Number(a.ok));
-  const nk = key(it.name), byName = new Map(t.items.map((i) => [key(i.name), i]));
-  const links = t.links.filter((l) => key(l.from) === nk || key(l.to) === nk).map((l) => { const out = key(l.from) === nk; const other = byName.get(key(out ? l.to : l.from)); return { text: out ? `${it.name} -> ${l.to}` : `${l.from} -> ${it.name}`, why: l.why, path: other?.path || '', ok: fits({ toks: other?.toks, why: l.why }) }; });
-  // a fact whose value is another thing's name is a link too
-  for (const f of it.facts) { const other = byName.get(key(f.value)); const text = `${it.name} -> ${other?.name}`; if (other && other !== it && !links.some((l) => l.text === text)) links.push({ text, why: clean(f.property), path: other.path, ok: fits({ toks: other.toks, why: f.property }) }); }
-  links.sort((a, c) => Number(c.ok) - Number(a.ok));
+  const links = linksOf(t, it, fits);
   const o = off(offset), page = links.slice(o, o + LINKS_PAGE);
   const shown = sibs.slice(0, LINKS_PAGE);
   const out = [`Next to ${it.label} in ${dir}: ${shown.length ? shown.map((s) => `${s.x.label}${mark(s.ok)}`).join(', ') : 'nothing else'}${sibs.length > shown.length ? ` (+${sibs.length - shown.length} more: browse ${dir})` : ''}`];
   out.push(links.length ? `Links (${o + 1}-${o + page.length} of ${links.length}):` : 'Links: none kept for it.');
-  for (const l of page) out.push(`- ${l.text}${l.why ? ` (${l.why})` : ''}${l.path ? `: ${l.path}` : ''}${mark(l.ok)}`);
+  for (const l of page) out.push(`${linkLine(t, l)}${mark(l.ok)}`);
   return out.join('\n') + more(o + page.length, links.length > o + page.length);
 }
+
+// An item's links, both ways: links.jsonl, and a fact whose value is another item's name. `fits` ranks the ones that fit
+// the question first (none are dropped).
+function linksOf(t, it, fits = () => true) {
+  const nk = key(it.name), byName = new Map(); for (const i of t.items) if (!byName.has(key(i.name))) byName.set(key(i.name), i);
+  const links = [];
+  const add = (name, why, incoming) => { const other = byName.get(key(name)); if (other === it || links.some((l) => key(l.name) === key(name) && l.incoming === incoming)) return; links.push({ name: clean(name), why: clean(why), incoming, other, ok: fits({ toks: other?.toks, why }) }); };
+  for (const l of t.links) { if (key(l.from) === nk) add(l.to, l.why, false); else if (key(l.to) === nk) add(l.from, l.why, true); }
+  for (const f of it.facts) if (byName.has(key(f.value))) add(f.value, f.property, false);
+  return links.sort((a, c) => Number(c.ok) - Number(a.ok) || Number(a.incoming) - Number(c.incoming));
+}
+// One link, the look shared with Lightsmith: "- Ostmor (run by)". A link to this item from another says "links here";
+// a name more than one item has gets its branch, so open by bare name or path both work.
+function linkLine(t, l) {
+  const many = l.other && t.items.filter((i) => key(i.name) === key(l.name)).length > 1;
+  return `- ${seg(l.name)} (${[l.why, l.incoming ? 'links here' : ''].filter(Boolean).join(', ') || 'linked'})${many ? ` in ${l.other.path.split(SEP).slice(0, -1).join(SEP)}` : ''}`;
+}
+export const OPEN_LINKS = 5;
 
 // The old lookup (a query and nothing else): the best things and their facts, 3 a page.
 export function lookupFind(cfg, { query = '', offset = 0 } = {}) {

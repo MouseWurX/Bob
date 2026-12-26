@@ -107,9 +107,9 @@ const sAlso = await run({ action: 'search', query: 'steel', path: 'Chemistry bas
 check('an item in two branches is found under its second one too', /Chemistry basics > Materials > Building > Iron/.test(sAlso), sAlso);
 
 const o1 = await run({ action: 'open', path: 'Chemistry basics > Elements > Metals > Iron' });
-check('open: the facts, 8 a page, with sources and marks, where else it sits, and More', /^Chemistry basics > Elements > Metals > Iron \[Q677\] \(13 facts, 1-8\): a common metal, the base of steel\nAlso in: Chemistry basics > Materials > Building\n- melting point: 1538 C \(Book A\) \(sources disagree\)\n- melting point: 1535 C \(Book B\) \(sources disagree\)\n- density \(at 20 C\): 7\.87 g\/cm3 \(Book A\)/.test(o1) && (o1.match(/^- /gm) || []).length === 8 && /\(More: call again with offset 8\.\)$/.test(o1), o1);
+check('open: the facts, 8 a page, with sources and marks, where else it sits, and More', /^Chemistry basics > Elements > Metals > Iron \[Q677\] \(13 facts, 1-8\): a common metal, the base of steel\nAlso in: Chemistry basics > Materials > Building\n- melting point: 1538 C \(Book A\) \(sources disagree\)\n- melting point: 1535 C \(Book B\) \(sources disagree\)\n- density \(at 20 C\): 7\.87 g\/cm3 \(Book A\)/.test(o1) && (o1.split('\nLinks:')[0].match(/^- /gm) || []).length === 8 && /\nLinks:\n- Steel \(main use\)\n- Steel \(made from, links here\)\n\(More: call again with offset 8\.\)$/.test(o1), o1);
 const o2 = await run({ action: 'open', path: 'Chemistry basics > Elements > Metals > Iron', offset: 8 });
-check('open, next page: the last 5 facts', /\(13 facts, 9-13\)/.test(o2) && (o2.match(/^- /gm) || []).length === 5 && !/More:/.test(o2), o2);
+check('open, next page: the last 5 facts', /\(13 facts, 9-13\)/.test(o2) && (o2.match(/^- /gm) || []).length === 5 && !/More:|Links:/.test(o2), o2);
 check('open by its second path is the same item', /^Chemistry basics > Elements > Metals > Iron \[Q677\]/.test(await run({ action: 'open', path: 'Chemistry basics > Materials > Building > Iron' })));
 check('open a bare title when only one item has it', /^Chemistry basics > Alloys > Steel \[Q11427\] \(1 fact, 1-1\)/.test(await run({ action: 'open', title: 'Steel' })));
 const two = await run({ action: 'open', title: 'Mercury' });
@@ -124,9 +124,9 @@ const lowq = await run({ action: 'open', title: 'Brass' });
 check('damaged text still says low confidence', /low confidence: read from text that may be damaged/.test(lowq), lowq);
 
 const r1 = await run({ action: 'related', path: 'Chemistry basics > Alloys > Steel', query: 'what is steel made from' });
-check('related: neighbours in the branch and links both ways, fitting ones first, others marked', /^Next to Steel in Chemistry basics > Alloys: /.test(r1) && /Links \(1-1 of 1\):\n- Steel -> Iron \(made from\): Chemistry basics > Elements > Metals > Iron$/.test(r1), r1);
+check('related: neighbours in the branch and links both ways, fitting ones first, others marked', /^Next to Steel in Chemistry basics > Alloys: /.test(r1) && /Links \(1-1 of 1\):\n- Iron \(made from\)$/.test(r1), r1);
 const r2 = await run({ action: 'related', path: 'Chemistry basics > Elements > Metals > Iron', query: 'melting point' });
-check('a fact whose value is another item is a link too; links off the question are marked, not dropped', /- Steel -> Iron \(made from\): Chemistry basics > Alloys > Steel \(off the question\)/.test(r2) && /- Iron -> Steel \(main use\)/.test(r2), r2);
+check('a fact whose value is another item is a link too; links off the question are marked, not dropped', /- Steel \(made from, links here\) \(off the question\)/.test(r2) && /- Steel \(main use\)/.test(r2), r2);
 
 const k = await run({ action: 'browse', path: 'Kitchen notes > Baking book' });
 check('no tree.jsonl: branches from the passage titles, the rest under Other', /^Kitchen notes > Baking book \(2 things, 2 branches\)/.test(k) && /- Bread \(1\)/.test(k) && /- Grains \(1\)/.test(k) && /Salt/.test(await run({ action: 'browse', path: 'Kitchen notes > Other' })), k);
@@ -134,6 +134,17 @@ const old = await run({ query: 'oven temperature' });
 check('a call with only a query is the old lookup, unchanged', /\[Kitchen notes\] Bread\n- oven temperature: 220 C/.test(old), old);
 check('the step line says what was looked at', tool.summary({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 2 }) === 'knowledge: open Chemistry basics > Planets > Mercury part 2' && tool.summary({ action: 'search', query: 'melting point', offset: 10 }) === 'knowledge: search "melting point" (from 10)');
 check('an unknown action says what the actions are', /^action must be one of: map, browse, search, open, related\.$/.test(await run({ action: 'dance' })));
+
+// Lightsmith's article parts (#156): an item with an id and no passages list reads <id>-0, <id>-1, ...
+{
+  const tr = buildTree('P', { facts: [], tree: [{ thing: 'Ostmor', path: 'Towns', id: 'ost' }], pieces: [{ id: 'ost-0', title: 'Towns > Ostmor > Overview', text: 'A port town.' }, { id: 'ost-1', title: 'Towns > Ostmor > People', text: 'Fishers.' }] });
+  check('an id with <id>-0, <id>-1 passages is an article of those parts', tr.items[0].passages.join() === 'ost-0,ost-1');
+  // open shows at most 5 links, then says where the rest are
+  const many = buildTree('P', { facts: [], tree: [{ thing: 'Hub', path: 'A' }, ...'BCDEFGH'.split('').map((x) => ({ thing: x, path: 'A' }))], links: 'BCDEFGH'.split('').map((x) => ({ from: 'Hub', to: x, why: 'near' })) });
+  const { lookupOpen } = await import('../src/knowledge-tree.js');
+  const o = lookupOpen(cfg, { path: 'P > A > Hub' }, { all: [{ t: many }] });
+  check('the first page of open ends with up to 5 links, and says how to see the rest', (o.split('\nLinks:\n')[1] || '').split('\n').filter((l) => l.startsWith('- ')).length === 5 && /\(\+2 more: related\)/.test(o), o);
+}
 
 // repeats in one branch become "Name (2)"
 const rep = buildTree('P', { facts: [], tree: [{ thing: 'Lead', path: 'A' }, { thing: 'Lead', path: 'A' }] });
