@@ -111,9 +111,9 @@ const sAlso = await run({ action: 'search', query: 'steel', path: 'Chemistry bas
 check('an item in two branches is found under its second one too', /Chemistry basics > Materials > Building > Iron/.test(sAlso), sAlso);
 
 const o1 = await run({ action: 'open', path: 'Chemistry basics > Elements > Metals > Iron' });
-check('open: the facts, 8 a page, with sources and marks, where else it sits, and More', /^Chemistry basics > Elements > Metals > Iron \[Q677\] \(13 facts, 1-8\): a common metal, the base of steel\nAlso in: Chemistry basics > Materials > Building\n- melting point: 1538 C \(Book A\) \(sources disagree\)\n- melting point: 1535 C \(Book B\) \(sources disagree\)\n- density \(at 20 C\): 7\.87 g\/cm3 \(Book A\)/.test(o1) && (o1.split('\nLinks:')[0].match(/^- /gm) || []).length === 8 && /\nLinks:\n- Steel \(main use\)\n- Steel \(made from, links here\)\n\(More: call again with offset 8\.\)$/.test(o1), o1);
+check('open: the facts, 8 a page, with sources and marks, where else it sits, and More', /^Chemistry basics > Elements > Metals > Iron \[Q677\] \(13 facts in 12 lines, 1-8\): a common metal, the base of steel\nAlso in: Chemistry basics > Materials > Building\n- melting point: 1538 C \(Book A\) \| 1535 C \(Book B\) \(sources disagree\)\n- density \(at 20 C\): 7\.87 g\/cm3 \(Book A\)/.test(o1) && (o1.split('\nLinks:')[0].match(/^- /gm) || []).length === 8 && /\nLinks:\n- Steel \(main use\)\n- Steel \(made from, links here\)\n\(More: call again with offset 8\.\)$/.test(o1), o1);
 const o2 = await run({ action: 'open', path: 'Chemistry basics > Elements > Metals > Iron', offset: 8 });
-check('open, next page: the last 5 facts', /\(13 facts, 9-13\)/.test(o2) && (o2.match(/^- /gm) || []).length === 5 && !/More:|Links:/.test(o2), o2);
+check('open, next page: the last 4 lines', /\(13 facts in 12 lines, 9-12\)/.test(o2) && (o2.match(/^- /gm) || []).length === 4 && !/More:|Links:/.test(o2), o2);
 check('open by its second path is the same item', /^Chemistry basics > Elements > Metals > Iron \[Q677\]/.test(await run({ action: 'open', path: 'Chemistry basics > Materials > Building > Iron' })));
 check('open a bare title when only one item has it', /^Chemistry basics > Alloys > Steel \[Q11427\] \(1 fact, 1-1\)/.test(await run({ action: 'open', title: 'Steel' })));
 const two = await run({ action: 'open', title: 'Mercury' });
@@ -229,6 +229,20 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   await turn('keep paging past the end');
   check(`pages past the end of a list are no progress: after ${STALE_ROUNDS} the tools go`, seen.at(-1) === 0 && seen.length <= STALE_ROUNDS + 2 && logs.some((l) => /a guard stopped the tools: stale/.test(l)), `${seen.join(',')} ${got.at(-1)}`);
   clearInterval(brain.reminderTimer);
+}
+
+{ // #156: values the sources disagree on sit side by side, before the other facts, so a page break can't hide one
+  const facts = [...Array.from({ length: 10 }, (_, i) => ({ thing: 'Zinc', property: `fact ${i + 1}`, value: String(i), source: 'A' })),
+    { thing: 'Zinc', property: 'boiling point', value: '907', unit: 'C', source: 'Book A', disputed: true }, { thing: 'Zinc', property: 'boiling point', value: '908', unit: 'C', source: 'Book B', disputed: true }];
+  const t = buildTree('P', { facts, tree: [{ thing: 'Zinc', path: 'Metals' }] });
+  const { lookupOpen } = await import('../src/knowledge-tree.js');
+  const z = lookupOpen(cfg, { path: 'P > Metals > Zinc' }, { all: [{ t }] });
+  check('disagreeing values: one line, side by side, first, even when the item runs past a page', /\(12 facts in 11 lines, 1-8\)\n- boiling point: 907 C \(Book A\) \| 908 C \(Book B\) \(sources disagree\)\n- fact 1: 0 \(A\)/.test(z), z);
+  const { onTrackNote } = await import('../src/loop-help.js');
+  const { markOutside } = await import('../src/outside-text.js');
+  const turn = [{ role: 'assistant', tool_calls: [{}] }, { role: 'tool', tool_name: 'lookup', content: markOutside('lookup', 'P > Metals > Zinc (12 facts in 11 lines, 1-8)\n- boiling point: 907 C') }, { role: 'assistant', tool_calls: [{}] }];
+  const note = onTrackNote({ ask: 'zinc', turn, step: 2, max: Infinity });
+  check('"Where we are" sums up a lookup by its first real line, not the outside-text mark', /lookup ok: P > Metals > Zinc \(12 facts/.test(note) && !/Outside text/.test(note), note);
 }
 
 // tidy-up

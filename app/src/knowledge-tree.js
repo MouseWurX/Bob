@@ -342,11 +342,24 @@ export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0
     const first = parts[0];
     return `${it.path} (article, ${plural(parts.length, 'part')})${it.summary ? `: ${it.summary}` : ''}${also}${openLinks(t, it)}\nPart 1${lastPart(first.title) ? `: ${lastPart(first.title)}` : ''}\n${clean(first.text) || '(this part has no text)'}\nParts:\n${parts.map((x, i) => `${i + 1}. ${lastPart(x.title) || `Part ${i + 1}`}`).join('\n')}${parts.length > 1 ? '\n(Open a part: call again with part N.)' : ''}`;
   }
-  const o = off(offset), fs1 = it.facts, page = fs1.slice(o, o + FACTS_PAGE);
+  const fs1 = it.facts;
   if (!fs1.length) return `${it.path}${it.summary ? `: ${it.summary}` : ''}${also}\n(no facts kept for it)${openLinks(t, it)}`;
+  // Models (#156): a property the sources disagree on is one line, its values side by side, before the other facts,
+  // so a page break can never hide the other value
+  const rows = [], split = new Map();
+  for (const f of fs1) {
+    if (!f.disputed) { rows.push([f]); continue; }
+    const k = key(propOf(f));
+    if (!split.has(k)) { split.set(k, []); rows.push(split.get(k)); }
+    split.get(k).push(f);
+  }
+  rows.sort((x, y) => Number(y.length > 1 || !!y[0].disputed) - Number(x.length > 1 || !!x[0].disputed)); // stable: file order kept within each kind
+  const o = off(offset), page = rows.slice(o, o + FACTS_PAGE);
   if (!page.length) return `${it.path}: no more facts (after the first ${o}).`;
-  const line = (f) => `- ${propOf(f)}: ${valueOf(f)}${f.source ? ` (${clean(f.source)})` : ''}${f.disputed ? ' (sources disagree)' : ''}${lowNote(f)}`;
-  return `${it.path}${it.id ? ` [${it.id}]` : ''} (${plural(fs1.length, 'fact')}, ${o + 1}-${o + page.length})${it.summary ? `: ${it.summary}` : ''}${also}\n${page.map(line).join('\n')}${o ? '' : openLinks(t, it)}${more(o + page.length, fs1.length > o + page.length)}`;
+  const val = (f) => `${valueOf(f)}${f.source ? ` (${clean(f.source)})` : ''}${lowNote(f)}`;
+  const line = (r) => `- ${propOf(r[0])}: ${r.map(val).join(' | ')}${r[0].disputed ? ' (sources disagree)' : ''}`;
+  const count = rows.length === fs1.length ? plural(fs1.length, 'fact') : `${plural(fs1.length, 'fact')} in ${plural(rows.length, 'line')}`;
+  return `${it.path}${it.id ? ` [${it.id}]` : ''} (${count}, ${o + 1}-${o + page.length})${it.summary ? `: ${it.summary}` : ''}${also}\n${page.map(line).join('\n')}${o ? '' : openLinks(t, it)}${more(o + page.length, rows.length > o + page.length)}`;
 }
 
 export function lookupRelated(cfg, { path: p = '', title = '', query = '', offset = 0 } = {}, { all = null } = {}) {
