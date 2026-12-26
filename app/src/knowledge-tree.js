@@ -277,6 +277,16 @@ export function lookupBrowse(cfg, { path: p = '', offset = 0 } = {}, { all = nul
   return out.join('\n') + more(o + page.length, rows.length > o + page.length);
 }
 
+export const NEAREST = 5;
+// A search line: the item, then the fact (or summary) that has the most of the asked words, so the brain sees why it
+// came up without opening it (Lightsmith's look, #156).
+function hitLine(h, q) {
+  const it = h.it, qs = new Set(q), hit = (txt) => words(txt).filter((w) => qs.has(w)).length;
+  let best = null, most = 0;
+  for (const f of it.facts) { const c = hit(`${f.property} ${f.scope || ''} ${f.value} ${f.unit || ''}`); if (c > most) { most = c; best = f; } }
+  const why = best ? ` - ${propOf(best)}: ${valueOf(best)}${best.disputed ? ' (sources disagree)' : ''}` : '';
+  return itemLine(it, it.label, h.at) + why;
+}
 export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {}, { all = null } = {}) {
   const list = all || trees(cfg);
   if (!list.length) return 'No knowledge pack is in use.';
@@ -296,16 +306,27 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
       const paths = [it.path, ...it.also];
       const at = under ? paths.find((x) => key(x) === under || key(x).startsWith(under + SEP)) : it.path;
       if (!at) continue;
-      const name = new Set(words(it.name));
-      let s = 0;
-      for (const w of q) { const idf = Math.log(1 + n / (1 + (df.get(w) || 0))); if (name.has(w)) s += 3 * idf; else if (it.toks.has(w)) s += idf; }
-      if (s > 0) hits.push({ it, at, s });
+      // #156 (as Lightsmith): the names of the branches an item sits in count as said of it, so "Ostmor county
+      // capital" inside "Towns > Ostmor" finds Ostmor's capital
+      const name = new Set(words(it.name)), place = new Set(words(at.split(SEP).slice(1, -1).join(' ')));
+      let s = 0, have = 0;
+      for (const w of q) {
+        const idf = Math.log(1 + n / (1 + (df.get(w) || 0)));
+        if (name.has(w)) { s += 3 * idf; have++; } else if (it.toks.has(w)) { s += idf; have++; } else if (place.has(w)) { s += 0.5 * idf; have++; }
+      }
+      if (s > 0) hits.push({ it, at, s, have, place });
     }
   }
-  hits.sort((a, b) => b.s - a.s || a.at.localeCompare(b.at));
-  const o = off(offset), page = hits.slice(o, o + SEARCH_PAGE);
-  if (!page.length) return hits.length ? `No more matches (after the first ${o}).` : `Nothing matches "${clean(query)}"${where}.`;
-  return [`Matches for "${clean(query)}"${where} (${o + 1}-${o + page.length} of ${hits.length}):`, ...page.map((h) => itemLine(h.it, h.it.label, h.at))].join('\n') + more(o + page.length, hits.length > o + page.length);
+  hits.sort((a, b) => b.have - a.have || b.s - a.s || a.at.localeCompare(b.at));
+  const asked = clean(query), o = off(offset);
+  // nothing has every word: say so, and give the nearest five instead of "nothing"
+  if (hits.length && hits[0].have < q.length) {
+    if (o) return `No more matches (after the first ${o}).`;
+    return [`Nothing has all of "${asked}"${where}. Nearest:`, ...hits.slice(0, NEAREST).map((h) => hitLine(h, q))].join('\n');
+  }
+  const full1 = hits.filter((h) => h.have === q.length), page = full1.slice(o, o + SEARCH_PAGE);
+  if (!page.length) return hits.length ? `No more matches (after the first ${o}).` : `Nothing matches "${asked}"${where}. Try other words, or browse a branch.`;
+  return [`Matches for "${asked}"${where} (${o + 1}-${o + page.length} of ${full1.length}):`, ...page.map((h) => hitLine(h, q))].join('\n') + more(o + page.length, full1.length > o + page.length);
 }
 
 // #156: the first page of open ends with up to 5 links, so following a few needs no related call; related has them all.

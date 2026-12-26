@@ -105,8 +105,9 @@ check('a " > " inside a name is written " \u203a "', seg('Copper > zinc ratio') 
 const s1 = await run({ action: 'search', query: 'melting point' });
 check('search: matches with their full paths, 10 a page, More line', /^Matches for "melting point" \(1-10 of 27\):/.test(s1) && (s1.match(/^- Chemistry basics > /gm) || []).length === 10 && /\(More: call again with offset 10\.\)$/.test(s1), s1);
 const s2 = await run({ action: 'search', query: 'melting point', path: 'Chemistry basics > Alloys' });
-check('search inside a branch only finds what is under it', /^Matches for "melting point" in Chemistry basics > Alloys \(1-1 of 1\):\n- Chemistry basics > Alloys > Brass \[Q39782\] \(1 fact\)$/.test(s2), s2);
-check('search with nothing to find says so', /^Nothing matches "volcano"\.$/.test(await run({ action: 'search', query: 'volcano' })));
+check('search: each line shows the fact that matched', /- Chemistry basics > Elements > Metals > Iron \[Q677\]: [^\n]* - melting point: 1538 C \(sources disagree\)/.test(s1), s1);
+check('search inside a branch only finds what is under it', /^Matches for "melting point" in Chemistry basics > Alloys \(1-1 of 1\):\n- Chemistry basics > Alloys > Brass \[Q39782\] \(1 fact\) - melting point: 900 C$/.test(s2), s2);
+check('search with nothing to find says so', /^Nothing matches "volcano"\. Try other words, or browse a branch\.$/.test(await run({ action: 'search', query: 'volcano' })));
 const sAlso = await run({ action: 'search', query: 'steel', path: 'Chemistry basics > Materials' });
 check('an item in two branches is found under its second one too', /Chemistry basics > Materials > Building > Iron/.test(sAlso), sAlso);
 
@@ -243,6 +244,17 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   const turn = [{ role: 'assistant', tool_calls: [{}] }, { role: 'tool', tool_name: 'lookup', content: markOutside('lookup', 'P > Metals > Zinc (12 facts in 11 lines, 1-8)\n- boiling point: 907 C') }, { role: 'assistant', tool_calls: [{}] }];
   const note = onTrackNote({ ask: 'zinc', turn, step: 2, max: Infinity });
   check('"Where we are" sums up a lookup by its first real line, not the outside-text mark', /lookup ok: P > Metals > Zinc \(12 facts/.test(note) && !/Outside text/.test(note), note);
+}
+
+{ // #156, Lightsmith's first real run: a path plus several words ("Ostmor county capital mayor") gave "Nothing found"
+  const facts = [{ thing: 'Ostmor', property: 'capital', value: 'Brindle' }, { thing: 'Ostmor', property: 'county seat', value: 'Brindle' }, { thing: 'Harl', property: 'mayor', value: 'Ada Venn' }];
+  const t = buildTree('Atlas', { facts, tree: [{ path: 'Towns > Ostmor' }, { thing: 'Ostmor', path: 'Towns' }, { thing: 'Harl', path: 'Towns > Ostmor' }] });
+  const { lookupSearch } = await import('../src/knowledge-tree.js');
+  const all = [{ t }];
+  const a = lookupSearch(cfg, { query: 'Ostmor capital', path: 'Atlas > Towns > Ostmor' }, { all });
+  check('search: the branch names an item sits in count as its words', /^Matches for "Ostmor capital" in Atlas > Towns > Ostmor/.test(a) || /^Matches for "Ostmor capital"/.test(lookupSearch(cfg, { query: 'Ostmor capital', path: 'Atlas > Towns' }, { all })), a);
+  const n = lookupSearch(cfg, { query: 'Ostmor county capital mayor', path: 'Atlas > Towns' }, { all });
+  check('search: when nothing has every word, the nearest five, each with the fact that matched', /^Nothing has all of "Ostmor county capital mayor" in Atlas > Towns\. Nearest:\n- Atlas > Towns > Ostmor \(2 facts\) - capital: Brindle\n- Atlas > Towns > Ostmor > Harl \(1 fact\) - mayor: Ada Venn$/.test(n), n);
 }
 
 // tidy-up
