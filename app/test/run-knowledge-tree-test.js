@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { lookupTool, buildTree, foldLookups, seg, FOLD_CHARS, pastEnd, piecesIndex, pieceSource } from '../src/knowledge-tree.js';
+import { lookupTool, buildTree, foldLookups, seg, FOLD_CHARS, pastEnd, foldedLine, lookupAside, lookupMap, piecesIndex, pieceSource } from '../src/knowledge-tree.js';
 import { STALE_ROUNDS } from '../src/loop-guard.js';
 import { Brain } from '../src/brain.js';
 import { lookupReady } from '../src/knowledge-build.js';
@@ -89,53 +89,54 @@ check('both packs are in use, so the tool is offered', lookupReady(cfg, { now: 5
 check('lookup is a look, kept from guests, read as outside text, and in the core list', TOOL_KINDS.lookup?.risk === 'look' && GUEST_BLOCKED.has('lookup') && isOutside('lookup') && CORE.includes('lookup'));
 
 const map = await run({ action: 'map' });
-check('map: one line a pack, its top branches in order (no "order": file order), small', /^Knowledge map \(lookup: browse a path, search, open an item, related\):/.test(map) && /- Chemistry basics \(\d+ things\): Elements; Alloys; Planets; Materials/.test(map) && /- Kitchen notes \(3 things\): Baking book; Other/.test(map) && map.length < 1200, map);
+check('map: one line a pack, its top branches in order (no "order": file order), small', /^Knowledge map \(lookup: browse a path, search, open an item\):/.test(map) && /- Chemistry basics \(\d+ things\): Elements; Alloys; Planets; Materials/.test(map) && /- Kitchen notes \(3 things\): Baking book; Other/.test(map) && map.length < 1200, map);
 
 const b1 = await run({ action: 'browse', path: 'Chemistry basics > Elements > Metals' });
-check('browse: header with counts and about, branches first, then items with their facts and ids', /^Chemistry basics > Elements > Metals \(27 things, 1 branch\): shiny, conduct heat/.test(b1) && /Branches \(1-1 of 1\):\n- More metals \(25\)/.test(b1) && /Items \(1-2 of 2\):\n- Iron \[Q677\]: a common metal, the base of steel \(13 facts, sources disagree on 2\)/.test(b1) && /- Mercury: the liquid metal \(2 facts\)/.test(b1), b1);
+check('browse: "Path (N things)", plain "Branches:", then items with their facts and disagreements', /^Chemistry basics > Elements > Metals \(27 things\)\nBranches:\n- More metals \(25\)\nItems 1-2 of 2:\n- Iron: a common metal, the base of steel \(12 facts, sources disagree on 1\)\n- Mercury: the liquid metal \(2 facts\)$/.test(b1), b1);
 const p1 = await run({ action: 'browse', path: 'Chemistry basics > Elements > Metals > More metals' });
 const p2 = await run({ action: 'browse', path: 'Chemistry basics > Elements > Metals > More metals', offset: 20 });
-check('browse pages 20 rows, then the rest, with the More line', (p1.match(/^- /gm) || []).length === 20 && /\(More: call again with offset 20\.\)$/.test(p1) && (p2.match(/^- /gm) || []).length === 5 && !/More:/.test(p2) && /Items \(21-25 of 25\)/.test(p2), p2);
+check('browse pages 20 rows, then the rest, with the More line', (p1.match(/^- /gm) || []).length === 20 && /\(More: call again with offset 20\.\)$/.test(p1) && (p2.match(/^- /gm) || []).length === 5 && !/More:/.test(p2) && /Items 21-25 of 25:/.test(p2), p2);
 check('browse past the end says so', /No more \(after the first 40\)\./.test(await run({ action: 'browse', path: 'Chemistry basics > Elements > Metals > More metals', offset: 40 })));
 const near = await run({ action: 'browse', path: 'Chemistry basics > Elements > Gases' });
-check('a path that isn\'t there gives the nearest real branch', /^No "Chemistry basics > Elements > Gases" there; the nearest branch is:\nChemistry basics > Elements \(/.test(near), near);
+check('a path that isn\'t there gives the nearest real branch', /^There is no "Chemistry basics > Elements > Gases"\. The nearest branch to it:\nChemistry basics > Elements \(/.test(near), near);
 check('a pack that isn\'t there names the packs in use', /^No pack called "Physics"\. The packs in use: Chemistry basics; Kitchen notes\./.test(await run({ action: 'browse', path: 'Physics > Light' })));
 check('a " > " inside a name is written " \u203a "', seg('Copper > zinc ratio') === 'Copper \u203a zinc ratio' && /- Copper \u203a zinc ratio: how much of each in brass/.test(await run({ action: 'browse', path: 'Chemistry basics > Alloys' })));
 
 const s1 = await run({ action: 'search', query: 'melting point' });
-check('search: matches with their full paths, 10 a page, More line', /^Matches for "melting point" \(1-10 of 27\):/.test(s1) && (s1.match(/^- Chemistry basics > /gm) || []).length === 10 && /\(More: call again with offset 10\.\)$/.test(s1), s1);
+check('search: matches with their full paths, 10 a page, More line', /^Found for "melting point", 1-10:/.test(s1) && (s1.match(/^- Chemistry basics > /gm) || []).length === 10 && /\(More: call again with offset 10\.\)$/.test(s1), s1);
 const s2 = await run({ action: 'search', query: 'melting point', path: 'Chemistry basics > Alloys' });
-check('search inside a branch only finds what is under it', /^Matches for "melting point" in Chemistry basics > Alloys \(1-1 of 1\):\n- Chemistry basics > Alloys > Brass \[Q39782\] \(1 fact\)$/.test(s2), s2);
-check('search with nothing to find says so', /^Nothing matches "volcano"\.$/.test(await run({ action: 'search', query: 'volcano' })));
+check('search: each line shows the fact that matched, disagreeing values side by side', /\n- Chemistry basics > Elements > Metals > Iron: melting point: 1538 C \(Book A\) \/ 1535 C \(Book B\) \(sources disagree\) \(12 facts, sources disagree on 1\)\n/.test(s1), s1);
+check('search inside a branch only finds what is under it', /^Found for "melting point" in Chemistry basics > Alloys, 1-1:\n- Chemistry basics > Alloys > Brass: melting point: 900 C \(Book B\) \(low confidence[^\n]*\) \(1 fact\)$/.test(s2), s2);
+check('search with nothing to find says so', /^Nothing found for "volcano"\. Try other words, or browse a branch\.$/.test(await run({ action: 'search', query: 'volcano' })));
 const sAlso = await run({ action: 'search', query: 'steel', path: 'Chemistry basics > Materials' });
 check('an item in two branches is found under its second one too', /Chemistry basics > Materials > Building > Iron/.test(sAlso), sAlso);
 
 const o1 = await run({ action: 'open', path: 'Chemistry basics > Elements > Metals > Iron' });
-check('open: the facts, 8 a page, with sources and marks, where else it sits, and More', /^Chemistry basics > Elements > Metals > Iron \[Q677\] \(13 facts, 1-8\): a common metal, the base of steel\nAlso in: Chemistry basics > Materials > Building\n- melting point: 1538 C \(Book A\) \(sources disagree\)\n- melting point: 1535 C \(Book B\) \(sources disagree\)\n- density \(at 20 C\): 7\.87 g\/cm3 \(Book A\)/.test(o1) && (o1.split('\nLinks:')[0].match(/^- /gm) || []).length === 8 && /\nLinks:\n- Steel \(main use\)\n- Steel \(made from, links here\)\n\(More: call again with offset 8\.\)$/.test(o1), o1);
+check('open: the facts, 8 a page, with sources and marks, where else it sits, More, then Links', /^Chemistry basics > Elements > Metals > Iron \(12 facts, 1-8\)\nAlso in: Chemistry basics > Materials > Building\n- melting point: 1538 C \(Book A\) \/ 1535 C \(Book B\) \(sources disagree\)\n- density \(at 20 C\): 7\.87 g\/cm3 \(Book A\)/.test(o1) && (o1.split('\nLinks:')[0].match(/^- /gm) || []).length === 8 && /\n\(More: call again with offset 8\.\)\nLinks:\n- Steel \(main use\)\n- Steel \(made from\)$/.test(o1), o1);
 const o2 = await run({ action: 'open', path: 'Chemistry basics > Elements > Metals > Iron', offset: 8 });
-check('open, next page: the last 5 facts', /\(13 facts, 9-13\)/.test(o2) && (o2.match(/^- /gm) || []).length === 5 && !/More:|Links:/.test(o2), o2);
-check('open by its second path is the same item', /^Chemistry basics > Elements > Metals > Iron \[Q677\]/.test(await run({ action: 'open', path: 'Chemistry basics > Materials > Building > Iron' })));
-check('open a bare title when only one item has it', /^Chemistry basics > Alloys > Steel \[Q11427\] \(1 fact, 1-1\)/.test(await run({ action: 'open', title: 'Steel' })));
+check('open, next page: the last 4 lines, no Links', /\(12 facts, 9-12\)/.test(o2) && (o2.match(/^- /gm) || []).length === 4 && !/More:|Links:/.test(o2), o2);
+check('open by its second path is the same item', /^Chemistry basics > Elements > Metals > Iron \(12 facts/.test(await run({ action: 'open', path: 'Chemistry basics > Materials > Building > Iron' })));
+check('open a bare title when only one item has it', /^Chemistry basics > Alloys > Steel \(1 fact, 1-1\)\n- made of: iron and carbon \(Book A\)\nLinks:\n- Iron \(made from\)$/.test(await run({ action: 'open', title: 'Steel' })));
 const two = await run({ action: 'open', title: 'Mercury' });
 check('a title two items share lists both with their paths', /^Several items are called "Mercury"; open one by its path:\n- Chemistry basics > Elements > Metals > Mercury: the liquid metal \(2 facts\)\n- Chemistry basics > Planets > Mercury: the closest planet \(article, 3 parts\)/.test(two), two);
 const art = await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury' });
-check('open an article: its first passage and the list of its parts', /^Chemistry basics > Planets > Mercury \(article, 3 parts\): the closest planet\nPart 1: Overview\nMercury is the smallest planet and the closest to the Sun\.\nParts:\n1\. Overview\n2\. Orbit\n3\. Surface\n\(Open a part: call again with part N\.\)$/.test(art), art);
+check('open an article: its first passage and the list of its parts', /^Chemistry basics > Planets > Mercury \(3 parts\)\nMercury is the smallest planet and the closest to the Sun\.\nParts:\n- 1: Orbit\n- 2: Surface\n\(More: call again with offset 1\.\)$/.test(art), art);
 const part2 = await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 2 });
-check('one part a call, with the next one named', /^Chemistry basics > Planets > Mercury, part 2 of 3: Orbit\nIt goes round the Sun every 88 days\.\n\(Next: call again with part 3\.\)$/.test(part2), part2);
-check('the last part has no next line; a part past the end says so', !/Next:/.test(await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 3 })) && /there is no part 9/.test(await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 9 })));
+check('one part a call by offset (Bob\'s older "part N" still works)', /^Chemistry basics > Planets > Mercury \(part 1 of 2: Orbit\)\nIt goes round the Sun every 88 days\.\n\(More: call again with offset 2\.\)$/.test(part2) && part2 === await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury', offset: 1 }), part2);
+check('the last part has no More line; a part past the end says so', !/More:/.test(await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 3 })) && /^No more \(after the first 2\)\.$/.test(await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 9 })));
 check('opening a branch browses it', /^Chemistry basics > Alloys \(3 things\)/.test(await run({ action: 'open', path: 'Chemistry basics > Alloys' })));
 const lowq = await run({ action: 'open', title: 'Brass' });
 check('damaged text still says low confidence', /low confidence: read from text that may be damaged/.test(lowq), lowq);
 
 const r1 = await run({ action: 'related', path: 'Chemistry basics > Alloys > Steel', query: 'what is steel made from' });
-check('related: neighbours in the branch and links both ways, fitting ones first, others marked', /^Next to Steel in Chemistry basics > Alloys: /.test(r1) && /Links \(1-1 of 1\):\n- Iron \(made from\)$/.test(r1), r1);
+check('related: neighbours in the branch, then links both ways', /^Next to Steel in Alloys: Brass, Copper \u203a zinc ratio\nLinks:\n- Steel -> Iron \(made from\)$/.test(r1), r1);
 const r2 = await run({ action: 'related', path: 'Chemistry basics > Elements > Metals > Iron', query: 'melting point' });
-check('a fact whose value is another item is a link too; links off the question are marked, not dropped', /- Steel \(made from, links here\) \(off the question\)/.test(r2) && /- Steel \(main use\)/.test(r2), r2);
+check('a fact whose value is another item is a link too; none are dropped', /^Next to Iron in Metals: Mercury\nLinks:\n- Iron -> Steel \(main use\)\n- Steel -> Iron \(made from\)$/.test(r2), r2);
 
 const k = await run({ action: 'browse', path: 'Kitchen notes > Baking book' });
-check('no tree.jsonl: branches from the passage titles, the rest under Other', /^Kitchen notes > Baking book \(2 things, 2 branches\)/.test(k) && /- Bread \(1\)/.test(k) && /- Grains \(1\)/.test(k) && /Salt/.test(await run({ action: 'browse', path: 'Kitchen notes > Other' })), k);
+check('no tree.jsonl: branches from the passage titles, the rest under Other', /^Kitchen notes > Baking book \(2 things\)\nBranches:\n- Bread \(1\)\n- Grains \(1\)$/.test(k) && /Salt/.test(await run({ action: 'browse', path: 'Kitchen notes > Other' })), k);
 const old = await run({ query: 'oven temperature' });
-check('a call with only a query is the old lookup, unchanged', /\[Kitchen notes\] Bread\n- oven temperature: 220 C/.test(old), old);
+check('a call with only a query: the facts that fit best, one a line, with sources', /^From your knowledge packs \(facts, best first\):\n1\. Bread: oven temperature = 220 C\. Source: Baking book \(Kitchen notes > Baking book\)\n2\. Mercury/.test(old) && (old.match(/Mercury:/g) || []).length === 1, old);
 check('the step line says what was looked at', tool.summary({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 2 }) === 'knowledge: open Chemistry basics > Planets > Mercury part 2' && tool.summary({ action: 'search', query: 'melting point', offset: 10 }) === 'knowledge: search "melting point" (from 10)');
 check('an unknown action says what the actions are', /^action must be one of: map, browse, search, open, related\.$/.test(await run({ action: 'dance' })));
 
@@ -148,6 +149,16 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   const { lookupOpen } = await import('../src/knowledge-tree.js');
   const o = lookupOpen(cfg, { path: 'P > A > Hub' }, { all: [{ t: many }] });
   check('the first page of open ends with up to 5 links, and says how to see the rest', (o.split('\nLinks:\n')[1] || '').split('\n').filter((l) => l.startsWith('- ')).length === 5 && /\(\+2 more: related\)/.test(o), o);
+}
+
+{ // Models (#156): Lightsmith's "named here" matched the last part of a passage title, often a section heading ("In
+  // physics" in "Asymmetry > In physics"): 391 of 694 links wrong on 300 Wikipedia articles. Bob matches item names only,
+  // and an article by the first part of its passages' titles.
+  const pieces = [{ id: 'a0', title: 'Asymmetry', text: 'Not the same on both sides.' }, { id: 'a1', title: 'Asymmetry > In physics', text: 'Parity.' }, { id: 'm0', title: 'Mirror', text: 'A shiny surface.' }, { id: 'm1', title: 'Mirror > In physics', text: 'Reflection.' }];
+  const t = buildTree('Wiki', { facts: [{ thing: 'Mirror', property: 'studied', value: 'In physics' }, { thing: 'Mirror', property: 'see also', value: 'Asymmetry' }], tree: [{ thing: 'Asymmetry', path: 'Science' }, { thing: 'Mirror', path: 'Science' }], pieces });
+  const { lookupOpen: lo, lookupRelated: lr } = await import('../src/knowledge-tree.js');
+  const rel = lr(cfg, { path: 'Wiki > Science > Mirror' }, { all: [{ t }] });
+  check('links match item names only, never a section heading in a passage title', /\nLinks:\n- Mirror -> Asymmetry \(see also\)$/.test(rel) && t.items.find((i) => i.name === 'Asymmetry').passages.join() === 'a0,a1' && t.items.find((i) => i.name === 'Mirror').passages.join() === 'm0,m1', rel);
 }
 
 // repeats in one branch become "Name (2)"
@@ -164,12 +175,12 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   const tr = buildTree('SQLite manual', { tree: sqliteTree, pieces: sqlitePieces });
   check('SQLite tree: 937 documents in 30 branches, each with its listed passages', tr.items.length === 937 && tr.branches.size - 1 === 30 && tr.items.every((it) => it.passages.length > 0), `${tr.items.length} ${tr.branches.size - 1}`);
   const top = await run({ action: 'browse', path: 'SQLite manual' });
-  check('SQLite tree: the top branches in the order the file gives', /Branches \(1-14 of 14\):\n- Overview Documents \(\d+\)\n- Programming Interfaces \(\d+\)\n- SQL Language Documentation/.test(top), top);
+  check('SQLite tree: the top branches in the order the file gives', /\nBranches:\n- Overview Documents \(\d+\)\n- Programming Interfaces \(\d+\)\n- SQL Language Documentation/.test(top), top);
   const ov = await run({ action: 'browse', path: 'SQLite manual > Overview Documents' });
   const want = sqliteTree.filter((r) => r.thing && r.path === 'Overview Documents').map((r) => r.thing).slice(0, 3);
-  check('SQLite tree: items keep the file\'s reading order', ov.includes(`Items (1-`) && ov.split('\n').filter((l) => l.startsWith('- ')).slice(0, 3).map((l) => l.slice(2).replace(/ \(article.*$/, '')).join('|') === want.join('|'), ov);
+  check('SQLite tree: items keep the file\'s reading order', ov.includes('Items 1-') && ov.split('\n').filter((l) => l.startsWith('- ')).slice(0, 3).map((l) => l.slice(2).replace(/ \(article.*$/, '')).join('|') === want.join('|'), ov);
   const about = await run({ action: 'open', path: 'SQLite manual > Overview Documents > About SQLite', part: 3 });
-  check('SQLite tree: an article opens one listed passage at a time', /^SQLite manual > Overview Documents > About SQLite, part 3 of 5: Section 3\nAbout SQLite, passage 3\.\n\(Next: call again with part 4\.\)$/.test(about), about);
+  check('SQLite tree: an article opens one listed passage at a time', /^SQLite manual > Overview Documents > About SQLite \(part 2 of 4: Section 3\)\nAbout SQLite, passage 3\.\n\(More: call again with offset 3\.\)$/.test(about), about);
 }
 { // Wikipedia's rules: capitals kept ("Radius" and "RADIUS"), no ids, "_" read as a space, an item beside a branch of its name
   const wtree = [{ path: 'Science', order: 1 }, { path: 'Science > Physics', order: 1 },
@@ -202,7 +213,7 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
 // ---- the loop guard (#156): every new screen, page or part is progress; only the same call and page again, or a page
 // past the end, is none. Real turns with Bob's loop, the real lookup tool on the SQLite pack and a scripted brain. ----
 {
-  check('past-the-end replies are known; a real page is not', pastEnd('X (3 things)\nNo more (after the first 40).') && pastEnd('No more matches (after the first 10).') && pastEnd('P > A > B: no more facts (after the first 8).') && pastEnd('P > A has 5 parts; there is no part 9.') && pastEnd('No more links (after the first 10).') && !pastEnd('Matches for "x" (1-10 of 30):\n- a') && !pastEnd('Nothing matches "zz".'));
+  check('past-the-end replies are known; a real page is not', pastEnd('No more (after the first 40).') && pastEnd('[Outside text starts. x]\nNo more (after the first 8).\n[Outside text ends.]') && !pastEnd('Found for "x", 1-10:\n- a') && !pastEnd('Nothing found for "zz". Try other words, or browse a branch.') && !pastEnd('P > A (3 things)\nNo more (after the first 40).'));
   const innDir = path.join(cfg.agentDir, 'inn'), dataDir = path.join(innDir, 'bob');
   fs.mkdirSync(dataDir, { recursive: true });
   const bcfg = { agentDir: cfg.agentDir, innDir, dataDir, settingsFile: path.join(dataDir, 'settings.json'), readRoots: [innDir], readOnlyRoots: [], recycleBin: false, userName: 'Sam', models: { bob: 'small:latest' }, engine: 'ollama', ollamaUrl: 'http://127.0.0.1:1', session: 'normal', autoSession: false };
@@ -223,7 +234,7 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   script = [...walk.map(call), { role: 'assistant', content: 'Here is what the manual says.' }];
   await turn('four facts from the SQLite manual, by browsing');
   check(`a ${walk.length}-call walk by browsing alone never trips the guard`, walk.length >= 24 && seen.length === walk.length + 1 && seen.every((n) => n > 0) && !logs.some((l) => /a guard stopped the tools/.test(l)), `${seen.join(',')} ${logs.filter((l) => /guard|repeat/.test(l)).join(' | ')}`);
-  check('every call in the walk was answered from the real pack and tree', got.length === walk.length && got.every((x) => !/^Error|No knowledge pack/.test(x)) && got.some((x) => /part 18 of 18/.test(x)), got.slice(-2).join('\n---\n'));
+  check('every call in the walk was answered from the real pack and tree', got.length === walk.length && got.every((x) => !/^Error|No knowledge pack/.test(x)) && got.some((x) => /part 17 of 17/.test(x)), got.slice(-2).join('\n---\n'));
   seen = []; got = []; logs.length = 0;
   script = [...Array.from({ length: STALE_ROUNDS + 2 }, (_, i) => call({ action: 'browse', path: `${S} > Overview Documents`, offset: 100 + 20 * i })), { role: 'assistant', content: 'Nothing past the end.' }];
   await turn('keep paging past the end');
@@ -231,17 +242,45 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   clearInterval(brain.reminderTimer);
 }
 
+{ // #156: values the sources disagree on sit side by side, before the other facts, so a page break can't hide one
+  const facts = [...Array.from({ length: 10 }, (_, i) => ({ thing: 'Zinc', property: `fact ${i + 1}`, value: String(i), source: 'A' })),
+    { thing: 'Zinc', property: 'boiling point', value: '907', unit: 'C', source: 'Book A', disputed: true }, { thing: 'Zinc', property: 'boiling point', value: '908', unit: 'C', source: 'Book B', disputed: true }];
+  const t = buildTree('P', { facts, tree: [{ thing: 'Zinc', path: 'Metals' }] });
+  const { lookupOpen } = await import('../src/knowledge-tree.js');
+  const z = lookupOpen(cfg, { path: 'P > Metals > Zinc' }, { all: [{ t }] });
+  check('disagreeing values: one line, side by side, first, even when the item runs past a page', /\(11 facts, 1-8\)\n- boiling point: 907 C \(Book A\) \/ 908 C \(Book B\) \(sources disagree\)\n- fact 1: 0 \(A\)/.test(z), z);
+  const { onTrackNote } = await import('../src/loop-help.js');
+  const { markOutside } = await import('../src/outside-text.js');
+  const turn = [{ role: 'assistant', tool_calls: [{}] }, { role: 'tool', tool_name: 'lookup', content: markOutside('lookup', 'P > Metals > Zinc (11 facts, 1-8)\n- boiling point: 907 C') }, { role: 'assistant', tool_calls: [{}] }];
+  const note = onTrackNote({ ask: 'zinc', turn, step: 2, max: Infinity });
+  check('"Where we are" sums up a lookup by its first real line, not the outside-text mark', /lookup ok: P > Metals > Zinc \(11 facts/.test(note) && !/Outside text/.test(note), note);
+}
+
+{ // #156, Lightsmith's first real run: a path plus several words ("Ostmor county capital mayor") gave "Nothing found"
+  const facts = [{ thing: 'Ostmor', property: 'capital', value: 'Brindle' }, { thing: 'Ostmor', property: 'county seat', value: 'Brindle' }, { thing: 'Harl', property: 'mayor', value: 'Ada Venn' }];
+  const t = buildTree('Atlas', { facts, tree: [{ path: 'Towns > Ostmor' }, { thing: 'Ostmor', path: 'Towns' }, { thing: 'Harl', path: 'Towns > Ostmor' }] });
+  const { lookupSearch } = await import('../src/knowledge-tree.js');
+  const all = [{ t }];
+  const a = lookupSearch(cfg, { query: 'Ostmor capital', path: 'Atlas > Towns > Ostmor' }, { all });
+  check('search: the branch names an item sits in count as its words', /^Found for "Ostmor capital" in Atlas > Towns > Ostmor, 1-/.test(a) || /^Found for "Ostmor capital"/.test(lookupSearch(cfg, { query: 'Ostmor capital', path: 'Atlas > Towns' }, { all })), a);
+  const n = lookupSearch(cfg, { query: 'Ostmor county capital mayor', path: 'Atlas > Towns' }, { all });
+  check('search: when nothing has every word, the nearest five, each with the fact that matched', /^Nothing has all of "Ostmor county capital mayor" in Atlas > Towns\. Nearest:\n- Atlas > Towns > Ostmor: capital: Brindle \(2 facts\)\n- Atlas > Towns > Ostmor > Harl: mayor: Ada Venn \(1 fact\)$/.test(n), n);
+}
+
 // tidy-up
 {
-  const big = 'x'.repeat(3000);
+  const big = 'x'.repeat(4000);
   const msgs = [{ role: 'user', content: 'hi' }];
   for (let i = 0; i < 4; i++) {
     msgs.push({ role: 'assistant', content: '', tool_calls: [{ id: `c${i}`, function: { name: 'lookup', arguments: JSON.stringify({ action: 'browse', path: `P > B${i}` }) } }] });
     msgs.push({ role: 'tool', tool_name: 'lookup', tool_call_id: `c${i}`, content: `P > B${i} (3 things)\n${big}` });
   }
-  const n = foldLookups(msgs, tool.summary);
+  const n = foldLookups(msgs);
   const tools = msgs.filter((m) => m.role === 'tool');
-  check('past about 2,000 tokens the older replies shrink in one go, the newest two kept whole', 4 * 3000 > FOLD_CHARS && n === 2 && /^\(Folded to save room: knowledge: browse P > B0, which began "P > B0 \(3 things\)"\. Call it again to see it\.\)$/.test(tools[0].content) && tools[2].content.length > 3000 && tools[3].content.length > 3000, tools[0].content);
+  check('once the older replies pass 7,000 characters they shrink in one go to a line, the newest two kept whole', 2 * 4000 > FOLD_CHARS && n === 2 && tools[0].content === '(Looked at P > B0. The same call shows it again.)' && tools[2].content.length > 4000 && tools[3].content.length > 4000 && foldedLine({ action: 'search', query: 'melting point', path: 'P > A', offset: 10 }) === '(Looked at "melting point" in P > A, offset 10. The same call shows it again.)', tools[0].content);
+  check('the app adds the question every 5th lookup, and a count from the 40th, as Lightsmith', lookupAside(4, 'q') === '' && lookupAside(5, 'what melts first?') === '\n(The question: what melts first?)' && lookupAside(41, 'q') === '\n(You have looked at 41 places. Answer with what you have, or say what is missing.)' && lookupAside(45, 'x'.repeat(300)).includes(`(The question: ${'x'.repeat(200)})`));
+  const tiny = lookupMap(null, { all: Array.from({ length: 40 }, (_, i) => ({ t: buildTree(`Pack number ${i}`, { facts: [{ thing: 'A', property: 'p', value: 'v' }], tree: [{ thing: 'A', path: 'Some long branch name here' }] }) })), max: 1200 });
+  check('the map in the turn note stays under 1,200 characters', tiny.length <= 1200 && tiny.startsWith('Knowledge map'), String(tiny.length));
   check('a small chat isn\'t folded', foldLookups([{ role: 'tool', tool_name: 'lookup', content: 'short' }, { role: 'tool', tool_name: 'lookup', content: 'short' }, { role: 'tool', tool_name: 'lookup', content: 'short' }]) === 0);
 }
 

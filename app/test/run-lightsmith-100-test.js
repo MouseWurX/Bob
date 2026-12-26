@@ -50,7 +50,7 @@ const check = (name, ok) => { if (ok) { pass++; console.log(`PASS ${name}`); } e
   check('a blocked hire answers on this computer with a plain line', /if \(r\?\.blocked\) \{[\s\S]{0,400}so I'm answering this one here/.test(runOn));
 
   // 6. Better tool calling off: the time goes near the latest message, the instructions stay the same.
-  check('plain loop keeps the instructions steady', /this\.plainLoop \? \[steadySys, \.\.\.meanwhileNear\(meanwhileNear\(/.test(runOn) && /const plainTimeNote = `Current date and time/.test(runOn));
+  check('plain loop keeps the instructions steady', /model, messages: \[steadySys, \.\.\.stepEnd\(view\(\)\)\]/.test(runOn) && /ask\.askNote = this\.plainLoop \? \[plainTimeNote\]/.test(runOn) && /const plainTimeNote = `Current date and time/.test(runOn));
   check('the brain already on the card gets the steady instructions too', /model: 'served', messages: \[steadySys,/.test(runOn));
 
 console.log(`\n${pass} passed, ${fail} failed`);

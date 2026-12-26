@@ -710,7 +710,7 @@ export function buildTools(cfg) {
 
   // Item 24 (git-look.js): what changed in a project, read-only, no card.
   t.git_look = {
-    schema: fn('git_look', 'See what changed in a project folder with git: status (changed files), changes (line by line) or history (recent commits). Read-only; never for running, building, testing or installing.', {
+    schema: fn('git_look', 'See what changed in a project folder with git: status (changed files), changes (line by line) or history (recent commits). Read-only; not for builds or tests.', {
       what: str('status, changes or history', { enum: GIT_LOOKS }),
       project: str('Optional: project name. Leave out for the main project.', { enum: Object.keys(cfg.projects || {}) }),
       folder: str('Optional: a full folder path instead.'),
@@ -838,7 +838,7 @@ export function buildTools(cfg) {
     // "Read my own help files first" (tool-gaps.js, off by default): Bob's Help isn't the user's own help file.
     get schema() {
       const own = gapOn(cfg, 'ownHelpFiles');
-      return (this._schemas ||= {})[own] ||= fn('bob_help', `Look up how you (Bob) work: settings, switches, pages, features, where each is and what is set now. For a setting, feature or one of your own words (Bob-Net, the Lab, fNRI, the Forge, the moot, Hands), look here first, before searching files or the web, and name the exact place to press.${own ? OWN_HELP_LINE : ''}`, {
+      return (this._schemas ||= {})[own] ||= fn('bob_help', `Look up how you (Bob) work: settings, switches, pages, features, where each is and what is set now. For a setting, feature or one of your own words (Bob-Net, the Lab, fNRI, the Forge, the moot, Hands), look here before files or the web, and name the exact place to press.${own ? OWN_HELP_LINE : ''}`, {
         topic: str('What to look up, like "web search switch".')
       });
     },

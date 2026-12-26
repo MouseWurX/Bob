@@ -15,7 +15,7 @@ import { hkSettings } from './housekeeping.js';
 import { gaming } from './sessions.js';
 import { raceTimeout } from './hang-guard.js';
 import { smartNotesOn, notesPrompt } from './notes.js';
-import { historyKeep, COMPACT_KEEP } from './brain-words.js';
+import { historyKeep, historySlack, COMPACT_KEEP } from './brain-words.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
 export const chatParts = {
@@ -88,7 +88,8 @@ export const chatParts = {
       dropped.push(...msgs.slice(0, lastUser), ...turn.filter((m) => !said.includes(m)));
       msgs.splice(0, msgs.length, msgs[lastUser], ...said);
     }
-    while (msgs.length > keep) dropped.push(msgs.shift());
+    // in a batch (historySlack), so the chat's start changes now and then, not every turn (Lamplight, handoffs #145)
+    if (msgs.length > keep + historySlack(keep)) while (msgs.length > keep) dropped.push(msgs.shift());
     while (msgs.length && msgs[0].role !== 'user') dropped.push(msgs.shift()); // never start mid tool-call
     if (dropped.length) { try { keepOlder(this.cfg, id, dropped); } catch {} }
     for (const m of msgs) delete m.images; // pictures stay on the shelf; Bob keeps the description

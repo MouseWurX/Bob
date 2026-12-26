@@ -38,6 +38,7 @@ const { Brain } = await import('../src/brain.js');
 const { HANDS } = await import('../src/hands-settings.js');
 const { promptChars } = await import('../src/token-count.js');
 
+let asks = 0;
 async function firstAsk(edit) {
   const cfg = loadConfig(); cfg.models = { ...(cfg.models || {}), bob: 'riker' }; cfg.userName = 'Sam'; cfg.autoSession = false; cfg.timeZone = 'UTC'; cfg.readRoots = [tmp];
   edit?.(cfg);
@@ -45,7 +46,7 @@ async function firstAsk(edit) {
   brain.ensureModel = async () => 'riker'; brain.fitCtx = async () => 32768; brain.recall = async () => '';
   let first = null;
   brain.engine = { chat: async (o) => { first ||= o; return { role: 'assistant', content: 'ok' }; }, unloadAll: async () => [], loaded: async () => [], unload: async () => [], isLoaded: async () => true };
-  brain.enqueue('main', 'hi');
+  brain.enqueue(`start-${++asks}`, 'hi'); // a new chat each time: the start of a job, not earlier turns' notes
   for (let i = 0; i < 400 && !first; i++) await new Promise((r) => setTimeout(r, 25));
   return first ? { chars: promptChars(first.messages || [], first.tools || []), tools: (first.tools || []).length, toolChars: JSON.stringify(first.tools || []).length } : null;
 }
