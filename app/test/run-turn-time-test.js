@@ -22,14 +22,40 @@ const seen = [];
 brain.engine = { chat: async ({ messages }) => { seen.push(messages); return script.shift() || { role: 'assistant', content: 'ok' }; } };
 await brain.runOn([], "so what's good, bob?", () => {}, new AbortController().signal, [], null, 't1');
 
-const noteOf = (msgs) => msgs.find((m) => m.role === 'system' && /^Current date and time for/.test(m.content))?.content || '';
+// Dec 26 2026 (Lamplight #145): the note is at the end of the latest message, after the app's mark
+const noteOf = (msgs) => { const c = String(msgs.findLast((m) => m.role === 'user')?.content || ''); const i = c.indexOf('[Note from the app, not typed by the user:]\n'); return i < 0 ? '' : c.slice(i).split('\n').slice(1).join('\n'); };
 const firstLine = (s) => s.split('\n')[0];
 check('the turn made two engine calls', seen.length === 2, String(seen.length));
 check('both calls carry the turn note', Boolean(noteOf(seen[0])) && Boolean(noteOf(seen[1])));
 check('the clock moves on every read, and the time in the note stays the same for the whole turn', firstLine(noteOf(seen[0])) === firstLine(noteOf(seen[1])), `${firstLine(noteOf(seen[0]))} / ${firstLine(noteOf(seen[1]))}`);
 check('the steady instructions are the same on both calls', seen[0][0].content === seen[1][0].content);
-const at = (msgs) => msgs.findIndex((m) => m.role === 'system' && /^Current date and time for/.test(m.content));
+const at = (msgs) => msgs.findLastIndex((m) => m.role === 'user' && /\[Note from the app, not typed by the user:\]\nCurrent date and time for/.test(m.content));
 check('everything up to and including the note is the same on both calls (the engine keeps its reading)', at(seen[0]) > 0 && JSON.stringify(seen[0].slice(0, at(seen[0]) + 1)) === JSON.stringify(seen[1].slice(0, at(seen[1]) + 1)));
+
+// Dec 26 2026 (Lamplight, handoffs #145): an engine that can only go on from points it saved (the start of the newest
+// message, about 2,048 tokens from the end, 4 from the end) reads the chat again from the first word that changed.
+// So every call's words must be the start of the next call's, step after step and turn after turn: the turn note sits
+// at the end of the newest message and stays there, and the "where we are" note stays where it was read.
+{
+  const calls = [];
+  let n = 0;
+  const steps = [0, 1, 2, 3].map((i) => ({ role: 'assistant', content: '', tool_calls: [{ function: { name: 'web_search', arguments: { query: `q${i}` } } }] }));
+  const plan = [...steps, { role: 'assistant', content: 'Found it.' }, steps[0], { role: 'assistant', content: 'Again.' }];
+  brain.engine = { chat: async ({ messages }) => { calls.push(JSON.parse(JSON.stringify(messages))); return plan[n++] || { role: 'assistant', content: 'ok' }; }, unloadAll: async () => [], loaded: async () => [], unload: async () => [] };
+  brain.runTool = async (name, args) => ({ text: `result for ${args?.query || name} ${n}` });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const turn = async (text) => { const { jobId } = brain.enqueue('cache', text); for (let i = 0; i < 400; i++) { if (['done', 'failed', 'cancelled'].includes(brain.queue.find((j) => j.id === jobId)?.state)) break; await wait(20); } };
+  await turn('find four things');
+  await turn('and one more');
+  // what the engine reads (Bob's own stamps, such as a message's id and time, never reach it)
+  const seen1 = (list) => list.map((m) => ({ role: m.role, content: m.content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name }));
+  const same = (a, b) => JSON.stringify(seen1(a)) === JSON.stringify(seen1(b.slice(0, a.length)));
+  const bad = calls.slice(1).map((c, i) => (same(calls[i].slice(1), c.slice(1)) ? -1 : i + 1)).filter((i) => i >= 0);
+  check('each call\'s words are the start of the next call\'s, across the steps of a turn and into the next turn', calls.length === 7 && bad.length === 0, `${calls.length} calls; changed before call ${bad.join(', ')}`);
+  check('the steady instructions are the same on every call', calls.every((c) => c[0].content === calls[0][0].content));
+  check('the turn note is at the end of the newest message, after what was typed', /^find four things\n\n\[Note from the app, not typed by the user:\]\nCurrent date and time for Sam: /.test(calls[0].findLast((m) => m.role === 'user').content));
+  check('a "where we are" note stays where it was read', calls.at(-2).filter((m) => m.role === 'system' && /^Where we are/.test(m.content)).length >= 1);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

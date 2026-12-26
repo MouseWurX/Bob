@@ -32,7 +32,7 @@ const who = (sys) => (/second-look copy/.test(sys) ? 'reviewer' : /workbench cop
 brain.engine = { chat: async ({ model, messages, cpu, think }) => {
   const w = who(messages[0].content);
   // Item 1 (Nov 11): the effort line rides in the turn note before the latest message, not in the steady instructions.
-  calls.push({ w, model, cpu: Boolean(cpu), think, sys: messages[0].content, all: messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), last: messages.at(-1).content });
+  calls.push({ w, model, cpu: Boolean(cpu), think, sys: messages[0].content, all: messages.filter((m, i, a) => m.role === 'system' || i === a.findLastIndex((x) => x.role === 'user')).map((m) => m.content).join('\n'), last: messages.at(-1).content });
   return scripts[w].shift() || { role: 'assistant', content: w === 'reviewer' ? 'Looks right. Nothing to fix.' : 'done' };
 }, unloadAll: async () => {} };
 const call = (name, args = {}) => ({ role: 'assistant', content: '', tool_calls: [{ function: { name, arguments: args } }] });
