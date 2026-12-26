@@ -1108,6 +1108,8 @@ export function lookupReady(cfg, { now = Date.now() } = {}) {
   anyMemo = { key, at: now, on };
   return on;
 }
+// Forget the 30-second answer, after packs were switched on or off by code (model-lab's loop test does, between cases).
+export const forgetLookupReady = () => { anyMemo = { key: null, at: 0, on: false }; };
 export const knowledgeToolOn = (cfg) => chatOn(cfg) || lookupReady(cfg);
 export function openPack(lab, pack) {
   if (!validPackId(pack)) throw new Error('No pack by that name.');

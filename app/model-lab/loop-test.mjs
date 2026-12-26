@@ -22,7 +22,9 @@
 //                   call is answered by Bob's real knowledge-tree code. The pack's own folder is only read.
 // --questions <file.jsonl>  one {"text": "...", "answer": "words the reply should have"} a line; with it, only these
 //                   questions run (plus --mine). The report adds lookup calls per question, whether a guard stopped
-//                   the tools, and whether the answer words came back.
+//                   the tools, and whether the answer words came back. A line may carry its own small pack, the way
+//                   Models' lesson cases do: "facts", "tree" and "links" ({from, to, why}) lists, and "pieces" and
+//                   "pack" (its name) if wanted. That pack is the only one in use while its question runs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { opts, locate, startServer, stamp, checkFree } from './common.mjs';
@@ -39,6 +41,7 @@ const { pathToFileURL } = await import('node:url');
 const { textCalls } = await import(pathToFileURL(path.join(L.bob, 'src', 'llamacpp.js')).href);
 const { LlamaCpp } = await import(pathToFileURL(path.join(L.bob, 'src', 'llamacpp.js')).href);
 const { checkArgs } = await import(pathToFileURL(path.join(L.bob, 'src', 'loop-help.js')).href);
+const { forgetLookupReady } = await import(pathToFileURL(path.join(L.bob, 'src', 'knowledge-build.js')).href);
 const { MID_SYSTEM_REFUSED, foldSystem } = await import(pathToFileURL(path.join(L.bob, 'src', 'system-notes.js')).href);
 const brain = kit.brain;
 const plain = Boolean(o.plain);
@@ -55,8 +58,11 @@ const MULTI = entry.MULTI.map((j) => ({ job: 'multi', ...j }));
 let jobs = (kit.phrasings || []).filter((p) => p.group && !p.pic && !p.recent).map((p) => ({ ...p, need: [] }));
 if (o.questions) {
   const file = String(o.questions);
-  jobs = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((q) => q?.text)
-    .map((q) => ({ job: 'pack', text: String(q.text), group: null, need: packs.length ? ['lookup'] : [], answer: q.answer ? String(q.answer) : '' }));
+  jobs = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((q) => q?.text || q?.question)
+    .map((q, i) => {
+      const own = ['facts', 'tree', 'links', 'pieces'].some((k) => Array.isArray(q[k]) && q[k].length) ? casePack(kit.brain.cfg.agentDir, q, i) : null;
+      return { job: 'pack', text: String(q.text ?? q.question), group: null, need: packs.length || own ? ['lookup'] : [], answer: q.answer ? String(q.answer) : '', own };
+    });
   console.log(`${jobs.length} questions from ${file}`);
 }
 if (o.quick) jobs = jobs.filter((_, i) => i % 4 === 0);
@@ -74,7 +80,7 @@ if (o.mine) {
 // ---- fake tools: fixed results, a couple of failures on purpose ----
 const runs = [];
 const realRun = brain.runTool.bind(brain);
-const REAL = new Set(['use_tools', 'bob_help', 'offer_setup', 'pick_session', 'show_plan', 'ask_together', ...(packs.length ? ['lookup'] : [])]); // Bob's own answers
+const REAL = new Set(['use_tools', 'bob_help', 'offer_setup', 'pick_session', 'show_plan', 'ask_together', ...(packs.length || jobs.some((j) => j.own) ? ['lookup'] : [])]); // Bob's own answers
 brain.runTool = async (name, args, ctx) => {
   const tool = brain.tools[name];
   const params = tool?.schema?.function?.parameters;
@@ -127,6 +133,7 @@ const results = [];
 console.log(`${jobs.length} jobs, loop helps ${plain ? 'OFF (--plain)' : 'on'}, ${url}`);
 for (const [i, j] of jobs.entries()) {
   runs.length = 0; asks = 0; jobLog = [];
+  if (jobs.some((x) => x.own)) { for (const x of jobs) if (x.own) useCase(x.own, x === j); forgetLookupReady(); } // only this question's own pack is in use
   const t0 = Date.now();
   const session = `loop-${i}`;
   const { jobId } = brain.enqueue(session, j.text);
@@ -159,7 +166,7 @@ const lines = [
   `| Brain calls per job | ${(sum((r) => r.steps) / n).toFixed(2)} |`,
   `| Notes folded for a system-first template | ${strict ? `yes${refusals ? ' (found by a refusal)' : ' (read from the template)'}` : 'no'} |`,
   `| Seconds per job | ${(sum((r) => r.secs) / n).toFixed(1)} |`,
-  ...(packs.length ? [`| Packs | ${packs.map((p) => p.name).join(', ')} |`, `| Lookup calls per job | ${(sum((r) => r.lookups) / n).toFixed(1)} (most ${Math.max(0, ...results.map((r) => r.lookups))}) |`, `| A guard stopped the tools | ${sum((r) => (r.guard ? 1 : 0))} |`] : []),
+  ...(packs.length || jobs.some((j) => j.own) ? [`| Packs | ${[...packs.map((p) => p.name), ...(jobs.some((j) => j.own) ? ['each question\'s own'] : [])].join(', ')} |`, `| Lookup calls per job | ${(sum((r) => r.lookups) / n).toFixed(1)} (most ${Math.max(0, ...results.map((r) => r.lookups))}) |`, `| A guard stopped the tools | ${sum((r) => (r.guard ? 1 : 0))} |`] : []),
   ...(results.some((r) => r.found !== null) ? [`| Answer words came back | ${sum((r) => (r.found ? 1 : 0))}/${results.filter((r) => r.found !== null).length} |`] : []), '',
   ...(results.some((r) => r.guard) ? ['## Guard stops', '', ...results.filter((r) => r.guard).map((r) => `- "${r.text}" after ${r.lookups} lookups: ${r.guard}`), ''] : []),
   '## Misses', '', ...results.filter((r) => !(r.reached && r.needs)).map((r) => `- [${r.job}] "${r.text}" -> ${r.tools.join(', ') || 'no tool'}`),
@@ -201,3 +208,24 @@ function addPack(agentDir, dir) {
   fs.writeFileSync(path.join(fd, 'golden.jsonl'), [1, 2].map((n) => JSON.stringify({ n, file: 'loop-test', book: name, piece: `p${n}`, fidelity: true, made: later })).join('\n') + '\n');
   return { id, name, from, files: Object.entries(src).filter(([, f]) => f).map(([k]) => k) };
 }
+
+// A question's own small pack (Models' lesson cases: facts, tree and links beside the question). Written off; useCase
+// switches it on for its question only.
+function casePack(agentDir, q, i) {
+  const id = `case-${i + 1}`, name = String(q.pack || 'Test pack').trim() || 'Test pack';
+  const pd = path.join(agentDir, 'knowledge', id), fd = path.join(agentDir, 'knowledge', `${id}-facts`);
+  fs.mkdirSync(pd, { recursive: true }); fs.mkdirSync(fd, { recursive: true });
+  const rows = (k) => (Array.isArray(q[k]) ? q[k] : []).map((r) => JSON.stringify(r)).join('\n') + '\n';
+  fs.writeFileSync(path.join(pd, 'pieces.jsonl'), rows('pieces'));
+  fs.writeFileSync(path.join(fd, 'facts.jsonl'), rows('facts'));
+  if (Array.isArray(q.tree)) fs.writeFileSync(path.join(fd, 'tree.jsonl'), rows('tree'));
+  if (Array.isArray(q.links)) fs.writeFileSync(path.join(fd, 'links.jsonl'), rows('links'));
+  const later = new Date(Date.now() + 864e5).toISOString();
+  fs.writeFileSync(path.join(pd, 'pack.json'), JSON.stringify({ id, name }));
+  fs.writeFileSync(path.join(fd, 'pack.json'), JSON.stringify({ id: `${id}-facts`, name: `${name}: facts` }));
+  fs.writeFileSync(path.join(fd, 'test-results.json'), JSON.stringify({ ready: true, at: later }));
+  fs.writeFileSync(path.join(fd, 'golden.jsonl'), [1, 2].map((n) => JSON.stringify({ n, file: 'loop-test', book: name, piece: `p${n}`, fidelity: true, made: later })).join('\n') + '\n');
+  useCase({ fd }, false);
+  return { id, name, fd };
+}
+function useCase(pk, on) { fs.writeFileSync(path.join(pk.fd, 'use-in-bob.json'), JSON.stringify({ on })); }
