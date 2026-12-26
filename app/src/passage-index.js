@@ -68,42 +68,42 @@ export function buildPassageIndex(piecesFile, dbFile = indexFile(piecesFile)) {
   try { fs.renameSync(tmp, dbFile); return true; } catch { try { fs.rmSync(tmp, { force: true }); } catch {} return false; }
 }
 
-const open = new Map(); // pieces file -> { stamp, db } | { stamp, building: true }
-// The index for these passages when it is ready (null while it is being made, or if it can't be).
+// Nothing is kept open between searches: Windows can't delete or replace a file that is open, and a pack's folder must
+// stay free to be changed or removed. Each search opens the index, reads, and closes it.
+const known = new Map(); // pieces file -> { stamp, ready } | { stamp, building: true }
+// The index file for these passages when it is ready ('' while it is being made, or if it can't be).
 export function passageIndex(piecesFile, { now = INDEX_NOW_BYTES, background = true } = {}) {
-  if (!DatabaseSync || !piecesFile) return null;
+  if (!DatabaseSync || !piecesFile) return '';
   const stamp = stampOf(piecesFile);
-  if (!stamp) return null;
-  const had = open.get(piecesFile);
-  if (had?.stamp === stamp) return had.db || null;
-  if (had?.db) try { had.db.close(); } catch {}
+  if (!stamp) return '';
+  const had = known.get(piecesFile);
+  if (had?.stamp === stamp) return had.ready || '';
   const dbFile = indexFile(piecesFile);
-  const ready = () => { try { const db = new DatabaseSync(dbFile, { readOnly: true }); const s = db.prepare("SELECT value FROM meta WHERE key = 'stamp'").get()?.value; if (s === stamp) return db; db.close(); } catch {} return null; };
-  let db = ready();
-  if (db) { open.set(piecesFile, { stamp, db }); return db; }
-  const size = Number(stamp.split(':')[0]);
-  if (size <= now) {
-    db = buildPassageIndex(piecesFile, dbFile) ? ready() : null;
-    open.set(piecesFile, { stamp, db });
-    return db;
+  const fits = () => { let db; try { db = new DatabaseSync(dbFile, { readOnly: true }); return db.prepare("SELECT value FROM meta WHERE key = 'stamp'").get()?.value === stamp; } catch { return false; } finally { try { db?.close(); } catch {} } };
+  if (fits()) { known.set(piecesFile, { stamp, ready: dbFile }); return dbFile; }
+  if (Number(stamp.split(':')[0]) <= now) {
+    const ready = buildPassageIndex(piecesFile, dbFile) && fits() ? dbFile : '';
+    known.set(piecesFile, { stamp, ready });
+    return ready;
   }
-  open.set(piecesFile, { stamp, building: true });
+  known.set(piecesFile, { stamp, building: true });
   if (background) {
     try {
       const w = new Worker(fileURLToPath(import.meta.url), { workerData: { piecesFile, dbFile } });
-      w.on('exit', () => { const x = open.get(piecesFile); if (x?.building && x.stamp === stamp) open.delete(piecesFile); });
+      w.on('exit', () => { const x = known.get(piecesFile); if (x?.building && x.stamp === stamp) known.delete(piecesFile); });
       w.on('error', () => {});
       w.unref();
     } catch {}
   }
-  return null;
+  return '';
 }
 
 // Passages that hold any of the words, best first: { id, title, text }.
-export function searchIndex(db, qwords, limit = 200) {
-  if (!db || !qwords.length) return [];
+export function searchIndex(dbFile, qwords, limit = 200) {
+  if (!DatabaseSync || !dbFile || !qwords.length) return [];
   const m = qwords.map((w) => `"${w.replace(/"/g, '""')}"`).join(' OR ');
-  try { return db.prepare('SELECT pid AS id, title, text FROM p WHERE p MATCH ? ORDER BY bm25(p) LIMIT ?').all(m, limit); } catch { return []; }
+  let db;
+  try { db = new DatabaseSync(dbFile, { readOnly: true }); return db.prepare('SELECT pid AS id, title, text FROM p WHERE p MATCH ? ORDER BY bm25(p) LIMIT ?').all(m, limit); } catch { return []; } finally { try { db?.close(); } catch {} }
 }
 
 if (!isMainThread && workerData?.piecesFile) {

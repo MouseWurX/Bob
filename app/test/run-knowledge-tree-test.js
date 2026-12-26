@@ -192,7 +192,7 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   const first = passageIndex(bf, { now: 0 });
   let later = null;
   for (let i = 0; i < 200 && !later; i++) { await new Promise((r) => setTimeout(r, 25)); later = passageIndex(bf, { now: 0 }); }
-  check('a big pieces.jsonl is indexed in the background, then used', first === null && later !== null);
+  check('a big pieces.jsonl is indexed in the background, then used', first === '' && later !== '' && /passages\.fts\.db$/.test(later));
   check('a file that isn\'t there makes no index', buildPassageIndex(path.join(tmp, 'none.jsonl')) === false);
 }
 
