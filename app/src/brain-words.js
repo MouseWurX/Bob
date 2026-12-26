@@ -15,7 +15,7 @@ import { HAND_TOOLS } from './brain.js';
 // first, until the chat fits in about three quarters of the brain's memory (the rest is room for the answer).
 // The saved chat keeps them whole; only what's sent this time is shortened.
 // Item 1 (Nov 11): the instructions say where the time is; the time itself is in the note before the latest message.
-export const NOW_IN_NOTE = "given in the app's note at the end of the latest message";
+export const NOW_IN_NOTE = 'in the app note ending the latest message';
 export const CUT_NOTE = (n) => `\n(${n} more characters were cut here so the chat fits in the brain's memory. Answer from what is here if you can.)`;
 // per: characters per token for this brain (item 3, Nov 11: learned from the engine's own counts; 3 is the old guess).
 // dropShare (Dec 6): when set, and cutting tool results isn't enough, the oldest messages are left out until the chat fits
@@ -161,7 +161,7 @@ export function noteAfterAsk(list, line) {
 // nothing before the newest message changes from one turn to the next and the engine goes on from where it saved.
 // A part an earlier note in the chat already has word for word isn't repeated, so the chat doesn't grow by a sheet a
 // turn. The first part (the time) is always there.
-export const NOTE_HEAD = '[Note from the app, not typed by the user:]';
+export const NOTE_HEAD = '[App note, not typed by the user:]';
 export function withNotes(list) {
   const seen = new Set();
   return list.map((m) => {
