@@ -1081,7 +1081,7 @@ export function useInBob(lab, pack, on = true) {
   return { ok: true, inBob: !!on, note: on ? `${pk.name} is now active in Bob (two-stage pack.db lookup enabled).` : `${pk.name} is no longer active in Bob.` };
 }
 // Dec 10 2026 (To-Do #6): two-stage read-only pack.db lookup across all packs marked "Use in Bob".
-const activePacks = (cfg) => listPacks(cfg).filter((p) => p.inBob && p.results?.ready && p.golden?.passed); // Dec 13 2026: and its facts checked against the pages // Dec 10 2026: read again since its A/B test: out until tested again
+export const activePacks = (cfg) => listPacks(cfg).filter((p) => p.inBob && p.results?.ready && p.golden?.passed); // Dec 13 2026: and its facts checked against the pages // Dec 10 2026: read again since its A/B test: out until tested again
 export function lookupActivePacks(cfg, query, { limit = 3, embedFn = null } = {}) {
   return lookupActivePage(cfg, query, { limit, embedFn }).hits;
 }
@@ -1108,6 +1108,8 @@ export function lookupReady(cfg, { now = Date.now() } = {}) {
   anyMemo = { key, at: now, on };
   return on;
 }
+// Forget the 30-second answer, after packs were switched on or off by code (model-lab's loop test does, between cases).
+export const forgetLookupReady = () => { anyMemo = { key: null, at: 0, on: false }; };
 export const knowledgeToolOn = (cfg) => chatOn(cfg) || lookupReady(cfg);
 export function openPack(lab, pack) {
   if (!validPackId(pack)) throw new Error('No pack by that name.');

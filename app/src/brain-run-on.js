@@ -31,6 +31,8 @@ import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
 import { decisionsIn, confidenceIn, saveDecisions, DECIDE_MIN, LOW_CONFIDENCE_NOTE } from './assume.js';
 import { skillsOn, skillsFor, skillsPrompt, skillsLine } from './skills.js';
+import { lookupMap, foldLookups, pastEnd } from './knowledge-tree.js'; // Dec 26 2026 the knowledge tree
+import { lookupReady } from './knowledge-build.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
 import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING, extraSteps } from './loop-guard.js';
 import { tidyOld, LAST_ROUND_NOTE, onTrackNote, promisesAction, PROMISE_NUDGE, PROMISE_LOG, nearKey, errorHint, pastedText, PASTED_NOTE, PROMISE_UNDONE_LINE } from './loop-help.js';
@@ -232,6 +234,13 @@ export const runOnParts = {
         earlier = [earlier, skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command), text })].filter(Boolean).join('\n\n');
         this.log('skills', `using ${sk.map((x) => x.id).join(', ')}`);
       }
+    }
+
+    // Dec 26 2026 (handoffs #153-#156): the knowledge map (the top branches of every pack in use, about 300 tokens) in the
+    // turn's late note, so the start of the prompt stays the same and the engine keeps its cache.
+    if (!job?.guest && !ctx.noTools && !isGuestId(sessionId) && lookupReady(this.cfg)) {
+      let map = ''; try { map = lookupMap(this.cfg); } catch (e) { this.log('side', `knowledge map didn't work: ${causeLine(e).slice(0, 200)}`); }
+      if (map) earlier = [earlier, map].filter(Boolean).join('\n\n');
     }
 
     // Share brains (1.5.55): with "Borrow a brain" on and the owner's "when" met, one of his other Bobs thinks this reply.
@@ -827,7 +836,8 @@ export const runOnParts = {
           ctx.callsRun = (ctx.callsRun || 0) + 1; round.ran++; ranIt = true;
           const was = ctx.progress.record(key, res.text);
           ctx.progress.refusal(res.text); // Nov 23: refusals in a row end the tools (loop-guard.js REFUSED_IN_A_ROW)
-          if (was === 'new') round.fresh++;
+          // #156: a new lookup screen, page or part is progress; a page past the end of a list isn't
+          if (was === 'new' && !(name === 'lookup' && pastEnd(res.text))) round.fresh++;
           if (/^Error:/.test(String(res.text))) round.failed++;
           if (was === 'same' && !isLook(name)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
           trailOf(ctx, name, call.function?.arguments, res.text, doing, this.tools);
@@ -869,6 +879,7 @@ export const runOnParts = {
         if (res.endsTurn) ended = true;
         if (ctx.switchTo && !ended) { ended = true; emit({ type: 'announce', text: switchLine(ctx.switchTo.id, ctx.switchTo.why) }); } // 1.5.41: the job runs again in the new session
       }
+      try { const n = foldLookups(msgs, (a) => this.tools.lookup?.summary?.(a)); if (n) this.log('tool', `folded ${n} older lookup replies to one line each`); } catch {} // Dec 26 2026: the knowledge tree's tidy-up
       flushNoes(ctx, msgs); // Jobs: a "no" goes into the chat after the round's results, so it lasts the whole chat
       if (dropped.length) msgs.push({ role: 'system', content: droppedNote(dropped, MAX_CALLS_PER_REPLY), hidden: true }); // 158
       if (ctx.repeatStop) {
