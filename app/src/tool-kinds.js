@@ -16,7 +16,7 @@ export const TOOL_KINDS = {
   // Looks
   list_folder: { risk: 'look' }, read_file: { risk: 'look' }, git_look: { risk: 'look' }, code_map: { risk: 'look' },
   search_files: { risk: 'look' }, find_in_documents: { risk: 'look' }, bob_help: { risk: 'look' },
-  web_search: { risk: 'look' }, fetch_page: { risk: 'look' }, workshop_list: { risk: 'look' },
+  web_search: { risk: 'look' }, fetch_page: { risk: 'look' }, lookup: { risk: 'look' }, workshop_list: { risk: 'look' },
   mcp_tools: { risk: 'look' }, pack_tools: { risk: 'look' }, my_howtos: { risk: 'look' }, use_tools: { risk: 'look' },
   office_read: { risk: 'look', min: 10 }, security_check: { risk: 'look' }, inspect_file: { risk: 'look' },
   osint_lookup: { risk: 'look' }, check_exposure: { risk: 'look' }, security_tips: { risk: 'look' }, show_made: { risk: 'look' },

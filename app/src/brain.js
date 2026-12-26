@@ -1,6 +1,7 @@
 // Bob's brain: runs a conversation turn, picks the right model, announces swaps,
 // calls tools, asks the user for approval when needed, and keeps a logbook.
 import { knowledgeTool } from './knowledge-build.js'; // Dec 8 Digest into knowledge
+import { lookupTool } from './knowledge-tree.js'; // Dec 26 the knowledge tree
 import { pastedText } from './loop-help.js'; // Nov 24: a long paste's kind comes from its ends
 import { kindOfAddress } from './links.js'; // 1.5.214: SCUT's Auto cap (a cable or Wi-Fi)
 import fs from 'node:fs';
@@ -246,7 +247,8 @@ export class Brain {
       check_spelling: spellTool(cfg, on('spellCheck')), meeting_notes: meetingTool(cfg, on('meetingNotes')),
       compare_files: compareTool(cfg, on('compareFiles')), read_picture_text: pictureTextTool(cfg, on('pictureText'))
     });
-    this.tools.build_knowledge = knowledgeTool(() => this.lab); // Dec 8 Digest into knowledge (knowledge-build.js): server.js sets this.lab; offered only while ticked in the Lab
+    this.tools.build_knowledge = knowledgeTool(() => this.lab);
+    this.tools.lookup = lookupTool(() => this.cfg); // Dec 26 2026 (handoffs #153-#156): walk the packs in use like folders (knowledge-tree.js) // Dec 8 Digest into knowledge (knowledge-build.js): server.js sets this.lab; offered only while ticked in the Lab
     this.tools.make_3d_part = parts3dTool(this); // 3D parts (parts3d.js), only with its setting on
     this.tools.make_3d_model = model3dTool(this); // Pictures to 3D models (model3d.js), only with its setting on
     // 1.5.91: the Set it up card for something missing or switched off. Listed only while something is (offTools).

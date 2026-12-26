@@ -9,7 +9,7 @@ const check = (name, ok, got) => { if (ok) { pass++; console.log('PASS', name); 
 const q = 'look up the latest Godot release';
 const bob = skillsPrompt(skillsFor(q), { text: q });
 check('a lookup ask brings the looking things up sheet', skillsFor(q).some((s) => s.id === 'web'));
-check('Bob: knowledge packs first, and stop when they answer', /Knowledge first: if there are knowledge packs/.test(bob) && /call build_knowledge with action lookup/.test(bob) && /call again with that offset/.test(bob) && /and stop/.test(bob));
+check('Bob: knowledge packs first, and stop when they answer', /Knowledge first: if the lookup tool is offered/.test(bob) && /browse walks a branch/.test(bob) && /call again with that offset/.test(bob) && /and stop/.test(bob));
 check('Bob: something close is not the answer', /Something close is not the answer/.test(bob));
 check('Bob: then the web, opening the page', /Use web_search, then fetch_page/.test(bob) && /open the page that has it/.test(bob));
 check('Bob: names the source and says when sources disagree', /Name the page you used/.test(bob) && /If two sources disagree, give both/.test(bob));

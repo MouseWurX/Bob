@@ -1081,7 +1081,7 @@ export function useInBob(lab, pack, on = true) {
   return { ok: true, inBob: !!on, note: on ? `${pk.name} is now active in Bob (two-stage pack.db lookup enabled).` : `${pk.name} is no longer active in Bob.` };
 }
 // Dec 10 2026 (To-Do #6): two-stage read-only pack.db lookup across all packs marked "Use in Bob".
-const activePacks = (cfg) => listPacks(cfg).filter((p) => p.inBob && p.results?.ready && p.golden?.passed); // Dec 13 2026: and its facts checked against the pages // Dec 10 2026: read again since its A/B test: out until tested again
+export const activePacks = (cfg) => listPacks(cfg).filter((p) => p.inBob && p.results?.ready && p.golden?.passed); // Dec 13 2026: and its facts checked against the pages // Dec 10 2026: read again since its A/B test: out until tested again
 export function lookupActivePacks(cfg, query, { limit = 3, embedFn = null } = {}) {
   return lookupActivePage(cfg, query, { limit, embedFn }).hits;
 }
