@@ -15,7 +15,7 @@ import { HAND_TOOLS } from './brain.js';
 // first, until the chat fits in about three quarters of the brain's memory (the rest is room for the answer).
 // The saved chat keeps them whole; only what's sent this time is shortened.
 // Item 1 (Nov 11): the instructions say where the time is; the time itself is in the note before the latest message.
-export const NOW_IN_NOTE = "in the latest message's note";
+export const NOW_IN_NOTE = 'see the latest note';
 export const CUT_NOTE = (n) => `\n(${n} more characters were cut here so the chat fits in the brain's memory. Answer from what is here if you can.)`;
 // per: characters per token for this brain (item 3, Nov 11: learned from the engine's own counts; 3 is the old guess).
 // dropShare (Dec 6): when set, and cutting tool results isn't enough, the oldest messages are left out until the chat fits
@@ -72,7 +72,8 @@ export function dropOld(messages, budget, size) {
   // Start on one of the person's messages (some chat formats need that): a reply left at the front goes too.
   while (out.length > sys + 1 && out[sys].role !== 'user' && out.slice(sys + 1).some((m) => m.role === 'user')) { total -= size(out[sys]); out.splice(sys, 1); dropped++; }
   if (sys) out[0] = { ...out[0], content: String(out[0].content ?? '') + LEFT_OUT_NOTE(dropped) };
-  return out;
+  // Models (#156): a note part skipped because an earlier note had it shows again once that earlier message is out
+  return out.some((m) => m?.noteRaw !== undefined) ? withNotes(out) : out;
 }
 // Nov 11 (item 7): a long tool result used to keep only its top, so an answer near the bottom (the error at the end of a
 // build log, the one matching row in a big file) was cut. Now the top half of the room is the start, and the rest is the
@@ -159,20 +160,35 @@ export function noteAfterAsk(list, line) {
 // Dec 26 2026 (Lamplight, handoffs #145; Lightsmith PR 212's layout, so lessons fit both): the turn's note (time, Right
 // now line, skills, knowledge map...) opens the newest message, between Lightsmith's marks, before what was typed. It
 // is set once a turn (askNote) and stays with its message for later turns: dropped, the engine read that whole message
-// again next turn (a pasted 700-line file: 85% of the prompt read again; kept, under 1%). A part an earlier note in the
-// chat already has word for word isn't repeated, so the chat doesn't grow by a sheet a turn; the time always shows.
-export const NOTE_START = '[Note from the system]', NOTE_END = '[End of note]';
+// again next turn (a pasted 700-line file: 85% of the prompt read again; kept, under 1%).
+// Models' conditions (#156 vote): a part an earlier note in the chat still has whole isn't repeated, and the note
+// names it in one line ("Already shown above: ..."); when old messages drop out, it shows again (fitContext renders
+// the notes again after leaving messages out, all in one go). The marks inside typed or quoted text become
+// "[quoted: ...", as Lightsmith's f39881f, so pasted text can't pass for a note or end one early.
+export const NOTE_START = '[Note from the system]', NOTE_END = "[End of note. The user's message follows.]";
+export function quoteMarks(text) {
+  return String(text ?? '').replace(/\[(?=note from the system|end of note)/gi, '[quoted: ');
+}
+// a part's name for the "Already shown above" line: its first line, up to a colon or 60 characters
+const partName = (x) => { const l = x.split('\n')[0].replace(/[:(].*$/, '').trim(); return (l || x.split('\n')[0]).slice(0, 60).trim(); };
+const quoteContent = (c) => (Array.isArray(c) ? c.map((p) => (p?.type === 'text' ? { ...p, text: quoteMarks(p.text) } : p)) : quoteMarks(c));
 export function withNotes(list) {
   const seen = new Set();
-  return list.map((m) => {
-    if (m?.role !== 'user' || !Array.isArray(m.askNote) || !m.askNote.length) return m;
-    const [first, ...rest] = m.askNote.map((x) => String(x ?? '').trim());
-    const keep = [first, ...rest.filter((x) => x && !seen.has(x))].filter(Boolean);
+  return list.map((m0) => {
+    if (m0?.role !== 'user') return m0;
+    const raw = m0.noteRaw !== undefined ? m0.noteRaw : m0.content; // the words as typed, when this is drawn again
+    const m = { ...m0, content: quoteContent(raw) };
+    if (m0.noteRaw === undefined && m.content === raw && !Array.isArray(m0.askNote)) return m0;
+    if (!Array.isArray(m0.askNote) || !m0.askNote.length) return m;
+    m.noteRaw = raw;
+    const [first, ...rest] = m0.askNote.map((x) => quoteMarks(String(x ?? '').trim()));
+    const fresh = rest.filter((x) => x && !seen.has(x)), skipped = rest.filter((x) => x && seen.has(x));
     for (const x of rest) seen.add(x);
+    const keep = [first, ...fresh, ...(skipped.length ? [`Already shown above: ${skipped.map(partName).join(', ')}.`] : [])].filter(Boolean);
     if (!keep.length) return m;
     const head = `${NOTE_START}\n${keep.join('\n\n')}\n${NOTE_END}\n\n`;
-    const content = Array.isArray(m.content) ? [{ type: 'text', text: head.trim() }, ...m.content] : `${head}${String(m.content ?? '')}`;
-    return { ...m, content };
+    m.content = Array.isArray(m.content) ? [{ type: 'text', text: head.trim() }, ...m.content] : `${head}${String(m.content ?? '')}`;
+    return m;
   });
 }
 // A line that changes while a step runs (a running job's progress, a waiting offer): the very end, after everything.
