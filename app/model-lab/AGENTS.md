@@ -145,8 +145,12 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
   stability (half-text Hessians); a download-crawl watchdog; `wick_free.py` free checks; WickBook step-0 kit fixes from
   the outside review (frame from WICK-2 types, byte-equal arms, seeds, paired stats, two-sided gate). The arms rental
   (about $10.5, cap $14) waits for the owner's go.
-- **Lessons:** 3,145 passed lessons in the split (training third 1,031, heal two-thirds 2,114) plus about 180 more not
-  yet added (3,325 in all). Heavy on mail and Rust, light on Python, Java and JS. Best lesson writing speed 226 passed
+- **Lessons (corrected 23 Dec):** don't train or heal on the old split of 3,145 (training third 1,031, heal two-thirds
+  2,114). Its 2,450 December rows are raw runs that carry no pass mark, so the heal's filter let failed ones through:
+  only 1,456 passed their job's own check, and 1,026 of those also had clean tool use. The checked replacement has 1,208
+  lessons (783 tool runs, 271 single answers, 154 with long or second-guessing thinking), beside the 440 published on
+  16 Nov, which are still good. Checked by scripts, with only a small sample read. Heavy on mail. The Qwen 4 Bobs'
+  adapter above learned from the old training third: don't reuse it. Best lesson writing speed 226 passed
   an hour per pod (target 250). Kit: draft PR #439.
 - **Weight-diff maps (backdoor check) done:** Bobert, Heretic 27B and the 38B REAP cut are clean; Bill and Riker each
   have 4 expert flags to review. Kit: draft PR #440.
@@ -155,9 +159,11 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 
 1. Put the progress watchdog into `kit-common/safety.sh` (section 3; start from PR #452's download-crawl watchdog) and
    prove it on a dry run that fakes a slow download.
-2. Rerun the Qwen 4 Bobs with the fixes, on the owner's go.
+2. Rerun the Qwen 4 Bobs with the fixes, on the owner's go. Train on the checked 1,208 lessons, not the old training
+   third (the kit in PR #445 still pins the old file's sha256).
 3. Qwen 4 35B WickTrim: fix the Hessian names and revision pin; get a measured cost; ask the owner.
-4. Upload the cleaned lessons (3,145 plus the split) to HF `bob-lessons` (last updated about 16 Nov).
+4. Upload the checked lessons (section 5, not the old 3,145) to HF `bob-lessons` (last updated about 16 Nov), on the
+   owner's go.
 5. Check these datasets for lessons, through the filter: lambda/hermes-agent-reasoning-traces,
    Jackrong/GLM-5.1-Reasoning-1M-Cleaned, secemp9/instruction_solution_thought.
 6. Write more Python, Java, JS, Unreal and Office lessons (the set is thin there).
@@ -222,7 +228,7 @@ What we do first
 
 Answered by the handoff (no questions left open)
 - Lessons: the deterministic split in section 5 (3,145 passed; training third 1,031, heal two-thirds 2,114, plus about
-  180 not yet added) is current. Older notes giving a 2,795 heal set are out of date.
+  180 not yet added) was current on 6 Dec. Replaced 23 Dec: don't use it, or the older 2,795 heal set (section 5).
 - kit-common: the copy passed over with the private file on 6 Dec is the live one.
 - Spending gos: typed by the owner in the rentals thread; relayed gos are refused.
 - Section 4, lever 8: the busy/rare expert split exists as a draft, Lamplight 0172 (MouseWurX/Lamplight PR #46, off

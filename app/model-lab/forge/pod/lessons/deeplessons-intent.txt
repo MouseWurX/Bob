@@ -1,0 +1,2 @@
+# deeplessons: DeepSeek V4.1 Flash writes healing lessons through keydoor.py on the laptop, tools and checks run on a CPU pod, uploads nothing
+cap_usd=3

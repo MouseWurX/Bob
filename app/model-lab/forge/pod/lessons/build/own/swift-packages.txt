@@ -1,0 +1,57 @@
+Quick/Nimble
+Quick/Quick quick/Quick
+apple/swift-algorithms
+apple/swift-argument-parser
+apple/swift-asn1
+apple/swift-async-algorithms
+apple/swift-atomics
+apple/swift-certificates
+apple/swift-collections
+apple/swift-configuration
+apple/swift-crypto
+apple/swift-distributed-tracing
+apple/swift-docc-plugin swiftlang/swift-docc-plugin
+apple/swift-http-structured-headers
+apple/swift-http-types
+apple/swift-log
+apple/swift-metrics
+apple/swift-nio
+apple/swift-nio-extras
+apple/swift-nio-http2
+apple/swift-nio-ssl
+apple/swift-nio-transport-services
+apple/swift-numerics
+apple/swift-openapi-runtime
+apple/swift-protobuf
+apple/swift-service-context
+apple/swift-syntax
+apple/swift-system
+apple/swift-tools-support-core swiftlang/swift-tools-support-core
+attaswift/BigInt
+google/swift-benchmark
+huggingface/swift-huggingface
+jakeheis/SwiftCLI
+jpsim/Yams
+krzyzanowskim/CryptoSwift
+kylef/PathKit
+kylef/Spectre
+mattgallagher/CwlCatchException
+mattgallagher/CwlPreconditionTesting
+ml-explore/mlx-swift-lm
+onevcat/Rainbow
+ordo-one/package-benchmark
+pointfreeco/swift-custom-dump
+pointfreeco/swift-issue-reporting
+pointfreeco/swift-macro-testing
+pointfreeco/swift-snapshot-testing
+pointfreeco/xctest-dynamic-overlay pointfreeco/swift-issue-reporting
+scinfu/SwiftSoup
+swift-extras/swift-extras-base64
+swift-server/async-http-client
+swift-server/swift-service-lifecycle
+swiftlang/swift-cmark apple/swift-cmark
+swiftlang/swift-docc-symbolkit apple/swift-docc-symbolkit
+swiftlang/swift-markdown
+swiftlang/swift-subprocess
+swiftlang/swift-syntax
+vapor/jwt-kit

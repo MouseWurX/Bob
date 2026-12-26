@@ -1,0 +1,1 @@
+{"language": "elixir", "image": "own/elixir@sha256:2ac183f5f75165576c5cffd36feecbcbf13c16d053add0d60b2ddfdd60570847", "parser": "parse_log_elixir", "from": "docker.io/swerebenchv2/tidewave-ai-tidewave-phoenix@sha256:bc25457439b1977917becf23bd657390dbc693025d9c102e6653bede7a40c778"}

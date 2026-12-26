@@ -1,0 +1,1 @@
+{"language":"c","image":"own/c@sha256:d8abb8075ba7afb33f47085e276b413b5ed4d717be2524cd9f6ca8e81584fe11","reader":"read_c.py","from":"docker.io/library/gcc:14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15"}

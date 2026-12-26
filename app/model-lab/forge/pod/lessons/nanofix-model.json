@@ -1,0 +1,19 @@
+{
+ "name": "Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview) WickTrim",
+ "repo": "MouseWurX/NemoChonk-Nano-95B-A7B-Preview-WickTrim-GGUF",
+ "rev": "3ebbc73dc453ee0669c9e8b4198305f0120e1460",
+ "temperature": 0.6,
+ "top_p": 0.95,
+ "main": {
+  "file": "NemoChonk-Nano-95B-A7B-Preview-WICK-40GB-R-IQ3_XXS.gguf",
+  "bytes": 39994421216,
+  "try": "10x49152 9x49152 8x49152 8x40960",
+  "sha256": "dfd403ac7237483e2ed2644680bd4d12ea086678b72fdd796d1d54225968d798"
+ },
+ "small": {
+  "file": "NemoChonk-Nano-95B-A7B-Preview-WICK-2-R-IQ2_XXS.gguf",
+  "bytes": 29827428320,
+  "try": "20x49152 16x49152 12x49152",
+  "sha256": "88c26c57ef066eeaa8578c899b3b6c5cc97690a0e3fa3252fc9ea1f9e4414b08"
+ }
+}

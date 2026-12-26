@@ -1,0 +1,3 @@
+#!/bin/bash
+# cand2.sh LANGUAGE OUT: as cand.sh, for languages with fewer projects: down to 15 stars
+rm -f $2.tmp; for q in "stars:>400" "stars:120..400" "stars:60..119" "stars:35..59" "stars:22..34" "stars:15..21"; do for lic in mit bsd-3-clause bsd-2-clause apache-2.0 isc; do for p in 1 2 3 4 5; do n=$(gh api -X GET search/repositories -f q="language:$1 license:$lic $q archived:false" -f per_page=100 -f page=$p --jq '.items[]|[.full_name,.license.spdx_id,.stargazers_count,.size]|@tsv' 2>/dev/null | tee -a $2.tmp | wc -l); sleep 2.3; [ $n -lt 100 ] && break; done; done; done; sort -u $2.tmp > $2; wc -l $2

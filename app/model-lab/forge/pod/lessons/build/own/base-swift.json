@@ -1,0 +1,1 @@
+{"language": "swift", "image": "own/swift@sha256:5192859f1de3ca4971c09dd258ef5739e40979af0de9c6740cc56308b2b970f9", "reader": "read_swift.py", "from": "docker.io/library/swift@sha256:1052d2942fd56803fb1852bcb20248ced5c3f78ed88d5c7d92f0824aab2a8066"}
