@@ -11,8 +11,8 @@ The owner starts or schedules each run. There is no fixed nightly run. Work wait
    - missing fact: a Lightwell entry, looked up and sourced
    - still can't do it after 3 failed skill edits: checked lessons go in the lesson queue
 3. For a skill edit, make at most 3 small changes (add, remove or replace a line). Show the writer the edits that already failed.
-4. Try the edit on the questions of that kind he got wrong, plus as many he got right. Drop it if it doesn't gain at least 2 answers net.
-5. An edit that passes takes the practice and hidden tests in RULES.md. A win waits for the owner's tap.
+4. Try the edit on the questions of that kind it got wrong, plus as many it got right. Drop it if it doesn't gain at least 2 answers net.
+5. An edit that passes takes the practice and hidden tests in RULES.md. A win waits for the owner's tap. The next weak point may build on it, so the owner gets one version to approve. Each win is still saved on its own, so one can be undone without losing the others.
 6. Save progress after every step.
 
 Weight patches (R3) are a separate side test, not a stage. Models picks the method, the model and the size limits. The app adds a patch as a GGUF LoRA beside the model and never changes the model file.
@@ -26,12 +26,15 @@ Weight patches (R3) are a separate side test, not a stage. Models picks the meth
 
 - States: `open`, `waiting for tap`, `won`, `lessons queued`, `nothing helped`. The last three are finished.
 - The weak point is the `<kind>` in a practice id: `p-<kind>-01`. There are 10 kinds, 20 questions each.
-- A finished weak point is not tried again unless the model file, the app's chat loop or tools, or the practice questions change. Then only its score is measured again, and it reopens only if it got worse.
+- A finished weak point is not tried again unless the model file, the app's chat loop or tools, or the practice questions change. Then only its score is measured again, and it reopens only if it got worse: at least 3 fewer right of its 20, averaged over 2 rounds. In our simulation luck alone does that about 2% of the time (a drop of 2 is about 8%).
 - An edit already in `tried` is never tested twice.
 - When every weak point is finished, the run says so and stops. It needs new practice questions from Models; it does not go round again.
 
 ## The lesson queue
-- A lesson joins only when a program has checked its answer. The model's own say-so is not a check.
+- `lesson-questions.jsonl` holds the questions lessons are made from: 600, 60 for each weak point, ids `l-<kind>-01`. Use only the kinds that are marked as needing lessons.
+- The model may answer them itself. Ask each one 4 times. Keep a question only if it got 1, 2 or 3 of the 4 right: with 4 it can already do it, with 0 there is nothing to learn from.
+- From a kept question, save one right reply, the shortest, with its tool calls. A program checks the answer and the tool rules. The model's own say-so is not a check.
+- Questions it got 0 of 4 on go in a separate list. They need a stronger teacher, which Models picks.
 - Format: one line of `messages` and `tools`, as in [the lesson scorer's rules](../lesson-scorer/RULES.md), which also hold the never-train list. A lesson must pass that scorer.
 - How many lessons make a training run worth it is unproven in our lab, as we have yet to test. Models checks the queue before any training.
 - Missing facts go to Lightwell, not into lessons.
@@ -41,4 +44,4 @@ Weight patches (R3) are a separate side test, not a stage. Models picks the meth
 ## Where it comes from
 - Small edits, a gate and a memory of failed edits: SkillOpt (arXiv 2605.23904).
 - Lessons from the model's own weak spots: SwS (arXiv 2506.08989).
-- The numbers 3 changes, 3 failed edits and 2 answers are our starting guesses, unproven in our lab, as we have yet to test.
+- The numbers 3 changes, 3 failed edits, 2 answers, 3 fewer right and 4 tries are our starting guesses, unproven in our lab, as we have yet to test.

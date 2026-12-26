@@ -15,7 +15,7 @@ no Lab code here.
 | [knowledge-lookup/embedding.md](knowledge-lookup/embedding.md): which small embedding model for meaning-based lookup (EmbeddingGemma 2), how to blend with keyword search, measured | knowledge lookup |
 | [knowledge-lookup/lessons.md](knowledge-lookup/lessons.md): lessons that teach the model to use looked-up passages (answer from them, cite, say when they miss), scorer rules G5 and K1-K4 | knowledge lookup |
 | [merge-bits/README.md](merge-bits/README.md): fold experts and spend the freed bytes on more bits, against all experts at fewer bits (the owner's "two heads" idea), on Qwen3.6 35B; kit in `merge-bits/kit/`, run 1 results | WickTrim options (keep, cut, fold) |
-| [self-improve/LOOP.md](self-improve/LOOP.md): the self-improvement loop, weak points first. What one run does, what it remembers, the lesson queue. [RULES.md](self-improve/RULES.md) and `rules.json`: what counts as a win. `practice.jsonl`: 200 practice questions with program-checked answers, in the runner's format. The hidden questions are not in the repository | self-improvement loop |
+| [self-improve/LOOP.md](self-improve/LOOP.md): the self-improvement loop, weak points first. What one run does, what it remembers, the lesson queue. [RULES.md](self-improve/RULES.md) and `rules.json`: what counts as a win. `practice.jsonl`: 200 practice questions with program-checked answers, in the runner's format. `lesson-questions.jsonl`: 600 other questions that lessons are made from. The hidden questions are not in the repository | self-improvement loop |
 
 ## heal.json and wicktrim.json
 

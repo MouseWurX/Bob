@@ -1,1 +1,1 @@
-{"practice":{"min_net":4,"max_p":0.2},"hidden":{"min_net":5,"max_p":0.05},"max_slower":1.25,"hidden_uses":5}
+{"rounds":{"practice":2,"hidden":4},"practice":{"min_net":4,"max_p":0.2},"hidden":{"min_net":5,"max_p":0.05},"max_slower":1.25,"hidden_uses":5}
