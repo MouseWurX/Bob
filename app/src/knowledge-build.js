@@ -1211,11 +1211,9 @@ export function knowledgeTool(labOrGet, { spawnFn = spawn } = {}) { // spawnFn: 
       if (!lab) return 'The Lab isn\'t ready yet. Try again in a moment.';
       if (action === 'lookup') {
         if (!String(query || '').trim()) return 'lookup needs a query.';
-        const pg = lookupActivePage(lab.cfg, query, { offset });
-        if (!pg.hits.length) return pg.offset ? `No more matching facts (after the first ${pg.offset}).` : 'No matching facts found in active packs.';
-        const body = pg.hits.map((h) => `[${h.packName}] ${h.text}`).join('\n\n');
-        const next = pg.offset + pg.hits.length;
-        return pg.more ? `${body}\n\n(More: call again with offset ${next}.)` : body;
+        // Models (#156): the same matcher as lookup's plain query, so the two can never pick different facts
+        const { lookupFind } = await import('./knowledge-tree.js');
+        return lookupFind(lab.cfg, { query, offset });
       }
       if (!chatOn(lab.cfg)) return 'Building knowledge from chat is off. It\'s in the Lab: Workbench, Digest into knowledge, "Let Bob start these from chat".';
       if (action === 'status') { const js = jobsView(lab).slice(0, 5); return js.length ? js.map(say).join('\n') : 'No knowledge jobs yet.'; }
