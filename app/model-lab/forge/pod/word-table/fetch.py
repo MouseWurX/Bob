@@ -1,7 +1,7 @@
 # word-table kit: downloads, always run through kit-common's kc_download (rate floor), each checked against a pinned
 # sha256 before use. Python, so no download line sits in a .sh file outside kc_download.
 #   fetch.py model DEST      Qwen 4 35B-A3B UD-Q4_K_XL, both parts, at a pinned commit
-#   fetch.py texts DEST      wikitext-2 raw (ggml-org/ci) and the clean Bob lessons (MouseWurX/bob-lessons clean-2026-11-16)
+#   fetch.py texts DEST      wikitext-2 raw (ggml-org/ci) and the clean Bob lessons (MouseWurX/bob-lessons-open-ended)
 import sys, os, zipfile, hashlib
 from huggingface_hub import hf_hub_download
 PINS = {
@@ -10,8 +10,8 @@ PINS = {
         ('UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf', '419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4')]),
     'wikitext': ('ggml-org/ci', '927b3642933080f1b0e811e2f916e14c292992f9', 'dataset', [
         ('wikitext-2-raw-v1.zip', 'ef7edb566e3e2b2d31b29c1fdb0c89a4cc683597484c3dc2517919c615435a11')]),
-    'lessons': ('MouseWurX/bob-lessons', 'e2a9a4edcbfeb57911c58221a557a7951f4f8eb3', 'dataset', [
-        ('clean-2026-11-16/lessons.jsonl', '5f308c4da9ea6d119aaba8ef4741251ac9c4235f696d925f0b3d7dbb68b8cde6')]),
+    'lessons': ('MouseWurX/bob-lessons-open-ended', 'a04a1d92fd50ee0e396de7f25e191ddf91fc438d', 'dataset', [
+        ('data/lessons.jsonl', '5f308c4da9ea6d119aaba8ef4741251ac9c4235f696d925f0b3d7dbb68b8cde6')]),
 }
 def sha(p):
     h = hashlib.sha256()

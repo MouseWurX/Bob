@@ -36,7 +36,7 @@ Everything written about Bob, in one list. New here? Start with the [install gui
 | [The dissertation (draft)](dissertation/README.md) | Clean lessons beat more lessons: the research written up as a CS dissertation, checked numbers only. |
 | [Lab steps plan](LAB-STEPS-PLAN.md) | Design: every advanced method as a Lab step, run alone or as the whole protocol. |
 
-**Downloads on Hugging Face:** the lessons, [bob-lessons](https://huggingface.co/datasets/MouseWurX/bob-lessons) · the studies (never used for training), [bob-studies](https://huggingface.co/datasets/MouseWurX/bob-studies)
+**Downloads on Hugging Face:** the lessons, [bob-lessons-machine-gradable](https://huggingface.co/datasets/MouseWurX/bob-lessons-machine-gradable) and [bob-lessons-open-ended](https://huggingface.co/datasets/MouseWurX/bob-lessons-open-ended) · the studies (never used for training), [bob-studies](https://huggingface.co/datasets/MouseWurX/bob-studies)
 
 ## Building and helping
 

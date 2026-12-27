@@ -434,7 +434,8 @@ Three cuts of [Qwen3.8-Flash-Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Nex
 
 | | |
 |---|---|
-| [bob-lessons](https://huggingface.co/datasets/MouseWurX/bob-lessons) | The lessons the Bobs learned from: chat, tool calls, thinking on and off. CC BY-SA 4.0. |
+| [bob-lessons-machine-gradable](https://huggingface.co/datasets/MouseWurX/bob-lessons-machine-gradable) | 1,208 of Bob's lessons whose results a program checked. CC BY-SA 4.0. |
+| [bob-lessons-open-ended](https://huggingface.co/datasets/MouseWurX/bob-lessons-open-ended) | 440 of Bob's lessons graded by a reader. CC BY-SA 4.0. |
 | [How they're made](app/docs/BOBS-OWN-MODELS.md) | The method, every result, and what went wrong along the way. |
 | [What we've learned](app/docs/MAKING-SMALLER-MODELS.md) | Best practices for making smaller brains from bigger ones: cutting, REAP, teaching back, lessons, fitting the device and renting cards. |
 | [What they cost](app/docs/COSTS.md) | Every rental, itemized, failures included. |
@@ -705,7 +706,7 @@ Nothing trains, rents a card or uploads without the owner's go, and every rental
 | **The costs**, every rental and dollar, failures included | [What Bob costs to make](app/docs/COSTS.md) |
 | **How we test**, and how that changed | [How we test brains](app/docs/TESTING.md) · [the harness log](app/model-lab/harness-log.md) |
 | **The models**, each with a card that says what it is and how it scored | Flash-Next cuts: [Bobert 101Bob](https://huggingface.co/MouseWurX/Bobert-101Bob-A6B-Flash-Next-REAP80-GGUF) · [Riker 89Bob](https://huggingface.co/MouseWurX/Riker-89Bob-A6B-Flash-Next-REAP70-GGUF) · [Bill 77Bob](https://huggingface.co/MouseWurX/Bill-77Bob-A6B-Flash-Next-REAP60-GGUF) (cut, no training after; [below](#flash-next-cuts-bobert-riker-and-bill)) |
-| **The data** | [bob-lessons](https://huggingface.co/datasets/MouseWurX/bob-lessons) (the lessons, clean, full and preference files) · [bob-studies](https://huggingface.co/datasets/MouseWurX/bob-studies) (surgery and interview studies, never used for training) |
+| **The data** | [bob-lessons-machine-gradable](https://huggingface.co/datasets/MouseWurX/bob-lessons-machine-gradable) and [bob-lessons-open-ended](https://huggingface.co/datasets/MouseWurX/bob-lessons-open-ended) (Bob's clean lessons) · [bob-studies](https://huggingface.co/datasets/MouseWurX/bob-studies) (surgery and interview studies, never used for training) |
 | **The dissertation** (draft, all 13 chapters) | [Clean lessons beat more lessons](app/docs/dissertation/README.md) |
 | **The record** | [Bob's own models](app/docs/BOBS-OWN-MODELS.md) (every score and what went wrong) · [the Forge journal](app/docs/FORGE-JOURNAL.md) (the lab notebook) |
 | **Bug Buster**, our worst bugs and how we fixed them | [Bug Buster](app/docs/BUG-BUSTER.md) |

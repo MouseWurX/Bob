@@ -3,7 +3,7 @@
 #   fetch.py model DEST   Qwen/Qwen3.6-35B-A3B (official BF16 safetensors) at a pinned commit. Each weight file's sha256
 #                         must equal the LFS sha256 Hugging Face lists for that file at that commit (the commit is
 #                         immutable, so this pins every byte without copying 26 hashes into the kit).
-#   fetch.py texts DEST   wikitext-2 raw (ggml-org/ci) and the clean Bob lessons (MouseWurX/bob-lessons clean-2026-11-16),
+#   fetch.py texts DEST   wikitext-2 raw (ggml-org/ci) and the clean Bob lessons (MouseWurX/bob-lessons-open-ended),
 #                         the same pins as the table-bits kit.
 import sys, os, zipfile, hashlib
 from huggingface_hub import hf_hub_download, snapshot_download, HfApi
@@ -12,8 +12,8 @@ MODEL = ('Qwen/Qwen3.6-35B-A3B', '345d467b117d1fd5eda9b879a5988de9ae5f47a7')
 PINS = {
     'wikitext': ('ggml-org/ci', '927b3642933080f1b0e811e2f916e14c292992f9', 'dataset', [
         ('wikitext-2-raw-v1.zip', 'ef7edb566e3e2b2d31b29c1fdb0c89a4cc683597484c3dc2517919c615435a11')]),
-    'lessons': ('MouseWurX/bob-lessons', 'e2a9a4edcbfeb57911c58221a557a7951f4f8eb3', 'dataset', [
-        ('clean-2026-11-16/lessons.jsonl', '5f308c4da9ea6d119aaba8ef4741251ac9c4235f696d925f0b3d7dbb68b8cde6')]),
+    'lessons': ('MouseWurX/bob-lessons-open-ended', 'a04a1d92fd50ee0e396de7f25e191ddf91fc438d', 'dataset', [
+        ('data/lessons.jsonl', '5f308c4da9ea6d119aaba8ef4741251ac9c4235f696d925f0b3d7dbb68b8cde6')]),
 }
 
 
