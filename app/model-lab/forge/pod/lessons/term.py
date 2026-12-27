@@ -82,6 +82,7 @@ class Box:
             self.plain('chmod', '-R', 'u+rwX', self.root) if l != ls[0] else None; self.unpack(l)
             for x in gone: self.plain('rm', '-f', os.path.join(self.root, x))
         self.plain('chmod', '-R', 'u+rwX', self.root); self.plain('mkdir', '-p', *[f'{self.root}/{x}' for x in ('dev/shm', 'proc', 'tmp', 'root', 'run')]); self.plain('chmod', '1777', self.root + '/tmp'); self.plain('touch', *[f'{self.root}/dev/{x}' for x in DEV])
+        for x, to in (('fd', ''), ('stdin', '/0'), ('stdout', '/1'), ('stderr', '/2')): self.plain('ln', '-sfn', '/proc/self/fd' + to, f'{self.root}/dev/{x}')   # without /dev/fd bash can't do <(...): kotlinc got no files, opened its prompt and waited for ever
     def plain(self, *c): return sh(*user(self.uid), *c)
     def real(self, p):
         """a path inside the box to its place on the pod, following links the way the box sees them"""

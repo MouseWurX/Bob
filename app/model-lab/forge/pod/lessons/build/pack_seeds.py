@@ -3,7 +3,7 @@
 JOBS.jsonl is the one inside a dataset zip, with tests/ and answers/ beside it. CLONES holds bare clones named owner__name.git. IDS.json: a list of job ids. --apart: projects no lesson may
 come from, as owner/name or as the job list's own project name in the second column. --nm DIR: DIR/JOB/node_modules, for the jobs that need packages from npm."""
 import argparse, collections, io, json, os, re, shutil, subprocess, tarfile, tempfile
-A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('jobs', 'clones', 'ids', 'out', 'tasks')]; A.add_argument('--apart', action='append', required=True); A.add_argument('--nm', default=''); a = A.parse_args()
+A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('jobs', 'clones', 'ids', 'out', 'tasks')]; A.add_argument('--apart', action='append', required=True); A.add_argument('--nm', default=''); A.add_argument('--trim', type=float, default=0, help='MB: a project with over 15 MB of test data files larger than this comes without them; the proof in the box says whether the tests can do without'); a = A.parse_args()
 WORDS = [l.split() for f in a.apart for l in open(f, encoding='utf-8')]; APART = {w.lower() for l in WORDS for w in l}
 J = {}
 for f in a.jobs.split(','):
@@ -18,6 +18,7 @@ L = {   # the box's base, its environment, and what the model is told about its 
     'javascript': (TOOLS, {}, 'Node.js 24 and Bun are installed.'),
     'dart': ('own/seed-dart@v1', {'PUB_CACHE': '/root/.pub-cache', 'DART_DISABLE_ANALYTICS': '1', 'CI': 'true'}, 'The Dart SDK is installed and the packages it needs are there already.'),
     'ocaml': ('own/seed-ocaml@v1', {'PATH': f'{OPAM}/bin:{P}', 'OPAM_SWITCH_PREFIX': OPAM, 'CAML_LD_LIBRARY_PATH': f'{OPAM}/lib/stublibs:{OPAM}/lib/ocaml/stublibs:{OPAM}/lib/ocaml', 'OCAMLTOP_INCLUDE_PATH': f'{OPAM}/lib/toplevel'}, 'OCaml 5.3 and dune are on the PATH, with the libraries it needs.')}
+DATA = re.compile(r'(^|/)(tests?|testdata|_data|resources|fixtures|docs?|third[_-]?party|bench\w*)/.*(?<!\.c)(?<!\.h)(?<!\.cc)(?<!\.cpp)(?<!\.hpp)(?<!\.java)(?<!\.dart)$', re.I)
 APPS = {'c': 'libraries in C', 'cpp': 'libraries in C++'}
 def tree(j, d):
     """the project's files at the commit before the fix, from a bare clone"""
@@ -45,6 +46,8 @@ for i in json.load(open(a.ids)):
     key = i; d = f'{a.tasks}/{key}'; shutil.rmtree(d, ignore_errors=True); [os.makedirs(f'{d}/{x}') for x in ('grade/tests', 'solution')]; at = j['_at']; img, env, how = L[j['language']]; setup = ''
     with tempfile.TemporaryDirectory() as t:
         repo = tree(j, t + '/w')
+        big = [x for d_, _, F in os.walk(t + '/w') for f in F for x in [f'{d_}/{f}'] if not os.path.islink(x) and os.path.getsize(x) > a.trim * 1e6 and DATA.search(os.path.relpath(x, t + '/w'))] if a.trim else []
+        if sum(map(os.path.getsize, big)) > 15e6: [os.remove(x) for x in big]; how += ' The largest test data files and pictures are left out of this copy.'
         if a.nm and os.path.isdir(f'{a.nm}/{i}/node_modules'): shutil.copytree(f'{a.nm}/{i}/node_modules', t + '/w/node_modules', symlinks=True, dirs_exist_ok=True); how += ' Its packages are in node_modules.'
         shutil.copytree(f'{at}/tests/{i}', f'{d}/grade/tests/{i}', symlinks=True)
         r = f'{d}/grade/tests/{i}/run.sh'; o = open(r, encoding='utf-8').read(); open(r, 'w', encoding='utf-8').write(re.sub(r'^CMAKE=(?="\$\{CMAKE:-cmake\}"$)', 'export CMAKE=', o, flags=re.M))   # the kit checker wants what Python reads exported

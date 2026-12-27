@@ -44,4 +44,4 @@ def ready(j, tasks, uid):
     finally:
         if b: b.close()
 def prompt(j):
-    return f"The project in {j['cwd']} ({j['repo']}) has this bug:\n\n{j['issue']}\n\nPlease find the cause and fix it in the source. {j['how']}{' `retest` runs those of its tests that cover this part.' if j['retest'] else ''} Don't change the build setup or the tests that are already there. Check your fix by running something that shows the bug, then tell me what was wrong and what you changed."
+    return f"The project in {j['cwd']} ({j['repo']}) has this bug:\n\n{j['issue']}\n\nPlease find the cause and fix it in the source. Go by the report and the code, and fix it for the people who use the project. {j['how']}{' `retest` runs those of its tests that cover this part.' if j['retest'] else ''} Don't change the build setup or the tests that are already there. Check your fix by running something that shows the bug, then tell me what was wrong and what you changed."
