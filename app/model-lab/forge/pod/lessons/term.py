@@ -10,7 +10,7 @@ def lock(n):
 DISK_WAIT = int(os.environ.get('DISK_WAIT', 0))   # seconds to wait for free disk before an image is given up
 BIGGEST = float(os.environ.get('IMAGE_MB', 0)); OWN = bool(BIGGEST or os.environ.get('OWN_BLOBS')); USES = {}   # how many tasks still need an image: the last one deletes it (a prepared task keeps its own names for the files)
 def size(ref):
-    r = sh('skopeo', 'inspect', '--raw', '--override-os', 'linux', '--override-arch', 'amd64', ref)
+    r = sh('skopeo', 'inspect', '--raw', ref)
     try: return sum(l['size'] for l in json.loads(r.stdout).get('layers', [])) / 1e6
     except (ValueError, KeyError): return 0
 def ref_of(task): return next((re.sub(r'--platform=\S+\s*', '', v.strip()).split()[0] for k, v, _ in steps(open(task + '/environment/Dockerfile').read()) if k == 'FROM'), '')
@@ -27,7 +27,9 @@ def own(ref):
             tree, c = image(m['from']); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); x = Box(next(UIDS)); x.clone(tree)
             for f in m.get('drop', []): x.plain('rm', '-rf', x.real(f))
             for y in m.get('also', []):   # one folder or file of another public image
-                t, _ = image(y['image']); x.put(t + y['path'], y['to']); done_with(y['image'])
+                t, _ = image(y['image']); x.put(t + y['path'], y['to'])
+            for i in {y['image'] for y in m.get('also', [])}: done_with(i)
+            for f, to in m.get('links', {}).items(): x.plain('ln', '-sfn', to, x.root + f)
             for f in sorted(os.listdir(k + '/files')) if os.path.isdir(k + '/files') else []: x.put(f'{k}/files/{f}', '/' + f)
             if os.path.exists(k + '/files.tar.zst'): x.unpack(k + '/files.tar.zst')
             for f, s in m.get('times', {}).items(): x.plain('find', x.real(f), '-exec', 'touch', '-h', '-d', s, '{}', '+')   # Julia's compiled packages are only used while the source files keep the time they had
@@ -45,10 +47,10 @@ def image(ref):
                 ref_ = src if ':/' in src else 'docker://' + src
                 if BIGGEST and (mb := size(ref_)) > BIGGEST: raise RuntimeError(f'image: {mb:.0f} MB, over the {BIGGEST} MB this pod takes')
                 t = time.time()
-                while shutil.disk_usage(STORE).free < 30e9:   # other jobs give their disk back when they end
+                while shutil.disk_usage(STORE).free < float(os.environ.get('DISK_FLOOR', 30e9)):   # other jobs give their disk back when they end
                     if time.time() - t > DISK_WAIT: raise RuntimeError('image: under 30 GB of disk left')
                     time.sleep(10)
-                r = sh('skopeo', 'copy', '--quiet', '--override-os', 'linux', '--override-arch', 'amd64', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
+                r = sh('skopeo', 'copy', '--quiet', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
                 if r.returncode == 0: break
                 time.sleep(15 * (k + 1))
             else: raise RuntimeError('image: ' + r.stderr[-300:])

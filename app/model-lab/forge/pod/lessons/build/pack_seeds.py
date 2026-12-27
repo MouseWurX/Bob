@@ -9,7 +9,7 @@ J = {}
 for f in a.jobs.split(','):
     for l in open(f, encoding='utf-8'): j = json.loads(l); J[j['id']] = {**j, '_at': os.path.dirname(os.path.abspath(f))}
 TOOLS = 'own/seed-tools@v1'; P = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'; JAVA = lambda d: {'JAVA_HOME': d, 'JAVA_OPTS': '-Xmx1500m', 'JAVA_TOOL_OPTIONS': '-XX:-UsePerfData'}
-JARS = '/opt/project-tests/env'; OPAM = '/home/opam/.opam/5.3'; C = {'PATH': '/opt/cmake/bin:' + P, 'CC': 'gcc', 'CXX': 'g++'}
+JARS = '/opt/project-tests/env'; OPAM = '/home/opam/.opam/5.3'; C = {'PATH': '/opt/cmake/bin:' + P, 'CC': 'gcc', 'CXX': 'g++', 'ASAN_OPTIONS': 'detect_leaks=0'}   # the leak checker can't run in these boxes (ptrace); passes are tested again in Docker, with it on
 L = {   # the box's base, its environment, and what the model is told about its tools
     'c': (TOOLS, C, 'gcc 13, make, CMake and Python 3 are installed.'), 'cpp': (TOOLS, C, 'gcc 13, make, CMake and Python 3 are installed.'),
     'java': (TOOLS, {'PATH': '/opt/java/bin:' + P, **JAVA('/opt/java')}, f'There is no Maven or Gradle here: a Java 11 JDK is on the PATH, and library jars, JUnit among them, are in {JARS}/java/jars.'),
@@ -47,7 +47,8 @@ for i in json.load(open(a.ids)):
         repo = tree(j, t + '/w')
         if a.nm and os.path.isdir(f'{a.nm}/{i}/node_modules'): shutil.copytree(f'{a.nm}/{i}/node_modules', t + '/w/node_modules', symlinks=True, dirs_exist_ok=True); how += ' Its packages are in node_modules.'
         shutil.copytree(f'{at}/tests/{i}', f'{d}/grade/tests/{i}', symlinks=True)
-        if os.path.isdir(f'{at}/tests/_shared'): shutil.copytree(f'{at}/tests/_shared', f'{d}/grade/tests/_shared', symlinks=True)
+        r = f'{d}/grade/tests/{i}/run.sh'; o = open(r, encoding='utf-8').read(); open(r, 'w', encoding='utf-8').write(re.sub(r'^CMAKE=(?="\$\{CMAKE:-cmake\}"$)', 'export CMAKE=', o, flags=re.M))   # the kit checker wants what Python reads exported
+        if os.path.isdir(f'{at}/tests/_shared') and '_shared' in open(f'{at}/tests/{i}/run.sh', encoding='utf-8').read(): shutil.copytree(f'{at}/tests/_shared', f'{d}/grade/tests/_shared', symlinks=True)
         o = t + '/beside/opt/project-tests/tests/project'; os.makedirs(os.path.dirname(o)); retest = own_tests(f'{at}/tests/{i}', o)
         if not retest: shutil.rmtree(o)
         if os.path.isdir(f'{at}/tests/{i}/jars'):

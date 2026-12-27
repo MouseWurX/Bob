@@ -10,7 +10,8 @@ mkdir -p "$OUT" "$W"; S=$OUT/summary.txt; : > "$S"; MOCK=${MOCK:-0}; DOOR=${DOOR
 say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 fail() { say "BUG LESSONS FAILED $1"; exit 1; }
-WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); NC=${NC:-$(( JOBS > 8 ? JOBS * 3 / 2 : 4 ))}
+WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); [ "${RUNPOD_POD_ID:-}" != bare-start ] || { JOBS=4; export DISK_FLOOR=1.5e9; };   # the free rehearsal of kit-common/bare_start.sh, on a small machine
+ NC=${NC:-$(( JOBS > 8 ? JOBS * 3 / 2 : 4 ))}
 if grep -qE '"(crash|mined)":' "$K/data/bug-$SHARD.jsonl"; then PREP_SLOTS=${PREP_SLOTS:-$(( JOBS >= 16 ? 4 : (JOBS + 7) / 4 ))}; fi   # these jobs build C++ with a quarter of the pod's threads each
 export POD_THREADS=$JOBS   # what the pod may really use; Python's own count is the whole machine's
 export OWN_BLOBS=1 DISK_WAIT=1200 NONET=$W/bin/nonet OLDCALLS=$W/bin/oldcalls PROOT=$W/bin/proot JOBS_DIR=${JOBS_DIR:-/srv/nl-jobs} TERM_DIR=${TERM_DIR:-/srv/nl-term} CPU_SLOTS=$(( JOBS > 4 ? JOBS - 2 : JOBS )) PREP_SLOTS=${PREP_SLOTS:-$(( JOBS > 8 ? JOBS / 2 - 1 : 2 ))}
@@ -63,8 +64,14 @@ PEAK_IN=$(python3 -c "import json,sys; v = json.load(open(sys.argv[1])).get('pea
 [ "$PEAK_IN" -le 720 ] && fail "it is double-price time (or within 12 minutes of it): start again after it"
 [ "$STOP" -le $(( $(date +%s) + PEAK_IN - 600 )) ] || { STOP=$(( $(date +%s) + PEAK_IN - 600 )); say "it ends before the double-price hours"; }
 say "writing: $(( (STOP - $(date +%s)) / 60 )) min at most, $NC jobs at once, $PREP_SLOTS being proven at once"; T0=$(date +%s)
-( while sleep 60; do echo "$(date -u +%T) memory: this pod uses $(cat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory/memory.usage_in_bytes 2>/dev/null | awk 'NR == 1 {print int($1 / 1073741824)}') GB, the machine has $(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo) GB free; $(ls -d /proc/[0-9]* | wc -l) processes; disk $(df -BG --output=avail "$TERM_DIR" | tail -1 | tr -dc 0-9) GB free"; done >> "$OUT/memory.log" ) & MEM=$!   # Dec 24: a pod's SSH died in mid run and nothing said why
-"$W/py/bin/python" -W ignore "$K/write.py" "$W/data" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --tasks "$K/data/tasks" --tail "${TAIL_SECS:-900}" --no-lean > "$OUT/writing.log" 2>&1; rc=$?; kill $MEM 2>/dev/null
+( while sleep 60; do echo "$(date -u +%T) memory: this pod may still take $(( $(kc_ram_left_mb) / 1024 )) of $(kc_ram_gb) GB; $(ls -d /proc/[0-9]* | wc -l) processes; disk $(df -BG --output=avail "$TERM_DIR" | tail -1 | tr -dc 0-9) GB free"; done >> "$OUT/memory.log" ) & MEM=$!   # Dec 24: a pod's SSH died in mid run and nothing said why
+writer() { "$W/py/bin/python" -W ignore "$K/write.py" "$1" "$OUT" --url "$DOOR" --door --writer "DeepSeek-V4.1-Flash-1214 (API, deepseek-flash)" --stop-at "$STOP" --clients "$NC" --seed "$SEED" --tasks "$K/data/tasks" --tail "${TAIL_SECS:-900}" --no-lean > "$OUT/writing.log" 2>&1; }   # its first argument is the folder with the jobs
+if [ -n "${FIRST:-}" ]; then   # FIRST=id,id: these are written and looked at before the rest is paid for
+  mkdir -p "$W/first"; chmod 700 "$W/first"; python3 -c "import json, sys; w = sys.argv[2].split(','); [sys.stdout.write(l) for l in open(sys.argv[1], encoding='utf-8') if json.loads(l)['id'] in w]" "$W/data/bug.jsonl" "$FIRST" > "$W/first/bug.jsonl"
+  writer "$W/first"; rc=$?; cp "$OUT/writing.log" "$OUT/writing-first.log"; kc_job_saved "$OUT" first
+  python3 "$K/first_look.py" "$OUT/answers.jsonl" "$FIRST" | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] && [ $rc = 0 ] || { kill $MEM 2>/dev/null; fail "THE FIRST CHATS ARE NOT RIGHT, so the rest was not started (writing-first.log)"; }
+fi
+writer "$W/data"; rc=$?; kill $MEM 2>/dev/null
 SECS=$(( $(date +%s) - T0 )); kc_job_saved "$OUT" writing
 say "proven here: $(grep -c '^ready ' "$OUT/writing.log"); left out here, nothing paid: $(wc -l < "$OUT/left-out.tsv" 2>/dev/null || echo 0) (left-out.tsv)"
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }

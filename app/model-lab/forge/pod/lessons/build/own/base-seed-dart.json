@@ -1,0 +1,4 @@
+{
+ "image": "own/seed-dart@v1",
+ "from": "docker.io/library/dart@sha256:a91df4fd82323e208b097a3546cc7c9187cd6f3256cb30ce579c1dc734da6f92"
+}

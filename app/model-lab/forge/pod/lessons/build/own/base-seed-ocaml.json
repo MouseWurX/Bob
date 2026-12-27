@@ -1,0 +1,9 @@
+{
+ "image": "own/seed-ocaml@v1",
+ "from": "docker.io/ocaml/opam@sha256:bbaac53e502f6602013d8967c3a54cfcb898b556f453ab72e8e23966c3c681df",
+ "drop": [
+  "/home/opam/opam-repository",
+  "/home/opam/.opam/repo",
+  "/home/opam/.opam/download-cache"
+ ]
+}

@@ -101,6 +101,11 @@ Setting a project up costs far more than one more job in it, so `prove.py` sets 
 
 `mine.py` lists merged fixes that changed source and tests together. The pod clones the project once, makes one Linux with the build tools, puts the project at the commit before the fix with the fix's tests added, and proves the job like any other. A project needs one entry in `mined.R`: packages, build line, test lines and how to read them. There are four now: SQLite, llama.cpp on the processor, llama.cpp with Vulkan on Mesa's software driver (no card needed) and llama.cpp with CUDA (needs an NVIDIA card; not run yet). Some rented machines may not make device files; then plain files stand in while packages are installed, and the boxes still get the pod's real ones. A part that needs a card asks the card for an answer as the model's user, inside a box, before anything big is fetched.
 
-## Outside bug fix jobs (seed.py, not finished)
+## Outside bug fix jobs (seed.py, not run on a rented pod yet)
 
-`build/pack_seeds.py` packs jobs from the public dataset [bug-fix-jobs](https://huggingface.co/datasets/MouseWurX/bug-fix-jobs) for the same writer. The model gets the report and the project before the fix; the hidden tests and the answer stay in a folder only root can read and go into a fresh copy after the chat. It refuses the dataset's test split and any project on an `--apart` list. The packer has run on 30 jobs in eight languages. `seed.py` has not run in a box yet: the shared tool sets, the proofs and a rehearsal are still to do.
+`build/pack_seeds.py` packs jobs from the public dataset [bug-fix-jobs](https://huggingface.co/datasets/MouseWurX/bug-fix-jobs) for the same writer. The model gets the report and the project before the fix; the hidden tests and the answer stay in a folder only root can read and go into a fresh copy after the chat. It refuses the dataset's test split and any project on an `--apart` list. 24 jobs were packed and proven in the boxes on our own machine: their hidden tests fail before the fix and pass after it.
+
+- `build/own/base-seed-*.json` name the public images the tool sets are made of; `own` images may now add folders from other images (`also`), leave some out (`drop`) and make links.
+- `build/seed_kit.py` puts the kit together: only the programs it uses, and the question it pays for. `kit-common/make-kit-zip.sh` then starts it bare; `build/bare/` holds the pretend DeepSeek for that.
+- `FIRST=id,id` writes those chats first. `first_look.py` ends the run there if a chat lacks its thinking, its tool results or its closing answer.
+- Programs run under ptrace in the boxes, where the leak checker can't work, so it is off for C and C++. Try the passing fixes again in Docker with it on.

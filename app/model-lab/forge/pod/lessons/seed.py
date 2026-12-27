@@ -30,13 +30,14 @@ def ready(j, tasks, uid):
             json.dump({'env': b.env, 'cwd': d, 'notes': [], 'base': must(b.cmd([*G, 'rev-parse', 'HEAD'], limit=30), 'git').strip().splitlines()[-1], 'loose': b.cmd([*G, 'ls-files', '-o', '--exclude-standard'], limit=120)[1].splitlines()[:5000]}, open(p + '.json', 'w')); b.save(p, own=True); b.close()
             b = term.fresh(p, uid); before, o = tests(b, task); b.close()
             if before is None: raise RuntimeError('before the fix ' + o)
-            if before != {'hidden': False, 'project': True}: raise RuntimeError(f'before the fix it gives {before}: ' + o)
+            # some projects changed what one of their own tests expects together with the fix, so that test may fail before it
+            if before['hidden']: raise RuntimeError(f'before the fix it gives {before}: ' + o)
             b = term.fresh(p, uid); b.put(task + '/solution/gold.patch', '/tmp/gold.patch'); must(b.cmd([*G, 'apply', '--whitespace=nowarn', '/tmp/gold.patch'], limit=60), 'the fix does not go in'); b.plain('rm', '-f', b.root + '/tmp/gold.patch'); after, o = tests(b, task)
             if after is None: raise RuntimeError('after the fix ' + o)
             if not all(after.values()): raise RuntimeError(f'after the fix it gives {after}: ' + o)
         m = {'target': ['hidden'], 'keep': ['project']}; j.update(m); json.dump(m, open(p + '.ok', 'w'))
         with bug.NOTE: bug.TALLY['ok'] += 1
-        print(f"ready {j['key']} {time.time() - t0:.0f} s, its hidden tests fail before the fix and pass after it, the project's own hold both times", flush=True); return p, ''
+        print(f"ready {j['key']} {time.time() - t0:.0f} s, its hidden tests fail before the fix and pass after it, the project's own hold {'both times' if before['project'] else 'after it'}", flush=True); return p, ''
     except Exception as e:
         with bug.NOTE: bug.TALLY['out'] += 1
         print(f"out {j['key']} {time.time() - t0:.0f} s {type(e).__name__} {str(e)[:700]}".replace('\n', ' '), flush=True); bug.drop(j); return None, str(e)[:300]
