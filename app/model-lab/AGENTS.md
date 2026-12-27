@@ -162,8 +162,8 @@ full run with the publish gate -> 3 job rounds on the owner's PC -> private uplo
 2. Rerun the Qwen 4 Bobs with the fixes, on the owner's go. Train on the checked 1,208 lessons, not the old training
    third (the kit in PR #445 still pins the old file's sha256).
 3. Qwen 4 35B WickTrim: fix the Hessian names and revision pin; get a measured cost; ask the owner.
-4. Upload the checked lessons (section 5, not the old 3,145) to HF `bob-lessons` (last updated about 16 Nov), on the
-   owner's go.
+4. Done: the checked lessons are public as `bob-lessons-machine-gradable` (1,208) and `bob-lessons-open-ended` (440). The
+   old `bob-lessons` page held the poisoned first lessons; the owner had it deleted on 27 Dec 2026. Never upload those again.
 5. Check these datasets for lessons, through the filter: lambda/hermes-agent-reasoning-traces,
    Jackrong/GLM-5.1-Reasoning-1M-Cleaned, secemp9/instruction_solution_thought.
 6. Write more Python, Java, JS, Unreal and Office lessons (the set is thin there).

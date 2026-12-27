@@ -96,7 +96,7 @@ REAP trims on 12 November, with experts switched off and no retraining, scored o
 
 - **Scrub the public copy only.** Replace user folders, home and private network addresses, e-mail addresses and names with neutral stand-ins. The raw folder is never changed.
 - **Check again after the scrub, and again after the upload.** A stray folder name in one lesson got through the first scrub and was found only after the set went public. A recheck gate now runs after every scrub.
-- **Publish lessons as a living dataset.** [MouseWurX/bob-lessons](https://huggingface.co/datasets/MouseWurX/bob-lessons) grows as runs add lessons. Each set has its own training and held-out files. Results from each run (graded answers, the right ones, and preference pairs) go in their own files. The REAP scores get their own dataset per model, not mixed into the lessons.
+- **Publish lessons as a living dataset.** Bob's are [bob-lessons-machine-gradable](https://huggingface.co/datasets/MouseWurX/bob-lessons-machine-gradable) and [bob-lessons-open-ended](https://huggingface.co/datasets/MouseWurX/bob-lessons-open-ended): one page for each way of grading. Each set has its own training and held-out files. Results from each run (graded answers, the right ones, and preference pairs) go in their own files. The REAP scores get their own dataset per model, not mixed into the lessons.
 
 ### Thinking styles you can switch on
 

@@ -829,7 +829,7 @@ open(f"{d}/README.md","w").write(f"""# Teacher odds for lesson set {key}
 What the teacher ({tid.split('+')[0]}{' , trained' if '+' in tid else ''}) thinks at every answer word of {n} lessons: the top-32 next-word
 log-odds (`teacher.pt`) and the tokenised lessons they belong to (`lessons-tok.pt`). Bob's Forge heals a cut Bob against these
 instead of redoing the teacher pass. Made by [Bob's Forge](https://github.com/MouseWurX/Bob/blob/main/app/docs/FORGE-JOURNAL.md).
-The lessons themselves are in the `bob-lessons` dataset (CC BY-SA 4.0); the odds carry the base model's licence (Apache 2.0).
+The odds carry the base model's licence (Apache 2.0).
 """)
 PY
   publish_dir $W/odds-up "$(plan "['publish']['user']")/bob-odds" "teacher odds $KEY" dataset "$KEY" || true
