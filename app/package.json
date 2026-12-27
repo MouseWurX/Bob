@@ -322,6 +322,7 @@
     "test/run-i18n-test.js",
     "test/run-maths-keys-test.js",
     "test/run-saved-prompts-test.js",
+    "test/run-saved-web-test.js",
     "test/run-claude-door-test.js",
     "test/run-coding-agents-test.js",
     "test/run-lock-test.js",

@@ -22,6 +22,9 @@ Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf and its mmproj under `<parent>/models` (found by
 4. `node loop-test.mjs --model <brain.gguf>` — the tool quiz through Bob's real turn loop (his toolbox, checks and retries), with
    stand-in tools that touch nothing, plus 8 jobs that take several steps. Add `--plain` for a second run without the loop helps
    (src/loop-help.js) to compare. `--quick` runs a quarter of the quiz. Report: out\loop-test-*.md.
+   `--web http://127.0.0.1:PORT` (Dec 27 2026, handoffs #165) runs web_search and fetch_page for real against a saved-pages
+   server on this computer: every web request goes to `<web>/fetch?url=<wanted address>` and its answer is used as the
+   site's. Only an address on this computer is taken; nothing reaches the internet (saved-web.mjs).
 
 > **Expert mass needs engine 0551 or later (Dec 27 2026, handoffs #162).** Before Lamplight 0551 (in the release after 58),
 > asking for the expert mass (`expert_trace_mass`) changed which experts the engine picked: 17-19% of picks differed
