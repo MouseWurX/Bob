@@ -7,6 +7,7 @@ import { replyStats } from './speed-stats.js';
 import fs from 'node:fs';
 import { IN_TEST } from './recycle.js'; // Dec 6: tests never read the real card (cardUsed)
 import { sideBuild } from './side-build.js';
+export const REPEAT_GUESSER_FROM_BE = 59;
 const NO_TIERS_ARCH = /^qwen4/i; // Dec 6: Progressive Memory doesn't reach these brains' attention yet (see memCaps) // Dec 6: a Lamplight side build's number
 import { commandLineOf } from './util.js';
 import { saveNameOf, idFolderFile } from './models.js';
@@ -771,6 +772,9 @@ export class LlamaCpp {
     return !this.biggerThanMemory(gguf);
   }
   // Dec 4 2026: a brain whose big lookup table is read from the drive as words need it (Qwen 4, Flash-Next).
+  // Dec 27 (handoffs #145, #169): Lamplight 59's GUPPI puts the repeat guesser beside Qwen 4's MTP (0556-0577, 512 MiB of
+  // RAM in its plan; the log says "the repeat guesser is on beside MTP"). Bob then leaves out what would get in its way.
+  repeatGuesser(gguf) { try { return this.beNo() >= REPEAT_GUESSER_FROM_BE && /^qwen4/i.test(String(ggufInfo(gguf)?.arch || '')); } catch { return false; } }
   tableBrain(gguf) { try { return Boolean(gguf) && hasLookupTable(ggufInfo(gguf)); } catch { return false; } }
   // The brain file is bigger than the card's share plus the RAM it may use. totalRam is swapped in by the tests.
   biggerThanMemory(gguf) {
@@ -1000,7 +1004,9 @@ export class LlamaCpp {
     // already read into place instead of reading it all again (llama.cpp's KV shifting; b4500 and newer). Brains that
     // can't (some memory layouts, picture readers) are switched back by the engine itself, with a line in its log.
     // Nov 12: not for a brain whose engine said "Invalid input batch" this run (a reply's reading gone out of step).
-    if (this.buildNo() >= 4500 && !args.includes('--cache-reuse') && !this.noReuse.has(model)) args.push('--cache-reuse', String(CACHE_REUSE));
+    // Dec 27 (handoffs #145, #169): from Lamplight 59 GUPPI runs the repeat guesser beside Qwen 4's MTP, and Qwen 4 goes
+    // without chunk reuse there (Lamplight's ask). Older engines and other brains keep it.
+    if (this.buildNo() >= 4500 && !args.includes('--cache-reuse') && !this.noReuse.has(model) && !this.repeatGuesser(gguf)) args.push('--cache-reuse', String(CACHE_REUSE));
     // Nov 24: the engine's RAM cache of chats (llama.cpp's --cache-ram, 8 GB unless told) grows after GUPPI has placed the
     // brain, so GUPPI sizes it here: half of the RAM left once the brain's part in RAM and his keep-free amount are set
     // aside (src/chat-places.js ramCacheMiB). Brain Engine 46 (patch 0121) also watches the floor while it runs.
@@ -1038,7 +1044,9 @@ export class LlamaCpp {
       // Nov 23: MTP is on by default, so on a brain where its guesses rarely hold (a small brain, a slow card) Brain
       // Engine pauses drafting while under 30% of guesses are kept (patch 0034), and it never costs writing speed for
       // long. A pause share set by hand wins; other engines ignore the key.
-      if (ev.length && this.beNo() > 0) this.tuneEnv = { ...(this.tuneEnv || {}), ...specGateEnv(this.tuneEnv) };
+      // Dec 27 (handoffs #145): not for Qwen 4 on Lamplight 59 or newer, where GUPPI weighs each round of MTP and the
+      // repeat guesser itself; a pause share set by hand still wins.
+      if (ev.length && this.beNo() > 0 && !this.repeatGuesser(gguf)) this.tuneEnv = { ...(this.tuneEnv || {}), ...specGateEnv(this.tuneEnv) };
       // Nov 23: with the Conductor's fill on, the MTP draft's own room is left free too (it is made after the fill)
       if (args.some((x, i) => x === '--spec-type' && String(args[i + 1] || '').split(',').includes('draft-mtp'))) this.tuneEnv = { ...(this.tuneEnv || {}), ...mtpSpareEnv({ env: this.tuneEnv, step: this.condLoad || 0 }) }; }
     // Nov 28 (the matrix rentals): this PC's GUPPI calibration found the fill's own 512 MiB spare left the card under

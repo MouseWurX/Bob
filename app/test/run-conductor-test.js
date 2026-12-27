@@ -291,6 +291,13 @@ fs.rmSync(tmp, { recursive: true, force: true });
   const e = new LlamaCpp({ agentDir: d, dataDir: d, llamacpp: { models: { q4, q36 } } }); clearInterval(e.idleTimer);
   e.kvCaps = () => ({ has: true, q2: true, tiers: true, sink: false });
   check('Qwen 4: no Progressive tiers (they miss its attention), so a Progressive pick is 4-bit; other brains keep them', e.memCaps('q4').tiers === false && e.memCaps('q36').tiers === true && e.memCaps().tiers === true);
+  // Dec 27 (handoffs #145, #169): Lamplight 59's GUPPI runs the repeat guesser beside Qwen 4's MTP; Bob leaves chunk reuse
+  // and the guess pause share out for Qwen 4 there, and keeps both for older engines and other brains
+  e.buildNo = () => 12359;
+  e.beNo = () => 59; const a59 = e.buildArgs('q4'), o59 = e.buildArgs('q36');
+  e.beNo = () => 58; const a58 = e.buildArgs('q4');
+  check('Lamplight 59: Qwen 4 gets the repeat guesser setup (no --cache-reuse); 58 and other brains keep --cache-reuse', e.repeatGuesser(q4) === false && !a59.includes('--cache-reuse') && o59.includes('--cache-reuse') && a58.includes('--cache-reuse'), JSON.stringify(a59));
+  e.beNo = () => 59; check('repeat guesser: Qwen 4 on 59 or newer only', e.repeatGuesser(q4) === true && e.repeatGuesser(q36) === false);
   fs.rmSync(d, { recursive: true, force: true }); }
 // Dec 6 (the speed thread, Qwen 4 on npc): the fill lost at every chat size, a fixed cache by chat size won, and a long
 // chat needs a smaller step (the attention mask grows with chat size x step: 1M only kept all 42 layers at 512)
