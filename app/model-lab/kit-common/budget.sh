@@ -64,6 +64,11 @@ kc_plan_wrap() { kc_plan_add wrap "$@"; }
 kc_plan_extra() { kc_plan_add extra "$@"; }
 kc_known() { cut -f1 "$KC_STEPS" | grep -qxF "$1" || { echo "budget: step $1 is not in kc_plan" >&2; return 2; }; }
 kc_measure() { kc_known "$1" || return; [ "${KC_SMALL:-0}" = 1 ] && return 0; local s; s=$(awk -v x="$2" 'BEGIN { printf "%.0f", x }'); kc_steps_edit -v n="$1" -v s="$s" '$1 == n { $2 = s } { print }'; echo "BUDGET: $1 takes about $(( (s + 59) / 60 )) min on this pod (timed)" | tee -a "$KC_OUT/budget.txt"; }
+# kc_measure_left STEP SECONDS: for a step that is already running and has timed what is still to come of it. kc_measure wants the whole step: given only
+# the rest, the time already spent in the step was taken off twice (kit checker, Dec 27: Panoptalisk's trainer, about ten minutes short)
+kc_measure_left() {
+  local s; kc_known "$1" || return; s=$(awk -F'\t' -v n="$1" -v t="$(date +%s)" '$1 == n { print ($4 == "now" ? t - $5 : 0) }' "$KC_STEPS"); kc_measure "$1" "$(awk -v x="$2" -v s="$s" 'BEGIN { printf "%.0f", x + s }')"
+}
 kc_end() {
   local now l; now=$(date +%s); l=$(awk -F'\t' -v t="$now" '$4 == "now" { printf "%s took %.1f min (%.1f expected)", $1, (t - $5) / 60, $2 / 60 }' "$KC_STEPS")
   [ -n "$l" ] || return 0

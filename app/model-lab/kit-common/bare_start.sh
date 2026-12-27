@@ -50,7 +50,9 @@ u=" MiB"; [[ "$*" == *nounits* ]] && u=""; q=$(grep -oE 'query-gpu=[^ ]+' <<< "$
 IFS=, read -ra F <<< "$q"; for ((i = 0; i < BARE_COUNT; i++)); do o=""; for f in "${F[@]}"; do case $f in name) v="BARE_CARD";; memory.total|memory.free) v="BARE_MIB$u";; memory.used) v="0$u";; index) v=$i;; *) v=0;; esac; o+="${o:+, }$v"; done; echo "$o"; done
 S
 CARD=$(python3 -c 'import json, sys; j = json.load(open(sys.argv[1], encoding="utf-8-sig")); print((j.get("gpus") or ["a card"])[0])' "$JOB")
-case $CARD in *6000*BLACKWELL*|*6000*Blackwell*) MIB=97887;; *B200*) MIB=183359;; *H200*) MIB=143771;; *H100*|*A100*80*) MIB=81559;; *4090*|*3090*|*L4*|*A5000*) MIB=24564;; *5090*) MIB=32607;; *) MIB=48000;; esac
+case $CARD in *6000*BLACKWELL*|*6000*Blackwell*) MIB=97887;; *B200*) MIB=183359;; *H200*) MIB=143771;; *H100*|*A100*80*) MIB=81559;; *L40*) MIB=46068;; *4090*|*3090*|*L4*|*A5000*) MIB=24564;; *5090*) MIB=32607;; *) MIB=48000;; esac
+# process 1 here is this container's own, hours old, and would count as rented time; on a pod it is as old as the pod
+printf '#!/bin/bash\ncase "$*" in *"etimes= -p 1") echo 60;; *) exec /usr/bin/ps "$@";; esac\n' > "$B/ps"
 sed -i "s/BARE_CARD/$CARD/; s/BARE_MIB/$MIB/; s/BARE_COUNT/$CARDS/" "$B/nvidia-smi"; [ ! -d "$KIT/bare/bin" ] || cp "$KIT/bare/bin"/* "$B/"; chmod +x "$B"/*
 printf 'MemTotal: %s kB\nMemFree: %s kB\nMemAvailable: %s kB\n' $((RAM * 1048576)) $((RAM * 1040000)) $((RAM * 1040000)) > "$WORK/meminfo"; rm -rf "$WORK/none"; mkdir -p "$WORK/none"
 # what the pod gets from pod-run.mjs: the job's env, RATE_USD_H, DRIVER_CAP_USD, DRIVER_CAP_MIN, the pod's id, and HF_TOKEN when the job asks for it (here a word that opens nothing).
@@ -59,6 +61,7 @@ python3 - "$JOB" "$WORK" "$KIT" <<'P'
 import json, os, re, sys
 j = json.load(open(sys.argv[1], encoding="utf-8-sig")); w = sys.argv[2]; n = re.sub("^bob-", "", j["name"]); d = f"/workspace/pods/{n}" if j.get("networkVolume") else "/workspace"
 e = {k: str(v) for k, v in (j.get("env") or {}).items()}; e.update(RATE_USD_H=str(round(int(j.get("gpuCount") or 1) * float((j.get("rates") or {}).get((j.get("gpus") or [""])[0], 2)), 4)), DRIVER_CAP_USD=str(j.get("capUsd", "")), DRIVER_CAP_MIN=str(j.get("capMin", "")), RUNPOD_POD_ID="bare-start")
+if j.get("networkVolume"): e["KC_FAKE_DEVICE"] = "bare-start-drive"  # the drive's stand-in is a folder on this machine's one disk; on a pod it is another device
 if j.get("hfToken"): e["HF_TOKEN"] = "bare-start-opens-nothing"
 for k, v in os.environ.items():
     if re.fullmatch(r"(?i)(https?|no|all)_proxy|ssl_cert_file|requests_ca_bundle|curl_ca_bundle|pip_cert|git_ssl_cainfo", k) or re.fullmatch(r"GIT_CONFIG_\w+", k): e.setdefault(k, v)

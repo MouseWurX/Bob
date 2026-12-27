@@ -45,4 +45,6 @@ ok "a stop signal in the middle of the last save doesn't cut it off: .done is wr
 ok "nothing is left running" '! pgrep -f "sleep 9[78]$" > /dev/null'
 printf '250000 100000\n' > "$T/cpu"; printf 'max 100000\n' > "$T/cpumax"
 ok "threads follow the pod's share of the machine, not the machine" '[ "$(source $KCDIR/budget.sh; KC_CPU_MAX=$T/cpu kc_threads)" = "$(n=$(nproc); echo $((n < 3 ? n : 3)))" ] && [ "$(source $KCDIR/budget.sh; KC_CPU_MAX=$T/cpumax kc_threads)" = "$(nproc)" ]'
+mkdir -p "$T/left"; printf 'a\t100\twork\tnow\t%s\n' $(($(date +%s) - 600)) > "$T/left/steps"
+ok "a running step that times what is still to come counts all of it, not less what it already took" '( KC_OUT=$T/left KC_STEPS=$T/left/steps; source $KCDIR/budget.sh; kc_measure_left a 900 > /dev/null; n=$(kc_need all); [ $n -ge 895 ] && [ $n -le 900 ] )'
 [ $FAIL = 0 ] && echo "ALL $PASS CHECKS PASSED" || { echo "$FAIL of $((PASS + FAIL)) failed"; for d in "$T"/*/; do echo "== $d"; tail -5 "$d/log"; done; exit 1; }
