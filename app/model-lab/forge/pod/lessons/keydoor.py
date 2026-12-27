@@ -108,6 +108,8 @@ class Door:
         try:
             code, x = self.http('POST', '/chat/completions', body)
             if code != 200:
+                if code == 402:   # the account itself is empty, whatever the cap says: only what is already on its way may still be spent, so the pod ends instead of asking until its clock runs out (Dec 27)
+                    with LOCK: self.a.cap = min(self.a.cap, self.spent + self.held - most)
                 cost = 0.; msg = x.decode('utf-8', 'replace')[:300]; return code, {'error': 'the key was refused' if code in (401, 403) or self.key in msg else msg, 'from': 'deepseek'}
             j = json.loads(x); g = j['usage']; hit = g.get('prompt_cache_hit_tokens', 0); cost = usd(hit, g['prompt_tokens'] - hit, g['completion_tokens'], peak_in(self.now()) == 0 or peak_in(t) == 0); j['door_usd'] = cost; lp = [c.pop('logprobs', None) for c in j['choices']]
             z = pack(lp[0], key) if self.lp and lp and lp[0] else b''; line = json.dumps({'key': key, 'job': job, 't': int(time.time()), 'seconds': round(time.time() - t0, 1), 'bytes': len(x), 'top20': len(z), 'request': b, 'reply': j}, ensure_ascii=False).encode() + b'\n'
@@ -145,4 +147,10 @@ if __name__ == '__main__':
     s = serve(d); threading.Thread(target=s.serve_forever, daemon=True).start(); print('door open on 127.0.0.1:%d; key loaded (not shown); %s' % (a.port, d.limits()), flush=True)
     was = 0
     while True:
-        time.sleep(60); l = d.limits(); mb = l['downloaded_mb'] - was; was = l['downloaded_mb']; print(time.strftime('%H:%M:%S', time.gmtime()), f"UTC  spent ${l['spent_usd']:.3f} of ${l['cap_usd']:g}, {l['calls']} calls, {l['downloaded_mb']:.0f} MB down ({l['compressed']}), {mb / 60:.1f} MB a second, {l['open_calls']} of {l['at_once']} open, " + ('open' if l['open'] else 'holding for the double-price hours'), flush=True)
+        time.sleep(60)
+        try:   # other programs spend from the same account
+            t = d.spent; bal = d.balance()
+            with LOCK: low = t + bal < d.a.cap; d.a.cap = min(d.a.cap, t + bal)
+            if low: print(f'the account holds ${bal:.2f}, so the cap is now ${d.a.cap:.2f}', flush=True)
+        except (OSError, RuntimeError, ValueError, KeyError, http.client.HTTPException): pass
+        l = d.limits(); mb = l['downloaded_mb'] - was; was = l['downloaded_mb']; print(time.strftime('%H:%M:%S', time.gmtime()), f"UTC  spent ${l['spent_usd']:.3f} of ${l['cap_usd']:g}, {l['calls']} calls, {l['downloaded_mb']:.0f} MB down ({l['compressed']}), {mb / 60:.1f} MB a second, {l['open_calls']} of {l['at_once']} open, " + ('open' if l['open'] else 'holding for the double-price hours'), flush=True)

@@ -43,6 +43,20 @@ def own_tests(s, t):
 def tgz(p, d, names=None):
     with tarfile.open(p, 'w:gz', compresslevel=6) as t:
         for x in names or sorted(os.listdir(d)): t.add(f'{d}/{x}', x, filter=lambda i: i.replace(uid=0, gid=0, uname='', gname='', deep=False))
+def copies(lang, project, w, patch):
+    """where the box's tool set and packages may hold a finished copy of the job's own project, which can have the fix in it: seed.py takes these places out of the box"""
+    own = project.split('/')[-1]; P = [own]
+    if lang == 'dart':   # the package that is mended, in a project of many packages
+        P = []
+        for f in re.findall(r'^\+\+\+ b/(\S+)', open(patch, encoding='utf-8', errors='replace').read(), re.M):
+            f = os.path.dirname(f)
+            while f and not os.path.exists(f'{w}/{f}/pubspec.yaml'): f = os.path.dirname(f)
+            m = os.path.exists(f'{w}/{f}/pubspec.yaml') and re.search(r'^name:\s*["\']?(\w+)', open(f'{w}/{f}/pubspec.yaml', encoding='utf-8').read(), re.M); P += [m[1]] if m and m[1] not in P else []
+        return [f'/root/.pub-cache/hosted/pub.dev/{x}-[0-9]*' for x in P]
+    if lang == 'ocaml': P += [f[:-5] for f in sorted(os.listdir(w)) if f.endswith('.opam') and f[:-5] not in ('', own)]; return [f'/home/opam/.opam/5.3/{d}/{x}' for x in P for d in ('lib', 'doc', 'share')]
+    if lang == 'javascript': x = json.load(open(f'{w}/package.json', encoding='utf-8'))['name'] if os.path.exists(f'{w}/package.json') else own; N = '/workspace/node_modules'; return [f'{N}/{x}', f'{N}/.store/{x.replace("/", "+")}@*', f'{N}/.store/*/node_modules/{x}', f'{N}/.store/node_modules/{x}']
+    if lang in ('java', 'kotlin'): return [f'/opt/project-tests/env/*/jars/{own}*.jar', f'/opt/kt-test-libs/{own}*.jar']
+    return [f'/opt/jars/{own}-[0-9]*.jar'] if lang == 'clojure' else []
 out = []
 for i in json.load(open(a.ids)):
     j = J[i]; url = j['project_url'].split('github.com/')[1].lower()
@@ -65,8 +79,9 @@ for i in json.load(open(a.ids)):
             c = ' '.join(j['setup_commands']); s = f'{at}/tests/{i}/setup.sh'; s = open(s).read() if 'setup.sh' in c else ''; m = re.search(r'cd /workspace(/\S+)?', c); m = (m and m[1]) or ((m := re.search(r'cd "\$REPO_DIR(/[^"]+)?"', s)) and m[1]) or ''
             shutil.copy(f'{at}/tests/{i}/pubspec.lock', f'{t}/w{m}/pubspec.lock'); setup = f'cd /workspace{m} && dart pub get --offline --enforce-lockfile'
         if retest: os.makedirs(t + '/beside/usr/local/bin'); f = t + '/beside/usr/local/bin/retest'; open(f, 'w').write('#!/bin/bash\n# runs the tests of this project that cover the part the report is about\nexec bash /opt/project-tests/tests/project/run.sh project\n'); os.chmod(f, 0o755)
+        hide = copies(j['language'], j['project'], t + '/w', f"{at}/{j['answer_patch']}")
         tgz(d + '/source.tgz', t + '/w'); tgz(d + '/beside.tgz', t + '/beside')
     shutil.copy(f"{at}/{j['answer_patch']}", d + '/solution/gold.patch')
-    out.append({'id': 'bug-seed-' + i.lower(), 'key': key, 'type': 'bug', 'seed': 1, 'own': 1, 'level': j['language'], 'repo': repo, 'project': j['project'], 'cwd': '/workspace', 'issue': j['problem_report'], 'how': how, 'retest': retest, 'env': env, 'setup': setup, 'image': img, 'target': [], 'keep': [], 'difficulty': j['difficulty'], 'bug_type': j['bug_type'], 'start': 'high',
+    out.append({'id': 'bug-seed-' + i.lower(), 'key': key, 'type': 'bug', 'seed': 1, 'own': 1, 'level': j['language'], 'repo': repo, 'project': j['project'], 'cwd': '/workspace', 'issue': j['problem_report'], 'how': how, 'retest': retest, 'env': env, 'setup': setup, 'hide': hide, 'image': img, 'target': [], 'keep': [], 'difficulty': j['difficulty'], 'bug_type': j['bug_type'], 'start': 'high',
                 'source': f"MouseWurX/bug-fix-jobs {i}: github.com/{repo} at {j['buggy_commit']}, fixed in {j['fix_commit']}", 'licence': j['licence'], 'check': {'type': 'tests'}})
 open(a.out, 'w', encoding='utf-8').write(''.join(json.dumps(j, ensure_ascii=False) + '\n' for j in out)); print(len(out), 'jobs;', dict(collections.Counter(j['level'] for j in out)), 'with their own tests to run:', sum(j['retest'] for j in out), 'of', len(out))

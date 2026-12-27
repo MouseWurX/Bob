@@ -45,7 +45,11 @@ setpriv --reuid 30001 --regid 30001 --clear-groups cat "$K/data/bug-$SHARD.jsonl
 setpriv --reuid 30001 --regid 30001 --clear-groups "$NONET" true || fail "the model's user can't run $NONET (is $W readable?)"
 command -v uv >/dev/null || pip install -q uv > "$OUT/pip.log" 2>&1 || pip install -q --break-system-packages uv >> "$OUT/pip.log" 2>&1 || fail "pip (pip.log)"
 "$W/py/bin/python" -c "import yaml, sympy, numpy" 2>/dev/null || { uv venv -q --clear "$W/py" && uv pip install -q -p "$W/py" pyyaml sympy numpy; } > "$OUT/uv.log" 2>&1 || fail "Python (uv.log)"
-cp "$K/data/bug-$SHARD.jsonl" "$W/data/bug.jsonl"; N=$(wc -l < "$W/data/bug.jsonl"); I=$(grep -o '"image": "[^"]*"' "$W/data/bug.jsonl" | sort -u | wc -l)
+cp "$K/data/bug-$SHARD.jsonl" "$W/data/bug.jsonl"; N=$(wc -l < "$W/data/bug.jsonl")
+if [ "${RUNPOD_POD_ID:-}" = bare-start ] && [ "$N" -gt 60 ]; then   # the free rehearsal has no time for a big part, so it writes three jobs of every language first (the pretend writer mends one, misses one and cheats on one)
+  python3 -c "import collections, json, sys; p = sys.argv[1]; J = [json.loads(l) for l in open(p, encoding='utf-8')]; g = collections.defaultdict(list); [g[j['level']].append(j) for j in sorted(J, key=lambda j: j['key'])]; [j.update(span=[-1, -1]) for v in g.values() for j in v[len(v) // 2:][:3]]; open(p, 'w', encoding='utf-8').writelines(json.dumps(j, ensure_ascii=False) + '\n' for j in J)" "$W/data/bug.jsonl"; say "rehearsal: three jobs of every language come first"
+fi
+N=$(wc -l < "$W/data/bug.jsonl"); I=$(grep -o '"image": "[^"]*"' "$W/data/bug.jsonl" | sort -u | wc -l)
 # Docker Hub lets one address take 100 images in 6 hours without an account. Asking how many are left (HEAD) does not count as one.
 LEFT=$(python3 "$K/hub_left.py" 2>/dev/null || true); say "$N jobs in part $SHARD; Docker Hub images this address may still take: ${LEFT:-it does not say}"
 [ -z "$LEFT" ] || [ "$LEFT" -ge $(( I * 6 / 10 )) ] || fail "only $LEFT Docker Hub images left for this address: another customer behind it used them. Rent another pod"

@@ -1,7 +1,7 @@
 """seed.py (Dec 27 2026): the outside bug fix jobs (the public dataset MouseWurX/bug-fix-jobs) in term.py's boxes. A job is a real project just before a real fix, a report of what goes
 wrong, and two sets of tests: hidden ones for the bug and some of the project's own. The model gets the report and the project. The hidden tests, the fix and the other answers never
 enter its box: they lie in a folder only root can read, and go into a fresh copy after the chat, with nothing but the model's change."""
-import json, os, re, shutil, time
+import glob, json, os, re, shutil, time
 import bug, term
 LIMIT = int(os.environ.get('SEED_SECS', '900')); HOME = '/opt/project-tests'   # library jars, and the project's own tests where they stand apart from the hidden ones
 def must(r, what):
@@ -25,6 +25,8 @@ def ready(j, tasks, uid):
             for f, to in (('source.tgz', d), ('beside.tgz', '/')):   # the project as it was before the fix; packages and the project's own tests
                 if os.path.exists(f'{task}/{f}'): b.plain('mkdir', '-p', b.real(to)); r = term.sh(*term.user(uid), 'tar', '-xzf', '-', '--no-same-owner', '-C', b.real(to), stdin=open(f'{task}/{f}', 'rb')); must((r.returncode, r.stderr), f)
             if j.get('setup'): must(b.cmd(['bash', '-c', j['setup']], limit=300), 'setup')
+            gone = [x for g in j.get('hide') or [] for x in glob.glob(b.root + g)]   # finished copies of this very project among the tools: they can hold the fix (Dec 27: 20 of 260 jobs had one)
+            if gone: b.plain('rm', '-rf', '--', *gone); left = [x for x in gone if os.path.lexists(x)]; must((len(left), str(left)), 'a finished copy of the project stays in the box')
             must(b.cmd([*G, 'init', '-q', '.'], limit=60), 'init'); x = b.top + '/exclude'; open(x, 'w').write('node_modules/\n_build/\n.dart_tool/\n'); b.put(x, d + '/.git/info/exclude')
             must(b.cmd([*G, 'add', '-f', '-A', '--', '.', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.dart_tool/**'], limit=300), 'add'); must(b.cmd([*G, 'commit', '-q', '--no-verify', '-m', 'Start'], limit=300), 'commit')
             json.dump({'env': b.env, 'cwd': d, 'notes': [], 'base': must(b.cmd([*G, 'rev-parse', 'HEAD'], limit=30), 'git').strip().splitlines()[-1], 'loose': b.cmd([*G, 'ls-files', '-o', '--exclude-standard'], limit=120)[1].splitlines()[:5000]}, open(p + '.json', 'w')); b.save(p, own=True); b.close()
@@ -37,7 +39,7 @@ def ready(j, tasks, uid):
             if not all(after.values()): raise RuntimeError(f'after the fix it gives {after}: ' + o)
         m = {'target': ['hidden'], 'keep': ['project']}; j.update(m); json.dump(m, open(p + '.ok', 'w'))
         with bug.NOTE: bug.TALLY['ok'] += 1
-        print(f"ready {j['key']} {time.time() - t0:.0f} s, its hidden tests fail before the fix and pass after it, the project's own hold {'both times' if before['project'] else 'after it'}", flush=True); return p, ''
+        print(f"ready {j['key']} {time.time() - t0:.0f} s, its hidden tests fail before the fix and pass after it, the project's own hold {'both times' if before['project'] else 'after it'}{f'; {len(gone)} copies of the project taken out' if gone else ''}", flush=True); return p, ''
     except Exception as e:
         with bug.NOTE: bug.TALLY['out'] += 1
         print(f"out {j['key']} {time.time() - t0:.0f} s {type(e).__name__} {str(e)[:700]}".replace('\n', ' '), flush=True); bug.drop(j); return None, str(e)[:300]
