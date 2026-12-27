@@ -74,6 +74,7 @@ fi
 writer "$W/data"; rc=$?; kill $MEM 2>/dev/null
 SECS=$(( $(date +%s) - T0 )); kc_job_saved "$OUT" writing
 say "proven here: $(grep -c '^ready ' "$OUT/writing.log"); left out here, nothing paid: $(wc -l < "$OUT/left-out.tsv" 2>/dev/null || echo 0) (left-out.tsv)"
+python3 -c "import json, os, sys; d, o = sys.argv[1:]; have = {json.loads(l)['id'] for l in open(o + '/answers.jsonl', encoding='utf-8')} if os.path.exists(o + '/answers.jsonl') else set(); out = {l.split('\t')[0] for l in open(o + '/left-out.tsv')} if os.path.exists(o + '/left-out.tsv') else set(); print(*(f\"{j['id']}\t{j['level']}\t{j.get('difficulty', '')}\" for j in map(json.loads, open(d, encoding='utf-8')) if j['id'] not in have | out), sep='\n')" "$W/data/bug.jsonl" "$OUT" > "$OUT/still-to-write.tsv"; say "jobs without a finished chat: $(grep -c . "$OUT/still-to-write.tsv") (still-to-write.tsv)"
 [ -s "$OUT/answers.jsonl" ] || { tail -8 "$OUT/writing.log" >> "$S"; fail "no answers (writing.log)"; }
 kc_begin report; step report
 python3 "$K/sum.py" "$OUT" "$SECS" "$KC_RATE" | tee -a "$S"; [ "${PIPESTATUS[0]}" = 0 ] || fail "the report"
