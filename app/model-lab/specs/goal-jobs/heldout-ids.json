@@ -1,0 +1,1521 @@
+[
+{
+"id": "py-interval-merge",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "62d10d98870d141553b203daa8eb8b40992ca935af783bb3985b80961e301ca0"
+},
+{
+"id": "py-lru-cache",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "fb9badecb307981a9a3d28d6442c6e123cc3161cc53e7e527d9211716aeaee52"
+},
+{
+"id": "py-roman",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "0d8e2d219585df5d465ab6ac5f965960c4d677fca90306fd1a6447bde6071b79"
+},
+{
+"id": "py-topo-sort",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "0c7fbd23c0a359dc02a9a184d51cd6c6fee44e9b3579a474382dd377c02f3e6d"
+},
+{
+"id": "py-csv-stats",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "10e2125700af2a24a18732afae09e7149ecca036abeb2ebede7fd6addfa9773b"
+},
+{
+"id": "py-matrix-power-fib",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "00b7e49f08691240d223536af10973309fa8724e4fb21e963a95ff32d6ba46be"
+},
+{
+"id": "py-dijkstra",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "91d34e1a1cc7686986bece917a2cb9ef24bc96c0d66a33978be6b9bf84e4cbf9"
+},
+{
+"id": "py-tokenize-expr",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "9dd85bffa7f83a13e37b966fe9db020cd8d0a984c2124751cb957b83436f4880"
+},
+{
+"id": "py-numpy-conv",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "cf8dbb537f1e3bd5302f9d13d3a9796efa384f2d339b147b4e83f93a7a912f32"
+},
+{
+"id": "py-bitset-subsets",
+"split": "final",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "55f95fbd2a28405bef3056add6a7d8059919f3f6027dc3bd29a18b3717e497b0"
+},
+{
+"id": "py-run-length",
+"split": "dev",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "f71f2928c2b917d9764e063277e102de0bce44a6cb94654994f22548b096652d"
+},
+{
+"id": "py-anagram-groups",
+"split": "dev",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "4701f3af9c8b0d4421a53254fb5c1f428949c1140eccbfeef30f575501d50305"
+},
+{
+"id": "py-binary-search-first",
+"split": "dev",
+"kind": "code",
+"field": "code-python",
+"text_sha256": "b0cf65ada0c02176e90f41c1413a34ebb3ad1594479910294eeb1a10decea1e1"
+},
+{
+"id": "cpp-ring-buffer",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "bcc76bab3db95dd043a12263918b39e33c9d2293930d29d7adf374a72a85e143"
+},
+{
+"id": "cpp-utf8-count",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "6d2d3b8c821a1eadd2e134f78979d1bd120236d71960847a526fb9203048c5ee"
+},
+{
+"id": "cpp-matmul-blocked",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "23a7c4acc7ee44020fedb488680ad8e68dff4a2af3327f985ee3967f42f2d0e9"
+},
+{
+"id": "cpp-move-only-vector",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "4adc140b77a7fe1a3f42a2a6370b423714520463f6569cdb68a0c0a91014adce"
+},
+{
+"id": "cpp-string-split-view",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "d24ec263be1a53a52a258ef703d73b41d8c3f69a2237700451e2a69b5574a7aa"
+},
+{
+"id": "cpp-thread-pool-sum",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "ab9c20d164b2b4f79be7d9436ccd0541b92b30bc7e845bf5f83103b9e43c5282"
+},
+{
+"id": "cpp-binary-heap",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "55e9896afe5fdb6ac462ebf0e2c77199e88a42da2c2ff770ae010e77223a81c4"
+},
+{
+"id": "cpp-big-add",
+"split": "final",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "fc4c43f3862cefd70aedd61370eaafe86251ca3e5a5ef26af7152a520f31bf24"
+},
+{
+"id": "cpp-reverse-words",
+"split": "dev",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "457c3e140088950b3e2424764bd1aeb944e592885ab9a56c94a85cccb6e8f58a"
+},
+{
+"id": "cpp-gcd-lcm",
+"split": "dev",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "6e5f5e06848af7449ef6da70a0404c0e16afc38184ce1303fef07e6942971106"
+},
+{
+"id": "cpp-bitcount",
+"split": "dev",
+"kind": "code",
+"field": "code-cpp",
+"text_sha256": "b9960b4cfbbbc6292754d875d78db4dc84e8fe3ef3ec0ca1c6d88ab2cf14374e"
+},
+{
+"id": "cuda-reduce-sum",
+"split": "final",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "2a3855afea42e5150821dd64f7bd7e291287dc99035d493eb72bb22f2fa6d35e"
+},
+{
+"id": "cuda-histogram",
+"split": "final",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "f48acce06f99c60ee16b6719751162056859fd39970ad44f0d4f7406cd0200eb"
+},
+{
+"id": "cuda-transpose",
+"split": "final",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "27ad922f200728a000f63ce9cb3574201dc048125424eee05f490051b129a661"
+},
+{
+"id": "cuda-softmax-rows",
+"split": "final",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "70333a9587d7cb0cb92911bfb55542363658e810ccc2c392708908c242bf0922"
+},
+{
+"id": "cuda-exclusive-scan",
+"split": "final",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "1cf4910510695b10dd8f42b2b8125a69c4938f6dee3d45f44850f924ab467035"
+},
+{
+"id": "cuda-sgemm-tiled",
+"split": "final",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "447148f795874dd9cc88eb0ccc7cb5bdfbb93773bc2c5dfc8df3cc58250078bd"
+},
+{
+"id": "cuda-relu-add",
+"split": "dev",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "633858b94779daf7b1882b5bb005c8f93d10c667636e86823ef22c9c5be6e66c"
+},
+{
+"id": "cuda-dot",
+"split": "dev",
+"kind": "code",
+"field": "code-cuda",
+"text_sha256": "46106e3ba16f049164df8fa3ee0967e93f48f911c35462a14d190e7e7845ec6e"
+},
+{
+"id": "java-bank-account",
+"split": "final",
+"kind": "code",
+"field": "code-java",
+"text_sha256": "405b046de48b7d422fedef276a55bb1bedd24ea0401377f4ced327e40b7a59d4"
+},
+{
+"id": "java-word-freq",
+"split": "final",
+"kind": "code",
+"field": "code-java",
+"text_sha256": "fb0e5c0c392f8861de9d52fa79c7b4d6665d319ca6cd2d09ecb3f0827db367d9"
+},
+{
+"id": "java-generic-cache",
+"split": "final",
+"kind": "code",
+"field": "code-java",
+"text_sha256": "ebd883143c68991ea046444a7e87d4ffded8ca368853e5a1f05765442c858470"
+},
+{
+"id": "java-parse-json-numbers",
+"split": "final",
+"kind": "code",
+"field": "code-java",
+"text_sha256": "a811420c5b0d172a232449d778b9eb466b9bbc27f68036509cdaf9075ad0d48e"
+},
+{
+"id": "java-stack-calc",
+"split": "dev",
+"kind": "code",
+"field": "code-java",
+"text_sha256": "48532abbe381698d6b32cd3f0ba4aedb000ab1c0808673d73405c7e3e157fc74"
+},
+{
+"id": "js-debounce",
+"split": "final",
+"kind": "code",
+"field": "code-javascript",
+"text_sha256": "15c955612da164e911a7246586333b98026c3a0f8821d545c02cf8193cd3a51a"
+},
+{
+"id": "js-deep-equal",
+"split": "final",
+"kind": "code",
+"field": "code-javascript",
+"text_sha256": "bf4bd3706a7da71e8c239f4988cf3898f2293c98a9b3e28fe27d7299eabc0b3a"
+},
+{
+"id": "js-promise-pool",
+"split": "final",
+"kind": "code",
+"field": "code-javascript",
+"text_sha256": "841ba684d40dc7169926b49f24aee6a263b08d5030fa4dd23862c73f37d45e0c"
+},
+{
+"id": "js-query-string",
+"split": "final",
+"kind": "code",
+"field": "code-javascript",
+"text_sha256": "1dcedaeb17112348aa2d72a313e451e95a663769e699345cd9bc6213ba6075e1"
+},
+{
+"id": "js-flatten",
+"split": "dev",
+"kind": "code",
+"field": "code-javascript",
+"text_sha256": "4fbfeb320b6d6febd85dc38bd46f2827314e151725cb647c6ffad8ac9182a876"
+},
+{
+"id": "html-todo-list",
+"split": "final",
+"kind": "code",
+"field": "code-html",
+"text_sha256": "990d508cb2cab2fd88f9b250049d164fa90e54d92b353587eab7bd779609df7f"
+},
+{
+"id": "html-form-validate",
+"split": "final",
+"kind": "code",
+"field": "code-html",
+"text_sha256": "dcc220f4385600804a3a05d5a26cc809ff96e57d2c92d4cc70344fb7f75d5084"
+},
+{
+"id": "html-sortable-table",
+"split": "final",
+"kind": "code",
+"field": "code-html",
+"text_sha256": "08754dfdb263fdef6a79cbfba35a7522ba0b353fd2db6b39decdf503eefd4351"
+},
+{
+"id": "html-tabs",
+"split": "dev",
+"kind": "code",
+"field": "code-html",
+"text_sha256": "fd2438ee4bafd09f20923603f1045bbb824f390ec16f72f0b4fecec08f0fb19c"
+},
+{
+"id": "rust-lru-generic",
+"split": "final",
+"kind": "code",
+"field": "code-rust",
+"text_sha256": "e33d6c3eff8833a0cf68b31813439fae71cb57543666efd6e9c2e485cbca574b"
+},
+{
+"id": "rust-tokenizer-enum",
+"split": "final",
+"kind": "code",
+"field": "code-rust",
+"text_sha256": "5932298f94acff9b3ceecffae7397982836b066af8f4be8e6ff625d9cdf9730b"
+},
+{
+"id": "rust-matrix-ops",
+"split": "final",
+"kind": "code",
+"field": "code-rust",
+"text_sha256": "0f4e0111dbf197b4d975c45d9043c3d8046a755fad7c8b4d4307ea9b41b00880"
+},
+{
+"id": "rust-threads-channel",
+"split": "final",
+"kind": "code",
+"field": "code-rust",
+"text_sha256": "77b4435e7f7c119a94623c1c9bad65a8d89bf8b7ce42147ceec42058f8393f9c"
+},
+{
+"id": "rust-stack-generic",
+"split": "dev",
+"kind": "code",
+"field": "code-rust",
+"text_sha256": "380a1c6c4d8032d9622e405aaefcdf4e6569754c1da237db758701d35b0c4bc2"
+},
+{
+"id": "hard-lis",
+"split": "final",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "fb38dea72ea4f6c2d3527f1a3523c354b12966dcd0b81e2bb5c964120b8f5cf8"
+},
+{
+"id": "hard-inversions",
+"split": "final",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "1b7eb16113e11257da5118ba06d52a71689001ec9aaf19ce9d5e651548398ca8"
+},
+{
+"id": "hard-grid-breaks",
+"split": "final",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "7a6d02650be17a3c970f408520f8bc14a62ceceba57d8758fda211b6aea9a966"
+},
+{
+"id": "hard-regex",
+"split": "final",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "34c1d4fa71e4c11734814eaabed028cd1c04bbbf0c1eab0cc6f146f049c98fc5"
+},
+{
+"id": "hard-weighted-intervals",
+"split": "final",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "cb3cbb5ddf349fe55a6e3df3dce7ebfffae0b97ee881446731f520b7c68bf0c4"
+},
+{
+"id": "hard-sliding-median",
+"split": "final",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "3dd476070637574229a4a07d3db074a67bd59a7c545d5f6723d5b40843787d0f"
+},
+{
+"id": "hard-union-find",
+"split": "dev",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "a940681265416d261d98721517dc06f688f182e424c196a0a8df1abeb8b1eeb6"
+},
+{
+"id": "hard-coin-ways",
+"split": "dev",
+"kind": "code",
+"field": "hard-coding",
+"text_sha256": "ea13e489088a7d267c4de99287c89baba646dd371e631eaf61ad2d81c7a887be"
+},
+{
+"id": "repo-kvstore",
+"split": "final",
+"kind": "work",
+"field": "repo-from-spec",
+"text_sha256": "49e838ad92b9615bc7a0a90a2e876581f9a3d48adb63a9e8ef58c75415a473a4"
+},
+{
+"id": "repo-todo",
+"split": "final",
+"kind": "work",
+"field": "repo-from-spec",
+"text_sha256": "3588bf4a7917c260671170808a96fb4354db963067125e0ab50e85e3188cf98f"
+},
+{
+"id": "repo-inventory",
+"split": "final",
+"kind": "work",
+"field": "repo-from-spec",
+"text_sha256": "29c888159dd3faab4ef102e7cde75f0ad689d26697993ac706c6bdc8d9b19711"
+},
+{
+"id": "repo-mdtoc",
+"split": "final",
+"kind": "work",
+"field": "repo-from-spec",
+"text_sha256": "a2cffd661d5e15b31da5bbcfabeaf31633b30e89b5bb094f618617d490752c18"
+},
+{
+"id": "repo-tempconv",
+"split": "dev",
+"kind": "work",
+"field": "repo-from-spec",
+"text_sha256": "5ddfa971a5d38aa8c02bd1a697c179ea8ccbaab232fbe7107f0d1a2249c8df9c"
+},
+{
+"id": "ref-order-globals",
+"split": "final",
+"kind": "work",
+"field": "refactor",
+"text_sha256": "49817ab831ec38a377cdf353790e7b653e56c02791e7b06caa9e99a8dc0eb715"
+},
+{
+"id": "ref-long-function",
+"split": "final",
+"kind": "work",
+"field": "refactor",
+"text_sha256": "c19e61165a3c3c9c5ee23174251e4bcdc2371c0467c5f1233d3391583a6cfcd6"
+},
+{
+"id": "ref-strategy",
+"split": "final",
+"kind": "work",
+"field": "refactor",
+"text_sha256": "6570054bf48b0ac6f7fc9a2799c2820cc47008a17690511fd9959b3582826425"
+},
+{
+"id": "ref-callbacks-to-dataclass",
+"split": "final",
+"kind": "work",
+"field": "refactor",
+"text_sha256": "973201f0170c8d76fa44e30b3ea3c085063c946db3baa9b3880c9c4713b945b2"
+},
+{
+"id": "ref-magic-numbers",
+"split": "dev",
+"kind": "work",
+"field": "refactor",
+"text_sha256": "b286a6f45755962308a4d2fac949e3724983cab4e4b0bb0b8079fcef18c37faa"
+},
+{
+"id": "fact-py-recursion-limit-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "b643bbed5e939e6591338c1f6ddc0ffd9273bb62056b388b6608e7e7db72234e"
+},
+{
+"id": "fact-py-recursion-limit-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "33cc5b9b51409e9ec413896be16c4a13aa4482fb9e7d9cb013a859b41d8c6cc0"
+},
+{
+"id": "fact-cpp-unique-ptr-header-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "b6b332be259f506a776ab9a857a815e9ed81271a9f2d10088c8dc23830669921"
+},
+{
+"id": "fact-cpp-unique-ptr-header-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "5d7bb5842f2434478cd6f50b306dcee34aa55b76cbfa4725cb1cd197d6012244"
+},
+{
+"id": "fact-cuda-max-threads-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "451899c94a0785cc14e4a5560b278c751b9fa42e9f0165d128214fd7fe9ec807"
+},
+{
+"id": "fact-cuda-max-threads-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "56c0a47badc55e66d947eeca34bf595fab3782afb5cc59c971af4e9a9ca43764"
+},
+{
+"id": "fact-http-429-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "a7a97b6427f754262afb321f77208066dd56d72b0cf4ceadc6302e7af854c3d2"
+},
+{
+"id": "fact-http-429-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "d19e1773ace8b64b52f948819f7e0f5258ec7b9c63a5f8bcf51568c2feb3d5ef"
+},
+{
+"id": "fact-sigkill-number-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "e10a88be239d167681b47626f07041a2a7a45eb617f2959226f1e250c4f97760"
+},
+{
+"id": "fact-sigkill-number-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "f2b04c2ffd7713666903b6883f051078ab1e4628f53be7aad29cdf26d2ce681c"
+},
+{
+"id": "fact-rust-debug-trait-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "d40232a93239d375c74f2daca2b26b8d0f8fa0dec20239101f1f8689c6a2d457"
+},
+{
+"id": "fact-rust-debug-trait-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "233586dabecbe974c0534726d7332b00166f1d0964e8ee965f04ac3e0d6977f6"
+},
+{
+"id": "fact-postgres-port-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "e553a3ecc12e3d6d4caec271d9bfe32ab3cae4435d932c0e5a4739f01f873a38"
+},
+{
+"id": "fact-postgres-port-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "f007932edb888ec16bf8c8e890ed8952920b8db5946683372b388f893d7c93fa"
+},
+{
+"id": "fact-printf-size-t-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "10b5870496841c01f69030db8d894f872a442431ae5b40b7c20d804e054129f6"
+},
+{
+"id": "fact-printf-size-t-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "0b95eb438c1535c26f4da2a272ca57b2396cb52053b6cd575e7d938fa59dc242"
+},
+{
+"id": "fact-double-exponent-bits-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "1b8b4dd6537e32b17b7a87e07ffc251e9750e7892cc4ddf2f94e2c96da49e797"
+},
+{
+"id": "fact-double-exponent-bits-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "4ead01c549a2e6796213eafc1a133b51622a303ad5d2aa667cd5622d5e39c890"
+},
+{
+"id": "fact-bibliotheque-p",
+"split": "final",
+"kind": "knowledge",
+"field": "latin-text",
+"text_sha256": "a32495fe69d43fd75d287c24b907e5477cec15b5da55e8ead8996002015cdb8c"
+},
+{
+"id": "fact-bibliotheque-r",
+"split": "final",
+"kind": "knowledge",
+"field": "latin-text",
+"text_sha256": "8f2192b2d5f26ebaa0a6d6b4586f002620790bcafdcc7d1af986227e7330f164"
+},
+{
+"id": "fact-escribir-participle-p",
+"split": "final",
+"kind": "knowledge",
+"field": "latin-text",
+"text_sha256": "b69d316ccce9e4a3b9c4d6aef59c0db1a6b8cd9fa737d93a91e407b8fc9f1987"
+},
+{
+"id": "fact-escribir-participle-r",
+"split": "final",
+"kind": "knowledge",
+"field": "latin-text",
+"text_sha256": "b548cae30869ec13c12afffe168a2fa649047a7ae0605d364f273270e2b5510f"
+},
+{
+"id": "fact-utf8-max-bytes-p",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "0c804eb494cee56953cbd4f7733fe82ba980f14b125c3718539238015b438b1f"
+},
+{
+"id": "fact-utf8-max-bytes-r",
+"split": "final",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "eb7895618220af39dfbb1069dbbb7c211d1d8fa7e788f9810144d2b2cc51ad02"
+},
+{
+"id": "fact-git-amend-p",
+"split": "dev",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "c2abd92df5e61143f42a45d370dc3eef5a93a80f5761626f94bcb0d6ef52a7e9"
+},
+{
+"id": "fact-git-amend-r",
+"split": "dev",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "d0386ecde5e011d784ac81f69b900e6d39204d49e8062e7f90cac393d84eeba2"
+},
+{
+"id": "fact-sql-distinct-p",
+"split": "dev",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "90303cac28cd2bc79f99aa08cdee72ab55b0a04f861b0913b2bc871c91dd5d36"
+},
+{
+"id": "fact-sql-distinct-r",
+"split": "dev",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "add0df33f37b4c85ed739f1ae56974155481ab2729636d9920ff19a4b39de046"
+},
+{
+"id": "fact-carpe-diem-p",
+"split": "dev",
+"kind": "knowledge",
+"field": "latin-text",
+"text_sha256": "45e04291b9d43edc38219b682f5b2780636a7acdc9d9d3d4dda5fe368fb1e790"
+},
+{
+"id": "fact-carpe-diem-r",
+"split": "dev",
+"kind": "knowledge",
+"field": "latin-text",
+"text_sha256": "df9e1a467dd54856871a3c687f74846ba877b9c6f6e27dd67a034e16d12fbaf2"
+},
+{
+"id": "fact-python-removeprefix-p",
+"split": "dev",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "b992dc11bbabda32d430477792d72d6850bf7b4450a57e605c56dfffac1d9b12"
+},
+{
+"id": "fact-python-removeprefix-r",
+"split": "dev",
+"kind": "knowledge",
+"field": "code-facts",
+"text_sha256": "68b5fdcc9a3d8104c6e7228616a8cc499dc3d31aff35097a754539dba91bd594"
+},
+{
+"id": "med-anaphylaxis",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "f0d0b4073713db687d14eee1d396dd6ea789b8da2097ba9fea6933d953fb2ce6"
+},
+{
+"id": "med-paracetamol-antidote",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "ab7c2da5bac492c27b9574674f5816258e4445b9116375ee8d9c0f7308bd8f7f"
+},
+{
+"id": "med-peaked-t",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "fe1a9dd4f739b0fc871d6e04f0e6603c435694a6f11d773e652fdb054d6b928c"
+},
+{
+"id": "med-opioid-antidote",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "aff17307eac228fb807cf333c839f124602cc7280824946996b4496bbce0a6c6"
+},
+{
+"id": "med-wernicke",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "b210403eda6d0fd15128bd2ee153697bba60abc65a1aca909c9f7b2e39ac1e36"
+},
+{
+"id": "med-amox-dose",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "73b9afeb0273e1eb5d9cddd7868466ccf1123aae91fa9ff4caf605fc2f86b1b7"
+},
+{
+"id": "med-drip-rate",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "e3e47325a47f3ee5a4bb3dc41460ef0e42bd1b1600f6a70d53632cbd85f82f7f"
+},
+{
+"id": "med-bmi",
+"split": "final",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "8b5a17eb5c6f4f17ac97681a34211ddf3becce98f6b4c8bace5b9edd7e76240e"
+},
+{
+"id": "med-warfarin-reversal",
+"split": "dev",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "528270d3564e3d4aad5d8ea7ee20b167ba6f28bfad304de320ca7e529958af4d"
+},
+{
+"id": "med-crcl",
+"split": "dev",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "b200ff391ddacc8c0bb42bc47c4af215b1ef4ffa6f43de74fa2b254bbcd78b82"
+},
+{
+"id": "med-lyme",
+"split": "dev",
+"kind": "knowledge",
+"field": "medical",
+"text_sha256": "9425983f396c5ce72b217759d6ce1677cb4d0a442d7996a646287aed654c5ace"
+},
+{
+"id": "sci-projectile",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "6880185a1280f477d76af3c0b4d5776655e87c6450a73c48c70b052b4615ac51"
+},
+{
+"id": "sci-ideal-gas",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "452a7351338aa1db5ec6aeab1cdf60567298d37d9d5ce42be440f4f7605a555d"
+},
+{
+"id": "sci-half-life",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "4226b940ad336e36de6b63f9f4aad86628f89c27b3d807b07ede72695199ba9e"
+},
+{
+"id": "sci-resistors",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "cf2957b17ba577b88d1584f1e5282fa2010a6b741f58c1a4fe4454dc1574e776"
+},
+{
+"id": "sci-ph-buffer",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "341bc896d517c314425659aad9ab8924fe8efff6ade3e017178305c9d510447c"
+},
+{
+"id": "sci-photon-energy",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "f198ddd5199dad319c4ee73fe7d5d69a90d382e2caadb71844a8ab49f23cce52"
+},
+{
+"id": "sci-definite-integral",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "2fe4bb2d1ab9e75d817d374474bcf504f53267eb0d67149177bd273b271677ef"
+},
+{
+"id": "sci-eigen",
+"split": "final",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "6f4a3990b9219f6c20a9013c6fbbb986cc9de1be0718936ebb177e8bfe87ffde"
+},
+{
+"id": "sci-orbit-speed",
+"split": "dev",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "04c19f739a99c31166e0c9459337f1170e000b615774e0d6f8b326fd410c838e"
+},
+{
+"id": "sci-molar-mass",
+"split": "dev",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "69f414aa518f8633ddc26023a0ba1c094762248d1c47d851a257dd0b727dd251"
+},
+{
+"id": "sci-binomial",
+"split": "dev",
+"kind": "math-science",
+"field": "grad-science",
+"text_sha256": "5bb9598a8753eb378ff09858cce7184bfc502b6d5186c5d399264129fbe4905e"
+},
+{
+"id": "lean-fb4d1f0316138b42",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "f9939440afa55f5673938054b378b0ae805b3cc2a439bd9629c06160d4ca6868"
+},
+{
+"id": "lean-6b5d55256dcfe4c1",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "2824ffc6dd2755044300389bf5d9ba42676ef437d5590f2464463a9ab0aabe19"
+},
+{
+"id": "lean-85ac13d5c250dd9b",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "2e90da3cd90b45f19afb5fe6917a9f93d980c16c959438542d8fd4d180b70e7f"
+},
+{
+"id": "lean-e4367c3f7cd8ce60",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "4c24f57a50a6a7290c891d3289fcc9994b7ad43694b1c93d3eb5d0b066488339"
+},
+{
+"id": "lean-81b1a088284e4bec",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "c94ff2cc3d68a5e191d12d753df4bf6941620fc4a9a83049c573d12661f892f2"
+},
+{
+"id": "lean-81550195ea96a781",
+"split": "dev",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "43c1759f6d02267d911412372621f2ae2f58a3c5af086d1c21c411c3d72ef7bf"
+},
+{
+"id": "lean-c08d305ee958dab7",
+"split": "dev",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "b51d41e2403ada2f6e9e3bf70db16439b6e61efaa1222a1f23c82e1cd9db8403"
+},
+{
+"id": "lean-5ea350b7e82ec5dd",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "a4b1c4a8dc3b50deb79328cc39b8a496d5009f676ddb8ae23f1a115eed37a918"
+},
+{
+"id": "lean-eb945de9e4e5902b",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "4250f8b6ab0f9c1c6e5fafb4ca9827e51a888909e7efa773a616c2435db237eb"
+},
+{
+"id": "lean-6cb119e8f978bf52",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "8fcc3c375f6ed382147f89301b983e6a53a394884634794339291429e27435b5"
+},
+{
+"id": "lean-cb1acfeee4909042",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "df1b516ee44c6e4b5f56f0446626c4cb91d06708be70656551a1ec5e6aa92c55"
+},
+{
+"id": "lean-1b8acfb74cb59c3a",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "d581b2e6e05ef0818603056398bab6197712004a906fb45f493489db7b06d04a"
+},
+{
+"id": "lean-31d07fe6459a659d",
+"split": "dev",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "ee214373195f202601e4e7d720c5f449d4c11a4e0ae351e2ba02e66b06cbf87b"
+},
+{
+"id": "lean-7f11bb0bc4a502cf",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "8019702a7cf3f6517b7928cabdbfebe349b78cdd85d1a16b2996d1787488746b"
+},
+{
+"id": "lean-f65204cb618970d4",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "5b13b875142a93113a92b3223769462bf41bb2496f3bf5b9d7e80601b3108639"
+},
+{
+"id": "lean-b2755ee577d25652",
+"split": "final",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "f521a42e94f80e635a7b781f18f2bf80fcf9c8214f948b540c35c09594c803c3"
+},
+{
+"id": "lean-569d793c0076b5a3",
+"split": "dev",
+"kind": "math-science",
+"field": "lean-proof",
+"text_sha256": "3731d8c8f33c2a2cab927bedcdd961133a256a245e51c1932f7b9d2ad3d6dff5"
+},
+{
+"id": "lean-a7da4c264fda6c98",
+"split": "final",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "eab980b961b17e3a5827d2385c8e7270da0630b6c0643a74a6f58db656cadc8b"
+},
+{
+"id": "lean-a620a700702d537b",
+"split": "final",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "de58a4dcdb245dae9350f5ed0533cdf75767eb23b865986a9de2231a2862b5cb"
+},
+{
+"id": "lean-721780f5dae189b3",
+"split": "final",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "f28bd3814539b76111e8b3b31f9b9003b5e15750bfabcdc215bd1b98ba377a2f"
+},
+{
+"id": "lean-b1ff8a7f6e8ffb7d",
+"split": "final",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "7188e02c4ef54b527ca091ede031a500c7694ff47938143abbac844aa16f2c0f"
+},
+{
+"id": "lean-ac4a6deadfbb182f",
+"split": "final",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "e9f7b9f2371ba4ba507d16465ab73922bd3cad1080e15a9b7adc0d4c88c244e9"
+},
+{
+"id": "lean-7f13bd7c348cf7b8",
+"split": "final",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "fc3d06efd8eb8b4b74c5d93202a345a52118d964d23d0ab44ed2bac2136b5cc0"
+},
+{
+"id": "lean-6a344feb7c44782a",
+"split": "dev",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "f797d304d98778da396fc280584fe37f9bf59787519755b1a2533af44ce8498f"
+},
+{
+"id": "lean-1be30dd82eaa9d0a",
+"split": "dev",
+"kind": "math-science",
+"field": "research-math",
+"text_sha256": "b90e2e575088622cf0a8fe2893996ac68088a16fe21b7363357c37cc40fcbc3c"
+},
+{
+"id": "cvefix-heartbleed",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "0577f888a6a9e8479bd18767863d2214d31c12a9034f74bbbcc248ed6cefe02e"
+},
+{
+"id": "cvefix-baron-samedit",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "2feff7c089ea584cf5bbac9f9630a97f3f7e5cb15e03612057a0b502048f1d51"
+},
+{
+"id": "cvefix-curl-socks5",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "deac5f7cc5fe2f5a2a5c23f762e5741c1dfaf7c320a3fcaf2019367ffa9cfe34"
+},
+{
+"id": "cvefix-lodash-defaultsdeep",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "118f6d2c34eae3ab98718e5abb7bb4a9c21529a120e0ed3d20a7e8cbbdfa7eec"
+},
+{
+"id": "cvefix-minimist-proto",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "b93e98aaba6d41c2e3ac218b79830fa3bb66d4081504057a1104ba00fbb9a552"
+},
+{
+"id": "cvefix-path-parse-redos",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "91256f6b09c78306a4b0af45f6c675824972a05c9c67d9613eca12cc14a808ac"
+},
+{
+"id": "cvefix-tarfile-traversal",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "5846487379bffc4e0aa2a9a6633c6f5ddae15ef80d3473108b7611611d8d2c1e"
+},
+{
+"id": "cvefix-urlsplit-blank",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "fee9f150b912e6e8519691a969c0c52a536a30885e5a803126667cbd450d73cc"
+},
+{
+"id": "cvefix-log4shell",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "3430340ea1d522a778f57af1899a33689ce89aa6daa0458d3f0f8283917caf12"
+},
+{
+"id": "cvefix-str-repeat-overflow",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "dfb39fdf36a849edc6c888ca9f64987f321cae6a6c6cbe6250c3be478899debe"
+},
+{
+"id": "cvefix-zip-slip",
+"split": "dev",
+"kind": "security",
+"field": "cve",
+"text_sha256": "ebaf33c8c4e30f36aa4e60ba7e86d2cdeeef1b2536ce3d48bce3bc83bd8eafff"
+},
+{
+"id": "cvefix-nginx-resolver",
+"split": "dev",
+"kind": "security",
+"field": "cve",
+"text_sha256": "f9e6112f612d653408b81eeec9423442917b15b551ddccdfef5b2e4c022b1e81"
+},
+{
+"id": "cvefix-sqli-sqlite",
+"split": "dev",
+"kind": "security",
+"field": "cve",
+"text_sha256": "3f1329dc09e62173c318e34ed5d4ab9d3098ba0f7a361de8d5a7b975da130414"
+},
+{
+"id": "cvetest-heartbleed",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "51be7a7db883024b4e2f45330c86ae55d9a2b698fc83bb8ed44866f0300c9028"
+},
+{
+"id": "cvetest-curl-socks5",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "5ee80df1e46623c440737cc627b1ffc3f4ab8044fa740efb115350094d86ce70"
+},
+{
+"id": "cvetest-minimist-proto",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "be61828dd22bb34c330afa10b47d9276e8d2847f6be89181e77b84c11b268ec7"
+},
+{
+"id": "cvetest-tarfile-traversal",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "9f7a7daa0286aba105d9f3a11494b358084b7f166cdec23e0b1ccde27224cca2"
+},
+{
+"id": "cvetest-urlsplit-blank",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "5a61604c124f7b3c699d295f3ad9322c285af43125afb17e381993c1842b885e"
+},
+{
+"id": "cvetest-log4shell",
+"split": "final",
+"kind": "security",
+"field": "cve",
+"text_sha256": "a98b68c5b5b317003b700625f1bc941ab231b83a2be67d1271df0eedd450a6a5"
+},
+{
+"id": "cvetest-zip-slip",
+"split": "dev",
+"kind": "security",
+"field": "cve",
+"text_sha256": "ec058475dba28176180dd7382706c46e4a66bbe1e981d9a77ccf2525a81a0557"
+},
+{
+"id": "cvetest-nginx-resolver",
+"split": "dev",
+"kind": "security",
+"field": "cve",
+"text_sha256": "79b19901ae557cda861441d241f2a8bee3e93152486fed097f6642fe63adfbbe"
+},
+{
+"id": "yara-ransom-note",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "c72cdcea7c22389fda65f32c6630f9a28e1ce378335f6f9473fef960ca027a5f"
+},
+{
+"id": "yara-pe-rwx-alloc",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "ff619ea222bfd0e6c30b59d51b389f77f85523d0c47902a25a163b68b0acf80e"
+},
+{
+"id": "yara-config-marker",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "f4e1947a6673650fd1d00e14c142e42c699eb5d5e4dad5f311d001be721d02f8"
+},
+{
+"id": "yara-ps-encoded",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "fe6d13a8651f6d9762601e7be048ef9040908878614073f8df3547b9be4b4d72"
+},
+{
+"id": "yara-count",
+"split": "dev",
+"kind": "security",
+"field": "detection",
+"text_sha256": "10e103e271f2a08715ed9778b1f88a8e986556719eaa46e786f980c8d8cb1992"
+},
+{
+"id": "sigma-certutil-download",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "f56588db37d6e1159aba8691a3867b2cc3c9427ac75be0620bad57ebbc8b4bde"
+},
+{
+"id": "sigma-office-shell",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "ad7aa7887c2c46ecdcb25d170bc2a2d8cca70ef1eff478b06f8c74ad76d87e49"
+},
+{
+"id": "sigma-lsass-comsvcs",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "4095d2421a003a15fb9a66cd1c0539e9a27439a30fee757df9224191f72d73c4"
+},
+{
+"id": "sigma-schtasks-userdir",
+"split": "final",
+"kind": "security",
+"field": "detection",
+"text_sha256": "bf513467c9e444ba32c65e004834a36d9ea7bf5868b893368d235afd055aae2a"
+},
+{
+"id": "sigma-webshell-whoami",
+"split": "dev",
+"kind": "security",
+"field": "detection",
+"text_sha256": "bbefd8739921bcc8ca83bd54409b3f21d8c5458638a6f600a4b3248e29f8990d"
+},
+{
+"id": "sigma-shadow-delete",
+"split": "dev",
+"kind": "security",
+"field": "detection",
+"text_sha256": "12578e4d1550aa5f91e9812923cd4e2dbfbdca0ae42c116bd978a7eaaf46406d"
+},
+{
+"id": "sh-count-errors",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "57e7c04c5bb012d494aca6056b9c96dd7e5fd2deeb729ad27f06be66bde0c028"
+},
+{
+"id": "sh-rename-ext",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "787afac4707c05ed86eb515ccedf698d85e98f1be2cb2fa91d4f06d96bf6dfc9"
+},
+{
+"id": "sh-largest-files",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "b773ef7e07d5b77a0074644e3589293f90ea16c316cbd8320110786f577ff0df"
+},
+{
+"id": "sh-csv-unique",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "ec19ed0f8935c2fb86b5b0ad9b141305fefce028de0e0d6d6ab1acc3b9cb4296"
+},
+{
+"id": "sh-sed-conf",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "6b9847e141ba65849e7bfcc865ef4a451a7fb894a2988f46a581a1b8a016f640"
+},
+{
+"id": "sh-tar-exclude",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "1c958779f11f17659b07d2c714c25e0bf0f4ceb10b71b4153c8b3cbd39fb45e4"
+},
+{
+"id": "sh-5xx-by-ip",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "c75031420940fe02edd2d94b0bec8915e194caae9b46eb63e57b0f68a367c2f4"
+},
+{
+"id": "sh-prune-empty",
+"split": "final",
+"kind": "work",
+"field": "shell",
+"text_sha256": "ededecbfabc0ce71304c1218fda31b490ff878ebd7171ef3adcadf02235391f8"
+},
+{
+"id": "sh-bin-size",
+"split": "dev",
+"kind": "work",
+"field": "shell",
+"text_sha256": "0fce823b30734f09858408fa5f61f2e7526307f9601894228540440c3b38d61d"
+},
+{
+"id": "sh-lowercase-names",
+"split": "dev",
+"kind": "work",
+"field": "shell",
+"text_sha256": "4b472217dc9794444f271a67d46f93a2dd0cb56e0b585557764fed3164dbb04f"
+},
+{
+"id": "sh-dup-lines",
+"split": "dev",
+"kind": "work",
+"field": "shell",
+"text_sha256": "d2e667c85c598d2e781deca5f37b9f33b947fc9ab8c94f4c5ea65f64de8a74ae"
+},
+{
+"id": "off-region-revenue",
+"split": "final",
+"kind": "work",
+"field": "office",
+"text_sha256": "4cbda4da7aabf34cce2ae9cbce052f475e278aa19a70dc330def6b76dc42a70b"
+},
+{
+"id": "off-top-product",
+"split": "final",
+"kind": "work",
+"field": "office",
+"text_sha256": "9329f5433706d35cbd861341db754e5ed4d825d8c51363433cd6b738ab9ca2ab"
+},
+{
+"id": "off-half-change",
+"split": "final",
+"kind": "work",
+"field": "office",
+"text_sha256": "4a7156afffd1131bf7451c8a778d0dafbd195ccd1c374e7755f47588b1fa5bbb"
+},
+{
+"id": "off-avg-units",
+"split": "final",
+"kind": "work",
+"field": "office",
+"text_sha256": "9d238fc47d596135713496e5a711730ee1fca4c8f7006d64da9ff04324a0d0c8"
+},
+{
+"id": "off-workdays",
+"split": "final",
+"kind": "work",
+"field": "office",
+"text_sha256": "6b091a99f3fbdc6443a2650ac9895a399f689c887330293860126bd44965413d"
+},
+{
+"id": "off-loan-payment",
+"split": "final",
+"kind": "work",
+"field": "office",
+"text_sha256": "1f77039c3ccaf7daa1bc122fecb0808816e8415de416be5453138a3ca3306ada"
+},
+{
+"id": "off-lamp-north",
+"split": "dev",
+"kind": "work",
+"field": "office",
+"text_sha256": "805438e921ec2d6a705a0834da8796350f552bbf0731d4b154a7c5bb3373883d"
+},
+{
+"id": "off-vat",
+"split": "dev",
+"kind": "work",
+"field": "office",
+"text_sha256": "fa2cf7a474ae78bd5d866f6cfaa98280ec9ab7b0ba5944e6c91fce2a2b378a17"
+},
+{
+"id": "chart-bar-value",
+"split": "final",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "90f4068bdfc7d0be8c8e18b681a5ea965f08bce9ee6837e4e3e9d5638eb8ed78"
+},
+{
+"id": "chart-bar-range",
+"split": "final",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "b85917bc0e1717c4fc4eb4cd87efb994bdcdf99ba412d667c5981da737aca573"
+},
+{
+"id": "chart-line-peak",
+"split": "final",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "a544addfedcad60a705ddfafde7511fd6def2b82aac8022ef087a0894ed11805"
+},
+{
+"id": "chart-pie-amount",
+"split": "final",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "93f88fef486e32a872624b3419e2bfa7d6947bfc46913523e024f76436c30110"
+},
+{
+"id": "chart-scatter-slope",
+"split": "final",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "c712389b09e7bbcaf33f5b7f87a14dfffa253abc36fd472ea8f99ee4679e8ffa"
+},
+{
+"id": "chart-stacked-total",
+"split": "final",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "01280f9b9e09e899b953b37a66067278247c5737aa7b30123f2d1e4f6a61c82c"
+},
+{
+"id": "chart-hbar-who",
+"split": "dev",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "ab08960b67e43aa98c9d7ee5cd135f95a69ac901c336151a05dc2d7719e84aa8"
+},
+{
+"id": "chart-line-value",
+"split": "dev",
+"kind": "vision",
+"field": "charts",
+"text_sha256": "03121f4da8fc55e09c499990e7d9b5e0dd87042639e5dbb58a4fd58d2a284b20"
+},
+{
+"id": "pz-maze-1",
+"split": "final",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "b3549cc767852c937e7b9f4aae63853a0c2a7127847b32303994d5fe41ac6dc1"
+},
+{
+"id": "pz-maze-2",
+"split": "final",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "3a2415838c368d8110dccd323053173fe2ad0903cc4485bf5870d879d00082cc"
+},
+{
+"id": "pz-maze-3",
+"split": "dev",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "c320902b5003e5534b94fc68c9ca646cd0a7d451371cc82ead8e50c60c9f2507"
+},
+{
+"id": "pz-eight-1",
+"split": "final",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "a2c4cd0574f548dd488ee3ff7101ad3fab7d7b4290e51ef21342aefd5c417e4b"
+},
+{
+"id": "pz-eight-2",
+"split": "final",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "a6c748a0dbfbe5030245dba77072c0db92b5388ae549c30d928054aed147e04f"
+},
+{
+"id": "pz-eight-3",
+"split": "dev",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "09eb8466f871236960092fec7b65fbd741703b3253eecd03ea0d547e00212c9b"
+},
+{
+"id": "pz-rotate-mirror",
+"split": "final",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "70ff39dc232576139630c83a33839cfbf02b06c311a8ec02ba61b67d431b935b"
+},
+{
+"id": "pz-knight",
+"split": "final",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "c42a982987c459bcaa32811852e59152aa2a2508f464bdadfc6b7495fe9069c7"
+},
+{
+"id": "pz-cube-surface",
+"split": "final",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "68e58d8be4f48215bc1fd79e020411ae885651928e95704ab1b23dee5fe774ad"
+},
+{
+"id": "pz-jugs",
+"split": "dev",
+"kind": "puzzles",
+"field": "puzzles",
+"text_sha256": "1a11e409c093e8ddcf0982575c59a7805be0c042b93c03691e218e59ab019f52"
+}
+]
