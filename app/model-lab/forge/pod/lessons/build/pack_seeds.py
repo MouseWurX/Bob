@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""pack_seeds.py JOBS.jsonl[,MORE.jsonl] CLONES[,MORE] IDS.json OUT.jsonl OUTTASKS --apart FILE [--apart FILE] [--nm DIR]: outside bug fix jobs, packed for the writing kit (seed.py).
+JOBS.jsonl is the one inside a dataset zip, with tests/ and answers/ beside it. CLONES holds bare clones named owner__name.git. IDS.json: a list of job ids. --apart: projects no lesson may
+come from, as owner/name or as the job list's own project name in the second column. --nm DIR: DIR/JOB/node_modules, for the jobs that need packages from npm."""
+import argparse, collections, io, json, os, re, shutil, subprocess, tarfile, tempfile
+A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('jobs', 'clones', 'ids', 'out', 'tasks')]; A.add_argument('--apart', action='append', required=True); A.add_argument('--nm', default=''); a = A.parse_args()
+WORDS = [l.split() for f in a.apart for l in open(f, encoding='utf-8')]; APART = {w.lower() for l in WORDS for w in l}
+J = {}
+for f in a.jobs.split(','):
+    for l in open(f, encoding='utf-8'): j = json.loads(l); J[j['id']] = {**j, '_at': os.path.dirname(os.path.abspath(f))}
+TOOLS = 'own/seed-tools@v1'; P = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'; JAVA = lambda d: {'JAVA_HOME': d, 'JAVA_OPTS': '-Xmx1500m', 'JAVA_TOOL_OPTIONS': '-XX:-UsePerfData'}
+JARS = '/opt/project-tests/env'; OPAM = '/home/opam/.opam/5.3'; C = {'PATH': '/opt/cmake/bin:' + P, 'CC': 'gcc', 'CXX': 'g++'}
+L = {   # the box's base, its environment, and what the model is told about its tools
+    'c': (TOOLS, C, 'gcc 13, make, CMake and Python 3 are installed.'), 'cpp': (TOOLS, C, 'gcc 13, make, CMake and Python 3 are installed.'),
+    'java': (TOOLS, {'PATH': '/opt/java/bin:' + P, **JAVA('/opt/java')}, f'There is no Maven or Gradle here: a Java 11 JDK is on the PATH, and library jars, JUnit among them, are in {JARS}/java/jars.'),
+    'kotlin': (TOOLS, {'PATH': '/opt/java/bin:/opt/kotlinc/bin:' + P, **JAVA('/opt/java'), 'KOTLIN_HOME': '/opt/kotlinc'}, f'There is no Gradle here: kotlinc and a Java 11 JDK are on the PATH, and library jars, JUnit among them, are in {JARS}/kotlin/jars.'),
+    'clojure': (TOOLS, {'PATH': '/opt/java21/bin:' + P, **JAVA('/opt/java21')}, 'There is no Clojure CLI or Leiningen here: Java 21 is on the PATH, and the jars, Clojure among them, are in /opt/jars.'),
+    'javascript': (TOOLS, {}, 'Node.js 24 and Bun are installed.'),
+    'dart': ('own/seed-dart@v1', {'PUB_CACHE': '/root/.pub-cache', 'DART_DISABLE_ANALYTICS': '1', 'CI': 'true'}, 'The Dart SDK is installed and the packages it needs are there already.'),
+    'ocaml': ('own/seed-ocaml@v1', {'PATH': f'{OPAM}/bin:{P}', 'OPAM_SWITCH_PREFIX': OPAM, 'CAML_LD_LIBRARY_PATH': f'{OPAM}/lib/stublibs:{OPAM}/lib/ocaml/stublibs:{OPAM}/lib/ocaml', 'OCAMLTOP_INCLUDE_PATH': f'{OPAM}/lib/toplevel'}, 'OCaml 5.3 and dune are on the PATH, with the libraries it needs.')}
+APPS = {'c': 'libraries in C', 'cpp': 'libraries in C++'}
+def tree(j, d):
+    """the project's files at the commit before the fix, from a bare clone"""
+    r = re.sub(r'\.git$', '', j['project_url'].rstrip('/')).split('github.com/')[1]; g = next(x for c in a.clones.split(',') for x in [f"{c}/{r.lower().replace('/', '__')}.git"] if os.path.isdir(x))
+    e = {**os.environ, 'GIT_INDEX_FILE': d + '.index', 'GIT_DIR': g, 'GIT_WORK_TREE': d, 'GIT_LFS_SKIP_SMUDGE': '1'}; os.makedirs(d); [subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', *c], cwd=d, env=e, check=True) for c in (['read-tree', j['buggy_commit']], ['checkout-index', '-a', '-f'])]; os.remove(d + '.index'); return r
+def own_tests(s, t):
+    """the project's own tests without the hidden ones, or False where the two can't be told apart. Whatever still speaks of hidden tests after they are gone is renamed or left out"""
+    shutil.copytree(s, t, ignore=lambda d, n: [x for x in n if re.search(r'hidden', x, re.I) or x in ('upstream_tests.diff', 'setup.sh', 'lock.json', 'cmocka.lock', 'jars')], symlinks=True)
+    if os.path.isdir(s + '/rbj'): shutil.rmtree(t + '/rbj')
+    for d, _, F in os.walk(t):
+        for f in F:
+            x = f'{d}/{f}'; o = open(x, encoding='utf-8', errors='surrogateescape').read()
+            if f not in ('run.sh', 'harness.py', 'config.json') and re.search(r'hidden', re.sub(r'\bhidden\b(?=[ -]regression harness)', '', o), re.I): return False   # the project's tests live in the hidden file
+            n = re.sub(r'hidden', 'extra', re.sub(r'Hidden', 'Extra', re.sub(r'HIDDEN', 'EXTRA', o))) if f in ('run.sh', 'harness.py', 'config.json') else o
+            n = re.sub(r'RB-[A-Z]+\d?-\d{3}', 'project', n); n = re.sub(r'(?m)^(#.*)[Gg]rader entry point', r'\1Test runner', n); n = re.sub(r'(?m)^# v1\.\d.*\n', '', n)
+            if n != o: open(x, 'w', encoding='utf-8', errors='surrogateescape').write(n)
+    return True
+def tgz(p, d, names=None):
+    with tarfile.open(p, 'w:gz', compresslevel=6) as t:
+        for x in names or sorted(os.listdir(d)): t.add(f'{d}/{x}', x, filter=lambda i: i.replace(uid=0, gid=0, uname='', gname='', deep=False))
+out = []
+for i in json.load(open(a.ids)):
+    j = J[i]; url = j['project_url'].split('github.com/')[1].lower()
+    if j.get('split') == 'test' or {url, url.split('/')[1], j['project'].lower()} & APART: raise SystemExit(f'{i}: its project is kept back, no lesson may come from it')
+    key = i; d = f'{a.tasks}/{key}'; shutil.rmtree(d, ignore_errors=True); [os.makedirs(f'{d}/{x}') for x in ('grade/tests', 'solution')]; at = j['_at']; img, env, how = L[j['language']]; setup = ''
+    with tempfile.TemporaryDirectory() as t:
+        repo = tree(j, t + '/w')
+        if a.nm and os.path.isdir(f'{a.nm}/{i}/node_modules'): shutil.copytree(f'{a.nm}/{i}/node_modules', t + '/w/node_modules', symlinks=True, dirs_exist_ok=True); how += ' Its packages are in node_modules.'
+        shutil.copytree(f'{at}/tests/{i}', f'{d}/grade/tests/{i}', symlinks=True)
+        if os.path.isdir(f'{at}/tests/_shared'): shutil.copytree(f'{at}/tests/_shared', f'{d}/grade/tests/_shared', symlinks=True)
+        o = t + '/beside/opt/project-tests/tests/project'; os.makedirs(os.path.dirname(o)); retest = own_tests(f'{at}/tests/{i}', o)
+        if not retest: shutil.rmtree(o)
+        if os.path.isdir(f'{at}/tests/{i}/jars'):
+            shutil.copytree(f'{at}/tests/{i}/jars', t + '/beside/opt/jars')
+            if retest: os.symlink('/opt/jars', o + '/jars')
+        if j['language'] == 'dart':
+            c = ' '.join(j['setup_commands']); s = f'{at}/tests/{i}/setup.sh'; s = open(s).read() if 'setup.sh' in c else ''; m = re.search(r'cd /workspace(/\S+)?', c); m = (m and m[1]) or ((m := re.search(r'cd "\$REPO_DIR(/[^"]+)?"', s)) and m[1]) or ''
+            shutil.copy(f'{at}/tests/{i}/pubspec.lock', f'{t}/w{m}/pubspec.lock'); setup = f'cd /workspace{m} && dart pub get --offline --enforce-lockfile'
+        if retest: os.makedirs(t + '/beside/usr/local/bin'); f = t + '/beside/usr/local/bin/retest'; open(f, 'w').write('#!/bin/bash\n# runs the tests of this project that cover the part the report is about\nexec bash /opt/project-tests/tests/project/run.sh project\n'); os.chmod(f, 0o755)
+        tgz(d + '/source.tgz', t + '/w'); tgz(d + '/beside.tgz', t + '/beside')
+    shutil.copy(f"{at}/{j['answer_patch']}", d + '/solution/gold.patch')
+    out.append({'id': 'bug-seed-' + i.lower(), 'key': key, 'type': 'bug', 'seed': 1, 'own': 1, 'level': j['language'], 'repo': repo, 'project': j['project'], 'cwd': '/workspace', 'issue': j['problem_report'], 'how': how, 'retest': retest, 'env': env, 'setup': setup, 'image': img, 'target': [], 'keep': [], 'difficulty': j['difficulty'], 'bug_type': j['bug_type'], 'start': 'high',
+                'source': f"MouseWurX/bug-fix-jobs {i}: github.com/{repo} at {j['buggy_commit']}, fixed in {j['fix_commit']}", 'licence': j['licence'], 'check': {'type': 'tests'}})
+open(a.out, 'w', encoding='utf-8').write(''.join(json.dumps(j, ensure_ascii=False) + '\n' for j in out)); print(len(out), 'jobs;', dict(collections.Counter(j['level'] for j in out)), 'with their own tests to run:', sum(j['retest'] for j in out), 'of', len(out))

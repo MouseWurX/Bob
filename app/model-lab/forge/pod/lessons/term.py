@@ -25,7 +25,11 @@ def own(ref):
     with lock(d):
         if not os.path.exists(d + '/ok'):
             tree, c = image(m['from']); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); x = Box(next(UIDS)); x.clone(tree)
-            for f in sorted(os.listdir(k + '/files')): x.put(f'{k}/files/{f}', '/' + f)
+            for f in m.get('drop', []): x.plain('rm', '-rf', x.real(f))
+            for y in m.get('also', []):   # one folder or file of another public image
+                t, _ = image(y['image']); x.put(t + y['path'], y['to']); done_with(y['image'])
+            for f in sorted(os.listdir(k + '/files')) if os.path.isdir(k + '/files') else []: x.put(f'{k}/files/{f}', '/' + f)
+            if os.path.exists(k + '/files.tar.zst'): x.unpack(k + '/files.tar.zst')
             for f, s in m.get('times', {}).items(): x.plain('find', x.real(f), '-exec', 'touch', '-h', '-d', s, '{}', '+')   # Julia's compiled packages are only used while the source files keep the time they had
             x.save(d + '/tree'); x.close(); json.dump({**c, 'WorkingDir': '/'}, open(d + '/config.json', 'w')); open(d + '/ok', 'w').close()
     return d + '/tree', json.load(open(d + '/config.json'))
