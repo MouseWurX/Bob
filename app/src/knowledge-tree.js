@@ -421,6 +421,8 @@ function hitLine(h, q) {
     const says = saysOf(h.text ?? (it.passages[0] && h.t?.src?.get(it.passages[0])?.text) ?? '', q, it.name, it.passages.length);
     if (says) return { line: `- ${h.at}: ${says} (${factNote(it)})`, excerpt: says.endsWith(CUT) };
   }
+  // as Lightsmith: an item found by its name alone shows its first fact
+  if (!best && rows.length) best = rows[0];
   if (!best) return { line: itemLine(it, it.label, h.at), excerpt: rows.length > 1 };
   return { line: `- ${h.at}: ${propOf(best[0])}: ${values(best)} (${factNote(it)})`, excerpt: rows.length > 1 };
 }
@@ -666,7 +668,8 @@ export function lookupFind(cfg, { query = '', offset = 0 } = {}, { all = null } 
     if (o) return noMore(o);
     const near = searchHits(list.map(({ t }) => ({ t, under: '' })), q).slice(0, NEAREST);
     if (!near.length) return nothing;
-    return [`Nothing has all of "${asked}". Nearest:`, ...hitLines(near, q), `(If one fits, open it. If not, try once with fewer words, then ${web ? 'look it up with web_search. If the web has nothing either, say you don\'t know rather than guess.' : 'say you don\'t know rather than guess.'})`].join('\n');
+    // Lightsmith 3a9ec9b7: a near item that has every word is "Nearest to", not "Nothing has all of"
+    return [near[0].have === q.length ? `Nearest to "${asked}":` : `Nothing has all of "${asked}". Nearest:`, ...hitLines(near, q), `(If one fits, open it. If not, try once with fewer words, then ${web ? 'look it up with web_search. If the web has nothing either, say you don\'t know rather than guess.' : 'say you don\'t know rather than guess.'})`].join('\n');
   }
   // a query that is a thing's whole name: up to five of its own facts first (what it is, and what it is a kind of, at
   // the top), and how many more it has

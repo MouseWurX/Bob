@@ -251,6 +251,8 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   const b = ls(cfg, { action: 'search', query: q }, { all });
   check('search with a source named finds the item, not "Nothing has all of"', /^Found for "thermostat temperature rating Army automotive manual", 1-1:\n- Motors > Cooling > Engine thermostat ratings: /.test(b), b);
   check('search still needs two of the item\'s own words', /^Nothing has all of/.test(ls(cfg, { action: 'search', query: 'radiator Shop notes' }, { all })));
+  const nt = lf({}, { query: 'cooling thermostat' }, { all });
+  check('a near item with every word (one in its branch): "Nearest to", and a name-only line shows its first fact', /^Nearest to "cooling thermostat":\n- Motors > Cooling > Engine thermostat ratings: opening temperature: 180 F \(Army automotive manual\) \(2 facts\)\n/.test(nt) && /- Motors > Cooling > Thermostat housing: bolt rating: 25 ft-lb \(Shop notes\) \(1 fact\)/.test(nt), nt);
   check('plural in the words, singular in the pack', /Engine thermostat ratings/.test(ls(cfg, { action: 'search', query: 'thermostats opening temperatures' }, { all })));
 }
 
