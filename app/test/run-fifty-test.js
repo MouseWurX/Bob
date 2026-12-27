@@ -25,8 +25,8 @@ const pub = (f) => fs.readFileSync(path.join(here, '..', 'public', f), 'utf8').r
 // ---------- 1. The time and the Right now line go in a note before the latest message ----------
 {
   const b = brainText();
-  check('1: the instructions say where the time is, not the time', /now: NOW_IN_NOTE, memory: (?:pub|hush) \? '' : this\.memory\(\)/.test(b) && NOW_IN_NOTE === 'given in the note just before the latest message');
-  check('1: the local brain gets the steady instructions and the turn note before the latest message', /\[steadySys, \.\.\.meanwhileNear\(\(quickFollowUpsOn\(this\.cfg\) \? noteAfterAsk : meanwhileNear\)\(loopView\(/.test(b) && /const turnNote = `Current date and time for/.test(b));
+  check('1: the instructions say where the time is, not the time', /now: NOW_IN_NOTE, memory: (?:pub|hush) \? '' : this\.memory\(\)/.test(b) && NOW_IN_NOTE === 'see the latest note');
+  check('1: the local brain gets the steady instructions and the turn note at the end of the latest message (Lamplight #145)', /model, messages: \[steadySys, \.\.\.stepEnd\(view\(\)\)\]/.test(b) && /const view = \(\) => withNotes\(loopView\(/.test(b) && /ask\.askNote = this\.plainLoop \? \[plainTimeNote\] : \[plainTimeNote, \.\.\.extrasList, \.\.\.earlierParts\]/.test(b));
   check('1: a lender gets the same steady instructions', /const lentSys = steadySys;/.test(b));
   check('1: reading ahead uses the same steady instructions', /startPrompt\(\) \{[\s\S]{0,200}now: NOW_IN_NOTE/.test(b));
 }

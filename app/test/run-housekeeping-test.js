@@ -8,7 +8,7 @@ import { Brain } from '../src/brain.js';
 import { cleanHousekeeping, memoryRepeats, parseJson, folderRefusal, oldFolderFiles, cleanFolder } from '../src/housekeeping.js';
 import { mayRecycle, recycle, trashDir } from '../src/recycle.js';
 import { readChat, readOlder, chatFile, stampMessages, writeChat } from '../src/chats.js';
-import { historyKeep } from '../src/brain-words.js';
+import { historyKeep, historySlack } from '../src/brain-words.js';
 import { chatBrain } from '../src/brain-mode.js';
 import { search } from '../src/search.js';
 import { overlap } from '../src/topics.js';
@@ -60,11 +60,16 @@ brain.engine = {
   const s = brain.session('long');
   // The recent part's size follows the chat brain's memory (historyKeep): 40 at 32K, more for a bigger default.
   const keep = historyKeep(chatBrain(brain.cfg).ctx);
-  for (let i = 0; i < keep + 10; i++) s.push({ role: i % 2 ? 'assistant' : 'user', content: `message ${i} about the art style of Starfall` });
+  // Lamplight #145: old messages go in a batch, once the chat is a quarter past the window (historySlack)
+  const extra = historySlack(keep) + 10;
+  for (let i = 0; i < keep + historySlack(keep); i++) s.push({ role: i % 2 ? 'assistant' : 'user', content: `message ${i} about the art style of Starfall` });
+  brain.saveSession('long');
+  check('a chat up to a quarter past the window keeps every message (the engine keeps its reading)', readChat(cfg, 'long').length === keep + historySlack(keep) && readOlder(cfg, 'long').length === 0);
+  for (let i = keep + historySlack(keep); i < keep + extra; i++) s.push({ role: i % 2 ? 'assistant' : 'user', content: `message ${i} about the art style of Starfall` });
   brain.saveSession('long');
   const recent = readChat(cfg, 'long'), older = readOlder(cfg, 'long');
   check(`the recent part stays at ${keep} messages`, recent.length === keep, String(recent.length));
-  check('the 10 older messages are kept word for word, not dropped', older.length === 10 && older[0].content === 'message 0 about the art style of Starfall');
+  check(`past that, the ${extra} older messages move in one go, kept word for word, not dropped`, older.length === extra && older[0].content === 'message 0 about the art style of Starfall');
   check('every message has an id and a time', recent.every((m) => m.id && m.at) && older.every((m) => m.id && m.at));
   answers = [{ when: /Update the summary/, reply: { summary: 'Sam and Bob settled on a painterly art style for Starfall.', facts: ['Sam is making a game called Starfall', 'Sam is making a game called Starfall'] } }];
   check('the older part is summed up', await hk.summarizeOlder('long') === true);

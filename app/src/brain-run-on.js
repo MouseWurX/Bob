@@ -31,7 +31,7 @@ import { roughTokens, wantsBorrow } from './share-brains.js';
 import { howtosOn, usingLine, howtoPrompt, trailStep } from './howtos.js';
 import { decisionsIn, confidenceIn, saveDecisions, DECIDE_MIN, LOW_CONFIDENCE_NOTE } from './assume.js';
 import { skillsOn, skillsFor, skillsPrompt, skillsLine } from './skills.js';
-import { lookupMap, foldLookups, pastEnd } from './knowledge-tree.js'; // Dec 26 2026 the knowledge tree
+import { lookupMap, foldLookups, pastEnd, lookupAside, MAP_NOTE_CHARS } from './knowledge-tree.js'; // Dec 26 2026 the knowledge tree
 import { lookupReady } from './knowledge-build.js';
 import { causeLine, sideJob, STRIKE_NOTE } from './retry.js';
 import { carriedBudget, Progress, spendNudge, keepBudget, stage, pastCeiling, ceilingMs, wrapUp, loudLine, ceilingMins, waitedFor, outOfStepsLine, nudgeOk, CALLS_PER_TURN, CAP_SKIP, droppedNote, ALWAYS_ON_CEILING, extraSteps } from './loop-guard.js';
@@ -49,7 +49,7 @@ import { cantReason, markCant, settleCant } from './cant-retry.js';
 import { soloPrompt, lookOnly } from './solo-effort.js';
 import { factsFirstFor, readFirstAsk, readFirstOn, RECALL_NOTE, CHECK_NOTE, SEARCH_FIRST_NUDGE, UNCHECKED_CORRECTION, READ_FIRST_NUDGE, LOOK_FIRST_NUDGE, READ_FIRST_BOUNCE, LOOK_FIRST_BOUNCE, lookedUpWeb, webSourceRead, lookedLocal, saysUnchecked, factsRecord } from './facts-first.js';
 import { askTogether } from './together.js';
-import { callKey, realState, linkKey, NOW_IN_NOTE, staleHandErrors, meanwhileNear, noteAfterAsk, claimsPcAction, CLAIM_CORRECTION, CLAIM_NUDGE, claimsObservation, OBSERVE_CORRECTION, OBSERVE_NUDGE, LINK_NUDGE, EMPTY_NUDGE, CANT_NUDGE, EMPTY_NOTE, DOING_TOOLS, isLook, ALT_ROUTE_DONE, ALT_ROUTE_NUDGE, quickHandBack } from './brain-words.js';
+import { callKey, realState, linkKey, NOW_IN_NOTE, staleHandErrors, withNotes, noteLast, meanwhileNear, noteAfterAsk, claimsPcAction, CLAIM_CORRECTION, CLAIM_NUDGE, claimsObservation, OBSERVE_CORRECTION, OBSERVE_NUDGE, LINK_NUDGE, EMPTY_NUDGE, CANT_NUDGE, EMPTY_NOTE, DOING_TOOLS, isLook, ALT_ROUTE_DONE, ALT_ROUTE_NUDGE, quickHandBack } from './brain-words.js';
 import { sidePick, apuRoom } from './brain-lanes.js';
 import { handOffPromise, HAND_OFF_LINE, HAND_OFF_LOG } from './hand-off-promise.js';
 import { switchFor } from './setup-offer.js';
@@ -186,7 +186,8 @@ export const runOnParts = {
     // just before the latest message (meanwhileNear). A question about the job after it ended gets the no-job line.
     const meanwhile = !meanwhileOn(this.cfg) || job?.guest ? '' : job?.side && this.watch.job ? meanwhileLine(this.watch.job) : asksAboutJob(text) && !this.watch.job ? NO_JOB_LINE : '';
     ctx.meanwhile = job?.side ? meanwhile : '';
-    const extras = [state, meanwhile, presetPrompt(ctx.preset, this.cfg.userName || 'the user'), guestNote(job, this.cfg.userName || 'the user'), job?.solo ? soloPrompt(job.effort, '{{USER}}') : effortPrompt(job?.effort), jobHelpsPrompt(this.cfg, job), catPrompt({ cat: this.cfg.catName, turn: turnNo, dials: cleanPersonality(this.cfg.personality), user: this.cfg.userName || 'the user' })].filter(Boolean).map((x) => `\n\n${x.replaceAll('{{USER}}', this.cfg.userName || 'the user')}`).join('');
+    const extrasList = [state, meanwhile, presetPrompt(ctx.preset, this.cfg.userName || 'the user'), guestNote(job, this.cfg.userName || 'the user'), job?.solo ? soloPrompt(job.effort, '{{USER}}') : effortPrompt(job?.effort), jobHelpsPrompt(this.cfg, job), catPrompt({ cat: this.cfg.catName, turn: turnNo, dials: cleanPersonality(this.cfg.personality), user: this.cfg.userName || 'the user' })].filter(Boolean).map((x) => x.replaceAll('{{USER}}', this.cfg.userName || 'the user'));
+    const extras = extrasList.map((x) => `\n\n${x}`).join('');
     const brainCtx = await this.fitCtx(model, wantCtx);
     // Nov 22 (Hermes Agent check): the time in the turn note is read once per turn. The note sits before the latest
     // message, so a time that changed between steps made the engine read every step of the job again each minute.
@@ -204,6 +205,7 @@ export const runOnParts = {
     // loading) until it is in; wake() then hands over to 'thinking'.
     if (!this.waking) this.setState('thinking', '', this.state.model);
     let earlier = job?.guest?.public ? '' : await this.recall(sessionId, text); // Bob on Discord: nothing of the owner's
+    const earlierParts = earlier ? [earlier] : []; // the same, part by part, for the note at the end of the message (withNotes)
     // Nov 11 (loop-help.js): the tool groups the message means, as well as the ones its words name. Only while the
     // embedding model is in use anyway (topics or "Relevant memories only"); never started just for this.
     if (!ctx.noTools && !again && !job?.guest && !allToolsOn(this.cfg)) {
@@ -220,7 +222,8 @@ export const runOnParts = {
         ctx.howtoUsed = howto;
         try { this.howtos.used(howto.id); } catch {}
         emit({ type: 'tool', name: 'howto', summary: usingLine(howto) });
-        earlier = [earlier, howtoPrompt(howto, this.cfg.userName || 'the user').trim()].filter(Boolean).join('\n\n');
+        earlierParts.push(howtoPrompt(howto, this.cfg.userName || 'the user').trim());
+        earlier = [earlier, earlierParts.at(-1)].filter(Boolean).join('\n\n');
         this.log('howtos', `following the how-to "${howto.name}"`);
       }
     }
@@ -231,7 +234,8 @@ export const runOnParts = {
       const sk = skillsFor(text);
       if (sk.length) {
         emit({ type: 'announce', text: skillsLine(sk) }); // a plain chat line (a 'tool' event only showed inside the thinking steps)
-        earlier = [earlier, skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command), text })].filter(Boolean).join('\n\n');
+        earlierParts.push(skillsPrompt(sk, { canRun: Boolean(this.tools?.run_command), text }));
+        earlier = [earlier, earlierParts.at(-1)].filter(Boolean).join('\n\n');
         this.log('skills', `using ${sk.map((x) => x.id).join(', ')}`);
       }
     }
@@ -239,8 +243,8 @@ export const runOnParts = {
     // Dec 26 2026 (handoffs #153-#156): the knowledge map (the top branches of every pack in use, about 300 tokens) in the
     // turn's late note, so the start of the prompt stays the same and the engine keeps its cache.
     if (!job?.guest && !ctx.noTools && !isGuestId(sessionId) && lookupReady(this.cfg)) {
-      let map = ''; try { map = lookupMap(this.cfg); } catch (e) { this.log('side', `knowledge map didn't work: ${causeLine(e).slice(0, 200)}`); }
-      if (map) earlier = [earlier, map].filter(Boolean).join('\n\n');
+      let map = ''; try { map = lookupMap(this.cfg, { max: MAP_NOTE_CHARS }); } catch (e) { this.log('side', `knowledge map didn't work: ${causeLine(e).slice(0, 200)}`); }
+      if (map) { earlierParts.push(map); earlier = [earlier, map].filter(Boolean).join('\n\n'); }
     }
 
     // Share brains (1.5.55): with "Borrow a brain" on and the owner's "when" met, one of his other Bobs thinks this reply.
@@ -334,7 +338,13 @@ export const runOnParts = {
       if (tidied && !ctx.tidySaid) { ctx.tidySaid = true; this.log('chat', `the chat is long: ${tidied} older tool results set aside as one line each`); }
       const who = this.cfg.userName || 'the user';
       const note = ctx.lastRound ? LAST_ROUND_NOTE(who) : this.helpOff('note') ? '' : onTrackNote({ ask: text, turn: out.slice(turnStart), step, max: maxSteps, who });
-      return note ? [...out, { role: 'system', content: note }] : out;
+      if (!note) return out;
+      // Dec 26 2026 (Lamplight, handoffs #145): the step's note stays where it was read (hidden in the chat), so the
+      // next step's start is the same; one dropped each step made the engine read about 2,000 tokens again each step.
+      if (ctx.noteStep === step && ctx.noteText === note) return out;
+      const kept = { role: 'system', content: note, hidden: true, stepNote: true };
+      msgs.push(kept); ctx.noteStep = step; ctx.noteText = note;
+      return [...out, kept];
     };
     const planPhase = Boolean(job?.solo && job.soloPhase === 'plan');
     // Jobs, One question before a vague big job (job-helps.js): a hint to ask once with ask_user before starting.
@@ -417,16 +427,19 @@ export const runOnParts = {
       // Dec 21 2026 (Lightsmith handoffs #100): with Better tool calling off the time went in the instructions at the top,
       // so the engine read the whole chat again every turn. Now it goes in a short note just before the latest message.
       const plainTimeNote = `Current date and time for ${pub ? 'the owner' : this.cfg.userName || 'the user'}: ${turnTime}.`;
+      // Dec 26 2026 (Lamplight, handoffs #145): the note opens the newest message (Lightsmith PR 212's layout), set
+      // once a turn, so the start of the chat is the same every step and every turn (withNotes). What changes while
+      // the turn runs (a running job's progress, an offer waiting) goes last of all (noteLast).
+      { const ask = msgs.findLast((m) => m.role === 'user'); if (ask && !Array.isArray(ask.askNote)) ask.askNote = this.plainLoop ? [plainTimeNote] : [plainTimeNote, ...extrasList, ...earlierParts].filter(Boolean); }
+      const stepEnd = (list) => noteLast(noteLast(list, this.plainLoop ? '' : waitingOn), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '');
+      const view = () => withNotes(loopView(staleHandErrors(msgs, turnStart), step));
       let reply = null;
       // A lender keeps the start of the chat it read last time (its prompt cache), so what changes every turn (the time,
       // the Right now line, recalled bits) goes in a short note just before the latest message, not in the instructions.
       let lentMsgs = null, lentSize = 0;
       if (borrowing) {
         const lentSys = steadySys;
-        const hist = loopView(staleHandErrors(msgs, turnStart), step);
-        const at = hist.findLastIndex((m) => m.role === 'user');
-        const note = { role: 'system', content: turnNote };
-        lentMsgs = at < 0 ? [lentSys, ...hist, note] : [lentSys, ...hist.slice(0, at), note, ...hist.slice(at)];
+        lentMsgs = [lentSys, ...stepEnd(view())];
         lentSize = roughTokens({ messages: lentMsgs, tools });
         if (!lender) {
           lender = await this.lenders.pick({ skip: tried, tokens: lentSize }).catch(() => null);
@@ -447,7 +460,7 @@ export const runOnParts = {
         try {
           // Dec 10 2026 (the owner): a chat head's thinking shows in the thinking box between its steps, as Bob's does.
           const headMind = job?.head ? thinkStream(emit, 'bob', rented.model) : null;
-          reply = await traced('rented', 'rented brain', () => this.rentals.chat(rented, { ...(headMind ? { onThink: headMind.push } : {}), messages: job?.head ? headMessages(steadySys, loopView(staleHandErrors(msgs, turnStart), step), turnNote) : [sys, ...loopView(staleHandErrors(msgs, turnStart), step)], tools, signal, think: thinkNow, job, emit, onToken: (t) => { rentShown += String(t).length; if (!ctx.quiet) emit({ type: 'token', text: t }); } }), (r) => ({ chars: String(r?.content ?? '').length, detail: { reply: replyText(r) } }), { signal }); // Monitoring log: a rented brain's request, no names
+          reply = await traced('rented', 'rented brain', () => this.rentals.chat(rented, { ...(headMind ? { onThink: headMind.push } : {}), messages: job?.head ? headMessages(steadySys, loopView(staleHandErrors(msgs, turnStart), step), turnNote) : [steadySys, ...stepEnd(view())], tools, signal, think: thinkNow, job, emit, onToken: (t) => { rentShown += String(t).length; if (!ctx.quiet) emit({ type: 'token', text: t }); } }), (r) => ({ chars: String(r?.content ?? '').length, detail: { reply: replyText(r) } }), { signal }); // Monitoring log: a rented brain's request, no names
           headMind?.flush();
       // Dec 10 2026 (the owner: "the thinking just disappeared now"): a head's thought is kept with its reply (never sent back to the head), so it shows again when the chat is drawn again.
       if (headMind?.text().trim() && reply && typeof reply === 'object') reply.thought = headMind.text().replace(/<\/?thought>/g, '').trim().slice(-20000);
@@ -506,7 +519,7 @@ export const runOnParts = {
       // wait, use the brain already there (ctx.onCard, for the rest of this turn), or another of his Bobs.
       if (!reply && ctx.onCard) {
         this.setState('thinking', 'Thinking on the brain already on the card', this.state.model);
-        try { reply = await chatOpenAI({ url: `${ctx.onCard.url}/v1`, key: '', model: 'served', messages: [steadySys, ...meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), this.plainLoop ? plainTimeNote : turnNote)], tools, signal, think: thinkNow, onToken: (t) => { if (!ctx.quiet) emit({ type: 'token', text: t }); } }); }
+        try { reply = await chatOpenAI({ url: `${ctx.onCard.url}/v1`, key: '', model: 'served', messages: [steadySys, ...stepEnd(view())], tools, signal, think: thinkNow, onToken: (t) => { if (!ctx.quiet) emit({ type: 'token', text: t }); } }); }
         catch (e) {
           if (signal?.aborted) throw e;
           this.log('card', `the brain on the card couldn't answer (${causeLine(e).slice(0, 160)})`);
@@ -527,7 +540,7 @@ export const runOnParts = {
         model = (await this.ensureModel(model, emit, signal, 'bob', { cpu, ctx: brainCtx, ...(beside ? { beside: true } : {}), cardChecked: true })) || model;
         this.setState('thinking', '', model);
         reply = await this.chatSafe({
-          model, messages: this.plainLoop ? [steadySys, ...meanwhileNear(meanwhileNear(loopView(staleHandErrors(msgs, turnStart), step), plainTimeNote), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')] : [steadySys, ...meanwhileNear((quickFollowUpsOn(this.cfg) ? noteAfterAsk : meanwhileNear)(loopView(staleHandErrors(msgs, turnStart), step), turnNote), ctx.meanwhile ? meanwhileLine(this.watch.job) || ctx.meanwhile : '')], tools, signal, cpu, think: thinkNow, ctx: brainCtx, ...(beside ? { beside: true } : {}),
+          model, messages: [steadySys, ...stepEnd(view())], tools, signal, cpu, think: thinkNow, ctx: brainCtx, ...(beside ? { beside: true } : {}),
           ...(ctx.preset && ctx.preset.temperature !== null ? { temperature: ctx.preset.temperature } : {}), // a preset's own temperature
           ...(sessionId ? { chatId: sessionId } : {}), // Per-chat engine cache (chat-places.js, off unless switched on)
           onToken: (t) => { if (!ctx.quiet) emit({ type: 'token', text: t }); }
@@ -838,6 +851,8 @@ export const runOnParts = {
           ctx.progress.refusal(res.text); // Nov 23: refusals in a row end the tools (loop-guard.js REFUSED_IN_A_ROW)
           // #156: a new lookup screen, page or part is progress; a page past the end of a list isn't
           if (was === 'new' && !(name === 'lookup' && pastEnd(res.text))) round.fresh++;
+          // Lightsmith's own additions to a lookup reply: the question every 5th lookup, a count from the 40th
+          if (name === 'lookup' && res && typeof res.text === 'string') { ctx.lookups = (ctx.lookups || 0) + 1; const extra = lookupAside(ctx.lookups, text); if (extra) res = { ...res, text: res.text + extra }; }
           if (/^Error:/.test(String(res.text))) round.failed++;
           if (was === 'same' && !isLook(name)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
           trailOf(ctx, name, call.function?.arguments, res.text, doing, this.tools);
@@ -879,7 +894,7 @@ export const runOnParts = {
         if (res.endsTurn) ended = true;
         if (ctx.switchTo && !ended) { ended = true; emit({ type: 'announce', text: switchLine(ctx.switchTo.id, ctx.switchTo.why) }); } // 1.5.41: the job runs again in the new session
       }
-      try { const n = foldLookups(msgs, (a) => this.tools.lookup?.summary?.(a)); if (n) this.log('tool', `folded ${n} older lookup replies to one line each`); } catch {} // Dec 26 2026: the knowledge tree's tidy-up
+      try { const n = foldLookups(msgs); if (n) this.log('tool', `folded ${n} older lookup replies to one line each`); } catch {} // Dec 26 2026: the knowledge tree's tidy-up
       flushNoes(ctx, msgs); // Jobs: a "no" goes into the chat after the round's results, so it lasts the whole chat
       if (dropped.length) msgs.push({ role: 'system', content: droppedNote(dropped, MAX_CALLS_PER_REPLY), hidden: true }); // 158
       if (ctx.repeatStop) {

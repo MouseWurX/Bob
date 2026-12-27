@@ -327,11 +327,13 @@ export function nearKey(name, args) {
 // 5. Long jobs: a short "where we are" note, a warning before the steps run out, and a last round that answers
 // ---------------------------------------------------------------------------------------------------------------
 // msgs: the turn so far (from the user's message on). Counts rounds with tool calls and lists what came back.
+const OUTSIDE_MARKS = /\[Outside text (?:starts|ends)\.[^\]\n]*\]/g;
 export function onTrackNote({ ask, turn, step, max, who = 'the user' }) {
   const rounds = (turn || []).filter((m) => m.role === 'assistant' && m.tool_calls?.length).length;
   if (rounds < 2) return '';
   const done = (turn || []).filter((m) => m.role === 'tool').slice(-6).map((m) => {
-    const t = String(m.content || '').replace(/\s+/g, ' ').trim();
+    // #156: the outside-text marks aren't what came back; the first real line is (a lookup's path, a page's title)
+    const t = String(m.content || '').replace(OUTSIDE_MARKS, ' ').replace(/\s+/g, ' ').trim();
     const bad = /^Error:|^\(Not (?:run|done|read)/i.test(t);
     return `${m.tool_name || 'tool'} ${bad ? 'failed' : 'ok'}: ${t.slice(0, 70)}${t.length > 70 ? '…' : ''}`;
   });

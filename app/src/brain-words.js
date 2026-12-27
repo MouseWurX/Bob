@@ -15,7 +15,7 @@ import { HAND_TOOLS } from './brain.js';
 // first, until the chat fits in about three quarters of the brain's memory (the rest is room for the answer).
 // The saved chat keeps them whole; only what's sent this time is shortened.
 // Item 1 (Nov 11): the instructions say where the time is; the time itself is in the note before the latest message.
-export const NOW_IN_NOTE = 'given in the note just before the latest message';
+export const NOW_IN_NOTE = 'see the latest note';
 export const CUT_NOTE = (n) => `\n(${n} more characters were cut here so the chat fits in the brain's memory. Answer from what is here if you can.)`;
 // per: characters per token for this brain (item 3, Nov 11: learned from the engine's own counts; 3 is the old guess).
 // dropShare (Dec 6): when set, and cutting tool results isn't enough, the oldest messages are left out until the chat fits
@@ -26,6 +26,21 @@ export function fitContext(messages, ctx, tools, share = 0.75, per = 3, { dropSh
   const size = (m) => Math.ceil(String(m.content ?? '').length / per) + (m.images?.length || 0) * 800 + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / per) : 0) + 8;
   const budget = Math.floor(ctx * share) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0);
   let total = messages.reduce((a, m) => a + size(m), 0);
+  // Lightsmith e72580d1: when the notes kept on older messages fill a quarter of the chat memory, or the request is
+  // too big (in Bob: the engine said so, and the chat is fitted again with dropShare), all of them go at once, for
+  // good. The engine reads the chat again that one time; the newest note then shows its parts in full.
+  const lastUser = messages.findLastIndex((m) => m?.role === 'user');
+  const noteChars = (m) => (m?.role === 'user' && m.noteRaw !== undefined && Array.isArray(m.askNote) && m.askNote.length ? Math.max(0, String(Array.isArray(m.content) ? m.content[0]?.text ?? '' : m.content ?? '').length - (Array.isArray(m.noteRaw) ? 0 : String(m.noteRaw ?? '').length)) : 0);
+  const oldNotes = messages.reduce((a, m, i) => a + (i < lastUser ? noteChars(m) : 0), 0);
+  if (oldNotes && (oldNotes / per > ctx / 4 || (dropShare > 0 && total > budget))) {
+    messages = withNotes(messages.map((m, i) => {
+      if (i >= lastUser || !noteChars(m)) return m;
+      if (m.noteOf) delete m.noteOf.askNote; // the saved message keeps its words only
+      const { askNote, ...rest } = m;
+      return rest;
+    }));
+    total = messages.reduce((a, m) => a + size(m), 0);
+  }
   const dropBudget = dropShare > 0 ? Math.floor(ctx * dropShare) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0) : 0;
   if (total <= budget) return dropBudget && total > dropBudget ? dropOld(messages, dropBudget, size) : messages;
   const out = messages.slice();
@@ -72,7 +87,8 @@ export function dropOld(messages, budget, size) {
   // Start on one of the person's messages (some chat formats need that): a reply left at the front goes too.
   while (out.length > sys + 1 && out[sys].role !== 'user' && out.slice(sys + 1).some((m) => m.role === 'user')) { total -= size(out[sys]); out.splice(sys, 1); dropped++; }
   if (sys) out[0] = { ...out[0], content: String(out[0].content ?? '') + LEFT_OUT_NOTE(dropped) };
-  return out;
+  // Models (#156): a note part skipped because an earlier note had it shows again once that earlier message is out
+  return out.some((m) => m?.noteRaw !== undefined) ? withNotes(out) : out;
 }
 // Nov 11 (item 7): a long tool result used to keep only its top, so an answer near the bottom (the error at the end of a
 // build log, the one matching row in a big file) was cut. Now the top half of the room is the start, and the rest is the
@@ -156,6 +172,43 @@ export function noteAfterAsk(list, line) {
   const note = { role: 'system', content: line };
   return at < 0 ? [...list, note] : [...list.slice(0, at + 1), note, ...list.slice(at + 1)];
 }
+// Dec 26 2026 (Lamplight, handoffs #145; Lightsmith PR 212's layout, so lessons fit both): the turn's note (time, Right
+// now line, skills, knowledge map...) opens the newest message, between Lightsmith's marks, before what was typed. It
+// is set once a turn (askNote) and stays with its message for later turns: dropped, the engine read that whole message
+// again next turn (a pasted 700-line file: 85% of the prompt read again; kept, under 1%).
+// Models' conditions (#156 vote): a part an earlier note in the chat still has whole isn't repeated, and the note
+// names it in one line ("Already shown above: ..."); when old messages drop out, it shows again (fitContext renders
+// the notes again after leaving messages out, all in one go). The marks inside typed or quoted text become
+// "[quoted: ...", as Lightsmith's f39881f, so pasted text can't pass for a note or end one early.
+export const NOTE_START = '[Note from the system]', NOTE_END = "[End of note. The user's message follows.]";
+export function quoteMarks(text) {
+  return String(text ?? '').replace(/\[(?=note from the system|end of note)/gi, '[quoted: ');
+}
+// a part's name for the "Already shown above" line: its first line, up to a colon or 60 characters
+const partName = (x) => { const l = x.split('\n')[0].replace(/[:(].*$/, '').trim(); return (l || x.split('\n')[0]).slice(0, 60).trim(); };
+const quoteContent = (c) => (Array.isArray(c) ? c.map((p) => (p?.type === 'text' ? { ...p, text: quoteMarks(p.text) } : p)) : quoteMarks(c));
+export function withNotes(list) {
+  const seen = new Set();
+  return list.map((m0) => {
+    if (m0?.role !== 'user') return m0;
+    const raw = m0.noteRaw !== undefined ? m0.noteRaw : m0.content; // the words as typed, when this is drawn again
+    const m = { ...m0, content: quoteContent(raw) };
+    if (m0.noteRaw === undefined && m.content === raw && !Array.isArray(m0.askNote)) return m0;
+    if (!Array.isArray(m0.askNote) || !m0.askNote.length) return m;
+    m.noteRaw = raw;
+    Object.defineProperty(m, 'noteOf', { value: m0.noteOf || m0, enumerable: false }); // the saved message, for fitContext
+    const [first, ...rest] = m0.askNote.map((x) => quoteMarks(String(x ?? '').trim()));
+    const fresh = rest.filter((x) => x && !seen.has(x)), skipped = rest.filter((x) => x && seen.has(x));
+    for (const x of rest) seen.add(x);
+    const keep = [first, ...fresh, ...(skipped.length ? [`Already shown above: ${skipped.map(partName).join(', ')}.`] : [])].filter(Boolean);
+    if (!keep.length) return m;
+    const head = `${NOTE_START}\n${keep.join('\n\n')}\n${NOTE_END}\n\n`;
+    m.content = Array.isArray(m.content) ? [{ type: 'text', text: head.trim() }, ...m.content] : `${head}${String(m.content ?? '')}`;
+    return m;
+  });
+}
+// A line that changes while a step runs (a running job's progress, a waiting offer): the very end, after everything.
+export const noteLast = (list, line) => (line ? [...list, { role: 'system', content: line }] : list);
 export function meanwhileNear(list, line) {
   if (!line) return list;
   const at = list.findLastIndex((m) => m.role === 'user');
@@ -242,6 +295,10 @@ export const COMPACT_KEEP = 6; // item 13: messages kept word for word after "Su
 // (about one message per 800 tokens of its memory, 40 at least, 240 at most). fitContext still trims if a chat overflows.
 export const HISTORY_PER = 800, HISTORY_MAX = 240;
 export const historyKeep = (ctx) => Math.min(HISTORY_MAX, Math.max(MAX_HISTORY, Math.floor((Number(ctx) || 0) / HISTORY_PER)));
+// Dec 26 2026 (Lamplight, handoffs #145): an engine that can only go on from points it saved (DeepSeek V4.1 style)
+// reads the whole chat again whenever its start changes. Dropping one old message a turn changed the start every
+// turn, so old messages now go in a batch: the chat may grow a quarter past the window before it shrinks back to it.
+export const historySlack = (keep) => Math.max(8, Math.floor(keep / 4));
 export const MORE_SECONDS = 10; // how long "Make another picture?" waits
 // Dec 10 2026 (the owner: cards "should time out after a few minutes"): 3 minutes, then Bob decides (NO_ANSWER_NOTE).
 export const APPROVAL_TIMEOUT_MS = 3 * 60 * 1000;
