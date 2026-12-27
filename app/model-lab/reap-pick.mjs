@@ -1,6 +1,9 @@
 // REAP calibration's arithmetic, kept apart from the network so it can be tested: adding up Brain Engine expert
 // traces, ranking each layer's experts, and turning a share ("keep 50%") into the per-layer keep lists /expert-mask takes.
 // Nothing here cuts or changes a brain file.
+// Dec 27 2026 (handoffs #162): use an engine build with Lamplight 0551 or later. Before it, asking for the expert mass
+// (expert_trace_mass) changed which experts the engine picked (17-19% of picks on long CUDA reads), so scores and keep
+// lists made with --mass on older builds should be collected again before reuse.
 
 // A running total in the Forge's counts shape: { experts, layers: [[picks]], mass: [[sum of w*|f(x)|]] }.
 export function emptyScores() { return { experts: 0, used: 0, layers: [], mass: [], lessons: 0, tokens: 0, hasMass: true }; }

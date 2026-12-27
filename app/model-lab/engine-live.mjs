@@ -1,6 +1,9 @@
 // The Brain Engine's live switches over HTTP, with the server's key (a rented card has one): experts per word (0013), the
 // expert mask (0001), dials (0003), and one chat call with the expert trace (0002/0009). Every switch is live and goes back
 // with reset(); nothing is written to the brain.
+// Dec 27 2026 (handoffs #162): use an engine build with Lamplight 0551 or later. Before it, asking for the expert mass
+// (expert_trace_mass) changed which experts the engine picked (17-19% of picks on long CUDA reads), so scores and keep
+// lists made with --mass on older builds should be collected again before reuse.
 export function live(url, key = process.env.LAB_API_KEY) {
   url = String(url || '').replace(/\/+$/, '');
   const headers = { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) };

@@ -19,6 +19,9 @@
 //   dials.json    ready-to-try trials for expert-sweep.mjs --dials-file: "<target>-up" (its top experts x1.2) and "-down" (x0.8)
 //   trace-read.md a short report
 // Set LAB_API_KEY for a server with a key (the Forge's rented card).
+// Dec 27 2026 (handoffs #162): use an engine build with Lamplight 0551 or later. Before it, asking for the expert mass
+// (expert_trace_mass) changed which experts the engine picked (17-19% of picks on long CUDA reads), so scores and keep
+// lists made with --mass on older builds should be collected again before reuse.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

@@ -23,6 +23,21 @@ Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf and its mmproj under `<parent>/models` (found by
    stand-in tools that touch nothing, plus 8 jobs that take several steps. Add `--plain` for a second run without the loop helps
    (src/loop-help.js) to compare. `--quick` runs a quarter of the quiz. Report: out\loop-test-*.md.
 
+> **Expert mass needs engine 0551 or later (Dec 27 2026, handoffs #162).** Before Lamplight 0551 (in the release after 58),
+> asking for the expert mass (`expert_trace_mass`) changed which experts the engine picked: 17-19% of picks differed
+> on long CUDA reads. This affects `reap-calibrate.mjs`, `reap-lastlayer.mjs` and `trace-read.mjs --mass` (all three
+> go through `engine-live.mjs` or the same call), and `reap-pick.mjs` ranks their results. Use a build with 0551 or later.
+> Lists made with the mass trace on older builds need to be collected again before reuse. Finished models need no change:
+> - the GPT-OSS 120B scores and the 38B's `keep-32-v2.json` (reap-gpt-oss-120b, then reap-lastlayer: `out/bench/gptoss-38b-fix/`,
+>   and beside the 38B's GGUF on Hugging Face), used by `forge/plans/heal-gptoss-38b.json`, `gptoss-tune.json` and
+>   `trace-carryover.mjs --map`;
+> - Riker's `keep/reap-2026-11-12/keep-75.json` (reap-riker-bobert, a live mask in `riker-calib.json` and `gptoss-lessons-v5.json`);
+> - the Flash-Next lists `all-keep-*.json` and `job-*-keep-*.json` (`trace-read --passed --mass`, Nov 21-22), which the
+>   Bobert 101Bob, Riker 89Bob and Bill 77Bob cuts came from;
+> - the `job-<job>-keep-*.json` lists `job-presets.mjs` reads.
+> Not affected: the older Qwen Bobs' lists (Riker 24/28Bob, Bill 18/20Bob; Bobert 35Bob was never cut). Those come from
+> the Forge pod's `count.py` and `countskills.py` (`pod/reap.py`, in transformers) or `count-experts.mjs` (llama-imatrix).
+
 5. `node reap-calibrate.mjs --url <Brain Engine server>`: tune a stock mixture-of-experts brain down without cutting a file.
    It scores every expert of every layer on the training lessons (REAP: router weight times the size of what the expert adds,
    from Brain Engine's expert trace with mass), then switches the weakest off live (`/expert-mask`) at 100, 75, 50 and 35%

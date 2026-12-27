@@ -7,6 +7,9 @@
 //        [--reasoning medium]  (gpt-oss reasoning level for the written answers; recorded in scores-v2.json)
 // Writes <out>/scores-v2.json (old scores, last layer replaced, marked last_layer_rescored), keep-<share>-v2.json,
 // priority-v2.json, lastlayer.json (raw).
+// Dec 27 2026 (handoffs #162): use an engine build with Lamplight 0551 or later. Before it, asking for the expert mass
+// (expert_trace_mass) changed which experts the engine picked (17-19% of picks on long CUDA reads), so scores and keep
+// lists made with --mass on older builds should be collected again before reuse.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

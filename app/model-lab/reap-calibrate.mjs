@@ -17,6 +17,9 @@
 // Experts used per word is set when the brain loads, so a Forge plan tests it by serving the brain once per count.
 // The server must be Brain Engine with the expert trace (0002) and, for true REAP, the expert-mass patch; without
 // mass it falls back to pick counts and says so. Set LAB_API_KEY for a server with a key (the Forge's rented card).
+// Dec 27 2026 (handoffs #162): use an engine build with Lamplight 0551 or later. Before it, asking for the expert mass
+// (expert_trace_mass) changed which experts the engine picked (17-19% of picks on long CUDA reads), so scores and keep
+// lists made with --mass on older builds should be collected again before reuse.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
