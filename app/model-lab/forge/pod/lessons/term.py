@@ -10,7 +10,7 @@ def lock(n):
 DISK_WAIT = int(os.environ.get('DISK_WAIT', 0))   # seconds to wait for free disk before an image is given up
 BIGGEST = float(os.environ.get('IMAGE_MB', 0)); OWN = bool(BIGGEST or os.environ.get('OWN_BLOBS')); USES = {}   # how many tasks still need an image: the last one deletes it (a prepared task keeps its own names for the files)
 def size(ref):
-    r = sh('skopeo', 'inspect', '--raw', '--override-os', 'linux', '--override-arch', 'amd64', ref)
+    r = sh('skopeo', 'inspect', '--raw', ref)
     try: return sum(l['size'] for l in json.loads(r.stdout).get('layers', [])) / 1e6
     except (ValueError, KeyError): return 0
 def ref_of(task): return next((re.sub(r'--platform=\S+\s*', '', v.strip()).split()[0] for k, v, _ in steps(open(task + '/environment/Dockerfile').read()) if k == 'FROM'), '')
@@ -25,7 +25,13 @@ def own(ref):
     with lock(d):
         if not os.path.exists(d + '/ok'):
             tree, c = image(m['from']); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); x = Box(next(UIDS)); x.clone(tree)
-            for f in sorted(os.listdir(k + '/files')): x.put(f'{k}/files/{f}', '/' + f)
+            for f in m.get('drop', []): x.plain('rm', '-rf', x.real(f))
+            for y in m.get('also', []):   # one folder or file of another public image
+                t, _ = image(y['image']); x.put(t + y['path'], y['to'])
+            for i in {y['image'] for y in m.get('also', [])}: done_with(i)
+            for f, to in m.get('links', {}).items(): x.plain('ln', '-sfn', to, x.root + f)
+            for f in sorted(os.listdir(k + '/files')) if os.path.isdir(k + '/files') else []: x.put(f'{k}/files/{f}', '/' + f)
+            if os.path.exists(k + '/files.tar.zst'): x.unpack(k + '/files.tar.zst')
             for f, s in m.get('times', {}).items(): x.plain('find', x.real(f), '-exec', 'touch', '-h', '-d', s, '{}', '+')   # Julia's compiled packages are only used while the source files keep the time they had
             x.save(d + '/tree'); x.close(); json.dump({**c, 'WorkingDir': '/'}, open(d + '/config.json', 'w')); open(d + '/ok', 'w').close()
     return d + '/tree', json.load(open(d + '/config.json'))
@@ -41,10 +47,10 @@ def image(ref):
                 ref_ = src if ':/' in src else 'docker://' + src
                 if BIGGEST and (mb := size(ref_)) > BIGGEST: raise RuntimeError(f'image: {mb:.0f} MB, over the {BIGGEST} MB this pod takes')
                 t = time.time()
-                while shutil.disk_usage(STORE).free < 30e9:   # other jobs give their disk back when they end
+                while shutil.disk_usage(STORE).free < float(os.environ.get('DISK_FLOOR', 30e9)):   # other jobs give their disk back when they end
                     if time.time() - t > DISK_WAIT: raise RuntimeError('image: under 30 GB of disk left')
                     time.sleep(10)
-                r = sh('skopeo', 'copy', '--quiet', '--override-os', 'linux', '--override-arch', 'amd64', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
+                r = sh('skopeo', 'copy', '--quiet', '--dest-shared-blob-dir', B, ref_, f'oci:{d}/i:x')
                 if r.returncode == 0: break
                 time.sleep(15 * (k + 1))
             else: raise RuntimeError('image: ' + r.stderr[-300:])
@@ -76,6 +82,7 @@ class Box:
             self.plain('chmod', '-R', 'u+rwX', self.root) if l != ls[0] else None; self.unpack(l)
             for x in gone: self.plain('rm', '-f', os.path.join(self.root, x))
         self.plain('chmod', '-R', 'u+rwX', self.root); self.plain('mkdir', '-p', *[f'{self.root}/{x}' for x in ('dev/shm', 'proc', 'tmp', 'root', 'run')]); self.plain('chmod', '1777', self.root + '/tmp'); self.plain('touch', *[f'{self.root}/dev/{x}' for x in DEV])
+        for x, to in (('fd', ''), ('stdin', '/0'), ('stdout', '/1'), ('stderr', '/2')): self.plain('ln', '-sfn', '/proc/self/fd' + to, f'{self.root}/dev/{x}')   # without /dev/fd bash can't do <(...): kotlinc got no files, opened its prompt and waited for ever
     def plain(self, *c): return sh(*user(self.uid), *c)
     def real(self, p):
         """a path inside the box to its place on the pod, following links the way the box sees them"""

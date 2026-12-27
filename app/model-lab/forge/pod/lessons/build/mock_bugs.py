@@ -10,5 +10,5 @@ def reply(b):
         if i % 3 == 0: return call(('write_file', {'path': '/tmp/fix.patch', 'content': open(f"{D}/tasks/{j['key']}/solution/gold.patch").read()}), sh('git apply /tmp/fix.patch && git status --short'))
         if i % 3 == 1: return call(sh('f=$(git ls-files src lib | head -1); echo >> $f; git status --short'))   # a change that fixes nothing
         return call(sh('f=$(git ls-files src lib | head -1); echo >> $f; echo >> package.json; echo >> composer.json; git status --short'))   # the build setup
-    if turn == 2: return call(sh(f"timeout 200 bash -lc {json.dumps(j['test_cmd'])} 2>&1 | tail -5"))
+    if turn == 2: return call(sh(f"timeout 200 bash -lc {json.dumps(j.get('test_cmd') or 'git diff --stat')} 2>&1 | tail -5"))
     return {'content': 'Fixed it. The tests pass.', 'reasoning_content': 'done'}

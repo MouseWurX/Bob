@@ -1,0 +1,3 @@
+#!/bin/bash
+# the test machine reaches Ubuntu's archive by https only
+exec /usr/bin/curl "${@/#http:\/\/archive.ubuntu.com/https://archive.ubuntu.com}"

@@ -1,0 +1,31 @@
+{
+ "image": "own/seed-tools@v1",
+ "from": "docker.io/library/gcc@sha256:15c73bc59ae88b3fd563ef2ec4a8743a8848a9f74362b6d116c4543c4844b6e0",
+ "also": [
+  {
+   "image": "docker.io/library/eclipse-temurin@sha256:3329c38ee1ebdc95710608476bc2e50c499835dc8e1d2a0e14a24ce49d4288e0",
+   "path": "/opt/java/openjdk",
+   "to": "/opt/java"
+  },
+  {
+   "image": "docker.io/library/eclipse-temurin@sha256:adb9b2d15adf1833d9dae0bdc1cff61ef5a804dc58dfbfb34269f32432b2e5dc",
+   "path": "/opt/java/openjdk",
+   "to": "/opt/java21"
+  },
+  {
+   "image": "docker.io/library/node@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530",
+   "path": "/usr/local/bin/node",
+   "to": "/usr/local/bin/node"
+  },
+  {
+   "image": "docker.io/library/node@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530",
+   "path": "/usr/local/lib/node_modules",
+   "to": "/usr/local/lib/node_modules"
+  }
+ ],
+ "links": {
+  "/usr/local/bin/npm": "../lib/node_modules/npm/bin/npm-cli.js",
+  "/usr/local/bin/npx": "../lib/node_modules/npm/bin/npx-cli.js",
+  "/usr/local/bin/python": "/usr/bin/python3"
+ }
+}

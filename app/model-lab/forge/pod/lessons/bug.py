@@ -12,6 +12,7 @@ JOBS = str(max(4, int(os.environ.get('POD_THREADS') or os.cpu_count() or 4) // 4
 touched = lambda t: {l[6:].split('\t')[0] for l in t.splitlines() if l[:6] in ('+++ b/', '--- a/')}
 def tests(b, task):
     """({test: held}, what the run said). The job's own script runs the tests in the box; the log is read out here, where nothing in the box can touch the grader"""
+    if os.path.isdir(task + '/grade'): import seed; return seed.tests(b, task)   # an outside job: its run.sh says yes or no
     b.plain('rm', '-rf', b.root + '/tests', b.root + '/logs/verifier'); b.plain('mkdir', '-p', b.root + '/logs/verifier'); b.put(task + '/tests', '/tests')
     rc, o = b.cmd(['bash', '/tests/test.sh'], limit=LIMIT); p = b.real('/logs/verifier/test_output.log'); q = b.top + '/report.json'
     if rc is None: return None, f'the tests ran past {LIMIT} seconds'
@@ -21,6 +22,7 @@ def tests(b, task):
     except (OSError, ValueError): return None, 'the grader failed: ' + r.stderr[-300:]
     t = open(p, encoding='utf-8', errors='replace').read(); e = [l.strip()[:200] for l in t.splitlines() if re.search(r'\berror\b|not permitted|denied|unable to', l, re.I)][:4]; return {**j['pass_to_pass'], **j['fail_to_pass']}, ' / '.join(e) + ' ... ' + t[-400:]
 def ready(j, tasks, uid):
+    if j.get('seed'): import seed; return seed.ready(j, tasks, uid)   # an outside job from the public dataset
     if j.get('crash'): import crash; return crash.ready(j, tasks, uid)   # a memory bug in C or C++, not tests
     if j.get('proven'): import hist; return hist.proven(j, tasks, uid)   # proven before the machine was rented (prove.py)
     if j.get('plant'): import plant; return plant.ready(j, tasks, uid)   # one small mistake put into a ready image's project, labelled as planted
@@ -87,6 +89,7 @@ def judge(b, j, tasks, p):
         if flips: return False, f"random tests, no verdict: {', '.join(flips[:5])[:200]}", d
     return not miss and not broke, (f"{len(miss)} of {len(j['target'])} fix tests still fail" if miss else '') + (f'; {len(broke)} other tests broke' if broke else ''), d
 def prompt(j):
+    if j.get('seed'): import seed; return seed.prompt(j)   # an outside job from the public dataset
     if j.get('crash'): import crash; return crash.prompt(j)   # a memory bug in C or C++, not tests
     if j.get('mined'): import mined; return mined.prompt(j)   # a fix from a big project's own history
     t = ', '.join(j['target'][:8]) + (f" and {len(j['target']) - 8} more" if len(j['target']) > 8 else '')
