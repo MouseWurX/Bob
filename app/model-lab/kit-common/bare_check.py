@@ -60,6 +60,10 @@ def faults(kit):
         for v in sorted(set(re.findall(r"environ(?:\.get\(|\[|\.setdefault\()\s*[\"'](\w+)[\"']|getenv\(\s*[\"'](\w+)[\"']", s)), key=str):
             v = v[0] or v[1]
             if v in plain and v not in exported: bad.append(f"{f} reads {v} from the environment, and the kit's shell script sets {v} without exporting it")
+    # an upload that compares the page's files before and after must let Hugging Face add its own lines to .gitattributes (Dec 27: a false alarm stopped two pods)
+    for f, s in own(py).items():
+        if re.search(r"\b(create_commit|upload_file|upload_folder)\(", s) and re.search(r"\bbefore\b[^\n]*\.items\(\)", s) and "hf_page" not in s and ".gitattributes" not in s:
+            bad.append(f"{f} compares the page's files before and after an upload, and would call Hugging Face's own new lines in .gitattributes a change: use kit-common/hf_page.py")
     return bad
 
 

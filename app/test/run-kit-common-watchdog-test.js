@@ -63,5 +63,7 @@ check('the bare start gives a kit an empty environment', /env -i /.test(bare) &&
 check('the dry run plays the failures of Dec 25 again', ['kit var', 'kit hidden', 'kit module', 'kit fs', 'kit skip'].every((c) => dryd.includes(c)));
 check('the README explains the bare start', /bare_start\.sh \+ bare_check\.py \(Dec 25/.test(readme));
 
+check('an upload check lets Hugging Face add its own lines to .gitattributes', /gone = \[l for l in a if l not in b\]/.test(read('hf_page.py')) && /use kit-common\/hf_page\.py/.test(bchk) && /hf_page\.py \(Dec 27/.test(readme));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

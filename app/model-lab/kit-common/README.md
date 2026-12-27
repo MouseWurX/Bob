@@ -135,6 +135,10 @@ by calling kc_format_warmup after their server starts and kc_format_after after 
 - job_check.py [--launch] JOB.json (Dec 26). bare_start.sh runs it on every job: refuses a "fetch" that names a folder when there is no "liveOut",
   because the laptop's driver copies single files only (a pod was deleted with all its answers that way). The laptop runs it with --launch on the file it
   is about to rent with: that also refuses a TUNNEL_PUB that is not a real public ssh key.
+- hf_page.py (Dec 27). After an upload: is every file that was on the page before still there, unchanged? Hugging Face adds its own line to
+  .gitattributes for each new big file; a check that called that a change stopped two pods after good uploads, and their job scores were lost.
+  Added lines pass, an old line that went away does not. bare_check.py refuses an upload that compares the page before and after without it.
+  Proof: python3 kit-common/test-hf-page.py.
 - bare_start.sh + bare_check.py (Dec 25). Hy4.1's kit passed every check and a rehearsal, then failed twice at its start on a paid pod: a package and a
   variable that only our own machines had. The rehearsal and the check had both set the variable by hand. A third fault waited behind the paid part: an f-string
   only Python 3.12 can read, on an image with 3.11. So every kit is started the way the pod does it before anything is rented, and safety_check.py refuses
