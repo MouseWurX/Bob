@@ -4,7 +4,8 @@
 //
 //   map      the top branches of every pack in use (also put in the turn's late note by itself, so the prompt cache stays)
 //   browse   one branch: its sub-branches, then its items, 20 rows a page
-//   search   items that match, best first, 10 a page, everywhere or inside one branch
+//   search   items that match, best first, 10 a page, everywhere or inside one branch; an article by what its
+//            text says too, with the sentence that matched (passage-index.js)
 //   open     an item: its facts, 8 a page; an article: its opening passage and its parts, then one part a call
 //   related  what sits next to an item in its branch, and what it links to
 //   (no action, only query) the facts that fit best, one a line, 8 a page
@@ -26,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readLines, lowNote, valueOf, propOf } from './knowledge-worker.js';
 import { activePacks } from './knowledge-build.js';
+import { passageIndex, searchIndex } from './passage-index.js';
 
 export const BROWSE_PAGE = 20, SEARCH_PAGE = 10, FACTS_PAGE = 8, LINKS_PAGE = 10;
 export const MAP_BRANCHES = 8, MAP_BRANCHES_BIG = 20, BIG_PACK = 100000;
@@ -207,6 +209,9 @@ export function pieceSource({ piecesFile = '', pieces = null } = {}) {
     any: () => m().at.size > 0,
     has: (id) => m().at.has(String(id)),
     get,
+    file: piecesFile,
+    // every passage, when they were handed in (tests, small lesson cases); null when they live in a file
+    all: () => (pieces ? (load(), [...mem.at.values()]) : null),
     title: (id) => (id ? clean(get(id)?.title) : ''),
     // the passages of the article with this name: capitals kept, else without them when only one article fits
     byName: (name) => {
@@ -318,14 +323,117 @@ export function lookupBrowse(cfg, { path: p = '', offset = 0 } = {}, { all = nul
 }
 
 export const NEAREST = 5;
+// ---- what an article's text says (Lightsmith's search, cb73b42) ----
+export const SAYS_CHARS = 140, READ_ALL = 3000;
+const cut = (x) => (x.length <= SAYS_CHARS ? x : `${x.slice(0, SAYS_CHARS).trimEnd()}...`);
+// short words a full stop ends without ending the sentence ("e.g.", "Dr.", "J. Smith")
+const SHORT = new Set('e g i e etc dr mr mrs ms st vs no fig cf al approx ca jr sr prof inc ltd co mt'.split(' '));
+export function sentencesOf(text) {
+  const t = String(text ?? ''), out = [];
+  let from = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    let ends = c === '\n';
+    if (!ends && (c === '.' || c === '?' || c === '!') && /\s/.test(t[i + 1] || '')) {
+      const before = (t.slice(Math.max(0, i - 6), i).match(/[\p{L}]+$/u) || [''])[0];
+      ends = !(c === '.' && (before.length === 1 || SHORT.has(before.toLowerCase())));
+    }
+    if (ends) { out.push(t.slice(from, i + 1).trim()); from = i + 1; }
+  }
+  out.push(t.slice(from).trim());
+  return out.filter(Boolean);
+}
+// The sentence with the most of the asked words (words not in the item's own name first), and the short ones around
+// it while the line holds 140 characters: "Lorgul is a county of lakes. Its capital is Kelvane." shown half reads as all.
+// Lightsmith c5f86bde: a line that isn't all the item says ends with "..." ("a b c ..." when whole sentences were
+// left out), and the reply then says these are excerpts.
+export const CUT = '...', EXCERPTS = '(These are excerpts. Open an item to see all of it.)';
+export function saysOf(text, q, name = '', parts = 1) {
+  const ss = sentencesOf(text);
+  if (!ss.length) return '';
+  const qs = new Set(q), own = new Set(words(name));
+  const score = (x) => { const w = new Set(words(x)); let a = 0, b = 0; for (const k of qs) if (w.has(k)) { b++; if (!own.has(k)) a++; } return [a, b]; };
+  let best = 0, bs = score(ss[0]);
+  for (let i = 1; i < ss.length; i++) { const sc = score(ss[i]); if (sc[0] > bs[0] || (sc[0] === bs[0] && sc[1] > bs[1])) { best = i; bs = sc; } }
+  const long = (a, b) => ss.slice(a, b).reduce((n, x) => n + x.length + 1, 0) > SAYS_CHARS;
+  let a = best, b = best + 1;
+  while (b < ss.length && !long(a, b + 1)) b++;
+  while (a > 0 && !long(a - 1, b)) a--;
+  const part = cut(ss.slice(a, b).join(' '));
+  return (a === 0 && b === ss.length && parts < 2) || part.endsWith(CUT) ? part : `${part} ${CUT}`;
+}
+// The item a passage belongs to: the item that lists it, else "<id>-<n>" of an item's id, else its title's first part.
+function pieceItem(t, pc) {
+  if (!t.byPiece) { t.byPiece = new Map(); t.byId = new Map(); for (const it of t.items) { for (const id of it.passages) if (!t.byPiece.has(id)) t.byPiece.set(id, it); if (it.id && !t.byId.has(it.id)) t.byId.set(it.id, it); } }
+  const id = String(pc?.id ?? '');
+  const it = t.byPiece.get(id) || t.byId.get(id.replace(/-\d+$/, ''));
+  if (it) return it;
+  const n = named(t, String(pc?.title || '').split(SEP)[0]).filter((x) => x.passages.length);
+  return n[0] || null;
+}
+// item -> { text, words } of its passage that holds the most asked words. Inside a branch of up to 3,000 items its
+// passages are read one by one; else the pack's word index (made the first time, passage-index.js).
+function textHits(t, q, under) {
+  const out = new Map(), qs = new Set(q);
+  const take = (it, pc) => {
+    if (!it || !pc?.text) return;
+    const w = new Set(words(`${pc.title || ''} ${pc.text}`).filter((x) => qs.has(x)));
+    if (!w.size) return;
+    const had = out.get(it);
+    if (!had || w.size > had.words.size) out.set(it, { text: String(pc.text), words: w });
+  };
+  const inside = under ? t.items.filter((it) => it.passages.length && [it.path, ...it.also].some((x) => key(x) === under || key(x).startsWith(under + SEP))) : null;
+  const mem = t.src?.all?.();
+  if (inside && inside.length <= READ_ALL) { for (const it of inside) for (const id of it.passages) take(it, t.src.get(id)); return out; }
+  if (mem) { for (const pc of mem) take(pieceItem(t, pc), pc); return out; }
+  const db = t.src?.file ? passageIndex(t.src.file) : null;
+  for (const pc of searchIndex(db, q, inside ? 2000 : 400)) take(pieceItem(t, pc), pc);
+  return out;
+}
+
 // A search line, as Lightsmith: the item's path, then the fact that has the most of the asked words (its values side by
 // side when the sources disagree), so the brain sees why it came up without opening it.
 function hitLine(h, q) {
   const it = h.it, qs = new Set(q), hit = (txt) => words(txt).filter((w) => qs.has(w)).length;
   let best = null, most = 0;
-  for (const r of rowsOf(it)) { const c = hit(`${r[0].property} ${r[0].scope || ''} ${r.map((f) => `${f.value} ${f.unit || ''}`).join(' ')}`); if (c > most) { most = c; best = r; } }
-  if (!best) return itemLine(it, it.label, h.at);
-  return `- ${h.at}: ${propOf(best[0])}: ${values(best)} (${factNote(it)})`;
+  const rows = rowsOf(it);
+  for (const r of rows) { const c = hit(`${r[0].property} ${r[0].scope || ''} ${r.map((f) => `${f.value} ${f.unit || ''}`).join(' ')}`); if (c > most) { most = c; best = r; } }
+  if (!best && it.passages.length) {
+    const says = saysOf(h.text ?? (it.passages[0] && h.t?.src?.get(it.passages[0])?.text) ?? '', q, it.name, it.passages.length);
+    if (says) return { line: `- ${h.at}: ${says} (${factNote(it)})`, excerpt: says.endsWith(CUT) };
+  }
+  if (!best) return { line: itemLine(it, it.label, h.at), excerpt: rows.length > 1 };
+  return { line: `- ${h.at}: ${propOf(best[0])}: ${values(best)} (${factNote(it)})`, excerpt: rows.length > 1 };
+}
+// Found items' lines, and under them that they are excerpts when any line is only part of its item
+function hitLines(hs, q) {
+  const ls = hs.map((h) => hitLine(h, q));
+  return [...ls.map((x) => x.line), ...(ls.some((x) => x.excerpt) ? [EXCERPTS] : [])];
+}
+// Items found for the words, best first, each { it, at, s, have, t, text }; `scope` as lookupSearch makes it
+function searchHits(scope, q) {
+  const hits = [];
+  for (const { t, under } of scope) {
+    const n = t.items.length, df = new Map();
+    for (const w of q) df.set(w, t.items.reduce((a, it) => a + (it.toks.has(w) ? 1 : 0), 0));
+    const said = textHits(t, q, under);
+    for (const it of t.items) {
+      const paths = [it.path, ...it.also];
+      const at = under ? paths.find((x) => key(x) === under || key(x).startsWith(under + SEP)) : it.path;
+      if (!at) continue;
+      // #156 (as Lightsmith): the names of the branches an item sits in count as said of it, so "Ostmor county
+      // capital" inside "Towns > Ostmor" finds Ostmor's capital
+      const name = new Set(words(it.name)), place = new Set(words(at.split(SEP).slice(1, -1).join(' ')));
+      let s = 0, have = 0;
+      for (const w of q) {
+        const idf = Math.log(1 + n / (1 + (df.get(w) || 0)));
+        const txt = said.get(it)?.words.has(w);
+        if (name.has(w)) { s += 3 * idf; have++; } else if (it.toks.has(w)) { s += idf; have++; } else if (txt) { s += 0.8 * idf; have++; } else if (place.has(w)) { s += 0.5 * idf; have++; }
+      }
+      if (s > 0) hits.push({ it, at, s, have, t, text: said.get(it)?.text });
+    }
+  }
+  return hits.sort((a, b) => b.have - a.have || b.s - a.s || a.at.localeCompare(b.at));
 }
 export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {}, { all = null } = {}) {
   const list = all || trees(cfg);
@@ -338,43 +446,41 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
     if (r.missing) return `No pack called "${r.missing}". The packs in use: ${list.map(({ t }) => t.pack).join('; ')}.`;
     if (!r.root) { const under = r.item && !r.branch ? r.item.path : full(r.t, r.branch); scope = [{ t: r.t, under: key(under) }]; where = ` in ${under}`; }
   }
-  const hits = [];
-  for (const { t, under } of scope) {
-    const n = t.items.length, df = new Map();
-    for (const w of q) df.set(w, t.items.reduce((a, it) => a + (it.toks.has(w) ? 1 : 0), 0));
-    for (const it of t.items) {
-      const paths = [it.path, ...it.also];
-      const at = under ? paths.find((x) => key(x) === under || key(x).startsWith(under + SEP)) : it.path;
-      if (!at) continue;
-      // #156 (as Lightsmith): the names of the branches an item sits in count as said of it, so "Ostmor county
-      // capital" inside "Towns > Ostmor" finds Ostmor's capital
-      const name = new Set(words(it.name)), place = new Set(words(at.split(SEP).slice(1, -1).join(' ')));
-      let s = 0, have = 0;
-      for (const w of q) {
-        const idf = Math.log(1 + n / (1 + (df.get(w) || 0)));
-        if (name.has(w)) { s += 3 * idf; have++; } else if (it.toks.has(w)) { s += idf; have++; } else if (place.has(w)) { s += 0.5 * idf; have++; }
-      }
-      if (s > 0) hits.push({ it, at, s, have });
-    }
-  }
-  hits.sort((a, b) => b.have - a.have || b.s - a.s || a.at.localeCompare(b.at));
+  const hits = searchHits(scope, q);
   const asked = clean(query), o = off(offset);
   if (!hits.length) return `Nothing found for "${asked}"${where}. Try other words, or browse a branch.`;
   // nothing has every word: say so, and give the nearest five instead of "nothing"
   if (hits[0].have < q.length) {
     if (o) return noMore(o);
-    return [`Nothing has all of "${asked}"${where}. Nearest:`, ...hits.slice(0, NEAREST).map((h) => hitLine(h, q))].join('\n');
+    return [`Nothing has all of "${asked}"${where}. Nearest:`, ...hitLines(hits.slice(0, NEAREST), q)].join('\n');
   }
-  const all1 = hits.filter((h) => h.have === q.length), page = all1.slice(o, o + SEARCH_PAGE);
+  // Lightsmith c5f86bde: an item the words name whole goes first, then the items the words name in full ("Britraeck
+  // Cross elevation" asks about Britraeck Cross, not Chestunn Cross)
+  let all1 = hits.filter((h) => h.have === q.length);
+  const named1 = new Set(scope.flatMap(({ t }) => namesIn(t, query, '').flatMap((nm) => named(t, nm))));
+  const whole = all1.filter((h) => key(h.it.name) === key(query)), byName = hits.filter((h) => !whole.includes(h) && named1.has(h.it));
+  all1 = [...whole, ...byName, ...all1.filter((h) => !whole.includes(h) && !byName.includes(h))];
+  const page = all1.slice(o, o + SEARCH_PAGE);
   if (!page.length) return noMore(o);
-  return [`Found for "${asked}"${where}, ${o + 1}-${o + page.length}:`, ...page.map((h) => hitLine(h, q))].join('\n') + more(o + page.length, all1.length > o + page.length);
+  return [`Found for "${asked}"${where}, ${o + 1}-${o + page.length}:`, ...hitLines(page, q)].join('\n') + more(o + page.length, all1.length > o + page.length);
 }
 
 // #156: the first page of open ends with up to 5 links, after the More line, so following a few needs no related
 // call; related has them all.
 export const OPEN_LINKS = 5;
-const openLinks = (t, it) => { const l = linksOf(t, it); return l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : ''; };
+const openLinks = (t, it, text = '') => { const l = linksOf(t, it, undefined, text); return l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : ''; };
 const lastPart = (title) => { const s = clean(title).split(SEP); return s[s.length - 1] || ''; };
+// A part's name, as Lightsmith: the last part of its title, without the article's name before a colon (Models:
+// "4: Applications", not "4: Perfect graph theorem: Applications")
+const partName = (title, own) => { const l = lastPart(title), i = l.indexOf(': '); if (i > 0 && (ekey(l.slice(0, i)) === ekey(own) || key(l.slice(0, i)) === key(own))) return l.slice(i + 2).trim(); return i > 0 && l.slice(i + 2).trim() ? l.slice(i + 2).trim() : l; };
+// Lightsmith shows the first 39 parts, then "- +N more"; parts in a row with the same name are one line ("3-4: Applications")
+export const PARTS = 40;
+function partList(names) {
+  const shown = names.slice(0, PARTS - 1), out = [];
+  for (let i = 0; i < shown.length;) { let j = i; while (j + 1 < shown.length && shown[j + 1] === shown[i]) j++; out.push(`- ${i === j ? i + 1 : `${i + 1}-${j + 1}`}: ${shown[i]}`); i = j + 1; }
+  if (names.length > shown.length) out.push(`- +${names.length - shown.length} more`);
+  return out.join('\n');
+}
 const sourceLine = (x) => { const s = clean(x?.source || x?.book || ''); return s ? `\nSource: ${s}` : ''; };
 
 export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0 } = {}, { all = null } = {}) {
@@ -406,15 +512,17 @@ export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0
   // older "part N" (counted from the opening passage, 1) still works
   const o = Number(part) >= 1 ? Math.floor(Number(part)) - 1 : off(offset);
   if (it.passages.length) {
-    const parts = it.passages.map((id) => t.src.get(id) || { id, title: '', text: '' }), rest = parts.length - 1;
-    const name = (x, i) => lastPart(x.title) || `part ${i}`;
+    // the opening passage, and the titles of the first parts (a list of 40), read only as far as they are shown
+    const ids = it.passages, rest = ids.length - 1, read = (id) => t.src.get(id) || { id, title: '', text: '' };
+    const name = (x, i) => partName(x.title, it.name) || `part ${i}`;
     if (o >= 1) {
       if (o > rest) return noMore(rest);
-      const x = parts[o];
+      const x = read(ids[o]);
       return `${lead}${it.path} (part ${o} of ${rest}: ${name(x, o)})\n${clean(x.text) || '(this part has no text)'}${sourceLine(x)}${more(o + 1, o < rest)}`;
     }
-    const x = parts[0];
-    return `${lead}${it.path} (${plural(parts.length, 'part')})${also}\n${clean(x.text) || '(this part has no text)'}${sourceLine(x)}${rest ? `\nParts:\n${parts.slice(1).map((y, i) => `- ${i + 1}: ${name(y, i + 1)}`).join('\n')}` : ''}${more(1, rest > 0)}${openLinks(t, it)}`;
+    const x = read(ids[0]);
+    const names = ids.slice(1, PARTS).map((id, i) => name(read(id), i + 1)).concat(Array(Math.max(0, rest - (PARTS - 1))).fill(''));
+    return `${lead}${it.path} (${plural(ids.length, 'part')})${also}\n${clean(x.text) || '(this part has no text)'}${sourceLine(x)}${rest ? `\nParts:\n${partList(names)}` : ''}${more(1, rest > 0)}${openLinks(t, it, x.text)}`;
   }
   const rows = rowsOf(it);
   if (!rows.length) return `${lead}${it.path}${it.summary ? `: ${it.summary}` : ''}${also}\n(no facts kept for it)${openLinks(t, it)}`;
@@ -451,11 +559,30 @@ export function lookupRelated(cfg, { path: p = '', title = '', query = '', offse
 
 // An item's links, both ways: links.jsonl, and a fact whose value is another item's name. What it names comes before
 // what names it; `fits` ranks the ones that fit the question first (none are dropped).
-function linksOf(t, it, fits = () => true) {
+// Names in an article's text that are items, as links "named here" (Models, #156: Lightsmith's found 303 of 694 right
+// once section headings were left out). Bob's name rule: an item's whole name, capitals as written, in a run of up to
+// five words with no full stop or comma inside it; one-word names of fewer than 3 letters and asking words don't count.
+export const TEXT_LINKS = 40;
+export function namesIn(t, text, own) {
+  const out = [], seen = new Set([ekey(own)]);
+  const ws = [...String(text ?? '').matchAll(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu)];
+  for (let i = 0; i < ws.length && out.length < TEXT_LINKS; i++) {
+    for (let n = Math.min(5, ws.length - i); n >= 1; n--) {
+      const a = ws[i].index, e = ws[i + n - 1].index + ws[i + n - 1][0].length, run = String(text).slice(a, e);
+      if (/[.,;:!?()\n]/.test(run) || (n === 1 && (run.length < 3 || STOP.has(run.toLowerCase())))) continue;
+      const hit = t.nameExact.get(ekey(run));
+      if (!hit?.length || seen.has(ekey(run))) continue;
+      seen.add(ekey(run)); out.push(hit[0].name); i += n - 1; break;
+    }
+  }
+  return out;
+}
+function linksOf(t, it, fits = () => true, text = null) {
   const nk = ekey(it.name), links = [], had = new Set();
   const add = (name, why, incoming) => { const other = named(t, name)[0]; const k = `${ekey(name)}|${incoming}`; if (other === it || had.has(k)) return; had.add(k); links.push({ name: clean(name), why: clean(why), incoming, other, ok: fits({ toks: other?.toks, why }) }); };
   for (const l of t.links) { if (ekey(l.from) === nk) add(l.to, l.why, false); else if (ekey(l.to) === nk) add(l.from, l.why, true); }
   for (const f of it.facts) if (named(t, f.value).length) add(f.value, f.property, false);
+  if (it.passages.length) for (const n of namesIn(t, text ?? t.src?.get(it.passages[0])?.text ?? '', it.name)) add(n, '', false);
   return links.sort((a, c) => Number(c.ok) - Number(a.ok) || Number(a.incoming) - Number(c.incoming));
 }
 // A link's reason, as Lightsmith: the one from links.jsonl (or the fact's property), else "named here" or "names it"
@@ -480,8 +607,9 @@ export function lookupFind(cfg, { query = '', offset = 0 } = {}, { all = null } 
   if (!clean(query)) return 'lookup needs a query.';
   const list = all || trees(cfg);
   if (!list.length) return 'No knowledge pack is in use.';
-  const q = qwords(query);
-  const nothing = `Nothing found for "${clean(query)}". ${cfg?.webSearch ? 'Look it up with web_search.' : 'Say you don\'t know rather than guess.'}`;
+  const q = qwords(query), asked = clean(query), web = !!cfg?.webSearch;
+  // Lightsmith 3f99817 (Models, #156): when nothing fits, the nearest five as search shows them, and what to do next
+  const nothing = `Nothing found for "${asked}". Try once with fewer words, then ${web ? 'look it up with web_search. If the web has nothing either, say you don\'t know rather than guess.' : 'say you don\'t know rather than guess.'}`;
   if (!q.length) return nothing;
   // one word count over every pack in use, so a small pack's facts weigh the same as a big one's; a fact two items
   // share word for word shows once
@@ -490,19 +618,51 @@ export function lookupFind(cfg, { query = '', offset = 0 } = {}, { all = null } 
     const k = `${key(it.label)}|${key(propOf(f))}|${key(valueOf(f))}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    const th = new Set(words(it.name)), rest = new Set(words(`${f.property} ${f.scope || ''} ${f.value} ${f.unit || ''}`));
-    all2.push({ it, f, th, rest, t });
+    const th = new Set(words(it.name)), rest = new Set(words(`${f.property} ${f.scope || ''} ${f.value} ${f.unit || ''}`)), from = new Set(words(`${f.source || ''} ${t.pack}`));
+    all2.push({ it, f, th, rest, from, t });
     for (const w of new Set([...th, ...rest])) df.set(w, (df.get(w) || 0) + 1);
   }
   const idf = (w) => Math.log(1 + all2.length / (1 + (df.get(w) || 0)));
-  const hits = [];
-  for (const x of all2) { let s = 0, have = 0; for (const w of q) { if (x.th.has(w)) { s += 2 * idf(w); have++; } else if (x.rest.has(w)) { s += idf(w); have++; } } if (s > 0) hits.push({ ...x, s, have }); }
-  hits.sort((a, b) => b.have - a.have || b.s - a.s);
-  const o = off(offset), page = hits.slice(o, o + FIND_PAGE);
-  if (!hits.length) return nothing;
+  const qs = new Set(q), hits = [];
+  // Lightsmith 39e7eca: a thing the words name in full, in any order ("Arabidopsis zinc finger protein WIP4 length
+  // amino acids"), is what they ask about, before a shorter name in them (Amino Acids)
+  const fullNamed = (x) => x.th.size >= 3 && [...x.th].every((w) => qs.has(w));
+  for (const x of all2) {
+    let s = 0, have = 0, src = 0;
+    for (const w of q) { if (x.th.has(w)) { s += 2 * idf(w); have++; } else if (x.rest.has(w)) { s += idf(w); have++; } else if (x.from.has(w)) src++; }
+    // a fact fits when it has every word; words that only name its source or pack don't count against it, once two
+    // words are its own
+    const fits = have === q.length || (have >= 2 && have + src === q.length);
+    if (fullNamed(x)) { const beyond = q.filter((w) => !x.th.has(w)); const m = 4 * beyond.filter((w) => words(x.f.property).includes(w)).length + beyond.filter((w) => words(`${x.f.value} ${x.f.unit || ''}`).includes(w)).length; hits.push({ ...x, s: 100 + x.th.size + m }); continue; }
+    if (fits && s > 0) hits.push({ ...x, s });
+  }
+  hits.sort((a, b) => b.s - a.s);
+  const o = off(offset);
+  if (!hits.length) {
+    if (o) return noMore(o);
+    const near = searchHits(list.map(({ t }) => ({ t, under: '' })), q).slice(0, NEAREST);
+    if (!near.length) return nothing;
+    return [`Nothing has all of "${asked}". Nearest:`, ...hitLines(near, q), `(If one fits, open it. If not, try once with fewer words, then ${web ? 'look it up with web_search. If the web has nothing either, say you don\'t know rather than guess.' : 'say you don\'t know rather than guess.'})`].join('\n');
+  }
+  // a query that is a thing's whole name: up to five of its own facts first (what it is, and what it is a kind of, at
+  // the top), and how many more it has
+  const thing = list.flatMap(({ t }) => named(t, asked).map((it) => ({ t, it })))[0];
+  let order = hits;
+  if (thing) {
+    const kind = (f) => /^(?:is an?|instance of|subclass of|kind of|a kind of|type|what it is|is)$/i.test(clean(f.property));
+    const own = hits.filter((h) => h.it === thing.it), lead = [...own.filter((h) => kind(h.f)), ...own.filter((h) => !kind(h.f))].slice(0, 5);
+    order = [...lead, ...hits.filter((h) => !lead.includes(h))];
+  }
+  const page = order.slice(o, o + FIND_PAGE);
   if (!page.length) return noMore(o);
   const line = (h, i) => `${o + i + 1}. ${h.it.label}: ${propOf(h.f)} = ${valueOf(h.f)}${h.f.disputed ? ' (sources disagree on this; check the others)' : ''}${lowNote(h.f)}.${h.f.source ? ` Source: ${clean(h.f.source)} (${h.t.pack} > ${clean(h.f.source)})` : ''}`;
-  return `From your knowledge packs (facts, best first):\n${page.map(line).join('\n')}${more(o + page.length, hits.length > o + page.length)}${o ? '' : openLinks(page[0].t, page[0].it)}`;
+  let tail = '';
+  if (thing) {
+    const ownAll = thing.it.facts.length, shown = order.slice(0, o + page.length).filter((h) => h.it === thing.it).length;
+    const others = order.slice(o + page.length).some((h) => h.it !== thing.it);
+    tail = `${others ? more(o + page.length, true) : ''}${ownAll > shown ? `\n(+${ownAll - shown} more: open ${thing.it.label})` : ''}`;
+  } else tail = more(o + page.length, order.length > o + page.length);
+  return `From your knowledge packs (facts, best first):\n${page.map(line).join('\n')}${tail}${o ? '' : openLinks(page[0].t, page[0].it)}`;
 }
 
 // What the app adds by itself to a lookup reply, as Lightsmith: the question again every 5th lookup of a turn, and from

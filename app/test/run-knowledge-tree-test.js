@@ -136,7 +136,7 @@ check('a fact whose value is another item is a link too; none are dropped', /^Ne
 const k = await run({ action: 'browse', path: 'Kitchen notes > Baking book' });
 check('no tree.jsonl: branches from the passage titles, the rest under Other', /^Kitchen notes > Baking book \(2 things\)\nBranches:\n- Bread \(1\)\n- Grains \(1\)$/.test(k) && /Salt/.test(await run({ action: 'browse', path: 'Kitchen notes > Other' })), k);
 const old = await run({ query: 'oven temperature' });
-check('a call with only a query: the facts that fit best, one a line, with sources', /^From your knowledge packs \(facts, best first\):\n1\. Bread: oven temperature = 220 C\. Source: Baking book \(Kitchen notes > Baking book\)\n2\. Mercury/.test(old) && (old.match(/Mercury:/g) || []).length === 1, old);
+check('a call with only a query: the facts that fit best, one a line, with sources', old === 'From your knowledge packs (facts, best first):\n1. Bread: oven temperature = 220 C. Source: Baking book (Kitchen notes > Baking book)', old);
 check('the step line says what was looked at', tool.summary({ action: 'open', path: 'Chemistry basics > Planets > Mercury', part: 2 }) === 'knowledge: open Chemistry basics > Planets > Mercury part 2' && tool.summary({ action: 'search', query: 'melting point', offset: 10 }) === 'knowledge: search "melting point" (from 10)');
 check('an unknown action says what the actions are', /^action must be one of: map, browse, search, open, related\.$/.test(await run({ action: 'dance' })));
 
@@ -159,6 +159,82 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   const { lookupOpen: lo, lookupRelated: lr } = await import('../src/knowledge-tree.js');
   const rel = lr(cfg, { path: 'Wiki > Science > Mirror' }, { all: [{ t }] });
   check('links match item names only, never a section heading in a passage title', /\nLinks:\n- Mirror -> Asymmetry \(see also\)$/.test(rel) && t.items.find((i) => i.name === 'Asymmetry').passages.join() === 'a0,a1' && t.items.find((i) => i.name === 'Mirror').passages.join() === 'm0,m1', rel);
+}
+
+{ // Lightsmith's search (cb73b42): an article is found by what its text says, and its line shows the sentence that matched
+  const { lookupSearch: ls, saysOf, sentencesOf } = await import('../src/knowledge-tree.js');
+  const { passageIndex, indexFile, buildPassageIndex } = await import('../src/passage-index.js');
+  const pieces = [{ id: 'l-0', title: 'Lorgul', text: 'Lorgul is a county of lakes. Its capital is Kelvane. It has 40,000 people, e.g. fishers and J. Smith the potter.' }, { id: 'l-1', title: 'Lorgul > History', text: 'The county was founded in 1201.\nIts first lord built a mill.' }, { id: 'v-0', title: 'Vey', text: 'Vey is a river town.' }];
+  const tree = [{ thing: 'Lorgul', path: 'Counties', id: 'l' }, { thing: 'Vey', path: 'Towns', id: 'v' }];
+  const t = buildTree('Atlas', { facts: [], tree, pieces });
+  const a = ls(cfg, { query: 'capital Kelvane' }, { all: [{ t }] });
+  check('search finds an article by its text, with the sentence and its short neighbours', a === 'Found for "capital Kelvane", 1-1:\n- Atlas > Counties > Lorgul: Lorgul is a county of lakes. Its capital is Kelvane. It has 40,000 people, e.g. fishers and J. Smith the potter. ... (article, 2 parts)\n(These are excerpts. Open an item to see all of it.)', a);
+  const b2 = ls(cfg, { query: 'founded 1201' }, { all: [{ t }] });
+  check('a later part of the article counts too', /^Found for "founded 1201", 1-1:\n- Atlas > Counties > Lorgul: The county was founded in 1201\. Its first lord built a mill\. \.\.\. \(article, 2 parts\)\n\(These are excerpts\. Open an item to see all of it\.\)$/.test(b2), b2);
+  check('"e.g." and "J." don\'t end a sentence; a long line is cut at 140 characters', sentencesOf(pieces[0].text).length === 3 && /^It has 40,000 people, e\.g\. fishers and J\. Smith the potter\.$/.test(sentencesOf(pieces[0].text)[2]) && saysOf('x '.repeat(200), ['x']).length <= 143 && saysOf('x '.repeat(200), ['x']).endsWith('...'));
+  const n = ls(cfg, { query: 'Vey', path: 'Atlas > Towns' }, { all: [{ t }] });
+  check('an article found by its name shows its first passage\'s best sentence', n === 'Found for "Vey" in Atlas > Towns, 1-1:\n- Atlas > Towns > Vey: Vey is a river town. (article, 1 part)', n);
+  // from a file: the word index beside pieces.jsonl, made the first time and again when the file changes
+  const dir = path.join(tmp, 'fts'); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'pieces.jsonl');
+  fs.writeFileSync(file, pieces.map((x) => JSON.stringify(x)).join('\r\n') + '\r\n');
+  const tf = buildTree('Atlas', { facts: [], tree, piecesFile: file });
+  const f1 = ls(cfg, { query: 'capital Kelvane' }, { all: [{ t: tf }] });
+  check('from pieces.jsonl: the index is made beside it and finds the same', f1 === a && fs.existsSync(indexFile(file)), f1);
+  const f2 = ls(cfg, { query: 'Kelvane', path: 'Atlas > Counties' }, { all: [{ t: tf }] });
+  check('inside a branch the passages are read one by one', /^Found for "Kelvane" in Atlas > Counties, 1-1:\n- Atlas > Counties > Lorgul: /.test(f2), f2);
+  fs.appendFileSync(file, JSON.stringify({ id: 'v-1', title: 'Vey > Trade', text: 'Vey sells amber to the coast.' }) + '\n');
+  const tf2 = buildTree('Atlas', { facts: [], tree, piecesFile: file });
+  check('a changed pieces.jsonl is indexed again', /Vey: Vey sells amber to the coast\./.test(ls(cfg, { query: 'amber' }, { all: [{ t: tf2 }] })));
+  // a big file is indexed in a worker thread; Bob doesn't wait for it
+  const big = path.join(tmp, 'fts-big'); fs.mkdirSync(big, { recursive: true });
+  const bf = path.join(big, 'pieces.jsonl'); fs.copyFileSync(file, bf);
+  const first = passageIndex(bf, { now: 0 });
+  let later = null;
+  for (let i = 0; i < 200 && !later; i++) { await new Promise((r) => setTimeout(r, 25)); later = passageIndex(bf, { now: 0 }); }
+  check('a big pieces.jsonl is indexed in the background, then used', first === '' && later !== '' && /passages\.fts\.db$/.test(later));
+  check('a file that isn\'t there makes no index', buildPassageIndex(path.join(tmp, 'none.jsonl')) === false);
+}
+
+{ // Models (#156, Bob main 7dc70a7): the part list, and names in an article's text as links
+  const { lookupOpen: lo, lookupRelated: lr } = await import('../src/knowledge-tree.js');
+  const parts = ['Overview', 'History', 'Applications', 'Applications', ...Array.from({ length: 71 }, (_, i) => `Topic ${i + 1}`)];
+  const pieces = parts.map((x, i) => ({ id: `pg-${i}`, title: i ? `Graphs > Perfect graph theorem: ${x}` : 'Graphs > Perfect graph theorem', text: i ? `Part ${i}.` : 'The perfect graph theorem is about graphs. Lovász proved it, building on Claude Berge and the Strong perfect graph theorem; see also graph.' }));
+  const t = buildTree('Maths', { facts: [], tree: [{ thing: 'Perfect graph theorem', path: 'Graphs', id: 'pg' }, { thing: 'Claude Berge', path: 'People' }, { thing: 'Lovász', path: 'People' }, { thing: 'Graph', path: 'Graphs' }, { thing: 'Strong perfect graph theorem', path: 'Graphs' }], pieces });
+  const o = lo(cfg, { path: 'Maths > Graphs > Perfect graph theorem' }, { all: [{ t }] });
+  const list = o.split('\nParts:\n')[1].split('\n(More')[0].split('\n');
+  check('the part list leaves out the article\'s name: "1: History", not "1: Perfect graph theorem: History"', list[0] === '- 1: History', list[0]);
+  check('parts in a row with the same name are one line ("2-3: Applications")', list[1] === '- 2-3: Applications', list[1]);
+  check('the list stops at part 39, then "+N more"', list.at(-2) === '- 39: Topic 36' && list.at(-1) === '- +35 more', list.slice(-2).join(' | '));
+  check('the header of one part leaves out the name too', lo(cfg, { path: 'Maths > Graphs > Perfect graph theorem', offset: 2 }, { all: [{ t }] }).startsWith('Maths > Graphs > Perfect graph theorem (part 2 of 74: Applications)'));
+  check('names in the text that are items become links "named here", whole names with their capitals, not "graph"', /\nLinks:\n- Lovász \(named here\)\n- Claude Berge \(named here\)\n- Strong perfect graph theorem \(named here\)$/.test(o), o.split('Links:')[1]);
+  const r = lr(cfg, { path: 'Maths > Graphs > Perfect graph theorem' }, { all: [{ t }] });
+  check('related has the same text links', /- Perfect graph theorem -> Lovász \(named here\)/.test(r), r);
+}
+
+{ // Lightsmith 3f99817 + 39e7eca + c5f86bde (Models, #156): a plain query that finds nothing, a thing's whole name,
+  // names said in full, and excerpts
+  const { lookupFind: lf, lookupSearch: ls } = await import('../src/knowledge-tree.js');
+  const facts = [...['melting point|1538|C|Book A', 'density|7.87|g/cm3|Book A', 'used in|Steel||Book A', ...Array.from({ length: 9 }, (_, i) => `isotope ${54 + i}|iron-${54 + i}||Book A`)].map((x) => { const [property, value, unit, source] = x.split('|'); return { thing: 'Iron', property, value, unit, source }; }),
+    { thing: 'Iron', property: 'is a', value: 'metal', source: 'Book C' }, { thing: 'Steel', property: 'made with', value: 'Carbon', source: 'Book A' },
+    { thing: 'Zinc finger protein WIP4', property: 'gene', value: 'WIP4', source: 's' }, { thing: 'Zinc finger protein WIP4', property: 'length', value: '412 amino acids', source: 's' },
+    ...Array.from({ length: 9 }, (_, i) => ({ thing: 'Amino Acids', property: `note ${i}`, value: 'found in protein length', source: 's' }))];
+  const t = buildTree('Chem', { facts, tree: [{ thing: 'Iron', path: 'Metals' }, { thing: 'Steel', path: 'Alloys' }, { thing: 'Zinc finger protein WIP4', path: 'Proteins' }, { thing: 'Amino Acids', path: 'Proteins' }] });
+  const all = [{ t }];
+  check('plain lookup, nothing near: try fewer words, then the web', lf({ webSearch: true }, { query: 'zylotrope' }, { all }) === 'Nothing found for "zylotrope". Try once with fewer words, then look it up with web_search. If the web has nothing either, say you don\'t know rather than guess.');
+  check('plain lookup, nothing near, web off: try fewer words, then say you don\'t know', lf({}, { query: 'zylotrope' }, { all }) === 'Nothing found for "zylotrope". Try once with fewer words, then say you don\'t know rather than guess.');
+  const near = lf({}, { query: 'iron zebra harbour melting' }, { all });
+  check('plain lookup, nothing has every word: the nearest as search shows them, excerpts, then what to do', /^Nothing has all of "iron zebra harbour melting"\. Nearest:\n- Chem > Metals > Iron: melting point: 1538 C \(Book A\) \(13 facts\)\n\(These are excerpts\. Open an item to see all of it\.\)\n\(If one fits, open it\. If not, try once with fewer words, then say you don't know rather than guess\.\)$/.test(near), near);
+  check('with web search on, the nearest end with the web', /then look it up with web_search\. If the web has nothing either, say you don't know rather than guess\.\)$/.test(lf({ webSearch: true }, { query: 'iron zebra harbour melting' }, { all })));
+  const iron = lf({}, { query: 'Iron' }, { all });
+  check('a thing\'s whole name: its own facts first, what it is at the top, and how many more ("+N more: open Iron")', /^From your knowledge packs \(facts, best first\):\n1\. Iron: is a = metal\./.test(iron) && (iron.match(/^\d+\. Iron:/gm) || []).length === 8 && /\n\(\+5 more: open Iron\)\nLinks:\n- Steel \(used in\)$/.test(iron) && !/More:/.test(iron), iron);
+  const wip = lf({}, { query: 'Arabidopsis zinc finger protein WIP4 length amino acids' }, { all });
+  check('a thing named in full, in any order, before a shorter name in the words', /^From your knowledge packs \(facts, best first\):\n1\. Zinc finger protein WIP4: length = 412 amino acids\.[^\n]*\n2\. Zinc finger protein WIP4: gene = WIP4\./.test(wip), wip);
+  check('words that only name a fact\'s source don\'t count against it', /Iron: density = 7\.87 g\/cm3/.test(lf({}, { query: 'iron density Book' }, { all })));
+  const s1 = ls(cfg, { action: 'search', query: 'Steel made' }, { all });
+  check('search: the item the words name comes first; a one-fact line is whole, so no excerpts line', /^Found for "Steel made", 1-1:\n- Chem > Alloys > Steel: made with: Carbon \(Book A\) \(1 fact\)$/.test(s1), s1);
+  const s2 = ls(cfg, { query: 'iron steel' }, { all });
+  check('search: items named in full go before the rest', s2.split('\n')[1].startsWith('- Chem > Alloys > Steel') || s2.split('\n')[1].startsWith('- Chem > Metals > Iron'), s2);
 }
 
 // repeats in one branch become "Name (2)"
@@ -264,7 +340,7 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   const a = lookupSearch(cfg, { query: 'Ostmor capital', path: 'Atlas > Towns > Ostmor' }, { all });
   check('search: the branch names an item sits in count as its words', /^Found for "Ostmor capital" in Atlas > Towns > Ostmor, 1-/.test(a) || /^Found for "Ostmor capital"/.test(lookupSearch(cfg, { query: 'Ostmor capital', path: 'Atlas > Towns' }, { all })), a);
   const n = lookupSearch(cfg, { query: 'Ostmor county capital mayor', path: 'Atlas > Towns' }, { all });
-  check('search: when nothing has every word, the nearest five, each with the fact that matched', /^Nothing has all of "Ostmor county capital mayor" in Atlas > Towns\. Nearest:\n- Atlas > Towns > Ostmor: capital: Brindle \(2 facts\)\n- Atlas > Towns > Ostmor > Harl: mayor: Ada Venn \(1 fact\)$/.test(n), n);
+  check('search: when nothing has every word, the nearest five, each with the fact that matched', /^Nothing has all of "Ostmor county capital mayor" in Atlas > Towns\. Nearest:\n- Atlas > Towns > Ostmor: capital: Brindle \(2 facts\)\n- Atlas > Towns > Ostmor > Harl: mayor: Ada Venn \(1 fact\)\n\(These are excerpts\. Open an item to see all of it\.\)$/.test(n), n);
 }
 
 // tidy-up
