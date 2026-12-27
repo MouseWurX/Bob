@@ -49,13 +49,10 @@ check('Lightsmith file: saves nothing itself', /You don't save anything/.test(bo
   check('a pack in use: the lookup is offered without the tick box', KB.lookupReady(cfg, { now: 1e9 }) && KB.knowledgeToolOn({ ...cfg }) === true);
   const tool = KB.knowledgeTool({ cfg });
   const p1 = await tool.run({ action: 'lookup', query: 'melting point' });
-  check('page 1: three things and a "more" line naming the next offset', (p1.match(/^\[Metals\]/gm) || []).length === 3 && /\(More: call again with offset 3\.\)$/.test(p1), p1);
-  const p2 = await tool.run({ action: 'lookup', query: 'melting point', offset: 3 });
-  const p3 = await tool.run({ action: 'lookup', query: 'melting point', offset: 6 });
-  const seen = [p1, p2, p3].join('\n').match(/^\[Metals\] (\w+)/gm).map((x) => x.split(' ')[1]);
-  check('pages 2 and 3 give the rest, each thing once, and the last page has no "more" line', seen.length === 7 && new Set(seen).size === 7 && /offset 6/.test(p2) && !/More:/.test(p3), seen.join());
-  check('past the end says so', /^No more matching facts \(after the first 9\)\.$/.test(await tool.run({ action: 'lookup', query: 'melting point', offset: 9 })));
-  check('a miss is the same as before', (await tool.run({ action: 'lookup', query: 'capital of Peru' })) === 'No matching facts found in active packs.');
+  // Models (#156): the same matcher and wording as lookup's plain query (knowledge-tree.js lookupFind), 8 facts a page
+  check('page 1: the facts that fit, one a line, with their sources', (p1.match(/^\d+\. \w+: melting point = \d+ C\. Source: Book A \(Metals > Book A\)$/gm) || []).length === 7 && /^From your knowledge packs \(facts, best first\):/.test(p1) && !/More:/.test(p1), p1);
+  check('past the end says so', /^No more \(after the first 9\)\.$/.test(await tool.run({ action: 'lookup', query: 'melting point', offset: 9 })));
+  check('a miss says to try fewer words, then not to guess', (await tool.run({ action: 'lookup', query: 'capital of Peru' })) === 'Nothing found for "capital of Peru". Try once with fewer words, then say you don\'t know rather than guess.');
   check('the step line shows the query and the page', tool.summary({ action: 'lookup', query: 'melting point', offset: 3 }) === 'knowledge: look up "melting point" (from 3)' && tool.summary({ action: 'status' }) === 'knowledge: status');
   check('starting a job from chat still needs the tick box', /off/.test(await tool.run({ action: 'start', paths: [tmp] })));
   fs.rmSync(tmp, { recursive: true, force: true });

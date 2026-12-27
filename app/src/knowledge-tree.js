@@ -41,9 +41,28 @@ export const seg = (s) => clean(s).replace(/\s*>\s*/g, ' \u203a ');
 // matches exactly.
 const ekey = (s) => clean(String(s ?? '').replace(/_/g, ' '));
 const key = (s) => ekey(s).toLowerCase();
-const words = (s) => String(s || '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+const rawWords = (s) => String(s || '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+// Lightsmith's `singular` (knowledge.rs), so "ratings" finds "rating" and "bodies" "body": English's regular endings
+// only; a short word, one with a digit, "-ss", "-us", "-is" and a few words that only look plural stay as they are.
+const KEEP = new Set('gas bias lens series species physics mathematics always alias atlas canvas pancreas kudos chaos'.split(' '));
+export function singular(w) {
+  if (w.length < 4 || !/^[\x00-\x7f]+$/.test(w) || !w.endsWith('s') || /(?:ss|us|is)$/.test(w) || KEEP.has(w) || /\d/.test(w)) return w;
+  if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
+  if (/(?:sses|shes|ches|xes|zzes)$/.test(w)) return w.slice(0, -2);
+  return w.slice(0, -1);
+}
+// the other ways a word may be written: its singular, or its plural (for the passage index, which keeps words as written)
+export function otherNumbers(w) {
+  const one = singular(w);
+  if (one !== w) return [one];
+  if (w.length < 3 || !/^[a-z]+$/.test(w) || (w.endsWith('s') && !w.endsWith('ss'))) return [];
+  if (/(?:ss|sh|ch|x|z)$/.test(w)) return [`${w}es`];
+  if (w.endsWith('y') && !/(?:ay|ey|oy|uy)$/.test(w)) return [`${w.slice(0, -1)}ies`];
+  return [`${w}s`];
+}
+const words = (s) => rawWords(s).map(singular);
 const STOP = new Set('a an the of in on at to for and or is are was were be by with what which who whom whose how when where why does do did from as that this it its about tell me show'.split(' '));
-const qwords = (q) => [...new Set(words(q).filter((w) => !STOP.has(w)))];
+const qwords = (q) => [...new Set(rawWords(q).filter((w) => !STOP.has(w)).map(singular))];
 const off = (n) => Math.max(0, Math.min(MAX_OFFSET, Math.floor(Number(n) || 0)));
 const more = (next, left) => (left ? `\n(More: call again with offset ${next}.)` : '');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -387,7 +406,7 @@ function textHits(t, q, under) {
   if (inside && inside.length <= READ_ALL) { for (const it of inside) for (const id of it.passages) take(it, t.src.get(id)); return out; }
   if (mem) { for (const pc of mem) take(pieceItem(t, pc), pc); return out; }
   const db = t.src?.file ? passageIndex(t.src.file) : null;
-  for (const pc of searchIndex(db, q, inside ? 2000 : 400)) take(pieceItem(t, pc), pc);
+  for (const pc of searchIndex(db, [...new Set(q.flatMap((w) => [w, ...otherNumbers(w)]))], inside ? 2000 : 400)) take(pieceItem(t, pc), pc);
   return out;
 }
 
@@ -410,6 +429,8 @@ function hitLines(hs, q) {
   const ls = hs.map((h) => hitLine(h, q));
   return [...ls.map((x) => x.line), ...(ls.some((x) => x.excerpt) ? [EXCERPTS] : [])];
 }
+// the words of an item's sources and of its pack, once per item
+const sourceWords = (t, it) => it.srcWords || (it.srcWords = new Set(words(`${t.pack} ${[...new Set(it.facts.map((f) => f.source || ''))].join(' ')}`)));
 // Items found for the words, best first, each { it, at, s, have, t, text }; `scope` as lookupSearch makes it
 function searchHits(scope, q) {
   const hits = [];
@@ -424,12 +445,15 @@ function searchHits(scope, q) {
       // #156 (as Lightsmith): the names of the branches an item sits in count as said of it, so "Ostmor county
       // capital" inside "Towns > Ostmor" finds Ostmor's capital
       const name = new Set(words(it.name)), place = new Set(words(at.split(SEP).slice(1, -1).join(' ')));
-      let s = 0, have = 0;
+      let s = 0, have = 0, src = 0;
       for (const w of q) {
         const idf = Math.log(1 + n / (1 + (df.get(w) || 0)));
         const txt = said.get(it)?.words.has(w);
-        if (name.has(w)) { s += 3 * idf; have++; } else if (it.toks.has(w)) { s += idf; have++; } else if (txt) { s += 0.8 * idf; have++; } else if (place.has(w)) { s += 0.5 * idf; have++; }
+        if (name.has(w)) { s += 3 * idf; have++; } else if (it.toks.has(w)) { s += idf; have++; } else if (txt) { s += 0.8 * idf; have++; } else if (place.has(w)) { s += 0.5 * idf; have++; } else if (sourceWords(t, it).has(w)) src++;
       }
+      // as the plain lookup: words that only name the item's sources or its pack ("Army automotive manual") don't count
+      // as missing, once two words are its own
+      if (have >= 2 && have + src === q.length) have = q.length;
       if (s > 0) hits.push({ it, at, s, have, t, text: said.get(it)?.text });
     }
   }

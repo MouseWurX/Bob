@@ -181,6 +181,7 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   const tf = buildTree('Atlas', { facts: [], tree, piecesFile: file });
   const f1 = ls(cfg, { query: 'capital Kelvane' }, { all: [{ t: tf }] });
   check('from pieces.jsonl: the index is made beside it and finds the same', f1 === a && fs.existsSync(indexFile(file)), f1);
+  check('the index finds a word in the other number too ("capitals", "lake")', /Lorgul: /.test(ls(cfg, { query: 'capitals lake' }, { all: [{ t: tf }] })));
   const f2 = ls(cfg, { query: 'Kelvane', path: 'Atlas > Counties' }, { all: [{ t: tf }] });
   check('inside a branch the passages are read one by one', /^Found for "Kelvane" in Atlas > Counties, 1-1:\n- Atlas > Counties > Lorgul: /.test(f2), f2);
   fs.appendFileSync(file, JSON.stringify({ id: 'v-1', title: 'Vey > Trade', text: 'Vey sells amber to the coast.' }) + '\n');
@@ -235,6 +236,22 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   check('search: the item the words name comes first; a one-fact line is whole, so no excerpts line', /^Found for "Steel made", 1-1:\n- Chem > Alloys > Steel: made with: Carbon \(Book A\) \(1 fact\)$/.test(s1), s1);
   const s2 = ls(cfg, { query: 'iron steel' }, { all });
   check('search: items named in full go before the rest', s2.split('\n')[1].startsWith('- Chem > Alloys > Steel') || s2.split('\n')[1].startsWith('- Chem > Metals > Iron'), s2);
+}
+
+{ // Models (#156, d332b71): singular and plural are one word, as Lightsmith's `singular`; and search, like the plain
+  // lookup, doesn't count words that only name a source as missing
+  const { lookupFind: lf, lookupSearch: ls, singular, otherNumbers } = await import('../src/knowledge-tree.js');
+  check('singular: ratings, bodies, masses, boxes; gas, series, physics, bus, 1990s stay', ['ratings', 'bodies', 'masses', 'boxes', 'churches', 'gas', 'series', 'physics', 'bus', 'class', '1990s', 'axis'].map(singular).join() === 'rating,body,mass,box,church,gas,series,physics,bus,class,1990s,axis' && otherNumbers('rating').join() === 'ratings' && otherNumbers('body').join() === 'bodies' && otherNumbers('box').join() === 'boxes');
+  const facts = [{ thing: 'Engine thermostat ratings', property: 'opening temperature', value: '180', unit: 'F', source: 'Army automotive manual' }, { thing: 'Engine thermostat ratings', property: 'full open temperature', value: '202', unit: 'F', source: 'Army automotive manual' },
+    { thing: 'Radiator', property: 'temperature', value: 'kept under 200 F', source: 'Army automotive manual' }, { thing: 'Thermostat housing', property: 'bolt rating', value: '25 ft-lb', source: 'Shop notes' }];
+  const t = buildTree('Motors', { facts, tree: [{ thing: 'Engine thermostat ratings', path: 'Cooling' }, { thing: 'Radiator', path: 'Cooling' }, { thing: 'Thermostat housing', path: 'Cooling' }] });
+  const all = [{ t }], q = 'thermostat temperature rating Army automotive manual';
+  const a = lf({}, { query: q }, { all });
+  check('plain lookup: "rating" finds "ratings", and the source\'s words don\'t count against it', /^From your knowledge packs \(facts, best first\):\n1\. Engine thermostat ratings: /.test(a), a);
+  const b = ls(cfg, { action: 'search', query: q }, { all });
+  check('search with a source named finds the item, not "Nothing has all of"', /^Found for "thermostat temperature rating Army automotive manual", 1-1:\n- Motors > Cooling > Engine thermostat ratings: /.test(b), b);
+  check('search still needs two of the item\'s own words', /^Nothing has all of/.test(ls(cfg, { action: 'search', query: 'radiator Shop notes' }, { all })));
+  check('plural in the words, singular in the pack', /Engine thermostat ratings/.test(ls(cfg, { action: 'search', query: 'thermostats opening temperatures' }, { all })));
 }
 
 // repeats in one branch become "Name (2)"
