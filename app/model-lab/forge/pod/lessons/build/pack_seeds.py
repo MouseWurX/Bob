@@ -20,7 +20,7 @@ L = {   # the box's base, its environment, and what the model is told about its 
     'ocaml': ('own/seed-ocaml@v1', {'PATH': f'{OPAM}/bin:{P}', 'OPAM_SWITCH_PREFIX': OPAM, 'CAML_LD_LIBRARY_PATH': f'{OPAM}/lib/stublibs:{OPAM}/lib/ocaml/stublibs:{OPAM}/lib/ocaml', 'OCAMLTOP_INCLUDE_PATH': f'{OPAM}/lib/toplevel'}, 'OCaml 5.3 and dune are on the PATH, with the libraries it needs.')}
 def fit(o):
     """a job's run.sh the way the kit checker wants it: what its Python tests read is exported, and the list of sanitizer flags doesn't share the name of the text handed to them"""
-    o = re.sub(r'^(CMAKE|CTEST)=(?="\$\{\1:-(cmake|ctest)\}"$)', r'export \1=', o, flags=re.M)
+    o = re.sub(r'^(CMAKE|CTEST|JAVA)=(?="\$\{\1:-(cmake|ctest|java)\}"$)', r'export \1=', o, flags=re.M)
     return re.sub(r'\bSAN_FLAGS(?=\+?=\()|(?<=\$\{)SAN_FLAGS(?=\[)', 'SAN_ARGS', o)
 DATA = re.compile(r'(^|/)(tests?|testdata|_data|resources|fixtures|docs?|third[_-]?party|bench\w*)/.*(?<!\.c)(?<!\.h)(?<!\.cc)(?<!\.cpp)(?<!\.hpp)(?<!\.java)(?<!\.dart)$', re.I)
 APPS = {'c': 'libraries in C', 'cpp': 'libraries in C++'}
