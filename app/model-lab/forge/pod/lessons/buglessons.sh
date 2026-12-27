@@ -10,7 +10,7 @@ mkdir -p "$OUT" "$W"; S=$OUT/summary.txt; : > "$S"; MOCK=${MOCK:-0}; DOOR=${DOOR
 say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 fail() { say "BUG LESSONS FAILED $1"; exit 1; }
-WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); [ "${RUNPOD_POD_ID:-}" != bare-start ] || { JOBS=4; export DISK_FLOOR=1.5e9; [ "$WRITE_SECS" -le "${BARE_WRITE_SECS:-2400}" ] || WRITE_SECS=${BARE_WRITE_SECS:-2400}; }   # the free rehearsal of kit-common/bare_start.sh, on a small machine: a big part is stopped by the clock there, as a paid run may be, and says how many jobs still wait
+WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); [ "${RUNPOD_POD_ID:-}" != bare-start ] || { JOBS=4; export DISK_FLOOR=1.5e9; [ "$WRITE_SECS" -le "${BARE_WRITE_SECS:-1500}" ] || WRITE_SECS=${BARE_WRITE_SECS:-1500}; }   # the free rehearsal of kit-common/bare_start.sh, on a small machine: a big part is stopped by the clock there, as a paid run may be, and says how many jobs still wait
  NC=${NC:-$(( JOBS > 8 ? JOBS * 3 / 2 : 4 ))}
 if grep -qE '"(crash|mined)":' "$K/data/bug-$SHARD.jsonl"; then PREP_SLOTS=${PREP_SLOTS:-$(( JOBS >= 16 ? 4 : (JOBS + 7) / 4 ))}; fi   # these jobs build C++ with a quarter of the pod's threads each
 export POD_THREADS=$JOBS   # what the pod may really use; Python's own count is the whole machine's
@@ -62,7 +62,7 @@ until curl -sf "$DOOR/limits" > "$OUT/door.json"; do
 done
 say "door: $(cat "$OUT/door.json")"; kc_check_fit
 
-step writing; kc_begin writing
+step writing; kc_begin writing; touch "$OUT/left-out.tsv"
 STOP=$(( $(date +%s) + WRITE_SECS )); LATEST=$(( KC_CAP_AT - $(kc_reserve) - 60 )); [ "$STOP" -le "$LATEST" ] || STOP=$LATEST
 PEAK_IN=$(python3 -c "import json,sys; v = json.load(open(sys.argv[1])).get('peak_in_s'); print(10**9 if v is None else v)" "$OUT/door.json")   # the pod costs money while it waits, so it ends just before the double-price hours; run it again after them to carry on
 [ "$PEAK_IN" -le 720 ] && fail "it is double-price time (or within 12 minutes of it): start again after it"
