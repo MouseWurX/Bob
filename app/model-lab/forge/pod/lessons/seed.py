@@ -27,7 +27,7 @@ def ready(j, tasks, uid):
             if j.get('setup'): must(b.cmd(['bash', '-c', j['setup']], limit=300), 'setup')
             gone = [x for g in j.get('hide') or [] for x in glob.glob(b.root + g)]   # finished copies of this very project among the tools: they can hold the fix (Dec 27: 20 of 260 jobs had one)
             if gone: b.plain('rm', '-rf', '--', *gone); left = [x for x in gone if os.path.lexists(x)]; must((len(left), str(left)), 'a finished copy of the project stays in the box')
-            must(b.cmd([*G, 'init', '-q', '.'], limit=60), 'init'); x = b.top + '/exclude'; open(x, 'w').write('node_modules/\n_build/\n.dart_tool/\n'); b.put(x, d + '/.git/info/exclude')
+            must(b.cmd([*G, 'init', '-q', '.'], limit=60), 'init'); x = b.top + '/exclude'; open(x, 'w').write('node_modules/\n_build/\n.dart_tool/\n_grader_*/\ngrader_project_*/\ngrader_extra_*/\n'); b.put(x, d + '/.git/info/exclude')
             must(b.cmd([*G, 'add', '-f', '-A', '--', '.', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.dart_tool/**'], limit=300), 'add'); must(b.cmd([*G, 'commit', '-q', '--no-verify', '-m', 'Start'], limit=300), 'commit')
             json.dump({'env': b.env, 'cwd': d, 'notes': [], 'base': must(b.cmd([*G, 'rev-parse', 'HEAD'], limit=30), 'git').strip().splitlines()[-1], 'loose': b.cmd([*G, 'ls-files', '-o', '--exclude-standard'], limit=120)[1].splitlines()[:5000]}, open(p + '.json', 'w')); b.save(p, own=True); b.close()
             b = term.fresh(p, uid); before, o = tests(b, task); b.close()
