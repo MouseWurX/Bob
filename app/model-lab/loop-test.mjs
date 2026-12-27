@@ -25,13 +25,25 @@
 //                   the tools, and whether the answer words came back. A line may carry its own small pack, the way
 //                   Models' lesson cases do: "facts", "tree" and "links" ({from, to, why}) lists, and "pieces" and
 //                   "pack" (its name) if wanted. That pack is the only one in use while its question runs.
+//
+// Dec 27 2026 (handoffs #165), lookups on saved web pages:
+// --web http://127.0.0.1:PORT  web_search and fetch_page run for real (without it they give fixed stand-ins), and
+//                   every web request they make goes to that server instead of the internet (saved-web.mjs says how:
+//                   GET <web>/fetch?url=<wanted address>). Its status and body are used as if the site sent them;
+//                   Bob's own search-page reading, page cleaning, parts and find do the rest. Only an address on this
+//                   computer is taken, and nothing reaches the real internet while it is on. The free search pages'
+//                   5 to 10 second gap is skipped (the server is ours); Bob's other search manners stay as they are.
 import fs from 'node:fs';
 import path from 'node:path';
 import { opts, locate, startServer, stamp, checkFree } from './common.mjs';
 import { loadBob } from './bob-kit.mjs';
+import { savedWebAddress, savedWebFetch } from './saved-web.mjs';
 
 const o = opts({ ctx: 32768, port: 8094 });
 if (o.url) process.env.LAB_URL = String(o.url);
+const web = o.web ? savedWebAddress(o.web) : null;
+if (web?.error) { console.error(web.error); process.exit(1); }
+if (web) { globalThis.fetch = savedWebFetch(web.base, globalThis.fetch, { allow: process.env.LAB_URL ? [process.env.LAB_URL] : [] }); console.log(`+ web requests go to the saved pages at ${web.base}`); }
 const L = locate(o);
 if (!process.env.LAB_URL) checkFree(o);
 const kit = await loadBob(L.bob);
@@ -44,6 +56,12 @@ const { checkArgs } = await import(pathToFileURL(path.join(L.bob, 'src', 'loop-h
 const { forgetLookupReady } = await import(pathToFileURL(path.join(L.bob, 'src', 'knowledge-build.js')).href);
 const { MID_SYSTEM_REFUSED, foldSystem } = await import(pathToFileURL(path.join(L.bob, 'src', 'system-notes.js')).href);
 const brain = kit.brain;
+if (web) {
+  brain.cfg.webSearch = true;
+  delete brain.cfg.privateWeb?.route; delete brain.cfg.searchBackup; // one path out: global fetch, to the saved pages
+  const ws = await import(pathToFileURL(path.join(L.bob, 'src', 'web-search.js')).href);
+  ws.resetPacing({ wait: async () => {} });
+}
 const plain = Boolean(o.plain);
 const offList = o.off ? String(o.off).split(',').map((x) => x.trim()).filter(Boolean) : [];
 brain.cfg.loopHelpOff = plain ? true : offList.length ? offList : false;
@@ -80,7 +98,7 @@ if (o.mine) {
 // ---- fake tools: fixed results, a couple of failures on purpose ----
 const runs = [];
 const realRun = brain.runTool.bind(brain);
-const REAL = new Set(['use_tools', 'bob_help', 'offer_setup', 'pick_session', 'show_plan', 'ask_together', ...(packs.length || jobs.some((j) => j.own) ? ['lookup'] : [])]); // Bob's own answers
+const REAL = new Set(['use_tools', 'bob_help', 'offer_setup', 'pick_session', 'show_plan', 'ask_together', ...(web ? ['web_search', 'fetch_page'] : []), ...(packs.length || jobs.some((j) => j.own) ? ['lookup'] : [])]); // Bob's own answers
 brain.runTool = async (name, args, ctx) => {
   const tool = brain.tools[name];
   const params = tool?.schema?.function?.parameters;
@@ -144,9 +162,10 @@ for (const [i, j] of jobs.entries()) {
   const reached = j.group ? used.some((r) => inGroup(r.name)) : true;
   const needs = (j.need || []).every((n) => used.some((r) => r.name === n));
   const complete = used.every((r) => r.complete);
+  const searches = runs.filter((r) => r.name === 'web_search').length, pages = runs.filter((r) => r.name === 'fetch_page').length;
   const lookups = runs.filter((r) => r.name === 'lookup').length, guard = jobLog.find((l) => /a guard stopped the tools|repeat calls skipped|came three times/.test(l)) || '';
   const found = j.answer ? said.toLowerCase().includes(j.answer.toLowerCase()) : null;
-  results.push({ job: j.job, text: j.text, group: j.group, reached, needs, complete, answered: Boolean(said), steps: asks, calls: runs.length, lookups, guard, found, secs: (Date.now() - t0) / 1000, tools: runs.map((r) => r.name), log: said ? [] : jobLog.slice(-8) });
+  results.push({ job: j.job, text: j.text, group: j.group, reached, needs, complete, answered: Boolean(said), steps: asks, calls: runs.length, lookups, searches, pages, guard, found, secs: (Date.now() - t0) / 1000, tools: runs.map((r) => r.name), log: said ? [] : jobLog.slice(-8) });
   const r = results.at(-1);
   console.log(`${String(i + 1).padStart(3)} ${r.reached && r.needs ? 'OK  ' : 'MISS'} ${r.complete ? '' : '(incomplete call) '}${r.answered ? '' : '(no words) '}${r.found === false ? '(answer missing) ' : ''}${r.guard ? `(guard: ${r.guard.slice(0, 60)}) ` : ''}${j.text.slice(0, 60)} -> ${r.tools.join(',') || 'no tool'} (${r.steps} steps, ${r.secs.toFixed(1)} s)`);
 }
@@ -166,6 +185,7 @@ const lines = [
   `| Brain calls per job | ${(sum((r) => r.steps) / n).toFixed(2)} |`,
   `| Notes folded for a system-first template | ${strict ? `yes${refusals ? ' (found by a refusal)' : ' (read from the template)'}` : 'no'} |`,
   `| Seconds per job | ${(sum((r) => r.secs) / n).toFixed(1)} |`,
+  ...(web ? [`| Web | saved pages at ${web.base}: ${sum((r) => r.searches)} searches, ${sum((r) => r.pages)} pages read |`] : []),
   ...(packs.length || jobs.some((j) => j.own) ? [`| Packs | ${[...packs.map((p) => p.name), ...(jobs.some((j) => j.own) ? ['each question\'s own'] : [])].join(', ')} |`, `| Lookup calls per job | ${(sum((r) => r.lookups) / n).toFixed(1)} (most ${Math.max(0, ...results.map((r) => r.lookups))}) |`, `| A guard stopped the tools | ${sum((r) => (r.guard ? 1 : 0))} |`] : []),
   ...(results.some((r) => r.found !== null) ? [`| Answer words came back | ${sum((r) => (r.found ? 1 : 0))}/${results.filter((r) => r.found !== null).length} |`] : []), '',
   ...(results.some((r) => r.guard) ? ['## Guard stops', '', ...results.filter((r) => r.guard).map((r) => `- "${r.text}" after ${r.lookups} lookups: ${r.guard}`), ''] : []),
