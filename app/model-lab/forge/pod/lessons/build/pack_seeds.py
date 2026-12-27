@@ -3,12 +3,12 @@
 JOBS.jsonl is the one inside a dataset zip, with tests/ and answers/ beside it. CLONES holds bare clones named owner__name.git. IDS.json: a list of job ids. --apart: projects no lesson may
 come from, as owner/name or as the job list's own project name in the second column. --nm DIR: DIR/JOB/node_modules, for the jobs that need packages from npm."""
 import argparse, collections, io, json, os, re, shutil, subprocess, tarfile, tempfile
-A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('jobs', 'clones', 'ids', 'out', 'tasks')]; A.add_argument('--apart', action='append', required=True); A.add_argument('--nm', default=''); A.add_argument('--trim', type=float, default=0, help='MB: a project with over 15 MB of test data files larger than this comes without them; the proof in the box says whether the tests can do without'); a = A.parse_args()
+A = argparse.ArgumentParser(); [A.add_argument(x) for x in ('jobs', 'clones', 'ids', 'out', 'tasks')]; A.add_argument('--apart', action='append', required=True); A.add_argument('--nm', default=''); A.add_argument('--trim', type=float, default=0, help='MB: a project with over 25 MB of test data files larger than this comes without them; the proof in the box says whether the tests can do without'); a = A.parse_args()
 WORDS = [l.split() for f in a.apart for l in open(f, encoding='utf-8')]; APART = {w.lower() for l in WORDS for w in l}
 J = {}
 for f in a.jobs.split(','):
     for l in open(f, encoding='utf-8'): j = json.loads(l); J[j['id']] = {**j, '_at': os.path.dirname(os.path.abspath(f))}
-TOOLS = 'own/seed-tools@v1'; P = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'; JAVA = lambda d: {'JAVA_HOME': d, 'JAVA_OPTS': '-Xmx1500m', 'JAVA_TOOL_OPTIONS': '-XX:-UsePerfData'}
+TOOLS = 'own/seed-tools@v1'; P = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'; JAVA = lambda d: {'JAVA_HOME': d, 'JAVA_OPTS': '-Xmx1500m'}
 JARS = '/opt/project-tests/env'; OPAM = '/home/opam/.opam/5.3'; C = {'PATH': '/opt/cmake/bin:' + P, 'CC': 'gcc', 'CXX': 'g++', 'ASAN_OPTIONS': 'detect_leaks=0'}   # the leak checker can't run in these boxes (ptrace); passes are tested again in Docker, with it on
 L = {   # the box's base, its environment, and what the model is told about its tools
     'c': (TOOLS, C, 'gcc 13, make, CMake and Python 3 are installed.'), 'cpp': (TOOLS, C, 'gcc 13, make, CMake and Python 3 are installed.'),
@@ -18,6 +18,10 @@ L = {   # the box's base, its environment, and what the model is told about its 
     'javascript': (TOOLS, {}, 'Node.js 24 and Bun are installed.'),
     'dart': ('own/seed-dart@v1', {'PUB_CACHE': '/root/.pub-cache', 'DART_DISABLE_ANALYTICS': '1', 'CI': 'true'}, 'The Dart SDK is installed and the packages it needs are there already.'),
     'ocaml': ('own/seed-ocaml@v1', {'PATH': f'{OPAM}/bin:{P}', 'OPAM_SWITCH_PREFIX': OPAM, 'CAML_LD_LIBRARY_PATH': f'{OPAM}/lib/stublibs:{OPAM}/lib/ocaml/stublibs:{OPAM}/lib/ocaml', 'OCAMLTOP_INCLUDE_PATH': f'{OPAM}/lib/toplevel'}, 'OCaml 5.3 and dune are on the PATH, with the libraries it needs.')}
+def fit(o):
+    """a job's run.sh the way the kit checker wants it: what its Python tests read is exported, and the list of sanitizer flags doesn't share the name of the text handed to them"""
+    o = re.sub(r'^(CMAKE|CTEST)=(?="\$\{\1:-(cmake|ctest)\}"$)', r'export \1=', o, flags=re.M)
+    return re.sub(r'\bSAN_FLAGS(?=\+?=\()|(?<=\$\{)SAN_FLAGS(?=\[)', 'SAN_ARGS', o)
 DATA = re.compile(r'(^|/)(tests?|testdata|_data|resources|fixtures|docs?|third[_-]?party|bench\w*)/.*(?<!\.c)(?<!\.h)(?<!\.cc)(?<!\.cpp)(?<!\.hpp)(?<!\.java)(?<!\.dart)$', re.I)
 APPS = {'c': 'libraries in C', 'cpp': 'libraries in C++'}
 def tree(j, d):
@@ -47,10 +51,10 @@ for i in json.load(open(a.ids)):
     with tempfile.TemporaryDirectory() as t:
         repo = tree(j, t + '/w')
         big = [x for d_, _, F in os.walk(t + '/w') for f in F for x in [f'{d_}/{f}'] if not os.path.islink(x) and os.path.getsize(x) > a.trim * 1e6 and DATA.search(os.path.relpath(x, t + '/w'))] if a.trim else []
-        if sum(map(os.path.getsize, big)) > 15e6: [os.remove(x) for x in big]; how += ' The largest test data files and pictures are left out of this copy.'
+        if sum(map(os.path.getsize, big)) > 25e6: [os.remove(x) for x in big]; how += ' The largest test data files and pictures are left out of this copy.'
         if a.nm and os.path.isdir(f'{a.nm}/{i}/node_modules'): shutil.copytree(f'{a.nm}/{i}/node_modules', t + '/w/node_modules', symlinks=True, dirs_exist_ok=True); how += ' Its packages are in node_modules.'
         shutil.copytree(f'{at}/tests/{i}', f'{d}/grade/tests/{i}', symlinks=True)
-        r = f'{d}/grade/tests/{i}/run.sh'; o = open(r, encoding='utf-8').read(); open(r, 'w', encoding='utf-8').write(re.sub(r'^CMAKE=(?="\$\{CMAKE:-cmake\}"$)', 'export CMAKE=', o, flags=re.M))   # the kit checker wants what Python reads exported
+        r = f'{d}/grade/tests/{i}/run.sh'; o = open(r, encoding='utf-8').read(); open(r, 'w', encoding='utf-8').write(fit(o))
         if os.path.isdir(f'{at}/tests/_shared') and '_shared' in open(f'{at}/tests/{i}/run.sh', encoding='utf-8').read(): shutil.copytree(f'{at}/tests/_shared', f'{d}/grade/tests/_shared', symlinks=True)
         o = t + '/beside/opt/project-tests/tests/project'; os.makedirs(os.path.dirname(o)); retest = own_tests(f'{at}/tests/{i}', o)
         if not retest: shutil.rmtree(o)

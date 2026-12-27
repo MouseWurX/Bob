@@ -14,8 +14,8 @@ for l in {j['level'] for j in J}:   # write.py's own key for a place in the orde
     for i, j in enumerate(v): at = ((l in LAST) + (i + .5) / len(v)) / 2; j['span'] = [at, at]
 open(K + '/data/bug-1.jsonl', 'w', encoding='utf-8').writelines(json.dumps(j, ensure_ascii=False) + '\n' for j in J)
 open(K + '/runs.txt', 'w').writelines(f"DeepSeek-V4.1-Flash-1214 | {hashlib.sha256(j['issue'].encode()).hexdigest()} | {j['key']} | one chat, thinking high | its hidden tests and the project's own\n" for j in J)
-json.dump({'question': f'Does DeepSeek V4.1 Flash fix enough of these {len(J)} outside bugs, with whole chats, to pay for the other seeds?', 'topic': 'does deepseek fix the outside bug jobs',
-           'yes': {'then': 'launch', 'what': 'the rest of the seeds are priced from this and offered to the owner'}, 'no': {'then': 'stop', 'what': 'the seeds stay a public dataset and no lessons come from them'},
+json.dump({'question': f'Do most of DeepSeek V4.1 Flash fixes for these {len(J)} outside bugs, none of them written before, pass their tests and become lessons?', 'topic': 'lessons from the rest of the outside bug jobs',
+           'yes': {'then': 'launch', 'what': 'the passing chats go into the training pool and the next set of outside bugs is priced from this'}, 'no': {'then': 'stop', 'what': 'no more outside bugs are bought for DeepSeek, the passing chats are kept'},
            'free_test': {'could_not': "Only DeepSeek's own service can give DeepSeek's answers; everything else in the kit was tried on our own processor with made-up answers."},
            'paid': 'paid-for.json', 'paid_from': os.path.abspath(PAID), 'loads': {}, 'runs': 'runs.txt',
            'not_used': {m['id']: 'it measured our own model files, and this kit writes bug fix lessons' for m in json.load(open(PAID, encoding='utf-8'))['measurements']}}, open(K + '/question.json', 'w'), indent=1)

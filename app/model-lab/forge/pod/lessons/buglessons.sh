@@ -10,7 +10,7 @@ mkdir -p "$OUT" "$W"; S=$OUT/summary.txt; : > "$S"; MOCK=${MOCK:-0}; DOOR=${DOOR
 say() { echo "$*" | tee -a "$S"; }
 step() { echo "=== $(date -u +%H:%M:%S) $*" | tee -a "$OUT/steps.log"; }
 fail() { say "BUG LESSONS FAILED $1"; exit 1; }
-WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); [ "${RUNPOD_POD_ID:-}" != bare-start ] || { JOBS=4; export DISK_FLOOR=1.5e9; };   # the free rehearsal of kit-common/bare_start.sh, on a small machine
+WRITE_SECS=${WRITE_SECS:-12600}; DOOR_WAIT=${DOOR_WAIT:-3600}; JOBS=$(kc_threads); [ "${RUNPOD_POD_ID:-}" != bare-start ] || { JOBS=4; export DISK_FLOOR=1.5e9; [ "$WRITE_SECS" -le "${BARE_WRITE_SECS:-2400}" ] || WRITE_SECS=${BARE_WRITE_SECS:-2400}; }   # the free rehearsal of kit-common/bare_start.sh, on a small machine: a big part is stopped by the clock there, as a paid run may be, and says how many jobs still wait
  NC=${NC:-$(( JOBS > 8 ? JOBS * 3 / 2 : 4 ))}
 if grep -qE '"(crash|mined)":' "$K/data/bug-$SHARD.jsonl"; then PREP_SLOTS=${PREP_SLOTS:-$(( JOBS >= 16 ? 4 : (JOBS + 7) / 4 ))}; fi   # these jobs build C++ with a quarter of the pod's threads each
 export POD_THREADS=$JOBS   # what the pod may really use; Python's own count is the whole machine's
