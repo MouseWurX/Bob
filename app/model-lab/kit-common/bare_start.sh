@@ -7,7 +7,7 @@
 #   Stand-ins, because there is no card: nvidia-smi, nproc, df's free space, and the programs named in the kit's bare/programs.txt (one file name a line).
 #   Those go to the kit's bare/standin.py FILE ARGS...: import the real program first, so that its own imports and variables are tried too, then leave a made-up
 #   result of the right form; or os.execv the real one when that call needs no card. bare/seed.py, if there, fills the drive first (sys.argv[1] is the kit).
-#   A one-line `python3 -c` that uses cuda passes. Everything else is real: downloads that are asked for, installs, builds, checks, plans.
+#   A one-line `python3 -c` that uses torch's cuda passes. Everything else is real: downloads that are asked for, installs, builds, checks, plans.
 # It passes when the run line ends with 0, no log holds a fault, and every program in bare/programs.txt was reached. Then KIT/bare-start.json is written, with the
 # fingerprint of every file; safety_check.py refuses a kit without it, or changed since. No key goes around it.
 # What it can't see: the card's own arithmetic, its memory and its speed, and whether the results are any good.
@@ -32,7 +32,7 @@ B=$WORK/bin; rm -rf "$B" "$WORK/drive" "$WORK/scratch" "$WORK/reached.txt" "$WOR
 cat > "$B/python3" <<S
 #!/bin/bash
 f=\${1##*/}
-if [ "\${1:-}" = -c ] && [[ "\${2:-}" == *cuda* ]]; then echo "stand-in: a card test passed"; exit 0; fi
+if [ "\${1:-}" = -c ] && [[ "\${2:-}" == *torch*cuda* ]]; then echo "stand-in: a card test passed"; exit 0; fi
 if [ -n "\$f" ] && grep -qxF -- "\$f" "$WORK/programs.txt"; then echo "\$f" >> "$WORK/reached.txt"; exec "$V/bin/python3" "$WORK/standin.py" "\$@"; fi
 exec "$V/bin/python3" "\$@"
 S
