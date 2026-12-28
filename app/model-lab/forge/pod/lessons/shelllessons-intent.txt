@@ -1,0 +1,2 @@
+# shelllessons: DeepSeek V4.1 Flash does our own PowerShell and Bash jobs through keydoor.py on the laptop, tools and checks run on a CPU pod, uploads nothing
+cap_usd=2

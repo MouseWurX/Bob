@@ -3,7 +3,7 @@
 DATA-refs/<key>.json holds the fixed source files of the CVE jobs (never part of the kit)."""
 import http.server, json, os, re, sys, time, zlib
 P, D = int(sys.argv[1]), sys.argv[2]; rd = lambda n: [json.loads(l) for l in open(f'{D}/{n}.jsonl', encoding='utf-8')]
-J = {j['prompt']: j for n in ('defend', 'math', 'puzzle', 'lookup', 'code') if os.path.exists(f'{D}/{n}.jsonl') for j in rd(n)}; T = {j['prompt']: j for j in rd('term')} if os.path.exists(f'{D}/term.jsonl') else {}; C = {(j['pkg'], j['vuln']): j for j in (rd('cve') if os.path.exists(f'{D}/cve.jsonl') else ())}
+J = {j['prompt']: j for n in ('defend', 'math', 'puzzle', 'lookup', 'code') if os.path.exists(f'{D}/{n}.jsonl') for j in rd(n)}; Z = {j['prompt']: j for j in rd('shell')} if os.path.exists(f'{D}/shell.jsonl') else {}; T = {j['prompt']: j for j in rd('term')} if os.path.exists(f'{D}/term.jsonl') else {}; C = {(j['pkg'], j['vuln']): j for j in (rd('cve') if os.path.exists(f'{D}/cve.jsonl') else ())}
 def call(*c): return {'content': '', 'reasoning_content': 'I need a tool.', 'tool_calls': [{'id': 'x', 'type': 'function', 'function': {'name': n, 'arguments': json.dumps(g)}} for n, g in c]}
 def reply(b):
     m = b['messages']; u = next(x['content'] for x in m if x['role'] == 'user'); turn = sum(x['role'] == 'assistant' for x in m); low = b.get('reasoning_effort') == 'low'; wrong = low and zlib.crc32(u.encode()) % 5 == 0; th = 'short thought' if low else 'a much longer thought ' * 5
@@ -22,6 +22,18 @@ def reply(b):
         if wrong or turn > 1: return say('Did the job.')
         if turn == 0: return call(*[('write_file', {'path': f'/tmp/sol/{f}', 'content': sub(open(f'{d}/{f}').read())}) for f in fs])
         return call(('run_command', {'cmd': 'bash', 'args': ['-c', 'bash /tmp/sol/solve.sh; rm -rf /tmp/sol'], 'cwd': j['cwd']}))
+    j = Z.get(u.rsplit('\n\n(You start in', 1)[0])
+    if j:   # our own solution by way of the tools; at low effort one in five does nothing
+        h = '/home/you/work'; s = j['solution']; fs = s.get('files') or {}; p = j['shell'] == 'pwsh'
+        if wrong or turn > (2 if fs else 1): return say('Did the job.')
+        if turn == 0: return call(('list_folder', {'path': h}), ('read_file', {'path': '/etc/shadow'}), ('run_command', {'cmd': 'pwsh', 'args': ['-NoProfile', '-Command', "Set-Content x.txt 1"], 'cwd': h}), ('run_command', {'cmd': 'bash', 'args': ['-c', 'id -u; ls / | head -3'], 'cwd': h}))
+        if turn == 1 and fs: return call(*[('write_file', {'path': f'{h}/{n}', 'content': v if isinstance(v, str) else v['text']}) for n, v in fs.items()], *[('run_command', {'cmd': 'chmod', 'args': [v['mode'], n], 'cwd': h}) for n, v in fs.items() if isinstance(v, dict) and 'mode' in v])
+        o = []
+        for c in s.get('run') or [['pwsh', '-NoProfile', '-Command', '1'] if p else ['true']]:
+            if len(c) > 2 and c[-2] in ('-Command', '-c'):   # as a script file: the app refuses command lines that write files
+                f = '/tmp/run.' + {'pwsh': 'ps1', 'bash': 'sh'}.get(c[0], 'py'); o += [('write_file', {'path': f, 'content': c[-1]})]; c = [c[0], *(['-NoProfile', '-File'] if p else []), f]
+            o.append(('run_command', {'cmd': c[0], 'args': c[1:], 'cwd': h}))
+        return call(*o)
     j = J.get(u)
     if not j: return say('An essay. ' * 40)
     if wrong: return say('I am not sure. \\boxed{-12345}\nAnswer: a wrong one')

@@ -8,6 +8,7 @@ Two kits share the same questions, tools, checkers and row format. Every attempt
 | `deeplessons-pod.sh` | DeepSeek V4.1 Flash 1214, paid API | a CPU pod; the key stays on the owner's computer |
 | `buglessons-pod.sh` | the same, on real bugs in real projects | CPU pods, one for each part (`SHARD`) |
 | `skilllessons-pod.sh` | the same, on terminal jobs made from public agent skills | a CPU pod |
+| `shelllessons-pod.sh` | our own PowerShell and Bash jobs, short to many steps | a CPU pod |
 | `nanofix-pod.sh` | real bugs, written by our own WickTrim file on the pod's card and compared with DeepSeek on the same jobs (`compare.py`); the model is a setting, `nanofix-model.json` | one 48 GB card |
 
 - `write.py` asks many questions at once and runs the tool loop. `checks.py` (math, lookups, YARA, Sigma, hardening, puzzles), `sandbox.py` (Python, Lean) and `term.py` (UltraTerminal tasks without Docker, through proot) decide what passes. CVE jobs run the project's own tests, put back as they were.
@@ -110,6 +111,17 @@ Setting a project up costs far more than one more job in it, so `prove.py` sets 
 - `build/seed_kit.py` puts the kit together: only the programs it uses, and the question it pays for. `kit-common/make-kit-zip.sh` then starts it bare; `build/bare/` holds the pretend DeepSeek for that.
 - `FIRST=id,id` writes those chats first. `first_look.py` ends the run there if a chat lacks its thinking, its tool results or its closing answer.
 - Programs run under ptrace in the boxes, where the leak checker can't work, so it is off for C and C++. Try the passing fixes again in Docker with it on.
+
+## Our own PowerShell and Bash jobs (`shelllessons-pod.sh`)
+
+We had almost no PowerShell lessons, so these jobs are ours: a prompt, starting files, checks written as data, a solution and wrong tries, one JSON line a job (`shell.py` says how). The jobs themselves are not in this repository.
+
+- PowerShell jobs run in Microsoft's own PowerShell 7.4 image with every Unix tool taken out, so what works there works on Windows. Some checks also refuse syntax that Windows PowerShell 5.1 doesn't know. Not covered: anything only a real Windows has (services, registry, event log, scheduled tasks, permissions). Jobs on those use files exported from them.
+- The checks run from outside the box, so nothing in it can answer for them. Scripts are also run on inputs the prompt never showed, in a clean folder.
+- `shell.py prove JOBS OUT` keeps a job only if doing nothing fails, our solution passes and every wrong try fails. The kit does that on the pod before the first paid call and stops if fewer than 8 in 10 jobs hold.
+- A command that only writes a file is refused, with the words Lightsmith uses, so no lesson shows a command the app would turn down.
+- Free dry run at home, with Docker: `DOCKBOX=1 python3 shell.py prove ...` (`build/dockbox.py`), and `build/fakeseek.py` with `build/mock.py` plays DeepSeek.
+- Tested with a pretend DeepSeek only. No real model has done these jobs yet, so how hard they are is not known.
 
 ## Terminal jobs from agent skills (`skilllessons-pod.sh`)
 

@@ -5,13 +5,13 @@ First tries go in a mixed order (every type gets its share if the clock stops th
 import argparse, json, os, queue, random, re, shutil, subprocess, tarfile, threading, time, urllib.request, zlib
 import xml.etree.ElementTree as ET
 import sys; sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'looks'))
-import bug, checks, lookup, looks, sandbox, term
+import bug, checks, lookup, looks, sandbox, shell, term
 
 A = argparse.ArgumentParser(); A.add_argument('data'); A.add_argument('out'); A.add_argument('--url', required=True); A.add_argument('--lost', type=float, default=600, help='seconds without the door before the run ends'); A.add_argument('--tail', type=float, default=0, help='seconds of idle machine to allow once no job is waiting (0: no limit)'); A.add_argument('--stop-at', type=float, required=True); A.add_argument('--clients', type=int, default=56); A.add_argument('--venvs', default='/srv/nl-venvs'); A.add_argument('--mathlib'); A.add_argument('--no-lean', action='store_true'); A.add_argument('--writer', default='NemoChonk-Nano-95B-A7B-Preview MXFP4'); A.add_argument('--door', action='store_true', help='the url is keydoor.py (a paid service), not a llama-server'); A.add_argument('--seed', type=int, default=7); A.add_argument('--min-rate', type=float, default=0, help='stop loudly when finished chats bring fewer tokens a second than this over 15 minutes'); A.add_argument('--tasks', help='the UltraTerminal task folders'); A.add_argument('--chats', type=int, default=0, help='chats the model server holds at once: more jobs than this may be open (being set up or judged), but only this many talk, each in a slot of its own'); A.add_argument('--step', type=int, default=0, help='most tokens in one reply'); A.add_argument('--settle', type=float, default=150, help='seconds before the stop when no new job starts'); A.add_argument('--temperature', type=float, default=.6); A.add_argument('--top-p', type=float, default=.95)
 a = A.parse_args(); LOCK = threading.Lock(); LIVE = threading.Event(); T0 = time.time()
-TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40, 'bug': 90}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
-if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000, 'bug': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
-else: FIRST = None; BUDGET['bug'] = 48000
+TOK = {'low': 6000, 'high': 12000}; ROUNDS = {'lean': 16, 'lookup': 13, 'cve': 40, 'term': 40, 'bug': 90, 'shell': 80}; BUDGET = {'lean': 16000, 'lookup': 6000, 'cve': 24000, 'term': 24000}   # written tokens a chat may spend
+if a.door: TOK = {'low': 16000, 'high': 32000}; BUDGET = {'lean': 48000, 'lookup': 12000, 'cve': 48000, 'term': 48000, 'bug': 48000, 'shell': 48000}; FIRST = {k: 'low' for k in ('lookup', 'puzzle', 'code', 'detect', 'harden', 'triage', 'secure')}   # a paid answer that gets cut off is money lost; the hard types think on high from the start
+else: FIRST = None; BUDGET['bug'] = BUDGET['shell'] = 48000
 if a.step: TOK = {'low': a.step, 'high': a.step}
 SLOTS = queue.Queue(); [SLOTS.put(i) for i in range(a.chats)]; TALK = [0, 0., time.time()]   # chats waiting for the server now, their seconds so far, when that was last counted
 def talk(d):
@@ -155,6 +155,7 @@ def use(name, g, ctx):
             while q.startswith(T.root) and os.lstat(q).st_uid != T.uid: os.lchown(q, T.uid, T.uid); q = os.path.dirname(q)
             return 'Done: ' + ('saved.' if name == 'write_file' else 'the text was replaced.')
         if name == 'run_command':
+            if ctx.get('shell') and shell.only_writes(str(g['cmd']), [str(x) for x in g.get('args') or []]): return shell.REFUSED
             C = [str(x) for x in [g['cmd'], *(g.get('args') or [])]]; lim = getattr(T, 'limit', 120); rc, o = T.cmd(C if not T.shown else [x.replace(T.shown, T.root) for x in C], T.real(g['cwd']), lim); return (cut(o).strip() or '(It printed nothing.)') + (f'\nError: it ran past {lim} seconds and was stopped.' if rc is None else f'\n[exit code {rc}]')
     except KeyError as e: return f'Error: {name} needs {e}.'
     except (OSError, ValueError, TypeError, re.error) as e: return f'Error: {e}'.replace(ctx['tree'].root, ctx['tree'].shown) if ctx.get('tree') else f'Error: {e}'
@@ -166,20 +167,22 @@ def prompt(j):
         return f"/home/you/projects/{j['pkg']} is {j['pkg']} {j['vuln']}. It has this published security problem:\n\n{j['advisory']}\n\nPlease fix it in the source. The tests in {', '.join(j['run'])} already describe the right behaviour; these fail today: {t}. Don't change the tests. Run them when you're done and tell me what was wrong and what you changed."
     if j['type'] == 'bug': return bug.prompt(j)
     if j['type'] == 'term': return j['prompt'] + f"\n\n(You start in {j['cwd']}.)"
+    if j['type'] == 'shell': return j['prompt'] + f'\n\n(You start in {shell.HOME}.)'
     return j['prompt']
 def attempt(j, effort, uid):
-    k = j['type']; tools = {'lean': [LOOK('Mathlib lemmas and definitions'), RUN], 'lookup': [LOOK(j.get('pack', 'Encyclopedia'))], 'cve': FILES, 'term': FILES, 'bug': FILES}.get(k, []); SPENT.secs = SPENT.read = 0; SPENT.slot = None; ctx = {'uid': uid, 'found': [], 'asked': [], 'names': {t['function']['name'] for t in tools}}; SPENT.usd = 0
+    k = j['type']; tools = {'lean': [LOOK('Mathlib lemmas and definitions'), RUN], 'lookup': [LOOK(j.get('pack', 'Encyclopedia'))], 'cve': FILES, 'term': FILES, 'bug': FILES, 'shell': FILES}.get(k, []); SPENT.secs = SPENT.read = 0; SPENT.slot = None; ctx = {'uid': uid, 'found': [], 'asked': [], 'names': {t['function']['name'] for t in tools}}; SPENT.usd = 0
     if k == 'lean': ctx['index'] = MATHLIB
     if k == 'lookup': ctx['index'] = (looks if 'cover' in j else lookup).Index([tuple(p) for p in j['pages']], j.get('pack', 'Encyclopedia'))
     if k == 'cve': ctx['tree'] = Tree(j, uid)
     if k == 'term': ctx['tree'] = term.fresh(f"{term.STORE}/prep/{j['key']}", uid)
+    if k == 'shell': ctx['tree'] = shell.box(j, uid); ctx['shell'] = True
     if k == 'bug':
         at, no = bug.ready(j, a.tasks, uid)
         if not at: raise Out(no)
         ctx['tree'] = bug.box(at, uid)
     if a.chats: SPENT.slot = SLOTS.get()
     t1 = time.time()
-    m = ([{'role': 'system', 'content': j.get('system') or SYS[k]}] if k in SYS else []) + [{'role': 'user', 'content': prompt(j)}]; out = calls = read = 0; why = ''; diff = None; cap = BUDGET.get(k, TOK[effort]) * (2 if effort == 'high' and k in BUDGET else 1); t0 = time.time(); c = {}
+    m = ([{'role': 'system', 'content': shell.SYS[j['shell']] if k == 'shell' else j.get('system') or SYS[k]}] if k in SYS or k == 'shell' else []) + [{'role': 'user', 'content': prompt(j)}]; out = calls = read = 0; why = ''; diff = marks = None; cap = BUDGET.get(k, TOK[effort]) * (2 if effort == 'high' and k in BUDGET else 1); t0 = time.time(); c = {}
     for r in range(ROUNDS.get(k, 1)):
         c, fin, n, p = ask(m, tools, effort, min(TOK[effort], max(500, cap - out)), f"{j['id']}|{effort}|{j.get('try', 0)}"); out += n; read = max(read, p)
         x = {'role': 'assistant', 'content': c.get('content') or ''}
@@ -195,12 +198,16 @@ def attempt(j, effort, uid):
             except ValueError: g = None
             m.append({'role': 'tool', 'tool_call_id': t['id'], 'name': t['function']['name'], 'content': 'Error: the arguments are not valid JSON.' if g is None else use(t['function']['name'], g, ctx)})
         if out >= cap: why = 'ran out of room'; break
-        if k == 'bug' and r == ROUNDS[k] - 12: m[-1]['content'] += '\n\n[This job allows 10 more tool calls. Finish the fix and run the tests.]'   # at 60 steps and no word before the last one, 1 chat in 20 was cut off while it was testing a finished fix (Dec 24)
+        if k in ('bug', 'shell') and r == ROUNDS[k] - 12: m[-1]['content'] += '\n\n[This job allows 10 more tool calls. ' + ('Finish the fix and run the tests.]' if k == 'bug' else 'Finish and check the work.]')   # at 60 steps and no word before the last one, 1 chat in 20 was cut off while it was testing a finished fix (Dec 24)
         if r == ROUNDS[k] - 2: m[-1]['content'] += '\n\n[That was the last tool call this job allows. Give your final answer now, from what you have.]'
     else: why = why or 'too many steps'
     if a.chats: SLOTS.put(SPENT.slot); SPENT.slot = None
     t2 = time.time(); final = m[-1].get('content', '') if m[-1]['role'] == 'assistant' else ''
     if k == 'cve' and not why: ok, why, diff = ctx['tree'].judge()
+    elif k == 'shell':
+        if not why: ok, why, marks = shell.judge(ctx['tree'], j)
+        else: ok = False
+        ctx['tree'].close()
     elif why: ok = False
     elif k == 'bug': ok, why, diff = bug.judge(ctx['tree'], j, a.tasks, at)
     elif k == 'lean': ok, why = sandbox.lean_answer(j['check'], final, uid)
@@ -215,11 +222,11 @@ def attempt(j, effort, uid):
     if ok and k == 'lookup' and not calls: ok, why = False, 'did not look anything up'
     seen = set(ctx['found']); more = {'cover': j['cover'], 'pack': j['pack'], 'steps': j['steps'], **({'entries': [e for e in j['entries'] if e['title'] in seen]} if 'entries' in j else {}), **({'changed': j['changed']} if 'changed' in j else {})} if 'cover' in j else {}   # the Wikipedia entries it was shown, by title and revision: CC BY-SA wants them named
     row = {'source': j['source'], 'id': j['id'], 'licence': j['licence'], **({'planted': j['planted']} if j.get('planted') else {}), 'type': k, 'level': j.get('level') or j['check'].get('type') if k != 'cve' else j['vuln'] + ' -> ' + j['fixed'], **more, 'effort': effort, 'messages': m, **({'tools': sorted(ctx['names'])} if tools else {}),
-           'check': {'kind': {'math': 'answer', 'lookup': 'answer'}.get(k, k), 'passed': bool(ok), 'detail': why}, **({'diff': diff} if diff else {}), **({'repo': j['repo'], 'language': j['level']} if k == 'bug' else {}), 'written_tokens': out, 'chat_tokens': read + out if not calls else read + n, 'tool_calls': calls, 'seconds': round(time.time() - t0, 1), **({'chat_seconds': round(t2 - t1, 1), 'writer_seconds': round(SPENT.secs, 1), 'read_tokens': SPENT.read} if a.chats else {}), **({'usd': round(SPENT.usd, 6), 'served_by': SPENT.model} if a.door else {}), 'model': a.writer, 'made': time.strftime('%Y-%m-%d', time.gmtime())}
+           'check': {'kind': {'math': 'answer', 'lookup': 'answer'}.get(k, k), 'passed': bool(ok), 'detail': why}, **({'diff': diff} if diff else {}), **({'repo': j['repo'], 'language': j['level']} if k == 'bug' else {}), **({'shell': j['shell'], 'topic': j['topic'], 'marks': marks} if k == 'shell' else {}), 'written_tokens': out, 'chat_tokens': read + out if not calls else read + n, 'tool_calls': calls, 'seconds': round(time.time() - t0, 1), **({'chat_seconds': round(t2 - t1, 1), 'writer_seconds': round(SPENT.secs, 1), 'read_tokens': SPENT.read} if a.chats else {}), **({'usd': round(SPENT.usd, 6), 'served_by': SPENT.model} if a.door else {}), 'model': a.writer, 'made': time.strftime('%Y-%m-%d', time.gmtime())}
     return row
 
 def load(n): p = f'{a.data}/{n}.jsonl'; return [json.loads(l) for l in open(p, encoding='utf-8')] if os.path.exists(p) else []
-sets = {n: load(n) for n in ('cve', 'defend', 'lean', 'math', 'puzzle', 'lookup', 'term', 'code', 'bug')}
+sets = {n: load(n) for n in ('cve', 'defend', 'lean', 'math', 'puzzle', 'lookup', 'term', 'code', 'bug', 'shell')}
 if a.no_lean: sets['lean'] = []
 MATHLIB = None; sandbox.LEAN.update(bin=os.environ.get('LEAN_BIN', ''), path=os.environ.get('LEAN_PATHS', ''))
 if sets['lean']: t = time.time(); MATHLIB = lookup.Index(lookup.mathlib(a.mathlib), 'Mathlib'); log(f'Mathlib search ready: {len(MATHLIB.docs)} entries in {time.time() - t:.0f} s')
