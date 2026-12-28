@@ -179,6 +179,17 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
   script = [...Array.from({ length: n }, (_, i) => call('browser_act', { action: 'click', item: i + 1 })), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'Stopped early' })];
   await run('fill the form until the site answers');
   check('#186: repeated "try again" pages after browser steps that worked keep the tools', ran.filter((r) => /browser_act/.test(r)).length === n && !events.some((e) => e.type === 'announce' && e.text === LOUD_LINES.stale), `ran ${ran.join(',')} tools ${seenTools.join(',')} logs ${logs.slice(0,8).join(' / ')}`);
+  check('#186: and none of them counted as a repeat', !logs.some((l) => /browser_act gave the same result as before/.test(l)));
+  // click Next, read, click Next: the second click is a new step, not "already done", and a read of a page that
+  // is still loading is read again, not handed back as a repeat
+  reset();
+  let reads = 0; const pages = ['Page: Results 1-10', 'Page: Results (loading)', 'Page: Results (loading)'];
+  toolImpl = (name) => ({ text: name === 'browser_read' ? pages[Math.min(reads++, 2)] : 'Clicked 3 (Next).' });
+  const next = ['browser_act', { action: 'click', item: 3 }], read = ['browser_read', {}];
+  script = [calls(next), calls(read), calls(next), calls(read), calls(read), { role: 'assistant', content: 'Done.' }];
+  await run('go through the pages');
+  check('#186: click Next, read, click Next, read, read: every call ran', ran.join(',') === 'browser_act,browser_read,browser_act,browser_read,browser_read', ran.join(',') + ' | ' + logs.filter((l) => /^(tool|warn|loop)/.test(l)).join(' / '));
+  check('#186: nothing was skipped as a repeat', !logs.some((l) => /skipped a repeat of browser_/.test(l)), logs.filter((l) => /^tool|loop/.test(l)).join(' / '));
   brain.cfg.hands = handsWas;
 }
 { // 154: three rounds with nothing new -> answer

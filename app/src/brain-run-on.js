@@ -859,7 +859,7 @@ export const runOnParts = {
           // Lightsmith's own additions to a lookup reply: the question every 5th lookup, a count from the 40th
           if (name === 'lookup' && res && typeof res.text === 'string') { ctx.lookups = (ctx.lookups || 0) + 1; const extra = lookupAside(ctx.lookups, text); if (extra) res = { ...res, text: res.text + extra }; }
           if (/^Error:/.test(String(res.text))) round.failed++;
-          if (was === 'same' && !isLook(name)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
+          if (was === 'same' && !isLook(name) && !browserStepWorked(name, res)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
           trailOf(ctx, name, call.function?.arguments, res.text, doing, this.tools);
           if (!this.helpOff('hint') && !res.hinted && /^Error:/.test(String(res.text))) res = { ...res, text: String(res.text) + errorHint(name, res.text) }; // Nov 11: one plain hint (item 198: not when the tool's own error already says what to try)
           if (name === 'fetch_page') (ctx.pagesRead ||= new Set()).add(key);
@@ -868,6 +868,9 @@ export const runOnParts = {
           // something, not just files and Hands (a sandbox run, a note, a helper's job), starts the count over.
           if (doing || HAND_TOOLS.has(name) || !isReadOnly(name)) seen.clear();
           if (!isLook(name)) seen.set(key, { count: 1, text: res.text });
+          // Dec 28 (#186): a look whose answer changes (a page read again, a window) between two of the same action means
+          // the second one is a new step (click Next, read, click Next), not the same action twice in a row
+          else if (ctx.lastDoing) ctx.lastDoing = null;
           if (doing) {
             const failed = typeof res.ok === 'boolean' ? !res.ok : /^Error:/.test(String(res.text)); // item 167
             const who = this.cfg.userName || 'the user';

@@ -13,7 +13,9 @@ const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${o
 const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, '..', 'src', 'office-uno.py');
 const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-check('formulas go through api_formula', /cell\.setFormula\(api_formula\(s\)\)/.test(src));
+check('formulas go through LibreOffice\'s own parser in Excel\'s English first (Sheet!A1 and commas), the LibreOffice way after', /put_formula\(cell, s\)/.test(src) && /FormulaLanguage\.XL_ENGLISH/.test(src) && /AddressConvention\.XL_A1/.test(src) && /cell\.setFormula\(api_formula\(s\)\)/.test(src));
+check('every sheet is made before any is filled, so a formula can name a later sheet', /made\.append\(\(sh, s\)\)/.test(src) && src.indexOf('for sh, s in made:') > src.indexOf('made.append'));
+check('a date cell reads back as the sheet shows it', /shown_date\(doc, sh, j, i, c, seen\)/.test(src));
 check('ISO dates go in as real dates', /dt = date_serial\(s\)/.test(src) && /'YYYY-MM-DD'/.test(src));
 
 const py = ['python3', 'python'].find((p) => spawnSync(p, ['-c', 'print(1)'], { encoding: 'utf8' }).stdout?.trim() === '1');

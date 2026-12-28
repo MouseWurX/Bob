@@ -492,8 +492,49 @@ def date_serial(s):
     return n, m.group(4) is not None
 
 
-# the open sheet document's number formats (set where a sheet is filled), for the date format
-FORMATS = {'doc': None}
+# the open sheet document (set where a sheet is filled): its number formats, for the date format, and its formula parser
+FORMATS = {'doc': None, 'parser': None}
+
+# Dec 28 2026 (Models' test of the first fix, handoffs #188): another sheet named the Excel way (=Inputs!B1*2,
+# ='My data'!A1+1) still gave #NAME?, because setFormula only reads LibreOffice's own $Inputs.B1. So a formula goes
+# through LibreOffice's own parser set to Excel's English (commas, Sheet!A1, {1,2;3,4}) first. One that only makes
+# sense the LibreOffice way (=$Inputs.B1*2, =SUM(A1;B1)) comes out of that as a name or syntax error, and then goes in
+# the LibreOffice way instead.
+BAD_SYNTAX = (501, 502, 503, 504, 507, 508, 509, 510, 511, 525)
+
+
+def excel_parser():
+    if FORMATS['parser'] is None and FORMATS['doc'] is not None:
+        try:
+            import uno
+            doc = FORMATS['doc']
+            p = doc.createInstance('com.sun.star.sheet.FormulaParser')
+            mapper = doc.createInstance('com.sun.star.sheet.FormulaOpCodeMapper')
+            maps = mapper.getAvailableMappings(uno.getConstantByName('com.sun.star.sheet.FormulaLanguage.XL_ENGLISH'),
+                                               uno.getConstantByName('com.sun.star.sheet.FormulaMapGroup.ALL_EXCEPT_SPECIAL'))
+            uno.invoke(p, 'setPropertyValue', ('OpCodeMap', uno.Any('[]com.sun.star.sheet.FormulaOpCodeMapEntry', maps)))
+            p.setPropertyValue('FormulaConvention', uno.getConstantByName('com.sun.star.sheet.AddressConvention.XL_A1'))
+            FORMATS['parser'] = p
+        except Exception:
+            FORMATS['parser'] = False
+    return FORMATS['parser'] or None
+
+
+def put_formula(cell, s):
+    p = excel_parser()
+    if p:
+        try:
+            cell.setTokens(p.parseFormula(s, cell.getCellAddress()))
+            if cell.getError() not in BAD_SYNTAX:
+                return
+        except Exception:
+            pass
+    cell.setFormula(api_formula(s))
+    if p and cell.getError() in BAD_SYNTAX:  # neither way reads it: keep the Excel reading, the error the brain meant
+        try:
+            cell.setTokens(p.parseFormula(s, cell.getCellAddress()))
+        except Exception:
+            pass
 
 
 def date_format(cell, timed):
@@ -522,7 +563,7 @@ def put_cell(cell, v):
         s = cell_text(v) if not isinstance(v, str) else v
         dt = date_serial(s) if not s.startswith('=') else None
         if s.startswith('='):
-            cell.setFormula(api_formula(s))
+            put_formula(cell, s)
         elif dt is not None:
             cell.setValue(dt[0])
             date_format(cell, dt[1])
@@ -553,10 +594,12 @@ def fill_sheet(sh, rows, header=True, start_row=0):
 
 
 def make_calc(doc, sheets):
-    FORMATS['doc'] = doc
+    FORMATS['doc'] = doc; FORMATS['parser'] = None
     allsh = doc.getSheets()
     first = allsh.getElementNames()[0]
     total = 0
+    # every sheet is made before any is filled, so a formula can name a sheet that comes after its own
+    made = []
     for i, s in enumerate(sheets or [{'name': 'Sheet1', 'rows': []}]):
         name = (s.get('name') or 'Sheet%d' % (i + 1))[:31]
         if i == 0:
@@ -565,6 +608,8 @@ def make_calc(doc, sheets):
         else:
             allsh.insertNewByName(name, i)
             sh = allsh.getByName(name)
+        made.append((sh, s))
+    for sh, s in made:
         total += fill_sheet(sh, s.get('rows') or [], s.get('header', True) is not False)
     doc.calculateAll()
     return {'sheets': len(sheets or []), 'rows': total}
@@ -670,6 +715,7 @@ def do_edit(office, job):
     try:
         kind = kind_of(doc)
         FORMATS['doc'] = doc if kind == 'calc' else None
+        FORMATS['parser'] = None
         done = []
         for ch in job.get('changes') or []:
             op = ch.get('op')
