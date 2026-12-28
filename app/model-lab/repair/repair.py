@@ -5,7 +5,7 @@
   python repair.py back CONFIG.json    make the parent of the active checkpoint active again
   python repair.py again CONFIG.json N ask promising checkpoint N more questions (new final ones)
   python repair.py tried CONFIG.json N FIX passed|failed
-                                       a fix was tried on held checkpoint N ("skill edit", "fact", "weight programming" or "training")
+                                       a fix was tried on held checkpoint N (a name from fixes.json, such as "weight programming")
   python repair.py look CONFIG.json    look back now: the active checkpoint against the last one proven good
 
 It only repairs. The model file and the parent LoRA are never changed: each fix is a new checkpoint beside its parent."""
@@ -492,7 +492,7 @@ class Round:
         if state == "held":   # the questions of the kinds it hurt that the older one got right and this one didn't
             hurt = {*parts["behind"], *parts.get("fallen", {})} or {r["kind"] for r in P.values()}
             broke = [F[i] for i in F if F[i]["kind"] in hurt and F[i]["ok"] is False and ((S.get(i) if F[i]["kind"] in parts.get("fallen", {}) else P[i]) or P[i])["ok"]]
-            c = dict(broken=len(broke), signs=dict(stuck=sum(r["loop"] or r["stop"] == "limit" or not r["text"].strip() for r in broke)))
+            c = dict(broken=len(broke), signs=needs.signs(broke))
             p = needs.predict("weights", **c)
             out["needs"] = dict(kinds=sorted(hurt), **c, **p, said=[p["fix"]], tried=[], worked=None)
         return state, dict(**out, why=why, final=a, against_random=b, right=right, stuck=stuck, kinds=parts)

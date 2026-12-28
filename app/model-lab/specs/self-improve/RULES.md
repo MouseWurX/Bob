@@ -19,6 +19,8 @@ Every change is made for one part, named before the test: a weak point, or for a
 
 Another kind that comes out ahead by surprise makes the change promising. With ten kinds, one looks ahead by luck in about 1 test of 6, and useless changes would pile up, because every kept change is built on.
 
+A skill the model wrote must also not do worse on practice than no skill at all: if no skill gets 2 more right in a round, the edit is dropped. In one [benchmark](https://arxiv.org/abs/2602.12670), skills that agents wrote for themselves scored 8 to 12 points below none. The answers without a skill are kept, so this costs 40 answers once for each weak point.
+
 ## In small steps, so a dud costs little
 Practice first, on questions the loop may see: 2 rounds of the weak point's 20 questions. It goes on with at least 2 more right in a round. Then the hidden set, 200 questions from 100 stories, 20 of each kind:
 
@@ -43,7 +45,7 @@ The seconds are worked out from one model at 19 and at 72 tokens a second and 50
 | Tier | When | What is saved |
 |---|---|---|
 | Active | The rule above holds | The change. It is live, and the next tries build on it |
-| Needs a fix | It won its own part, but another kind got clearly worse or is far below the first version | The change, held back, with the fix most likely to help as its label: **needs a skill edit**, **needs a fact**, **needs weight programming** or **needs training** |
+| Needs a fix | It won its own part, but another kind got clearly worse or is far below the first version | The change, held back, with the fix most likely to help as its label: **needs a skill edit**, **needs a fact**, **needs weight programming**, **needs training** and so on |
 | Promising | Nothing clearly worse, and something leans ahead (luck at most 20%) | The change, first in line for more questions |
 | Uncertain | No clear sign either way | The change, left alone |
 | Clearly worse | Its own part or all questions together are clearly behind | Only a record, so it isn't tried again |
@@ -60,18 +62,24 @@ It won, so it isn't uncertain: we know what is wrong with it. It can't go furthe
 
 | Trial | If the answers come back, it needs |
 |---|---|
-| The older version's skill text, with the present weights | a skill edit |
+| The older version's skill text, and no skill text at all, with the present weights | a skill edit |
 | The missing fact put in front of the question | a fact in Lightwell |
-| The present skill text, with the held LoRA's changed pieces at 50%, then at the older version's values | weight programming |
+| The engine lets only valid tool calls through, with "no tool" left open (tool questions only) | the tool grammar, an engine setting |
+| The change since the parent at 70%, 50% and 30%. For a kind that slid over many steps, the change since the first version | weight programming |
+| The same LoRA on the 8-bit file | more bits: a bigger file, or a pull towards the 8-bit one |
 | Nothing above brings them back | training: checked lessons in the queue |
 
 The held version answers the same questions again as well, because some come right by luck alone. A trial counts when it brings back at least half of them and at least 25 points more than asking again. The best one names the label; when two are equal, the cheaper one.
 
-Without a trial that counts, the signs decide: if at least half of the broken replies are stuck, empty or out of room, it needs weight programming, and the repair loop looks for the experts at fault. After that, the guess is to mend what was changed: a skill edit for a skill, weight programming for the weights.
+The best strength is the best of several tries, so it proves nothing by itself: the fixed version still takes the whole test.
+
+Without a trial that counts, the signs on the broken replies decide, such as stuck, out of room, a broken form or a tool that doesn't exist. Stuck replies need weight programming, and the repair loop looks for the experts at fault. Without a sign either, the guess is to mend what was changed: the text for a skill, the entry for a fact, the weights for a repair or training.
+
+A clean but wrong answer looks the same for a missing fact and for forgetting. Only the trial with the fact tells them apart.
 
 **Saved with it:** the hurt kinds, the problem type, how many answers broke and with which signs, what each trial brought back, the label, and whether it was shown by a trial, read from the signs or guessed.
 
-**If the fix fails** the test, the label moves on to the next best fix that hasn't been tried. When training has failed too, the change becomes uncertain and is left alone. Training runs only when the owner schedules it.
+**If the fix fails** the test, the label moves on to the next best fix that hasn't been tried. When every fix known for the problem has failed, the change becomes uncertain and is left alone. Training runs only when the owner schedules it.
 
 **Keeping score.** Each case keeps its first label and the fix that worked in the end, so the loop can show how often it was right. How well it predicts, and the numbers 5, half and 25 points, are unproven in our lab, as we have yet to test: there are no real cases yet. The program is [`needs.py`](../../repair/needs.py). The problem types, their signs, the fixes for each and where that comes from are one list, [`fixes.json`](../../repair/fixes.json). New findings go in there.
 

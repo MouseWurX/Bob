@@ -26,7 +26,7 @@ clearly worse, and the part it was made for clearly ahead, which here is not get
 
 - **better**: the rule holds. It is saved and becomes the active checkpoint.
 - **promising**: nothing clearly worse, and something leans ahead. It is saved. Write new final questions and run `again`, at most twice; it is judged on all its answers together.
-- **held**: it won, but another kind of job got worse. It is saved with the fix it needs: a skill edit, a fact, weight programming or training (`needs.py`, from the list of problems and fixes in `fixes.json`; how well it predicts is unproven in our lab, as we have yet to test). When a fix has been tested, tell it with `tried`: a failed one moves the label to the next best.
+- **held**: it won, but another kind of job got worse. It is saved with the fix it needs: a skill edit, a fact, the tool grammar, weight programming, more bits or training (`needs.py`, from the list of problems and fixes in `fixes.json`; how well it predicts is unproven in our lab, as we have yet to test). When a fix has been tested, tell it with `tried`: a failed one moves the label to the next best.
 - **uncertain**: no clear sign either way. It is saved and left alone.
 - **worse**: right answers as a whole, or stuck replies, are clearly worse. Only its record is kept, so it isn't tried again.
 

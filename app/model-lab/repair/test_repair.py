@@ -174,9 +174,15 @@ def main():
     assert p("skill")["fix"] == "skill edit" and p("weights")["fix"] == "weight programming" and p("weights", 3, dict(stuck=3))["how"] == "guess"
     assert p("skill", 10, dict(stuck=6))["fix"] == "weight programming" and p("skill", 10, dict(stuck=6))["how"] == "signs"
     t = {"skill edit": .8, "weight programming": .8, "fact": .1}
-    assert p("weights", 10, {}, t, .2) == dict(fix="skill edit", how="shown", problem="worse after a change to the weights", why="it brought back 80% of 10 broken answers, against 20% by asking again")   # equal: the cheaper one
+    assert p("weights", 10, {}, t, .2) == dict(fix="skill edit", how="shown", problem=None, why="it brought back 80% of 10 broken answers, against 20% by asking again")   # equal: the cheaper one
     assert p("weights", 10, {}, t, .6)["fix"] == "training"   # asking again does nearly as well, so no trial showed anything
-    assert p("weights", 10, {}, t, .2, ["skill edit"])["fix"] == "weight programming" and p("weights", 10, dict(stuck=9), tried=["weight programming"])["fix"] == "training" and p("weights", tried=["training"])["fix"] is None
+    assert p("weights", 10, {}, t, .2, ["skill edit"])["fix"] == "weight programming" and p("weights", 10, dict(stuck=9), tried=["weight programming"])["fix"] == "training" and p("weights", tried=["training", "weight programming"])["fix"] is None
+    assert p("skill", tried=["skill edit"])["fix"] is None   # nothing shows that training mends a bad text
+    assert p("weights", 10, {"clean but wrong": 9})["problem"] == "forgetting after a change to the weights" and p("weights", 10, {"clean but wrong": 9}, {"fact": .9}, .1)["problem"] == "missing fact"
+    assert p("weights", 10, {"broken form": 4})["fix"] == "tool grammar"
+    r = lambda **k: dict(dict(loop=False, text="x", stop="eos"), **k)
+    assert needs.signs([r(loop=True), r(text=" "), r(stop="limit"), r(), r(signs=["broken form"])]) == {"stuck": 2, "out of room": 1, "clean but wrong": 1, "broken form": 1}
+    assert {x["sign"] for x in needs.TABLE["problems"] if "sign" in x} == set(needs.TABLE["signs"])
     assert {f for x in needs.TABLE["problems"] for f in x["fixes"]} <= set(needs.FIXES) and all(("sign" in x) != ("changed" in x) and x["source"] for x in needs.TABLE["problems"])
     assert needs.score([dict(said=["fact", "training"], worked="training"), dict(said=["fact"], worked="fact")]) == (1, 2)
     with tempfile.TemporaryDirectory() as d:
