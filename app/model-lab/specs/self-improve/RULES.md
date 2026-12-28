@@ -29,7 +29,9 @@ Practice first, on questions the loop may see: 2 rounds of the weak point's 20 q
 
 3. **Has a part slid since the start?** Only for a change that passed both. Each other kind is also compared with the very first version, on the same questions and rounds. A kind that looks clearly behind it (luck at most 5%) gets 6 more rounds. If it is still 15 points or more below, the change is held back: saved, not live, with the fix it needs (below). Smaller drops are only shown.
 
-The parent's answers are kept, so only the new version has to answer. Both use the same seeds, and each round has its own.
+**The change must have been used.** A skill line, a fact or a tool rule that was never loaded or looked up in any of the new version's answers can't be what made it better. The run logs when it comes into play. Without that, the change is at most promising.
+
+The parent's answers are kept, so only the new version has to answer. Both use the same seeds, and each round has its own. After 5 changes in a row that don't get past step 1, the parent answers its aimed kind again with new seeds, and those answers replace the kept ones. The kept ones may have been lucky, and then nothing could beat them.
 
 | | New answers | At 25 seconds each, one at a time | At 7 seconds |
 |---|---|---|---|
@@ -99,6 +101,7 @@ The same rule, in one test. The part is not getting stuck. It is clearly ahead w
 
 ## Before the loop rewrites anything
 1. Compare the app with itself on practice, with two different seeds and nothing changed. All questions together should come out neither clearly ahead nor clearly behind. If they do, repeat it once; twice means something is wrong with the test.
+   How many answers break in this plain rerun is kept, and shown beside every later count of broken answers. Some break with nothing changed.
 2. Compare skills off (old) with skills on (new) on practice, then on the hidden set, all questions, 4 rounds. That uses one of the 5 hidden tests.
 3. If more than 90% of practice answers are right with nothing changed, the questions are too easy to show a gain. Tell Models.
 

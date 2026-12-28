@@ -10,7 +10,7 @@ The owner starts or schedules each run. There is no fixed nightly run. Work wait
    - doesn't know how to do the job: a skill edit
    - missing fact: a Lightwell entry, looked up and sourced
    - still can't do it after 3 failed skill edits: checked lessons go in the lesson queue
-3. For a skill edit, make at most 3 small changes (add, remove or replace a line). Show the writer the edits that already failed.
+3. For a skill edit, make at most 3 small changes (add, remove or replace a line). Show the writer the edits that already failed, with how many practice answers each one won and broke. When the text has grown to 1.5 times its first length, the next edit may only take lines out.
 4. Try the edit on the questions of that kind it got wrong, plus as many it got right. Drop it if it doesn't gain at least 2 answers net.
 5. An edit that passes takes the practice and hidden tests in RULES.md, and lands in one of that file's tiers:
    - active: saved, and the next weak point builds on it, so the owner gets one version to approve. Each one is saved on its own, so one can be undone without losing the others;
