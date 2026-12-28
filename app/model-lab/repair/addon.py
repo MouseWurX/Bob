@@ -1,6 +1,7 @@
 """Read and change a LoRA file (GGUF): turn one expert's piece up or down, push an expert to be chosen less, join a fix to its parent.
 Only numpy and gguf are needed. The file that is read is never written to."""
 import os
+import gc
 import re
 import shutil
 
@@ -76,7 +77,9 @@ def scale(src, dst, change):
             _put(t, _get(t) * parts[t.name[:-7]])
             done.add(("part", t.name[:-7]))
     r.data.flush()
+    t = x = None
     del r
+    gc.collect()   # Windows can't rename a file that is still open
     if done != set(change):
         os.remove(dst + ".part")
         raise SystemExit(f"these pieces are not in the LoRA: {sorted(set(change) - done, key=str)[:5]}")

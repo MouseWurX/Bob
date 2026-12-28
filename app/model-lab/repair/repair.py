@@ -81,7 +81,7 @@ class Round:
         os.makedirs(self.out, exist_ok=True)
         self.book = Book(self.out, cfg.get("lora"), cfg["model"])
         self.n = self.book.now()["n"]
-        h = hashlib.sha256(json.dumps({k: v for k, v in cfg.items() if k not in ("out", "engine", "port")}, sort_keys=True).encode())
+        h = hashlib.sha256(json.dumps({k: v for k, v in cfg.items() if k not in ("out", "engine", "port", "only_find", "suspects")}, sort_keys=True).encode())
         for k in ("find", "stuck", "practice", "final"):
             if cfg.get(k):
                 h.update(sha(cfg[k]).encode())
@@ -207,7 +207,7 @@ class Round:
         print(f"Parent: checkpoint {self.n} ({self.parent or 'no LoRA'})", flush=True)
         found = rows(self.c.get("stuck") or self.c["find"])
         used = {x["id"] for x in found} | {x.get("prompt", x["id"]) for x in found}
-        if any(x["id"] in used or x["prompt"] in used for w in ("practice", "final") for x in rows(self.c[w])):
+        if any(x["id"] in used or x["prompt"] in used for w in ("practice", "final") if self.c.get(w) or not self.c.get("only_find") for x in rows(self.c[w])):
             raise SystemExit("a practice or final job is also a find job: the test would not be fresh")
         with Engine(self.c, self.path("engine.log")) as e:
             return self.go(e)
@@ -252,6 +252,12 @@ class Round:
         parts = [u for u in cand if u[0] != "expert"]
 
         def find():
+            sus = [("expert", l, x) for l, x in self.c.get("suspects", [])]
+            for s in [[u] for u in sus] + ([sus] if len(sus) > 1 else []):   # named beforehand: tried first, alone and together
+                n = self.off(e, stuck, s)
+                print(f"   suspects off, {', '.join(name(u) for u in s)}: {n} of {total} get stuck", flush=True)
+                if n <= enough:
+                    return [list(u) for u in self.search(e, stuck, s, enough)]
             if ex and self.off(e, stuck, ex, enough=enough) <= enough:
                 return [list(u) for u in self.search(e, stuck, ex, enough)]
             if parts and self.off(e, stuck, parts, enough=enough) <= enough:
@@ -283,6 +289,11 @@ class Round:
             return self.end("unproven", "Switching off other, equally busy experts stops the loops just as well. So these experts are not proven to be the cause, and nothing was changed.", bad=[name(u) for u in bad])
 
         print("4. Fix, the gentlest first", flush=True)
+        if self.c.get("only_find"):
+            for f in self.c.get("factors", [0.5, 0.25, 0.0]):
+                print(f"   turned to {f:g}: {self.off(e, stuck, bad, f)} of {total} get stuck", flush=True)
+            print("\nEND: found. Take only_find out to go on with the practice and final tests.")
+            return dict(what="found", bad=[name(u) for u in bad])
         old = self.score(e, self.parent, "practice", "parent")
         tried = []
         pickd = None

@@ -53,6 +53,9 @@ You need Lamplight, Python with `numpy` and `gguf`, and for `train.py` also `tor
 If you already have stuck replies, give `"stuck": "stuck.jsonl"` instead of `find`, one per line: `{"id", "ids": [every token], "loop": 1234}`,
 where `loop` is the place the repeating begins. Keep their questions out of `practice` and `final`.
 
+With `"only_find": true` it stops once it knows the experts at fault and how far to turn them; take it out to go on from there.
+`"suspects": [[layer, expert], ...]` are tried before the search.
+
 Checks: `number`, `text` (`"accept": [...]`), `tool` (`"call": {"name", "arguments"}`, or `null` when no tool is needed) and
 `ends` (it must end by itself). Have ordinary questions, tool calls and questions that need no tool in `practice` and `final`:
 a repair learned on one kind can break another.

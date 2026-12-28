@@ -25,6 +25,10 @@ def loops(text):
         p = 440 - i
         if i >= 0 and p <= 160 and sum(x == y for x, y in zip(u[p:], u)) >= 0.97 * (480 - p):
             return True
+    for p in range(161, min(1500, len(text) // 2) + 1):   # a longer piece, said twice in a row word for word
+        k = max(p, 480)
+        if len(text) >= k + p and text[-1] == text[-1 - p] and text[-k:] == text[-k - p:-p]:
+            return True
     w = text.split()[-200:]
     if len(w) < 40:
         return False

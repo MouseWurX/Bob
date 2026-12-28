@@ -72,10 +72,10 @@ def world(d, **k):
     return c
 
 
-def go(**k):
+def go(more=None, **k):
     repair.Engine = Pretend
     with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as o:
-        c = world(d, **k)
+        c = dict(world(d, **k), **(more or {}))
         before = repair.sha(c["lora"])
         r = repair.Round(c).run()
         again = repair.Round(c)
@@ -98,6 +98,11 @@ def main():
     assert r["what"] == "unfixed" and r["lessons"] and len(b["list"]) == 1, (r, b, o)
     r, b, o = go(fault=[(l, e) for l in range(L) for e in range(E)], need=8)
     assert r["what"] == "spread" and len(b["list"]) == 1, (r, b, o)
+
+    r, b, o = go(dict(only_find=True, suspects=[[1, 1], [2, 5]]), fault=[(2, 5)])
+    assert r == dict(what="found", bad=["layer 2 expert 5"]) and "END: found" in o and len(b["list"]) == 1, (r, b, o)
+    x = " ".join(str(i * 7919 % 1000) for i in range(150))
+    assert judge.loops("Start. " + x + " " + x) and not judge.loops("Start. " + x)
 
     assert judge.loops("yes yes " * 100) and not judge.loops(" ".join(str(i * i) for i in range(300)))
     t = [str(i) for i in range(100)] + ["a", "b", "c", "d", "e"] * 30
