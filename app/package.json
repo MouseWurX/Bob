@@ -351,6 +351,7 @@
     "test/run-vulkan-lamplight-test.js",
     "test/run-engine-tuning-test.js",
     "test/run-conductor-test.js",
+    "test/run-guppi-owns-test.js",
     "test/run-guppi-calibrate-test.js",
     "test/run-guppi-whole-test.js",
     "test/run-measured-db-test.js",
