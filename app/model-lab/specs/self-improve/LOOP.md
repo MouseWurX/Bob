@@ -16,6 +16,7 @@ The owner starts or schedules each run. There is no fixed nightly run. Work wait
 6. Save progress after every step.
 
 Changing the model's weights is a separate repair, not a stage of the loop. The app needs nothing new for it.
+- For a mixture-of-experts model that gets stuck repeating itself: the repair loop in [`model-lab/repair/`](../../repair/README.md). It finds the experts at fault, fixes their weights in the LoRA and saves the fix as a new checkpoint beside its parent.
 - Best candidate so far: small scale changes that pull a squeezed file back towards its own 8-bit version. On Qwen3 0.6B at IQ3_XXS, loops fell from 39 to 2 of 96 fresh maths replies, and right answers went from 12 to 21, which may be partly luck (8-bit file: 0 loops, 51 right). One small model, one try. On a mixture-of-experts model it is unproven in our lab, as we have yet to test.
 - It can't add a skill the 8-bit file lacks. Lessons are for that.
 - Models makes the repaired file outside the app, as a new file of the same size. The original stays. To the loop it is a changed model file, so finished weak points are measured again.
