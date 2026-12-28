@@ -7,6 +7,7 @@ Two kits share the same questions, tools, checkers and row format. Every attempt
 | `nemolessons-pod.sh` | the full NemoChonk on Lamplight | one A100 80 GB |
 | `deeplessons-pod.sh` | DeepSeek V4.1 Flash 1214, paid API | a CPU pod; the key stays on the owner's computer |
 | `buglessons-pod.sh` | the same, on real bugs in real projects | CPU pods, one for each part (`SHARD`) |
+| `skilllessons-pod.sh` | the same, on terminal jobs made from public agent skills | a CPU pod |
 | `nanofix-pod.sh` | real bugs, written by our own WickTrim file on the pod's card and compared with DeepSeek on the same jobs (`compare.py`); the model is a setting, `nanofix-model.json` | one 48 GB card |
 
 - `write.py` asks many questions at once and runs the tool loop. `checks.py` (math, lookups, YARA, Sigma, hardening, puzzles), `sandbox.py` (Python, Lean) and `term.py` (UltraTerminal tasks without Docker, through proot) decide what passes. CVE jobs run the project's own tests, put back as they were.
@@ -109,3 +110,19 @@ Setting a project up costs far more than one more job in it, so `prove.py` sets 
 - `build/seed_kit.py` puts the kit together: only the programs it uses, and the question it pays for. `kit-common/make-kit-zip.sh` then starts it bare; `build/bare/` holds the pretend DeepSeek for that.
 - `FIRST=id,id` writes those chats first. `first_look.py` ends the run there if a chat lacks its thinking, its tool results or its closing answer.
 - Programs run under ptrace in the boxes, where the leak checker can't work, so it is off for C and C++. Try the passing fixes again in Docker with it on.
+
+## Terminal jobs from agent skills (`skilllessons-pod.sh`)
+
+After [Skill2Env](https://arxiv.org/abs/2612.31936) (NVIDIA; code Apache-2.0): a public agent skill becomes a terminal job with starting files, a checker and a solution. We don't make the jobs, we use NVIDIA's finished ones: the easier set on Harbor Hub, `harbor download skill2env/skill2env-lite` (1,508 jobs). `build/pack_skill.py` picks from it: only jobs whose source skill is MIT or Apache-2.0, an even mix of kinds, one job a skill. The teacher sees the job, not the skill or its rubric.
+
+Licence: NVIDIA's README calls the jobs "open licensed" but names no licence, on the Hub either. Don't publish lessons made from them until it does. NVIDIA says the published set was written with Kimi K3. The 100 jobs in `FineEnvs/repo2rlenv-skill2env` also work in our boxes (98 of 100), but OpenAI models wrote them, so we don't use them.
+
+Their checkers have known gaps ([issue 1](https://github.com/NVlabs/Skill2Env/issues/1)): some trust files the solver can change. The checker is not in the box while the teacher works, and `write.py` turns down a chat that goes near it, but read a sample of the passes by hand.
+
+First real batch (Dec 24, DeepSeek V4.1 Flash 1214): 90 of 110 jobs worked on the pod, 74 were finished, 26 passed. The answers cost $1.36, the pod $0.23. Another $0.63 went to chats that `write.py` threw away once the key program said the cap was near; it now waits inside the chat and starts no job the money left can't finish, and `sum.py` prints any such gap. Playing the saved chats again gave the same verdict on all 65 we could rebuild. Of 41 misses, 33 had at least 60 % of their marks: a pass needs every mark full. Three of the misses we read were refused over something the job doesn't state clearly (a `max-width: 599px` where the text says "below 600 px").
+
+`term.py prep` proves every job on the pod before the door is used. A checker may give several marks; only full marks on all of them pass.
+
+`NET_SETUP=1` runs a job's Dockerfile steps before its first COPY once, with internet, and shares the result between jobs that start the same way. Nothing of the job is in the box at that point, and everything after it has no network. Read those steps before packing a new source, because they run on the pod with internet.
+
+Two limits of this kind of lesson, both from the paper: training on a teacher's runs did not help their models (Qwen3.8 27B went from 49.4 to 45.8 on Terminal-Bench 2.1, Qwen3.5 4B from 18.7 to 3.4), and the gain came from reinforcement learning on the jobs. So test a heal with and without these lessons before making many.
