@@ -81,7 +81,9 @@ def save(path, pieces, parent, arch, fam):
     if not parent:
         return addon.write(path, P, arch)
     addon.write(path + ".fix", P, arch)
-    addon.join(parent, path + ".fix", path)
+    lost = addon.join(parent, path + ".fix", path)
+    if lost > 0.001:
+        print(f"   folded into the parent's size, {lost:.1%} of the change to one expert lost", flush=True)
     os.remove(path + ".fix")
 
 

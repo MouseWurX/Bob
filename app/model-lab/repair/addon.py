@@ -115,16 +115,47 @@ def write(path, pieces, arch):
     os.replace(path + ".part", path)
 
 
-def join(parent, fix, dst):
-    """One LoRA that does what parent and fix do together, exactly: their ranks are put side by side."""
+def fold(a, b, rank):
+    """The same change in a smaller rank: the closest one there is. a: (rank, in), b: (out, rank). Returns a, b and the share of the change that is lost."""
+    qa, ra = np.linalg.qr(a.T.astype(np.float64))
+    qb, rb = np.linalg.qr(b.astype(np.float64))
+    u, s, v = np.linalg.svd(rb @ ra.T, full_matrices=False)
+    k = min(rank, len(s))
+    x, y = np.zeros((rank, a.shape[1]), np.float32), np.zeros((b.shape[0], rank), np.float32)
+    h = np.sqrt(s[:k])
+    x[:k], y[:, :k] = (v[:k] * h[:, None]) @ qa.T, qb @ (u[:, :k] * h)
+    return x, y, float(np.sqrt((s[k:] ** 2).sum() / max((s ** 2).sum(), 1e-30)))
+
+
+def join(parent, fix, dst, router=16):
+    """One LoRA that does what parent and fix do together, so LoRAs never have to be stacked. It does not grow round after round: a piece's rank stays at
+    the parent's biggest (a router's may reach `router`). Experts the fix doesn't touch stay exactly as they were. Returns the biggest share lost in any piece."""
     P, arch = read(parent)
     X, _ = read(fix)
+    most = max((b.shape[-1] for _, b in P.values()), default=0)
+    lost = 0.0
     for n, (a, b) in X.items():
-        if n in P:
-            pa, pb = P[n]
-            a, b = np.concatenate([pa, a], -2), np.concatenate([pb, b], -1)
+        if n not in P:
+            P[n] = (a, b)
+            continue
+        pa, pb = P[n]
+        r = pa.shape[-2]
+        a, b = np.concatenate([pa, a], -2), np.concatenate([pb, b], -1)
+        cap = max(most, router if "exps" not in n else 0)
+        if a.shape[-2] > cap:
+            one = a.ndim == 2
+            a, b = (a[None], b[None]) if one else (a, b)
+            na, nb = np.zeros((len(a), cap, a.shape[-1]), np.float32), np.zeros((len(b), b.shape[1], cap), np.float32)
+            for e in range(len(a)):
+                if r <= cap and not (b[e][:, r:].any() and a[e][r:].any()):
+                    na[e, :r], nb[e, :, :r] = a[e][:r], b[e][:, :r]
+                else:
+                    na[e], nb[e], x = fold(a[e], b[e], cap)
+                    lost = max(lost, x)
+            a, b = (na[0], nb[0]) if one else (na, nb)
         P[n] = (a, b)
     write(dst, P, arch)
+    return lost
 
 
 def choose_less(dst, router, mean, spread, experts, layer, amount, arch, n_expert):

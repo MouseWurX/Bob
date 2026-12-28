@@ -60,7 +60,9 @@ def main(job, engine):
             out = os.path.join(os.path.dirname(j["out"]), f"{tag}-{amount}.gguf")
             addon.write(out + ".fix", P, arch)
             if j["parent"]:
-                addon.join(j["parent"], out + ".fix", out)
+                lost = addon.join(j["parent"], out + ".fix", out)
+                if lost > 0.001:
+                    print(f"   folded into the parent's size, {lost:.1%} of the change to one expert lost", flush=True)
                 os.remove(out + ".fix")
             else:
                 os.replace(out + ".fix", out)

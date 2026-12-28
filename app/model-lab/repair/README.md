@@ -16,15 +16,26 @@ where it came from.
    that stops the loops. It then switches off other, equally busy experts. If that helps as much, the find is not proven and
    it stops. How often an expert fires is not proof: repeated text makes the same experts fire by itself.
 4. **Fixes them, the gentlest way first:**
-   - turns the experts' own LoRA pieces to 50%, 25%, then 0 (exact, no training);
+   - turns the experts' own LoRA pieces to 75%, 50%, 25%, then 0, then up to 150% and 200% (exact, no training);
    - if that isn't enough, trains only those experts for a short while on good replies (`train.py`);
    - if their weights can't be fixed, chooses them less (`less.py`).
 5. **Tests the fix** on new jobs of every kind, against the parent and against the same change made to other experts.
 
-A fix wins only if at most half of the loops are left, that is unlikely to be luck (p under 0.05), the change to other experts
-does worse, and no kind of job loses more than 3 answers or gets clearly worse. Rambling on to the limit or giving an empty
-reply counts against it. A fix that loses is kept on disk, marked as lost. If nothing works, the round lists the stuck
-questions for lessons.
+The rule is the self-improvement loop's own, in [RULES.md](../specs/self-improve/RULES.md) (`answers.py` does the sums): nothing
+clearly worse, and the part it was made for clearly ahead, which here is not getting stuck. A fix is:
+
+- **better**: the rule holds. It is saved and becomes the active checkpoint.
+- **promising**: nothing clearly worse, and something leans ahead. It is saved. Write new final questions and run `again`, at most twice; it is judged on all its answers together.
+- **uncertain**: no sign either way, or something else got worse. It is saved and left alone.
+- **worse**: right answers as a whole, or stuck replies, are clearly worse. Only its record is kept, so it isn't tried again.
+
+After every 3 kept checkpoints the next round first looks back: the active one against the last one proven good. It goes back only if it is clearly worse.
+
+`checkpoints/active.json` names the one LoRA file to load, with its sha256, and the one before it. `back` makes the one before it active
+again. Each checkpoint already holds every kept fix before it, so LoRAs are never stacked. The file keeps its parent's rank, so
+it doesn't grow: turning a piece changes numbers in place, and a trained piece is folded in before the test (untouched experts stay exact).
+
+If nothing works, the round lists the stuck questions for lessons.
 
 ## Running it
 
@@ -32,7 +43,11 @@ You need Lamplight, Python with `numpy` and `gguf`, and for `train.py` also `tor
 
     python repair.py run config.json      one round; run it again to carry on after a stop
                                           (a finished round starts anew when the questions or settings change)
-    python repair.py show config.json     the checkpoints and which one is in use
+    python repair.py show config.json     the checkpoints and which one is active
+    python repair.py back config.json     go back to the checkpoint before the active one
+    python repair.py again config.json 3  ask promising checkpoint 3 more questions; give the config new final questions first
+    python repair.py look config.json     look back now
+    python answers.py old.jsonl new.jsonl compare two sets of marked answers
     python test_repair.py                 checks the program's decisions, with no model
 
     {
@@ -54,13 +69,18 @@ If you already have stuck replies, give `"stuck": "stuck.jsonl"` instead of `fin
 where `loop` is the place the repeating begins. Keep their questions out of `practice` and `final`.
 
 With `"only_find": true` it stops once it knows the experts at fault and how far to turn them; take it out to go on from there.
-`"suspects": [[layer, expert], ...]` are tried before the search.
+`"suspects": [[layer, expert], ...]` are tried before the search, and with `"suspects_up": [1.5, 2]` turned up as well.
 
 Checks: `number`, `text` (`"accept": [...]`), `tool` (`"call": {"name", "arguments"}`, or `null` when no tool is needed) and
 `ends` (it must end by itself). Have ordinary questions, tool calls and questions that need no tool in `practice` and `final`:
 a repair learned on one kind can break another.
 Only use questions the healthy model can do. A question it always gets wrong makes a good repair look like harm. Set `max`
-high enough for the healthy model to finish, for the same reason.
+high enough for the healthy model to finish, for the same reason. Have 150 to 300 final questions: with fewer, harm in one
+kind is easily missed. Questions that are one story with other numbers get the same `"group"`. The final
+questions are worn out after 5 tests.
+
+With `"kld_text": "text.txt"` and `llama-perplexity` beside the engine, it also measures KLD from the parent: how far the fix moved
+the model. It has no say in the verdict.
 
 It never runs by itself. It uses the graphics card like any other job, so run it when you don't need the computer. Newest
 Lamplight loads LoRAs live (`--live-lora`); an older one is restarted for each try, which is slower and gives the same result.
@@ -82,6 +102,7 @@ unproven in our lab, as we have yet to test.
 | A fault planted in one expert's LoRA piece | Found that one out of 751 pieces, turned it to 50%, and won. On 144 fresh questions, stuck replies went from 21 to 0 and right answers from 38 to 113. The same change to another expert: 26 stuck. |
 | The same fault in the model file, with no LoRA | Its slope was 9 times the next expert's, so `train.py` trained that one alone: 30 steps on 38 good replies from the undamaged model. It won: stuck replies 18 to 3, right answers 39 to 94. A random change of the same size to another expert: 26 stuck. |
 | Choosing an expert less (`less.py`) | Picks of that expert fell from 18% to 7%, 2% or 0.7% of words, by strength, and others were hardly touched. Not yet needed in a full round. |
+| The same planted fault, judged by the new rules | Better: right answers +52 points (+44 to +60), stuck replies -15 points (-21 to -9), 75 fixed and 0 broke. KLD from the parent 0.64, measured on 24 KB of plain text: a big move that was a big gain. |
 | Nothing wrong | 0 of 72 replies stuck. It changed nothing. |
 
 The first go at the planted fault was refused twice, both times because of our questions: some the healthy model can't do, and an

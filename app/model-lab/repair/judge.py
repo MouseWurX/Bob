@@ -4,6 +4,8 @@ import json
 import math
 import re
 
+import answers
+
 
 def period(t):
     """The length of the piece the end of a list of words or letters repeats, or 0."""
@@ -131,26 +133,25 @@ def compare(old, new):
     return out
 
 
-def verdict(parent_fix, random_fix, rules):
-    """The rules for a win. parent_fix: compare(parent, fix); random_fix: compare(random change, fix). Returns (won, reasons)."""
-    why = []
-    tot = lambda c, w, x: sum(v[w][x] for v in c.values())
-    a, b = tot(parent_fix, "old", "loops"), tot(parent_fix, "new", "loops")
-    up, dn = sum(v["loops_fixed"] for v in parent_fix.values()), sum(v["loops_new"] for v in parent_fix.values())
-    p = sign(up, dn)
-    if b > a * rules["loops_left"]:
-        why.append(f"loops went from {a} to {b}; at most {rules['loops_left']:.0%} may be left")
-    if p >= rules["p"]:
-        why.append(f"{up} loops gone and {dn} new could be luck (p {p:.3f})")
-    if tot(random_fix, "old", "loops") <= b:
-        why.append("a random change of the same size did as well")
-    for k, v in parent_fix.items():
-        if v["lost"] - v["won"] > rules["may_lose"]:
-            why.append(f"{k}: {v['lost'] - v['won']} fewer right")
-        elif v["lost"] > v["won"] and v["p_right"] < rules["p"]:
-            why.append(f"{k}: clearly worse (p {v['p_right']:.3f})")
-        if v["new"]["limit"] > v["old"]["limit"] + max(v["old"]["loops"] - v["new"]["loops"], 0) * 0.5 + rules["may_lose"]:
-            why.append(f"{k}: it rambles to the limit instead ({v['old']['limit']} to {v['new']['limit']})")
-        if v["new"]["empty"] > v["old"]["empty"]:
-            why.append(f"{k}: empty replies")
-    return not why, why
+def verdict(parent, fix, rnd, rules, group=None):
+    """The rule for keeping a repair: no part worse, and the part it was made for ahead: not getting stuck.
+    parent, fix, rnd: {id: row} for the same final jobs, by the parent, the fix and the same change to other experts.
+    Returns (state, reasons, the answer check, the same check on stuck replies, each kind). State: better, promising, uncertain or worse."""
+    P, F, X = parent.values(), fix.values(), rnd.values()
+    kind = {r["id"].split("#")[0]: r["kind"] for r in P}
+    state, why, right, parts = answers.judge(answers.shares(P), answers.shares(F), group, kind, None, rules["p"], rules["lean_p"])
+    stuck = answers.compare(answers.shares(P, "loop"), answers.shares(F, "loop"), group)
+    a, b, x = (sum(r["loop"] for r in v) for v in (P, F, X))
+    end = [sum(r["loop"] or r["stop"] == "limit" for r in v) for v in (P, F)]
+    if answers.ahead(stuck, rules["p"]):
+        return "worse", why + [f"more stuck replies ({a} to {b})"], right, stuck, parts
+    if state in ("promising", "uncertain") and not any("got worse" in w for w in why):
+        no = [t for t, wrong in ((f"stuck replies went from {a} to {b}, which could be luck ({stuck['luck']:.3f})", not answers.behind(stuck, rules["p"])),
+                                 ("the same change to other experts left as few stuck", x <= b),
+                                 (f"more replies ran out of room ({end[0]} to {end[1]})", end[1] > end[0])) if wrong]
+        if not no:
+            return "better", [], right, stuck, parts
+        why += no
+        if b < a and stuck["luck"] <= rules["lean_p"] and len(no) == 1:
+            state = "promising"
+    return state, why, right, stuck, parts
