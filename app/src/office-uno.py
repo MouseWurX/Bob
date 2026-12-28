@@ -229,8 +229,22 @@ def used_area(sheet):
     return a.EndColumn, a.EndRow
 
 
+def shown_date(doc, sh, col, row, value, seen):
+    try:
+        cell = sh.getCellByPosition(col, row)
+        key = cell.NumberFormat
+        if key not in seen:
+            import uno
+            dt = uno.getConstantByName('com.sun.star.util.NumberFormat.DATE') | uno.getConstantByName('com.sun.star.util.NumberFormat.TIME')
+            seen[key] = bool(doc.getNumberFormats().getByKey(key).Type & dt)
+        return cell.getString() if seen[key] else value
+    except Exception:
+        return value
+
+
 def read_calc(doc, limit, only, formulas):
     sheets = doc.getSheets()
+    seen = {}
     out, info = [], []
     for name in sheets.getElementNames():
         if only and name.lower() != only.lower():
@@ -242,6 +256,9 @@ def read_calc(doc, limit, only, formulas):
         rng = sh.getCellRangeByPosition(0, 0, ec, min(er, 5000))
         data = rng.getFormulaArray() if formulas else rng.getDataArray()
         for i, row in enumerate(data):
+            # Dec 28: a date or time cell reads as the sheet shows it (2026-12-28), not as its day number (46384)
+            if not formulas:
+                row = [shown_date(doc, sh, j, i, c, seen) if isinstance(c, float) else c for j, c in enumerate(row)]
             out.append('%d: ' % (i + 1) + ' | '.join(cell_text(c) for c in row))
             if sum(len(x) for x in out) > limit:
                 break
@@ -424,6 +441,117 @@ def cell_ref(ref):
     return col - 1, int(m.group(2)) - 1
 
 
+# Dec 28 2026 (Lightsmith's copy, handoffs #188): a brain writes formulas the way Excel shows them, with commas between
+# arguments (=IF(A2>1,"big","small")). XCell.setFormula reads the API's own grammar, where arguments are split by ';',
+# so commas made IF and ROUND wrong. Commas outside quotes become ';', and in an array constant {1,2;3,4} the row
+# break ';' becomes '|' and the column comma ';'. A formula already written with ';' stays as it is.
+def api_formula(s):
+    if ',' not in s:
+        return s
+    out, quote, depth = [], None, 0
+    for ch in s:
+        if quote:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+            out.append(ch)
+        elif ch == '{':
+            depth += 1
+            out.append(ch)
+        elif ch == '}':
+            depth = max(0, depth - 1)
+            out.append(ch)
+        elif ch == ',':
+            out.append(';')
+        elif ch == ';' and depth:
+            out.append('|')
+        else:
+            out.append(ch)
+    return ''.join(out)
+
+
+# Dates written as 2026-12-28 (or with a time, 2026-12-28 14:30 / 2026-12-28T14:30:05) go in as real dates, so they
+# sort and add up, shown in the sheet's own date (and time) format. Anything else that looks like a date stays text.
+DATE_RE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$')
+
+
+def date_serial(s):
+    m = DATE_RE.match(s)
+    if not m:
+        return None
+    import datetime
+    try:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        hh, mm, ss = int(m.group(4) or 0), int(m.group(5) or 0), int(m.group(6) or 0)
+        t = datetime.datetime(y, mo, d, hh, mm, ss)
+    except ValueError:
+        return None
+    n = (t - datetime.datetime(1899, 12, 30)).total_seconds() / 86400.0
+    return n, m.group(4) is not None
+
+
+# the open sheet document (set where a sheet is filled): its number formats, for the date format, and its formula parser
+FORMATS = {'doc': None, 'parser': None}
+
+# Dec 28 2026 (Models' test of the first fix, handoffs #188): another sheet named the Excel way (=Inputs!B1*2,
+# ='My data'!A1+1) still gave #NAME?, because setFormula only reads LibreOffice's own $Inputs.B1. So a formula goes
+# through LibreOffice's own parser set to Excel's English (commas, Sheet!A1, {1,2;3,4}) first. One that only makes
+# sense the LibreOffice way (=$Inputs.B1*2, =SUM(A1;B1)) comes out of that as a name or syntax error, and then goes in
+# the LibreOffice way instead.
+BAD_SYNTAX = (501, 502, 503, 504, 507, 508, 509, 510, 511, 525)
+
+
+def excel_parser():
+    if FORMATS['parser'] is None and FORMATS['doc'] is not None:
+        try:
+            import uno
+            doc = FORMATS['doc']
+            p = doc.createInstance('com.sun.star.sheet.FormulaParser')
+            mapper = doc.createInstance('com.sun.star.sheet.FormulaOpCodeMapper')
+            maps = mapper.getAvailableMappings(uno.getConstantByName('com.sun.star.sheet.FormulaLanguage.XL_ENGLISH'),
+                                               uno.getConstantByName('com.sun.star.sheet.FormulaMapGroup.ALL_EXCEPT_SPECIAL'))
+            uno.invoke(p, 'setPropertyValue', ('OpCodeMap', uno.Any('[]com.sun.star.sheet.FormulaOpCodeMapEntry', maps)))
+            p.setPropertyValue('FormulaConvention', uno.getConstantByName('com.sun.star.sheet.AddressConvention.XL_A1'))
+            FORMATS['parser'] = p
+        except Exception:
+            FORMATS['parser'] = False
+    return FORMATS['parser'] or None
+
+
+def put_formula(cell, s):
+    p = excel_parser()
+    if p:
+        try:
+            cell.setTokens(p.parseFormula(s, cell.getCellAddress()))
+            if cell.getError() not in BAD_SYNTAX:
+                return
+        except Exception:
+            pass
+    cell.setFormula(api_formula(s))
+    if p and cell.getError() in BAD_SYNTAX:  # neither way reads it: keep the Excel reading, the error the brain meant
+        try:
+            cell.setTokens(p.parseFormula(s, cell.getCellAddress()))
+        except Exception:
+            pass
+
+
+def date_format(cell, timed):
+    doc = FORMATS['doc']
+    if doc is None:
+        return
+    try:
+        import uno
+        # the same ISO way it was written, so 2026-12-28 never turns into 12/28/26 or 28/12/26
+        fmts, loc = doc.getNumberFormats(), uno.createUnoStruct('com.sun.star.lang.Locale')
+        code = 'YYYY-MM-DD HH:MM' if timed else 'YYYY-MM-DD'
+        key = fmts.queryKey(code, loc, False)
+        cell.NumberFormat = key if key >= 0 else fmts.addNew(code, loc)
+    except Exception:
+        pass
+
+
 def put_cell(cell, v):
     if v is None:
         cell.setString('')
@@ -433,8 +561,12 @@ def put_cell(cell, v):
         cell.setValue(v)
     else:
         s = cell_text(v) if not isinstance(v, str) else v
+        dt = date_serial(s) if not s.startswith('=') else None
         if s.startswith('='):
-            cell.setFormula(s)
+            put_formula(cell, s)
+        elif dt is not None:
+            cell.setValue(dt[0])
+            date_format(cell, dt[1])
         elif re.match(r'^-?\d+(\.\d+)?$', s) and not (len(s) > 1 and s.startswith('0') and not s.startswith('0.')):
             cell.setValue(float(s))
         else:
@@ -462,9 +594,12 @@ def fill_sheet(sh, rows, header=True, start_row=0):
 
 
 def make_calc(doc, sheets):
+    FORMATS['doc'] = doc; FORMATS['parser'] = None
     allsh = doc.getSheets()
     first = allsh.getElementNames()[0]
     total = 0
+    # every sheet is made before any is filled, so a formula can name a sheet that comes after its own
+    made = []
     for i, s in enumerate(sheets or [{'name': 'Sheet1', 'rows': []}]):
         name = (s.get('name') or 'Sheet%d' % (i + 1))[:31]
         if i == 0:
@@ -473,6 +608,8 @@ def make_calc(doc, sheets):
         else:
             allsh.insertNewByName(name, i)
             sh = allsh.getByName(name)
+        made.append((sh, s))
+    for sh, s in made:
         total += fill_sheet(sh, s.get('rows') or [], s.get('header', True) is not False)
     doc.calculateAll()
     return {'sheets': len(sheets or []), 'rows': total}
@@ -577,6 +714,8 @@ def do_edit(office, job):
     doc = office.open(src)
     try:
         kind = kind_of(doc)
+        FORMATS['doc'] = doc if kind == 'calc' else None
+        FORMATS['parser'] = None
         done = []
         for ch in job.get('changes') or []:
             op = ch.get('op')

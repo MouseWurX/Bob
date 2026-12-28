@@ -57,6 +57,8 @@ import { settleOld } from './stale-asks.js';
 import { MAX_STEPS, GUEST_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, HAND_TOOLS, repeatCheck, repeatNote, trailOf, REPEAT_STOP_LINE, REPEATS_THEN_ANSWER, ANSWER_NOW_NUDGE } from './brain.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
+// a browser_act step that ran without an error (hands-browser.js): progress for the loop guard's nothing-new count
+export const browserStepWorked = (name, res) => name === 'browser_act' && res?.ok !== false && !/^Error:/.test(String(res?.text ?? ''));
 export const runOnParts = {
   async runOn(msgs, text, emit, signal, pics, job = null, sessionId = null, out = {}) {
     const user = { role: 'user', content: text, at: Date.now(), id: newMsgId() };
@@ -850,11 +852,14 @@ export const runOnParts = {
           const was = ctx.progress.record(key, res.text);
           ctx.progress.refusal(res.text); // Nov 23: refusals in a row end the tools (loop-guard.js REFUSED_IN_A_ROW)
           // #156: a new lookup screen, page or part is progress; a page past the end of a list isn't
-          if (was === 'new' && !(name === 'lookup' && pastEnd(res.text))) round.fresh++;
+          // Dec 28 2026 (handoffs #186, found in Lightsmith's copy): a site that says "try again" shows the same page after the
+          // form is filled again, so a browser step that worked counts as progress even when its words repeat (Models' 80
+          // test jobs: 9 ended early without this, none with it)
+          if ((was === 'new' && !(name === 'lookup' && pastEnd(res.text))) || browserStepWorked(name, res)) round.fresh++;
           // Lightsmith's own additions to a lookup reply: the question every 5th lookup, a count from the 40th
           if (name === 'lookup' && res && typeof res.text === 'string') { ctx.lookups = (ctx.lookups || 0) + 1; const extra = lookupAside(ctx.lookups, text); if (extra) res = { ...res, text: res.text + extra }; }
           if (/^Error:/.test(String(res.text))) round.failed++;
-          if (was === 'same' && !isLook(name)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
+          if (was === 'same' && !isLook(name) && !browserStepWorked(name, res)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
           trailOf(ctx, name, call.function?.arguments, res.text, doing, this.tools);
           if (!this.helpOff('hint') && !res.hinted && /^Error:/.test(String(res.text))) res = { ...res, text: String(res.text) + errorHint(name, res.text) }; // Nov 11: one plain hint (item 198: not when the tool's own error already says what to try)
           if (name === 'fetch_page') (ctx.pagesRead ||= new Set()).add(key);
@@ -863,6 +868,9 @@ export const runOnParts = {
           // something, not just files and Hands (a sandbox run, a note, a helper's job), starts the count over.
           if (doing || HAND_TOOLS.has(name) || !isReadOnly(name)) seen.clear();
           if (!isLook(name)) seen.set(key, { count: 1, text: res.text });
+          // Dec 28 (#186): a look whose answer changes (a page read again, a window) between two of the same action means
+          // the second one is a new step (click Next, read, click Next), not the same action twice in a row
+          else if (ctx.lastDoing) ctx.lastDoing = null;
           if (doing) {
             const failed = typeof res.ok === 'boolean' ? !res.ok : /^Error:/.test(String(res.text)); // item 167
             const who = this.cfg.userName || 'the user';
