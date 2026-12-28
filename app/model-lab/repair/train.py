@@ -1,6 +1,7 @@
 """Train only the experts at fault, a little, on good replies. Called by repair.py as  python train.py JOB.json WEIGHTS_FOLDER [GOOD.jsonl]
 
-WEIGHTS_FOLDER holds the model in Hugging Face form. Good replies are the parent's own right ones; GOOD.jsonl can add more ({"prompt", "text", "kind"}).
+WEIGHTS_FOLDER holds the model in Hugging Face form. Good replies are the parent's own right ones. Better: GOOD.jsonl, written by a healthy version of the
+model, such as its 8-bit file ({"prompt", "text", "kind"}); then only those are used.
 Every kind of job counts the same, whatever the number of replies. Nothing but the named experts' LoRA numbers changes.
 Families: Granite MoE. Another family needs its own entry in FAMILY."""
 import json
@@ -100,8 +101,8 @@ def find(fam, loss_of, dev, g):
                     b.grad = None
     fam.new.clear()
     best = sorted(size, key=size.get, reverse=True)
-    bad = best[:EXPERTS]
-    print("   biggest slopes:", ", ".join(f"layer {l} expert {e} ({size[l, e]:.3f})" for l, e in bad), flush=True)
+    bad = [u for u in best[:EXPERTS] if size[u] >= size[best[0]] / 3]   # one that stands out is trained alone
+    print("   biggest slopes:", ", ".join(f"layer {l} expert {e} ({size[l, e]:.3f})" for l, e in best[:EXPERTS]), flush=True)
     rest = [u for u in best[EXPERTS:] if size[u] > 0]
     same = []
     for l, _ in bad:
@@ -119,7 +120,7 @@ def main(job, folder, more=None):
             fam.add(n, a, b)
     q = {x["id"]: x for x in map(json.loads, open(j["practice"], encoding="utf-8"))}
     kinds = {}
-    for x in map(json.loads, open(j["good"], encoding="utf-8")):
+    for x in map(json.loads, open(j["good"], encoding="utf-8")) if not more else ():
         if x["ok"] and not x["loop"]:
             kinds.setdefault(x["kind"], []).append((q[x["id"].split("#")[0]]["prompt"], x["text"]))
     for x in map(json.loads, open(more, encoding="utf-8")) if more else ():

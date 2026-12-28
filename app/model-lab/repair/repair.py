@@ -81,7 +81,11 @@ class Round:
         os.makedirs(self.out, exist_ok=True)
         self.book = Book(self.out, cfg.get("lora"), cfg["model"])
         self.n = self.book.now()["n"]
-        self.d = os.path.join(self.out, f"round-from-{self.n:03d}")
+        h = hashlib.sha256(json.dumps({k: v for k, v in cfg.items() if k not in ("out", "engine", "port")}, sort_keys=True).encode())
+        for k in ("find", "stuck", "practice", "final"):
+            if cfg.get(k):
+                h.update(sha(cfg[k]).encode())
+        self.d = os.path.join(self.out, f"round-from-{self.n:03d}-{h.hexdigest()[:8]}")   # other questions or settings: another round
         os.makedirs(self.d, exist_ok=True)
         self.sf = os.path.join(self.d, "state.json")
         self.s = json.load(open(self.sf, encoding="utf-8")) if os.path.exists(self.sf) else {}
@@ -198,7 +202,7 @@ class Round:
 
     def run(self):
         if "end" in self.s:
-            print("This round is done:", self.s["end"]["says"])
+            print("This round is done:", self.s["end"]["says"], "Change the questions or the settings for a new one.")
             return self.s["end"]
         print(f"Parent: checkpoint {self.n} ({self.parent or 'no LoRA'})", flush=True)
         found = rows(self.c.get("stuck") or self.c["find"])
