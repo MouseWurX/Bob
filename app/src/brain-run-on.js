@@ -851,8 +851,8 @@ export const runOnParts = {
           ctx.progress.refusal(res.text); // Nov 23: refusals in a row end the tools (loop-guard.js REFUSED_IN_A_ROW)
           // #156: a new lookup screen, page or part is progress; a page past the end of a list isn't
           if (was === 'new' && !(name === 'lookup' && pastEnd(res.text))) round.fresh++;
-          // Lightsmith's own additions to a lookup reply: the question every 5th lookup, a count from the 40th
-          if (name === 'lookup' && res && typeof res.text === 'string') { ctx.lookups = (ctx.lookups || 0) + 1; const extra = lookupAside(ctx.lookups, text); if (extra) res = { ...res, text: res.text + extra }; }
+          // Lightsmith's own additions to a lookup reply: the question after every open and every 5th lookup, a count from the 40th
+          if (name === 'lookup' && res && typeof res.text === 'string') { ctx.lookups = (ctx.lookups || 0) + 1; const extra = lookupAside(ctx.lookups, text, call.function?.arguments); if (extra) res = { ...res, text: res.text + extra }; }
           if (/^Error:/.test(String(res.text))) round.failed++;
           if (was === 'same' && !isLook(name)) { ctx.repeatSkips = (ctx.repeatSkips || 0) + 1; this.log('tool', `${name} gave the same result as before`); }
           trailOf(ctx, name, call.function?.arguments, res.text, doing, this.tools);

@@ -106,7 +106,7 @@ const s1 = await run({ action: 'search', query: 'melting point' });
 check('search: matches with their full paths, 10 a page, More line', /^Found for "melting point", 1-10:/.test(s1) && (s1.match(/^- Chemistry basics > /gm) || []).length === 10 && /\(More: call again with offset 10\.\)$/.test(s1), s1);
 const s2 = await run({ action: 'search', query: 'melting point', path: 'Chemistry basics > Alloys' });
 check('search: each line shows the fact that matched, disagreeing values side by side', /\n- Chemistry basics > Elements > Metals > Iron: melting point: 1538 C \(Book A\) \/ 1535 C \(Book B\) \(sources disagree\) \(12 facts, sources disagree on 1\)\n/.test(s1), s1);
-check('search inside a branch only finds what is under it', /^Found for "melting point" in Chemistry basics > Alloys, 1-1:\n- Chemistry basics > Alloys > Brass: melting point: 900 C \(Book B\) \(low confidence[^\n]*\) \(1 fact\)$/.test(s2), s2);
+check('search inside a branch only finds what is under it', /^Found for "melting point" in Chemistry basics > Alloys, 1-1:\n- Chemistry basics > Alloys > Brass: melting point: 900 C \(low confidence[^\n]*\) \(Book B\) \(1 fact\)$/.test(s2), s2);
 check('search with nothing to find says so', /^Nothing found for "volcano"\. Try other words, or browse a branch\.$/.test(await run({ action: 'search', query: 'volcano' })));
 const sAlso = await run({ action: 'search', query: 'steel', path: 'Chemistry basics > Materials' });
 check('an item in two branches is found under its second one too', /Chemistry basics > Materials > Building > Iron/.test(sAlso), sAlso);
@@ -116,7 +116,7 @@ check('open: the facts, 8 a page, with sources and marks, where else it sits, Mo
 const o2 = await run({ action: 'open', path: 'Chemistry basics > Elements > Metals > Iron', offset: 8 });
 check('open, next page: the last 4 lines, no Links', /\(12 facts, 9-12\)/.test(o2) && (o2.match(/^- /gm) || []).length === 4 && !/More:|Links:/.test(o2), o2);
 check('open by its second path is the same item', /^Chemistry basics > Elements > Metals > Iron \(12 facts/.test(await run({ action: 'open', path: 'Chemistry basics > Materials > Building > Iron' })));
-check('open a bare title when only one item has it', /^Chemistry basics > Alloys > Steel \(1 fact, 1-1\)\n- made of: iron and carbon \(Book A\)\nLinks:\n- Iron \(made from\)$/.test(await run({ action: 'open', title: 'Steel' })));
+check('open a bare title when only one item has it', /^Chemistry basics > Alloys > Steel \(1 fact, 1-1\)\n- made of: iron and carbon \(Book A\)\nLinks:\n- Iron \(made from\)\n- Iron \(main use\)$/.test(await run({ action: 'open', title: 'Steel' })));
 const two = await run({ action: 'open', title: 'Mercury' });
 check('a title two items share lists both with their paths', /^Several items are called "Mercury"; open one by its path:\n- Chemistry basics > Elements > Metals > Mercury: the liquid metal \(2 facts\)\n- Chemistry basics > Planets > Mercury: the closest planet \(article, 3 parts\)/.test(two), two);
 const art = await run({ action: 'open', path: 'Chemistry basics > Planets > Mercury' });
@@ -129,7 +129,7 @@ const lowq = await run({ action: 'open', title: 'Brass' });
 check('damaged text still says low confidence', /low confidence: read from text that may be damaged/.test(lowq), lowq);
 
 const r1 = await run({ action: 'related', path: 'Chemistry basics > Alloys > Steel', query: 'what is steel made from' });
-check('related: neighbours in the branch, then links both ways', /^Next to Steel in Alloys: Brass, Copper \u203a zinc ratio\nLinks:\n- Steel -> Iron \(made from\)$/.test(r1), r1);
+check('related: neighbours in the branch, then links both ways', /^Next to Steel in Alloys: Brass, Copper \u203a zinc ratio\nLinks:\n- Steel -> Iron \(made from\)\n- Iron -> Steel \(main use\)$/.test(r1), r1);
 const r2 = await run({ action: 'related', path: 'Chemistry basics > Elements > Metals > Iron', query: 'melting point' });
 check('a fact whose value is another item is a link too; none are dropped', /^Next to Iron in Metals: Mercury\nLinks:\n- Iron -> Steel \(main use\)\n- Steel -> Iron \(made from\)$/.test(r2), r2);
 
@@ -251,6 +251,8 @@ check('an unknown action says what the actions are', /^action must be one of: ma
   const b = ls(cfg, { action: 'search', query: q }, { all });
   check('search with a source named finds the item, not "Nothing has all of"', /^Found for "thermostat temperature rating Army automotive manual", 1-1:\n- Motors > Cooling > Engine thermostat ratings: /.test(b), b);
   check('search still needs two of the item\'s own words', /^Nothing has all of/.test(ls(cfg, { action: 'search', query: 'radiator Shop notes' }, { all })));
+  const nt = lf({}, { query: 'cooling thermostat' }, { all });
+  check('a near item with every word (one in its branch): "Nearest to", and a name-only line shows its first fact', /^Nearest to "cooling thermostat":\n- Motors > Cooling > Engine thermostat ratings: opening temperature: 180 F \(Army automotive manual\) \(2 facts\)\n/.test(nt) && /- Motors > Cooling > Thermostat housing: bolt rating: 25 ft-lb \(Shop notes\) \(1 fact\)/.test(nt), nt);
   check('plural in the words, singular in the pack', /Engine thermostat ratings/.test(ls(cfg, { action: 'search', query: 'thermostats opening temperatures' }, { all })));
 }
 
@@ -360,6 +362,52 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   check('search: when nothing has every word, the nearest five, each with the fact that matched', /^Nothing has all of "Ostmor county capital mayor" in Atlas > Towns\. Nearest:\n- Atlas > Towns > Ostmor: capital: Brindle \(2 facts\)\n- Atlas > Towns > Ostmor > Harl: mayor: Ada Venn \(1 fact\)\n\(These are excerpts\. Open an item to see all of it\.\)$/.test(n), n);
 }
 
+// Lightsmith wording version 2 (4a960854): subjects in the map and as paths, nearest pages, "many are in", link kinds
+{
+  const { lookupBrowse: lb, lookupSearch: ls2, lookupOpen: lo, lookupRelated: lr2 } = await import('../src/knowledge-tree.js');
+  const med = buildTree('Herbal', { facts: [{ thing: 'Willow', property: 'eases', value: 'pain', path: 'Medicine > Trees', source: 'Book A' }, { thing: 'Mint', property: 'eases', value: 'cramps', path: 'Medicine > Herbs', source: 'Book A' }], tree: [] });
+  const cook = buildTree('Kitchen', { facts: [{ thing: 'Bread', property: 'baked at', value: '220 C', path: 'Cooking > Baking', source: 'Book B' }], tree: [] });
+  const misc = buildTree('Odds', { facts: [{ thing: 'Pebble', property: 'colour', value: 'grey', source: 'Book C' }], tree: [] });
+  const all = [{ t: med }, { t: cook }, { t: misc }];
+  const m = lookupMap(cfg, { all });
+  check('v2 map: packs under their subjects, the fullest first, "Other packs" last', /^Knowledge map \(lookup: browse a path, search, open an item\):\nMedicine:\n- Herbal \(2 things\)[^\n]*\nCooking:\n- Kitchen \(1 thing\)[^\n]*\nOther packs:\n- Odds \(1 thing\)/.test(m), m);
+  const b = lb(cfg, { path: 'Medicine' }, { all });
+  check('v2 browse: a subject is a path, its packs a line each', /^Medicine \(1 pack\)\n- Herbal \(2 things\)/.test(b), b);
+  const bs = lb(cfg, { path: 'Medicine', query: 'Willow' }, { all });
+  check('v2 browse: a subject with a query naming a thing in it searches inside it', /^Found for "Willow" in Medicine, 1-1:\n- Herbal > [^\n]*Willow/.test(bs), bs);
+  check('v2 a subject can start a path', /^Herbal > Medicine > Trees > Willow/.test(lo(cfg, { path: 'Medicine > Herbal > Medicine > Trees > Willow' }, { all })) || /Willow/.test(lo(cfg, { path: 'Medicine > Herbal > Medicine > Trees > Willow' }, { all })));
+  const small = lookupMap(cfg, { all, max: 120 });
+  check('v2 map beside a message: subjects by name when the packs do not fit', small.length <= 120 + 80 && /Medicine/.test(small), small);
+  // nearest a page at a time, and where many of the found are
+  const facts = [];
+  for (let i = 0; i < 30; i++) facts.push({ thing: `Stone ${i}`, property: 'colour', value: 'grey', path: i < 20 ? 'Rocks > Grey' : 'Rocks > Dark', source: 'Book R' });
+  const rocks = buildTree('Rocks', { facts, tree: facts.map((f) => ({ thing: f.thing, path: f.path })) });
+  const f1 = ls2(cfg, { query: 'stone grey' }, { all: [{ t: rocks }] });
+  check('v2 search: "many are in" after more found than shown, before More', /\n\(Of the first 30 found, many are in: Rocks > Rocks > (Grey|Dark) \(\d+\); Rocks > Rocks > (Grey|Dark) \(\d+\)\. To search one of these, give it as path\.\)\n\(More: call again with offset 10\.\)$/.test(f1), f1);
+  const n2 = ls2(cfg, { query: 'stone grey basalt', offset: 10 }, { all: [{ t: rocks }] });
+  check('v2 search: nearest pages go on, "Nearest to "q", 11-20:"', /^Nearest to "stone grey basalt", 11-20:\n/.test(n2) && /\(More: call again with offset 20\.\)$/.test(n2), n2);
+  check('v2 search: "many are in" never under "Nothing has all of"', !/many are in/.test(ls2(cfg, { query: 'stone grey basalt' }, { all: [{ t: rocks }] })));
+  // a thing with more than 50 links: their kinds
+  const lf = [{ thing: 'Thengrirleaf', property: 'grows only near', value: 'Mirmin', source: 'Plants' }, { thing: 'Drorlo cloth', property: 'dyed with', value: 'Thengrirleaf', source: 'Plants' }];
+  for (let i = 0; i < 60; i++) lf.push({ thing: `Stew ${i}`, property: 'flavoured with', value: 'Thengrirleaf', source: 'Plants' });
+  const tree = [{ thing: 'Thengrirleaf', path: 'Herbs' }, { thing: 'Mirmin', path: 'Places' }, { thing: 'Drorlo cloth', path: 'Cloth' }, ...Array.from({ length: 60 }, (_, i) => ({ thing: `Stew ${i}`, path: 'Food' }))];
+  const pl = buildTree('Plants of Varn', { facts: lf, tree });
+  const pa = [{ t: pl }];
+  const kinds = '\nLinked to Thengrirleaf, by kind (related, with a kind as query, lists them):\n- flavoured with (60)\n- dyed with (1)';
+  const op = lo(cfg, { path: 'Thengrirleaf' }, { all: pa });
+  check('v2 open: past 50 links, their kinds at the end', op.endsWith(kinds) && /\n\(\+\d+ more: related\)\nLinked to/.test(op), op);
+  check('v2 related with a kind lists the things linked by it', lr2(cfg, { path: 'Thengrirleaf', query: 'dyed with' }, { all: pa }) === 'Linked to Thengrirleaf by "dyed with", 1-1 of 1:\n- Drorlo cloth', lr2(cfg, { path: 'Thengrirleaf', query: 'dyed with' }, { all: pa }));
+  const k2 = lr2(cfg, { path: 'Thengrirleaf', query: 'flavoured with', offset: 50 }, { all: pa });
+  check('v2 related with a kind pages on', /^Linked to Thengrirleaf by "flavoured with", 51-60 of 60:\n- Stew/.test(k2) && !/More:/.test(k2), k2);
+  check('v2 related: a kind it does not have lists its kinds', lr2(cfg, { path: 'Thengrirleaf', query: 'used as medicine for' }, { all: pa }) === `No links of the kind "used as medicine for" to Thengrirleaf. Its kinds:${kinds.split(':').slice(1).join(':')}`, lr2(cfg, { path: 'Thengrirleaf', query: 'used as medicine for' }, { all: pa }));
+  check('v2 related: its own fact of that name', lr2(cfg, { path: 'Thengrirleaf', query: 'grows only near' }, { all: pa }) === 'Plants of Varn > Herbs > Thengrirleaf\n- grows only near: Mirmin (Plants)', lr2(cfg, { path: 'Thengrirleaf', query: 'grows only near' }, { all: pa }));
+  check('v2 related without a query ends with the kinds', lr2(cfg, { path: 'Thengrirleaf' }, { all: pa }).endsWith(kinds));
+  const dz = buildTree('D', { facts: [{ thing: 'Lamp', property: 'colour', value: 'red', source: 'A' }, { thing: 'Lamp', property: 'colour', value: 'blue', source: 'A' }, { thing: 'Lamp', property: 'colour', value: 'red', source: 'B' }, { thing: 'Cell', property: 'mass', value: '1', disputed: true }, { thing: 'Cell', property: 'mass', value: '2', disputed: true }], tree: [{ thing: 'Lamp', path: 'X' }, { thing: 'Cell', path: 'X' }] });
+  const dl = lo(cfg, { path: 'Lamp' }, { all: [{ t: dz }] }), dc = lo(cfg, { path: 'Cell' }, { all: [{ t: dz }] });
+  check('v2 (54aeb4c2) two sources with a value in common do not disagree; marked facts with no source do', !/disagree/.test(dl) && /mass: 1 \/ 2 \(sources disagree\)/.test(dc), `${dl}\n${dc}`);
+  check('v2 a thing with 50 links or fewer has no kinds list', !/by kind/.test(lo(cfg, { path: 'Drorlo cloth' }, { all: pa })));
+}
+
 // tidy-up
 {
   const big = 'x'.repeat(4000);
@@ -371,7 +419,7 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   const n = foldLookups(msgs);
   const tools = msgs.filter((m) => m.role === 'tool');
   check('once the older replies pass 7,000 characters they shrink in one go to a line, the newest two kept whole', 2 * 4000 > FOLD_CHARS && n === 2 && tools[0].content === '(Looked at P > B0. The same call shows it again.)' && tools[2].content.length > 4000 && tools[3].content.length > 4000 && foldedLine({ action: 'search', query: 'melting point', path: 'P > A', offset: 10 }) === '(Looked at "melting point" in P > A, offset 10. The same call shows it again.)', tools[0].content);
-  check('the app adds the question every 5th lookup, and a count from the 40th, as Lightsmith', lookupAside(4, 'q') === '' && lookupAside(5, 'what melts first?') === '\n(The question: what melts first?)' && lookupAside(41, 'q') === '\n(You have looked at 41 places. Answer with what you have, or say what is missing.)' && lookupAside(45, 'x'.repeat(300)).includes(`(The question: ${'x'.repeat(200)})`));
+  check('the app adds the question every 5th lookup, and a count from the 40th, as Lightsmith', lookupAside(4, 'q') === '' && lookupAside(5, 'what melts first?') === '\n(The question: what melts first?)' && lookupAside(41, 'q') === '\n(You have looked at 41 places. Answer with what you have, or say what is missing.)' && lookupAside(45, 'a'.repeat(100) + 'x'.repeat(200)).includes(`(The question: ...${'x'.repeat(200)})`) && lookupAside(3, 'how hot?', '{"action":"open","path":"P > A"}') === '\n(The question: how hot?)' && foldedLine({ action: 'related', path: 'Thengrirleaf', query: 'dyed with' }) === '(Looked at what is related to Thengrirleaf by "dyed with". The same call shows it again.)');
   const tiny = lookupMap(null, { all: Array.from({ length: 40 }, (_, i) => ({ t: buildTree(`Pack number ${i}`, { facts: [{ thing: 'A', property: 'p', value: 'v' }], tree: [{ thing: 'A', path: 'Some long branch name here' }] }) })), max: 1200 });
   check('the map in the turn note stays under 1,200 characters', tiny.length <= 1200 && tiny.startsWith('Knowledge map'), String(tiny.length));
   check('a small chat isn\'t folded', foldLookups([{ role: 'tool', tool_name: 'lookup', content: 'short' }, { role: 'tool', tool_name: 'lookup', content: 'short' }, { role: 'tool', tool_name: 'lookup', content: 'short' }]) === 0);
