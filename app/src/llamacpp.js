@@ -11,7 +11,11 @@ export const REPEAT_GUESSER_FROM_BE = 59;
 // Dec 28 2026 (handoffs #179, the owner: Lamplight should run well in any harness with nobody setting its dials): from
 // Lamplight 60 GUPPI lives in the engine and picks its own tuning, and a value passed by hand beats his pick. So Bob
 // passes a tuning flag or key only when the user picked it (leanArgs), and reads what GUPPI chose from the server.
+// Lamplight's answer on #179: the engine itself says so in /props ("guppi": true); the version is only Bob's first guess
+// for an engine he hasn't run yet (the release planned to carry it is 60). What /props said is kept per engine file.
 export const GUPPI_OWNS_FROM_BE = 60;
+// with this key Lamplight keeps GUPPI on and lets only what Bob passes (the user's picks) override his choices
+export const GUPPI_HAND_ENV = { LLAMA_GUPPI_HAND: '1' };
 // config.example.json's llamacpp.args, shipped to every home: Bob's old default, not the user's pick
 const SHIPPED_ARGS = ['-fa', 'on', '-ctk', 'q8_0', '-ctv', 'q8_0'];
 export function withoutShipped(args = []) {
@@ -642,9 +646,16 @@ export class LlamaCpp {
   }
 
   // Dec 28 (handoffs #179): the chat size the running engine reports (/props), on a load GUPPI tuned (Lamplight 60+)
-  async readServerCtx(model) {
+  async readServerCtx(model, { lean = true } = {}) {
     try {
       const props = await (await fetch(this.url + '/props', { signal: AbortSignal.timeout(5000) })).json();
+      // the engine says whether GUPPI drives it; a guess from the version that was wrong loads the brain again the right way
+      if (typeof props?.guppi === 'boolean') {
+        let exe = ''; try { exe = this.exePath(); } catch {}
+        (this.guppiSeen ||= new Map()).set(exe, props.guppi);
+        if (props.guppi !== lean) { this.reloadWanted.add(model); this.log?.('engine', `${model}: the engine says GUPPI ${props.guppi ? 'drives it, so the next load leaves the tuning to him' : 'is not in it, so the next load uses Bob\'s own tuning'}`); }
+      }
+      if (!lean) return 0;
       const n = propsCtx(props);
       if (n > 0) { this.serverCtx = n; this.currentCtx = n; this.log?.('engine', `${model}: GUPPI gave it ${n} tokens of chat memory`); }
     } catch {}
@@ -837,8 +848,12 @@ export class LlamaCpp {
   // Dec 28 (handoffs #179): GUPPI in Lamplight 60+ places and tunes Bob's own brain on the card himself. The processor
   // loads (Gaming beside a game, Quick on the processor) and the helper engine keep Bob's way: those are Bob's rules
   // about the user's games and RAM, not speed tuning.
+  // Built-in graphics keep Bob's own fit (Lamplight hasn't tested GUPPI there yet).
   guppiOwns({ cpu = false, card = null } = {}) {
-    return this.role !== BESIDE && !cpu && card !== 'none' && this.beNo() >= GUPPI_OWNS_FROM_BE;
+    if (this.role === BESIDE || cpu || card === 'none' || this.cfg?.sharedGraphics === true) return false;
+    let exe = ''; try { exe = this.exePath(); } catch {}
+    const known = (this.guppiSeen ||= new Map()).get(exe);
+    return typeof known === 'boolean' ? known : this.beNo() >= GUPPI_OWNS_FROM_BE;
   }
   // The chat size when the user picked it (Settings, Brains; the session's size; or a stretched size from Long memory or
   // Work on repositories), else 0, and GUPPI picks it.
@@ -861,7 +876,7 @@ export class LlamaCpp {
     const typed = withoutShipped(lc.args || []), own = modelArgs || lc.modelArgs?.[model] || [];
     const handFlags = [...typed, ...own];
     const tune = tuningArgs(this.cfg, model, { handArgs: handFlags, cpu: false });
-    this.tuneEnv = { ...(tune.env || {}), ...DIAL_ENV };
+    this.tuneEnv = { ...(tune.env || {}), ...DIAL_ENV, ...GUPPI_HAND_ENV };
     this.condChat = 0; this.condWinFull = 0; this.condMax = 0; this.condLoad = 0; this.condSpareMiB = 0; this.condWholeMtp = false; this.condCacheBase = 0;
     this.stepFitHand = true; this.stepFitEarly = false;
     const c = this.ctxByHand(model, ctx);
@@ -885,6 +900,8 @@ export class LlamaCpp {
     if (!args.includes('--no-webui') && !args.includes('--webui')) args.push('--no-webui');
     { const hot = hotArgs(this.cfg, model, { args, cpu: false, build: this.buildNo(), gguf }); args.push(...hot.args); this.hotEnv = hot.env; }
     if (!args.some((a) => ['-np', '--parallel'].includes(a))) args.push('-np', '1');
+    // a brain bigger than the card and RAM: its experts stay as they are in the file, to be read from the drive (Lamplight: keep it)
+    if (!args.some((a) => ['-nr', '--no-repack', '--repack'].includes(a)) && this.biggerThanMemory(gguf)) args.push('--no-repack');
     args.push(...this.templateArgs(model, gguf, args));
     { const ad = adapterArgs(this.cfg, model, { args }); if (ad.length) args.push(...ad); }
     // the Lab's MTP page or a draft brain, picked by the user
@@ -2048,7 +2065,7 @@ export class LlamaCpp {
     started.catch(() => {}); // later exits are handled by isLoaded()
     this.loadedOk = true;
     // Dec 28 (handoffs #179): GUPPI picked the chat size, so Bob reads it from the engine instead of working it out
-    if (lean) await this.readServerCtx(model);
+    if (lean || (this.role !== BESIDE && !cpu && card !== 'none' && this.cfg?.sharedGraphics !== true)) await this.readServerCtx(model, { lean });
     this.lastLoadFull = full;
     if (this.loadCardBefore != null) { try { const after = await this.cardUsed(); if (after != null && after > this.loadCardBefore) this.loadCard = after - this.loadCardBefore; } catch {} }
     // Nov 16: hot experts. The engine's own words about the cache go in the logbook, a refused ranking loudly.

@@ -31,11 +31,20 @@ const TUNING = ['-c', '--fit', '--fit-target', '-ngl', '-b', '-ub', '-ctk', '-ct
   const left = TUNING.filter((f) => has(a, f) || has(o, f));
   check('Lamplight 60: no tuning flag Bob picked himself goes in', left.length === 0, left.join(' ') + ' | ' + a.join(' '));
   check('Lamplight 60: what only Bob can say stays (brain, port, template, one chat, no web page)', ['-m', '--host', '--port', '--jinja', '-np', '--no-webui'].every((f) => has(a, f)), a.join(' '));
-  check('Lamplight 60: no LLAMA_*/GGML_* tuning keys, only the refusal dial', Object.keys(e.tuneEnv || {}).every((k) => k === 'LAMPLIGHT_REFUSAL_DIAL'), JSON.stringify(e.tuneEnv));
+  check('Lamplight 60: no LLAMA_*/GGML_* tuning keys, only the refusal dial and LLAMA_GUPPI_HAND=1', Object.keys(e.tuneEnv || {}).sort().join(' ') === 'LAMPLIGHT_REFUSAL_DIAL LLAMA_GUPPI_HAND' && e.tuneEnv.LLAMA_GUPPI_HAND === '1', JSON.stringify(e.tuneEnv));
   check('Lamplight 60: Bob\'s own Conductor doesn\'t drive (no live step switching)', e.condChat === 0 && e.condCacheBase === 0);
   check('Lamplight 60: the processor load (Gaming) keeps Bob\'s way', has(e.buildArgs('q4', { ctx: 32768, cpu: true }), '-c'));
   check('Lamplight 60 owns the card load only', e.guppiOwns() && !e.guppiOwns({ cpu: true }) && !e.guppiOwns({ card: 'none' }));
-  e.beNo = () => 59;
+  e.exePath = () => '/fake/llama-server';
+  e.guppiSeen = new Map([['/fake/llama-server', false]]);
+  check('the engine said no GUPPI in /props: Bob\'s way, whatever the version', !e.guppiOwns() && e.buildArgs('q36', { ctx: 65536 }).includes('-c'));
+  e.guppiSeen = new Map(); e.beNo = () => 59;
+  check('an engine with no word yet: the version is the first guess', !e.guppiOwns());
+  e.guppiSeen = new Map([['/fake/llama-server', true]]);
+  check('the engine said GUPPI in /props: his way, whatever the version', e.guppiOwns());
+  e.guppiSeen = new Map();
+  const g = make({ sharedGraphics: true }); g.beNo = () => 60;
+  check('built-in graphics keep Bob\'s own fit (not tested with GUPPI yet)', !g.guppiOwns() && g.buildArgs('q36', { ctx: 65536 }).includes('--fit'));
   const b = e.buildArgs('q36', { ctx: 65536 });
   check('Lamplight 59: Bob\'s tuning as before', has(b, '-c') && has(b, '--cache-reuse') && has(b, '-ctk') && !e.guppiOwns(), b.join(' '));
 }
@@ -51,13 +60,17 @@ const TUNING = ['-c', '--fit', '--fit-target', '-ngl', '-b', '-ub', '-ctk', '-ct
   check('a session size picked goes in', (() => { const s = make({ sessionCtx: { normal: 65536 } }); s.beNo = () => 60; const x = s.buildArgs('q36', { ctx: 65536 }); return x[x.indexOf('-c') + 1] === '65536'; })());
 }
 // the chat size is read from the running engine, and that size counts as the one asked for
-{ const srv = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/props' ? { default_generation_settings: { n_ctx: 262144 } } : {})); });
+{ const srv = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/props' ? { guppi: true, default_generation_settings: { n_ctx: 262144 } } : {})); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const e = make(); e.beNo = () => 60; e.url = `http://127.0.0.1:${srv.address().port}`;
   e.current = 'q4'; e.leanLoad = true; e.leanAsked = 0; e.currentCtx = 1048576;
   const n = await e.readServerCtx('q4');
   check('the engine\'s chat size is read from /props and shown', n === 262144 && e.currentCtx === 262144 && e.serverCtx === 262144);
   check('Bob fits the chat to what GUPPI gave, not to his own number', e.realCtx('q4', 1048576) === 262144);
+  check('a load the version guessed right is not loaded again', !e.reloadWanted.has('q4'));
+  e.exePath = () => '/fake/old-guess'; e.guppiSeen = new Map();
+  await e.readServerCtx('q4', { lean: false });
+  check('a load done Bob\'s way on an engine that says GUPPI: loaded again his way next time, and remembered', e.reloadWanted.has('q4') && e.guppiSeen.get('/fake/old-guess') === true);
   e.leanLoad = false;
   check('an older engine: the size asked stays', e.realCtx('q4', 1048576) === 1048576);
   srv.close(); }
