@@ -21,6 +21,7 @@ class Pretend:
     """Gets stuck on every other job while any piece at fault is stronger than `limit`; `plain` = also with no LoRA at all."""
     fault, limit, plain, harm, need = [], 0.4, False, None, 1
     size = {}
+    late = None   # when set: a prompt of at least this many tokens gets any model stuck
 
     def __init__(self, cfg, log):
         self.at_once = 1
@@ -52,7 +53,7 @@ class Pretend:
         hurt = self.harm and lora is not None and s[self.harm] < 0.9
         a = {}
         for i, r in enumerate(rows):
-            stuck = bad and i % 2 == 0
+            stuck = bad and i % 2 == 0 or self.late is not None and len(r["prompt"]) >= self.late
             text = "well then " + "round and round we go " * 60 if stuck else "Answer: 4"
             ok = judge.check(r, text, "eos")
             a[r["id"]] = dict(id=r["id"], kind=r["kind"], text=text, tokens=9, stop="loop" if stuck else "eos", loop=judge.loops(text), ok=ok and not hurt)
@@ -65,7 +66,7 @@ def world(d, **k):
     f = os.path.join(d, "parent.gguf")
     addon.write(f, P, ARCH)
     Pretend.size = {(l, e): float(np.linalg.norm(P[f"blk.{l}.ffn_down_exps.weight"][1][e])) for l in range(L) for e in range(E)}
-    for n, v in dict(dict(fault=[], limit=0.4, plain=False, harm=None, need=1), **k).items():
+    for n, v in dict(dict(fault=[], limit=0.4, plain=False, harm=None, need=1, late=None), **k).items():
         setattr(Pretend, n, v)
     c = dict(model="pretend.gguf", lora=f, out=os.path.join(d, "out"))
     for w, n in (("find", 24), ("practice", 24), ("final", 40)):
@@ -146,6 +147,14 @@ def main():
     assert r["what"] == "nothing" and b["now"] == 0 and len(b["list"]) == 1, (r, b, o)
     r, b, o = go(fault=[(2, 5)], plain=True)
     assert r["what"] == "base" and len(b["list"]) == 1, (r, b, o)
+    # replies saved earlier: just before the loop any model goes on looping, so the restarts must begin earlier
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "stuck.jsonl")
+        for start, what in ((dict(start=100), "found"), ({}, "found"), (None, "base")):
+            with open(f, "w", encoding="utf-8") as h:
+                h.writelines(json.dumps(dict(id=f"s{i}", ids=[1] * 99 + [7] + [2] * 1200, loop=1100, **(start or {}))) + "\n" for i in range(8))
+            r, b, o = go(dict(stuck=f, only_find=True, think=7 if start is not None else 8), fault=[(2, 5)], late=600)
+            assert r["what"] == what and ("from 25% of the way: 8 of 16 get stuck, 0 with the LoRA off" in o) == (what == "found"), (what, r, o)
     r, b, o = go(fault=[(2, 5)], harm=(2, 5))
     assert r["what"] == "unfixed" and r["lessons"] and len(b["list"]) == 1, (r, b, o)
     r, b, o = go(fault=[(l, e) for l in range(L) for e in range(E)], need=8)

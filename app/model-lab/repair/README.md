@@ -10,8 +10,10 @@ where it came from.
 ## What one round does
 
 1. **Runs jobs** and collects the replies that get stuck. Fewer than 6, and it stops: there is nothing to judge a fix by.
-2. **Restarts them just before the loop** and counts how many get stuck again. It does the same with the LoRA off. If they
-   still get stuck, the fault is in the model file.
+2. **Restarts them** and counts how many get stuck again, with the LoRA and with it off. Just before the loop the text itself can
+   carry any model on, so for each reply it looks for the latest point (just before the loop, then 75%, 50% and 25% of the way
+   to it) where the LoRA gets stuck and the model without it doesn't. If they get stuck without the LoRA everywhere, the fault
+   is in the model file.
 3. **Finds the experts.** It switches off halves of the LoRA's pieces, then halves of those, until it has the smallest set
    that stops the loops. It then switches off other, equally busy experts. If that helps as much, the find is not proven and
    it stops. How often an expert fires is not proof: repeated text makes the same experts fire by itself.
@@ -71,7 +73,8 @@ You need Lamplight, Python with `numpy` and `gguf`, and for `train.py` also `tor
     {"id": "a1", "kind": "maths", "prompt": "the whole prompt, chat format included", "check": {"kind": "number", "answer": 42}, "max": 500}
 
 If you already have stuck replies, give `"stuck": "stuck.jsonl"` instead of `find`, one per line: `{"id", "ids": [every token], "loop": 1234}`,
-where `loop` is the place the repeating begins. Keep their questions out of `practice` and `final`.
+where `loop` is the place the repeating begins. Add `"start"`, the place the answer begins, or put the number of the model's
+`<think>` token in the config as `"think"`; without either, restarts begin only just before the loop. Keep their questions out of `practice` and `final`.
 
 With `"only_find": true` it stops once it knows the experts at fault and how far to turn them; take it out to go on from there.
 `"suspects": [[layer, expert], ...]` are tried before the search, and with `"suspects_up": [1.5, 2]` turned up as well.

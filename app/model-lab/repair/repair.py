@@ -26,6 +26,7 @@ import needs
 from engine import Engine
 
 FACTORS = [0.75, 0.5, 0.25, 0.0, 1.5, 2.0]   # the gentlest first; up only when down has failed
+BACK = [0.75, 0.5, 0.25]   # how far from the start of the answer to the loop a restart may begin, when just before the loop is too late
 RULES = dict(loops_left=0.5, p=0.05, lean_p=0.2, may_lose=3, min_stuck=6, want_stuck=20, tests=60, final_uses=5, retests=2, look_back=3)
 
 
@@ -56,7 +57,7 @@ class Book:
     """The checkpoints: a folder each, an index, and which one is the parent now. A better one becomes the active one, held, promising and uncertain ones are saved, a clearly worse one leaves only its record."""
 
     def __init__(self, out, parent, model):
-        self.dir = os.path.join(out, "checkpoints")
+        self.dir = os.path.join(os.path.abspath(out), "checkpoints")   # the app reads these paths from another folder
         self.f = os.path.join(self.dir, "index.json")
         os.makedirs(self.dir, exist_ok=True)
         if not os.path.exists(self.f):
@@ -193,9 +194,12 @@ class Round:
 
     # ---- step 1: run jobs, collect the stuck replies
     def collect(self, e):
-        if self.c.get("stuck"):   # stuck replies saved earlier: {"id", "ids": all its tokens, "loop": where the loop begins}
+        if self.c.get("stuck"):   # stuck replies saved earlier: {"id", "ids": all its tokens, "loop": where the loop begins, "start": where the answer begins}
             x = rows(self.c["stuck"])
-            s = [dict(id=y["id"], kind=y.get("kind", "stuck"), prompt=y["ids"][:max(1, y["loop"] - 24)], begin=max(1, y["loop"] - 1000), at=y["loop"], all=y["ids"][:y["loop"] + 200]) for y in x]
+            for y in x:
+                if "start" not in y:   # else the last <think> before the loop, when the config names its token
+                    y["start"] = max((i + 1 for i, t in enumerate(y["ids"][:y["loop"]]) if t == self.c.get("think")), default=None)
+            s = [dict(id=y["id"], kind=y.get("kind", "stuck"), prompt=y["ids"][:max(1, y["loop"] - 24)], begin=max(1, y["loop"] - 1000), start=y["start"], at=y["loop"], all=y["ids"][:y["loop"] + 200]) for y in x]
             return dict(asked=len(s), stuck=s[:self.rules["want_stuck"]], found=len(s))
         q = rows(self.c["find"])
         got = {}
@@ -213,14 +217,40 @@ class Round:
             t = e.tokens(y["text"])
             at = judge.loop_start(t)
             back = max(0, at - 24)
-            stuck.append(dict(id=i, kind=x["kind"], prompt=p + t[:back], begin=len(p), at=len(p) + at, all=(p + t)[:len(p) + at + 200], max=x["max"], seed=x["seed"]))
+            stuck.append(dict(id=i, kind=x["kind"], prompt=p + t[:back], begin=len(p), start=len(p), at=len(p) + at, all=(p + t)[:len(p) + at + 200], max=x["max"], seed=x["seed"]))
         return dict(asked=len(got), stuck=stuck[:self.rules["want_stuck"]], found=len(stuck))
 
-    # ---- restarts: write on from just before the loop, count how many get stuck again
+    # ---- where to restart: just before the loop the text itself can carry any model on, so nothing there tells a faulty LoRA from a good one
+    def where(self, e, stuck):
+        """For each stuck reply the latest point from which the LoRA gets stuck again and the model without it doesn't. Returns {id: tokens kept}."""
+        times = self.c.get("restarts", 2)
+        best, left = {x["id"]: (0, len(x["prompt"])) for x in stuck}, list(stuck)
+        for b in [None, *BACK]:
+            cut = {x["id"]: len(x["prompt"]) if b is None else x["start"] + int(b * (x["at"] - x["start"])) for x in left if b is None or x.get("start") is not None}
+            left = [x for x in left if x["id"] in cut and (b is None or 0 < cut[x["id"]] < len(x["prompt"]))]
+            if not left:
+                break
+            n = {}
+            for w, lora in (("on", self.parent), ("off", None)):   # other seeds than the counts that follow, or the pick would flatter them
+                q = [dict(id=f"where-{w}|{x['id']}|{b}|{k}", prompt=x["all"][:cut[x["id"]]], seed=50 + k, max=self.reach(x, cut[x["id"]]), kind=x["kind"]) for x in left for k in range(times)]
+                a = e.write(q, lora, self.path("restarts.jsonl"))
+                n[w] = {x["id"]: sum(a[f"where-{w}|{x['id']}|{b}|{k}"]["loop"] for k in range(times)) for x in left}
+            print(f"   from {'just before the loop' if b is None else f'{100 * b:.0f}% of the way'}: {sum(n['on'].values())} of {len(left) * times} get stuck, {sum(n['off'].values())} with the LoRA off", flush=True)
+            for x in left:
+                i = x["id"]
+                best[i] = max(best[i], (n["on"][i] - n["off"][i], cut[i]))   # as clear a difference: the later point, it costs fewer tokens
+            left = [x for x in left if best[x["id"]][0] < times]
+        return {i: c for i, (_, c) in best.items()}
+
+    def reach(self, x, cut):
+        """Room to get to the place where the loop was, and past it."""
+        return max(0, x["at"] - cut) + self.c.get("restart_tokens", 400)
+
+    # ---- restarts: write on from that point, count how many get stuck again
     def again(self, e, stuck, lora, key, enough=None):
         """With `enough`, it stops as soon as more than that many are stuck: the count is then only 'too many'."""
         def go():
-            r = [dict(id=f"{key}|{x['id']}|{k}", prompt=x["prompt"], seed=100 + k, max=self.c.get("restart_tokens", 400), kind=x["kind"]) for x in stuck for k in range(self.c.get("restarts", 2))]
+            r = [dict(id=f"{key}|{x['id']}|{k}", prompt=x["prompt"], seed=100 + k, max=self.reach(x, len(x["prompt"])), kind=x["kind"]) for x in stuck for k in range(self.c.get("restarts", 2))]
             step = len(r) if enough is None else max(e.at_once, 1)
             n = 0
             for i in range(0, len(r), step):
@@ -307,9 +337,13 @@ class Round:
         print(f"   {c['found']} of {c['asked']} replies got stuck", flush=True)
         if len(stuck) < R["min_stuck"]:
             return self.end("nothing", f"Only {len(stuck)} stuck replies in {c['asked']}. At least {R['min_stuck']} are needed to judge a fix, so nothing was changed.")
+        if self.parent:
+            print("2. Find where to start them again", flush=True)
+            cut = self.keep("where", lambda: self.where(e, stuck))
+            stuck = [dict(x, prompt=x["all"][:cut[x["id"]]]) for x in stuck]
         base = self.again(e, stuck, self.parent, "parent")
         total = len(stuck) * self.c.get("restarts", 2)
-        print(f"2. Started again just before the loop, {base} of {total} get stuck again", flush=True)
+        print(f"   Started again from there with new seeds, {base} of {total} get stuck again", flush=True)
         if base < R["min_stuck"]:
             return self.end("nothing", f"Started again, only {base} of {total} got stuck, too few to search with. Nothing was changed.")
         plain = self.again(e, stuck, None, "plain") if self.parent else base
