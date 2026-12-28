@@ -11,6 +11,7 @@ import numpy as np
 import addon
 import answers
 import judge
+import needs
 import repair
 
 ARCH, L, E, D = "granitemoe", 4, 8, 16
@@ -166,7 +167,29 @@ def main():
     was = kinds(bad)
     hurt = kinds(mk(lambda i: row(i, i < 50)))   # nothing stuck any more, but one kind is lost
     v = judge.verdict(was, hurt, was, repair.RULES)
-    assert v[0] == "uncertain" and v[4]["behind"] == ["k5"], v
+    assert v[0] == "held" and v[4]["behind"] == ["k5"], v
+
+    # a won change that is held back: which fix it needs
+    p = needs.predict
+    assert p("skill")["fix"] == "skill edit" and p("weights")["fix"] == "weight programming" and p("weights", 3, dict(stuck=3))["how"] == "guess"
+    assert p("skill", 10, dict(stuck=6))["fix"] == "weight programming" and p("skill", 10, dict(stuck=6))["how"] == "signs"
+    t = {"skill edit": .8, "weight programming": .8, "fact": .1}
+    assert p("weights", 10, {}, t, .2) == dict(fix="skill edit", how="shown", problem="worse after a change to the weights", why="it brought back 80% of 10 broken answers, against 20% by asking again")   # equal: the cheaper one
+    assert p("weights", 10, {}, t, .6)["fix"] == "training"   # asking again does nearly as well, so no trial showed anything
+    assert p("weights", 10, {}, t, .2, ["skill edit"])["fix"] == "weight programming" and p("weights", 10, dict(stuck=9), tried=["weight programming"])["fix"] == "training" and p("weights", tried=["training"])["fix"] is None
+    assert {f for x in needs.TABLE["problems"] for f in x["fixes"]} <= set(needs.FIXES) and all(("sign" in x) != ("changed" in x) and x["source"] for x in needs.TABLE["problems"])
+    assert needs.score([dict(said=["fact", "training"], worked="training"), dict(said=["fact"], worked="fact")]) == (1, 2)
+    with tempfile.TemporaryDirectory() as d:
+        c = world(d)
+        b = repair.Book(c["out"], c["lora"], "m")
+        for want in ("fixed", "uncertain"):
+            for f in ("fix.gguf", "random.gguf"):
+                addon.scale(c["lora"], os.path.join(d, f), {})
+            n = b.add(os.path.join(d, "fix.gguf"), os.path.join(d, "random.gguf"), dict(fix="turned to 0.5", turned=["layer 1 expert 2"], why=["x"], needs=dict(broken=9, signs=dict(stuck=1), fix="weight programming", said=["weight programming"], tried=[], worked=None)), "held")["n"]
+            assert b.x["now"] == 0
+            r = b.fixed(n, "weight programming", False)
+            assert r["state"] == "held" and r["needs"]["fix"] == "training" and r["needs"]["said"] == ["weight programming", "training"], r
+            assert b.fixed(n, "training", want == "fixed")["state"] == want and repair.Book(c["out"], c["lora"], "m").x["list"][n]["state"] == want
 
     # the numbers printed by compare.py of the report, on its own example
     old = {i: float(i < 60) for i in range(100)}
@@ -183,7 +206,7 @@ def main():
     v = answers.judge(o, n, None, kind, "c")
     assert v[0] == "better" and v[3]["ahead"] == ["c"], v
     assert answers.judge(o, {**n, 10: 0.0, 11: 0.0, 13: 0.0, 14: 0.0, 16: 0.0}, None, kind, "d")[0] == "promising"   # a kind it wasn't made for
-    assert answers.judge(o, {i: x if i % 10 != 5 else 0.0 for i, x in n.items()}, None, kind, "c")[0] == "uncertain"
+    assert answers.judge(o, {i: x if i % 10 != 5 else 0.0 for i, x in n.items()}, None, kind, "c")[0] == "held"
     assert answers.judge(o, o, None, kind)[0] == "uncertain"
     assert answers.judge(o, {i: 0.0 for i in o}, None, kind)[0] == "worse"
     assert answers.judge(o, {i: 1.0 if i in (12, 42, 72, 102) else x for i, x in o.items()}, None, kind)[0] == "promising"
@@ -204,16 +227,16 @@ def main():
     go2 = lambda *a: answers.steps(lambda ids, *b: ask(*a)([int(q) for q in ids], *b), ks, "c")
     assert go2(0)[0] == "uncertain" and go2(0)[2] == 40, go2(0)
     assert go2(40)[0] == "better" and go2(40)[2] >= 40 + 540, go2(40)
-    assert go2(40, 45)[0] == "uncertain" and "f got worse" in go2(40, 45)[1][0], go2(40, 45)
+    assert go2(40, 45)[0] == "held" and "f got worse" in go2(40, 45)[1][0], go2(40, 45)
     assert go2(-40)[0] == "worse" and go2(-40)[2] == 40, go2(-40)
     # against the very first version: small drops that add up hold a change back, and only when they are clear and large
     slow = lambda drop: answers.steps(lambda ids, *b: ask(40)([int(q) for q in ids], *b), ks, "c", first=lambda ids, a, n: [dict(id=x["id"], ok=x["ok"] or kind[x["id"].split("#")[0]] == "g" and (int(x["id"].split("#")[0]) * 7919 + int(x["id"].split("#")[1]) * 104729) % 100 < 50 + drop) for x in ask(0)([int(q) for q in ids], a, n)[0]])
     assert slow(0)[0] == "better" and slow(5)[0] == "better", slow(5)
-    assert slow(40)[0] == "uncertain" and "g is now far below the first version" in slow(40)[1][0], slow(40)
+    assert slow(40)[0] == "held" and "g is now far below the first version" in slow(40)[1][0], slow(40)
     first = kinds(mk(lambda i: row(i, True)))
     low = kinds(mk(lambda i: row(i, i >= 10, i in range(10, 20))))
     v = judge.verdict(low, kinds(mk(lambda i: row(i, i >= 10))), low, repair.RULES, None, first)
-    assert v[0] == "uncertain" and list(v[4]["fallen"]) == ["k0"], v
+    assert v[0] == "held" and list(v[4]["fallen"]) == ["k0"], v
     # the trend: a fall in one kind at the third of six checkpoints
     dice = random.Random(3)
     h = [{i: sum(dice.random() < (0.4 if kind[str(i)] == "g" and j >= 3 else 0.8) for _ in range(3)) / 3 for i in range(200)} for j in range(6)]

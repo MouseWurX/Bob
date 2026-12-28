@@ -63,7 +63,7 @@ def judge(old, new, group=None, kind=None, aim=None, max_p=0.05, lean_p=0.2, res
     aim: the kind the change was made for (None: another part, which the caller judges). Another kind that comes out ahead makes the change promising, not better:
     with ten kinds, one looks ahead by luck in 1 test of 6.
     better: the aim, or all questions together, clearly ahead and nothing clearly worse. promising: something leans ahead and nothing is clearly worse.
-    worse: all questions together clearly worse. uncertain: anything else.
+    held: the aim, or all together, clearly ahead, but something else clearly worse. worse: all questions together clearly worse. uncertain: anything else.
     Returns (state, reasons, the check over all questions, the check for each kind)."""
     kind = kind or {}
     some = lambda ids: compare({q: old[q] for q in ids}, {q: new[q] for q in ids}, group)
@@ -79,9 +79,10 @@ def judge(old, new, group=None, kind=None, aim=None, max_p=0.05, lean_p=0.2, res
     why = [f"{k} got worse: {say(parts[k])}" for k in down]
     if rest["net"] < 0 and rest["luck"] <= rest_p:
         why.append(f"the other kinds together got worse: {say(rest)}")
+    won = aim in up or ahead(whole, max_p)
     if why:
-        return "uncertain", why, whole, info
-    if aim in up or ahead(whole, max_p):
+        return "held" if won else "uncertain", why, whole, info
+    if won:
         return "better", [], whole, info
     if lean or whole["net"] > 0 and whole["luck"] <= lean_p:
         return "promising", [f"{', '.join(lean) or 'all together'} leaning ahead, not enough yet"], whole, info
@@ -153,7 +154,7 @@ def steps(ask, kind, aim, group=None, rules=STEPS, first=None):
         checks["the others together"] = c = compare(old, new, group)
         bad = [x for x in checks if x != aim and checks[x]["net"] < 0 and checks[x]["luck"] <= (r["rest_p"] if x == "the others together" else r["win_p"])]
         if bad:
-            return "uncertain", [f"{x} got worse: {say(checks[x])}" for x in bad], used, checks
+            return "held", [f"{x} got worse: {say(checks[x])}" for x in bad], used, checks
     if first:
         S = first(others, 0, n)
         low = fallen(shares(S), shares(B), {q: kind[q] for q in others}, group, r["first_p"], 0)
@@ -169,7 +170,7 @@ def steps(ask, kind, aim, group=None, rules=STEPS, first=None):
                 if c["change"] <= -r["first_fell"]:
                     low[x] = c
             if low:
-                return "uncertain", [f"{x} is now far below the first version: {say(c)}" for x, c in low.items()], used, checks
+                return "held", [f"{x} is now far below the first version: {say(c)}" for x, c in low.items()], used, checks
     return "better", [], used, checks
 
 

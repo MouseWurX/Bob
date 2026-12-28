@@ -25,7 +25,7 @@ Practice first, on questions the loop may see: 2 rounds of the weak point's 20 q
 1. **Is it ahead?** Only the weak point's 20 questions, 2 rounds at a time, at most 8. Stop with a win as soon as it is clearly ahead (range above 0, luck at most 3%). Stop without one when it isn't ahead after 2 rounds, or luck is over 55% after 4 or over 25% after 6.
 2. **Does it harm?** Only for a win. The other 180 questions, 1 round and then 2 more. Stop when a kind is clearly behind (luck at most 3%), or all of them together are behind with luck at most 10%.
 
-3. **Has a part slid since the start?** Only for a change that passed both. Each other kind is also compared with the very first version, on the same questions and rounds. A kind that looks clearly behind it (luck at most 5%) gets 6 more rounds. If it is still 15 points or more below, the change is saved as uncertain and doesn't go live. Smaller drops are only shown.
+3. **Has a part slid since the start?** Only for a change that passed both. Each other kind is also compared with the very first version, on the same questions and rounds. A kind that looks clearly behind it (luck at most 5%) gets 6 more rounds. If it is still 15 points or more below, the change is held back: saved, not live, with the fix it needs (below). Smaller drops are only shown.
 
 The parent's answers are kept, so only the new version has to answer. Both use the same seeds, and each round has its own.
 
@@ -43,14 +43,37 @@ The seconds are worked out from one model at 19 and at 72 tokens a second and 50
 | Tier | When | What is saved |
 |---|---|---|
 | Active | The rule above holds | The change. It is live, and the next tries build on it |
+| Needs a fix | It won its own part, but another kind got clearly worse or is far below the first version | The change, held back, with the fix most likely to help as its label: **needs a skill edit**, **needs a fact**, **needs weight programming** or **needs training** |
 | Promising | Nothing clearly worse, and something leans ahead (luck at most 20%) | The change, first in line for more questions |
-| Uncertain | No sign either way, or something else got worse | The change, left alone |
+| Uncertain | No clear sign either way | The change, left alone |
 | Clearly worse | Its own part or all questions together are clearly behind | Only a record, so it isn't tried again |
 
 - **Active checkpoints of the model go live.** The app loads the active one in the next new chat, never in the middle of one, and it is then the main model. A skill edit still waits for the owner's tap.
 - **One LoRA, never a stack.** Each checkpoint is one file that holds every kept fix before it. Its rank stays at its parent's, so it doesn't grow or slow down with the rounds. A trained fix is folded into that rank before it is tested, so what is tested is what is kept.
 - A promising change gets at most 2 more tests, on questions it has not met, and is judged on all its answers together. Then it is active, or uncertain. If the active one has moved on, the fix is made again on that one and tested afresh.
 - Every saved change names its parent and the parent's fingerprint. Going back is one step. What was undone isn't tried again.
+
+## A change that needs a fix
+It won, so it isn't uncertain: we know what is wrong with it. It can't go further until a fix is made on it and the fixed version passes the whole rule. The loop goes on from the active version meanwhile.
+
+**What the loop looks at.** Up to 20 practice questions of the hurt kind, never hidden ones, that the older version got right and the held one gets wrong. The older version is the parent, or the first version when the kind has slid below that. With fewer than 5 of them, it can only guess. On these it tries what is cheap, 2 rounds each:
+
+| Trial | If the answers come back, it needs |
+|---|---|
+| The older version's skill text, with the present weights | a skill edit |
+| The missing fact put in front of the question | a fact in Lightwell |
+| The present skill text, with the held LoRA's changed pieces at 50%, then at the older version's values | weight programming |
+| Nothing above brings them back | training: checked lessons in the queue |
+
+The held version answers the same questions again as well, because some come right by luck alone. A trial counts when it brings back at least half of them and at least 25 points more than asking again. The best one names the label; when two are equal, the cheaper one.
+
+Without a trial that counts, the signs decide: if at least half of the broken replies are stuck, empty or out of room, it needs weight programming, and the repair loop looks for the experts at fault. After that, the guess is to mend what was changed: a skill edit for a skill, weight programming for the weights.
+
+**Saved with it:** the hurt kinds, the problem type, how many answers broke and with which signs, what each trial brought back, the label, and whether it was shown by a trial, read from the signs or guessed.
+
+**If the fix fails** the test, the label moves on to the next best fix that hasn't been tried. When training has failed too, the change becomes uncertain and is left alone. Training runs only when the owner schedules it.
+
+**Keeping score.** Each case keeps its first label and the fix that worked in the end, so the loop can show how often it was right. How well it predicts, and the numbers 5, half and 25 points, are unproven in our lab, as we have yet to test: there are no real cases yet. The program is [`needs.py`](../../repair/needs.py). The problem types, their signs, the fixes for each and where that comes from are one list, [`fixes.json`](../../repair/fixes.json). New findings go in there.
 
 ## The first version, and the ones in between
 - **The first version** is the model as it was when it entered the loop, with whatever training it had by then. It never moves. The parent alone is not enough: five drops of 4 points each pass five tests and add up to 20. The idea is from [TAME](https://arxiv.org/pdf/2611.40416), which compares every kind of job with a fixed starting version.
@@ -73,7 +96,7 @@ The same rule, in one test. The part is not getting stuck. It is clearly ahead w
 
 ## Keeping the hidden set hidden
 - Models holds the hidden questions. They are not in this folder or in any repository. They go somewhere the loop, its model and its tools cannot read.
-- The hidden test tells the loop only the tier. Fixed, broke, range, luck and the kinds go into a result file for the owner, which the loop cannot read. No question, answer or score from it goes into a log, a handoff, a lesson or the rewriting model.
+- The hidden test tells the loop only the tier, and for a change that needs a fix the kinds it hurt. Fixed, broke, range, luck and the other kinds go into a result file for the owner, which the loop cannot read. No question, answer or score from it goes into a log, a handoff, a lesson or the rewriting model.
 
 ## How sure this is
 Simulated with assumed answer rates, not measured on a model. Real flips on a real model: unproven in our lab, as we have yet to test. The hidden test by itself, on the hidden set's own shape (100 stories, two questions each). The second number assumes a change also moves single stories up and down.

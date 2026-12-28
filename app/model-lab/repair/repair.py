@@ -4,6 +4,8 @@
   python repair.py show CONFIG.json    the checkpoints, their parents and scores
   python repair.py back CONFIG.json    make the parent of the active checkpoint active again
   python repair.py again CONFIG.json N ask promising checkpoint N more questions (new final ones)
+  python repair.py tried CONFIG.json N FIX passed|failed
+                                       a fix was tried on held checkpoint N ("skill edit", "fact", "weight programming" or "training")
   python repair.py look CONFIG.json    look back now: the active checkpoint against the last one proven good
 
 It only repairs. The model file and the parent LoRA are never changed: each fix is a new checkpoint beside its parent."""
@@ -20,6 +22,7 @@ import time
 import addon
 import answers
 import judge
+import needs
 from engine import Engine
 
 FACTORS = [0.75, 0.5, 0.25, 0.0, 1.5, 2.0]   # the gentlest first; up only when down has failed
@@ -50,7 +53,7 @@ def name(u):
 
 
 class Book:
-    """The checkpoints: a folder each, an index, and which one is the parent now. A better one becomes the active one, promising and uncertain ones are saved, a clearly worse one leaves only its record."""
+    """The checkpoints: a folder each, an index, and which one is the parent now. A better one becomes the active one, held, promising and uncertain ones are saved, a clearly worse one leaves only its record."""
 
     def __init__(self, out, parent, model):
         self.dir = os.path.join(out, "checkpoints")
@@ -89,11 +92,34 @@ class Book:
             os.replace(rnd, os.path.join(d, "random.gguf"))
         r = dict(n=n, lora=to, sha256=code, parent=self.x["now"], parent_sha256=self.now()["sha256"], made=time.strftime("%Y-%m-%d %H:%M"), state=state, **record)
         save(os.path.join(d, "record.json"), r)
-        self.x["list"].append({k: r[k] for k in ("n", "lora", "sha256", "parent", "made", "state", "fix", "turned", "why")})
+        self.x["list"].append({k: r[k] for k in ("n", "lora", "sha256", "parent", "made", "state", "fix", "turned", "why", "needs") if k in r})
         if state == "better":
             self.live(n)
         save(self.f, self.x)
         self.point()
+        return r
+
+    def fixed(self, n, fix, passed):
+        """What came of trying a fix on a held checkpoint. It passed: the checkpoint that came from it took the test of its own. It failed: the label moves on to the next best."""
+        r = next((x for x in self.x["list"] if x["n"] == n), None)
+        if not r or r["state"] != "held":
+            raise SystemExit(f"checkpoint {n} is not held back")
+        c = r["needs"]
+        if fix not in needs.FIXES or fix in c["tried"]:
+            raise SystemExit(f"the fix is one of {', '.join(needs.FIXES)}, and not one that failed already")
+        if passed:
+            r["state"], c["worked"] = "fixed", fix
+        else:
+            c["tried"].append(fix)
+            p = needs.predict("weights", c["broken"], c["signs"], tried=c["tried"])
+            c.update(p)
+            if p["fix"]:
+                c["said"].append(p["fix"])
+            else:
+                r["state"] = "uncertain"
+        f = os.path.join(self.dir, f"{n:03d}", "record.json")
+        save(f, {**json.load(open(f, encoding="utf-8")), "state": r["state"], "needs": c})
+        save(self.f, self.x)
         return r
 
     def live(self, n):
@@ -462,7 +488,14 @@ class Round:
         for k, v in a.items():
             print(f"   {k:10} {v['n']} jobs | right {v['old']['right']} -> {v['new']['right']} | stuck {v['old']['loops']} -> {v['new']['loops']} (random {b[k]['old']['loops']}) | to the limit {v['old']['limit']} -> {v['new']['limit']}", flush=True)
         print(f"   Right answers: {answers.say(right)}\n   Stuck replies: {answers.say(stuck, dict(better='more stuck', worse='fewer stuck'))}", flush=True)
-        return state, dict(why=why, final=a, against_random=b, right=right, stuck=stuck, kinds=parts)
+        out = {}
+        if state == "held":   # the questions of the kinds it hurt that the older one got right and this one didn't
+            hurt = {*parts["behind"], *parts.get("fallen", {})} or {r["kind"] for r in P.values()}
+            broke = [F[i] for i in F if F[i]["kind"] in hurt and F[i]["ok"] is False and ((S.get(i) if F[i]["kind"] in parts.get("fallen", {}) else P[i]) or P[i])["ok"]]
+            c = dict(broken=len(broke), signs=dict(stuck=sum(r["loop"] or r["stop"] == "limit" or not r["text"].strip() for r in broke)))
+            p = needs.predict("weights", **c)
+            out["needs"] = dict(kinds=sorted(hurt), **c, **p, said=[p["fix"]], tried=[], worked=None)
+        return state, dict(**out, why=why, final=a, against_random=b, right=right, stuck=stuck, kinds=parts)
 
     def retest(self, n):
         """A promising checkpoint gets more questions, and is judged on all its answers together. If the active one has moved on, the same turn is made on that one and tested afresh."""
@@ -509,6 +542,8 @@ class Round:
                 state = "uncertain"   # the lead didn't become clear
             r["state"] = full["state"] = state
             r["why"] = res["why"]
+            if "needs" in res:
+                r["needs"] = res["needs"]
             full.update(res)
             self.save_answers(n)
             if state == "better":
@@ -579,6 +614,9 @@ class Round:
             return self.end("better", f"Checkpoint {r['n']} beat its parent, checkpoint {self.n}. It is saved and active: the app loads it and the next round builds on it. The old one is still there.", checkpoint=r["n"])
         if state == "promising":
             return self.end("promising", f"Checkpoint {r['n']} is saved as promising: {why}. Checkpoint {self.n} stays active. To settle it, write new final questions and run: repair.py again CONFIG.json {r['n']}", checkpoint=r["n"])
+        if state == "held":
+            c = r["needs"]
+            return self.end("held", f"Checkpoint {r['n']} won, but it hurt another kind of job, so it is saved and not active: {why}. It needs {c['fix']} ({c['how']}: {c['why']}). Checkpoint {self.n} stays active.", checkpoint=r["n"])
         if state == "uncertain":
             return self.end("uncertain", f"Checkpoint {r['n']} is saved as uncertain: {why}. Checkpoint {self.n} stays active.", checkpoint=r["n"])
         return self.end("worse", f"The fix was clearly worse, so only its record is kept, as number {r['n']}: {why}. Checkpoint {self.n} stays active.", checkpoint=r["n"])
@@ -609,16 +647,22 @@ class Round:
 def show(cfg):
     b = Book(cfg["out"], cfg.get("lora"), cfg["model"]).x
     for r in b["list"]:
-        print(f"{'->' if r['n'] == b['now'] else '  '} {r['n']:3} {r['state']:9} parent {r['parent'] if r['parent'] is not None else '-'}  {r.get('fix', '')} {', '.join(r.get('turned', [])[:4])} {'; '.join(r.get('why', []))}")
+        print(f"{'->' if r['n'] == b['now'] else '  '} {r['n']:3} {'needs ' + r['needs']['fix'] if r['state'] == 'held' else r['state']:9} parent {r['parent'] if r['parent'] is not None else '-'}  {r.get('fix', '')} {', '.join(r.get('turned', [])[:4])} {'; '.join(r.get('why', []))}")
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if not (len(a) == 2 and a[0] in ("run", "show", "back", "look") or len(a) == 3 and a[0] == "again" and a[2].isdigit()):
+    if not (len(a) == 2 and a[0] in ("run", "show", "back", "look") or len(a) == 3 and a[0] == "again" and a[2].isdigit() or len(a) == 5 and a[0] == "tried" and a[2].isdigit() and a[4] in ("passed", "failed")):
         raise SystemExit(__doc__)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))   # so the engine is stopped too
     cfg = json.load(open(a[1], encoding="utf-8"))
     if a[0] == "back":
         x = Book(cfg["out"], cfg.get("lora"), cfg["model"]).back()
         raise SystemExit(print(f"Checkpoint {x['n']} is active again."))
+    if a[0] == "tried":
+        b = Book(cfg["out"], cfg.get("lora"), cfg["model"])
+        x = b.fixed(int(a[2]), a[3], a[4] == "passed")
+        right, of = needs.score([r["needs"] for r in b.x["list"] if r.get("needs", {}).get("worked")])
+        print(f"Checkpoint {x['n']} is {x['state']}" + (f" and now needs {x['needs']['fix']}: {x['needs']['why']}" if x["state"] == "held" else ""))
+        raise SystemExit(print(f"First prediction right so far: {right} of {of}"))
     show(cfg) if a[0] == "show" else Round(cfg).look() if a[0] == "look" else Round(cfg).run() if a[0] == "run" else Round(cfg).retest(int(a[2]))

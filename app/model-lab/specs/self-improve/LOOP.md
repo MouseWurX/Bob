@@ -15,6 +15,7 @@ The owner starts or schedules each run. There is no fixed nightly run. Work wait
 5. An edit that passes takes the practice and hidden tests in RULES.md, and lands in one of that file's tiers:
    - active: saved, and the next weak point builds on it, so the owner gets one version to approve. Each one is saved on its own, so one can be undone without losing the others;
    - promising: saved, and tested again before new ideas are tried;
+   - needs a fix: it won but hurt another kind. Saved with the fix most likely to help as its label, which goes on that fix's list; it is tested again when the fix is made (RULES.md);
    - uncertain: saved and left alone;
    - clearly worse: only a record of it.
 6. Save progress after every step.
@@ -33,7 +34,7 @@ Changing the model's weights is a separate repair, not a stage of the loop. The 
      "tried": [{"edit": "...", "result": "failed first try", "at": "2026-12-26T02:00:00-06:00"}],
      "for": {"model_sha256": "...", "app": "0fd2ba05", "skill_sha256": "..."}}
 
-- An edit in `tried` also keeps its result (`active`, `promising`, `uncertain` or `worse`), its parent's fingerprint and its practice numbers: fixed, broke, range and luck. Of the hidden test it keeps only the tier.
+- An edit in `tried` also keeps its result (`active`, `needs ...`, `promising`, `uncertain` or `worse`), its parent's fingerprint and its practice numbers: fixed, broke, range and luck. Of the hidden test it keeps only the tier, and the hurt kinds when a fix is needed.
 - States: `open`, `waiting for tap`, `won`, `lessons queued`, `nothing helped`. The last three are finished.
 - The weak point is the `<kind>` in a practice id: `p-<kind>-01`. There are 10 kinds, 20 questions each.
 - A finished weak point is not tried again unless the model file, the app's chat loop or tools, or the practice questions change. Then only its score is measured again, and it reopens only if it got worse: at least 3 fewer right of its 20, averaged over 2 rounds. In our simulation luck alone does that about 2% of the time (a drop of 2 is about 8%).

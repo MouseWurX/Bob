@@ -26,10 +26,11 @@ clearly worse, and the part it was made for clearly ahead, which here is not get
 
 - **better**: the rule holds. It is saved and becomes the active checkpoint.
 - **promising**: nothing clearly worse, and something leans ahead. It is saved. Write new final questions and run `again`, at most twice; it is judged on all its answers together.
-- **uncertain**: no sign either way, or something else got worse. It is saved and left alone.
+- **held**: it won, but another kind of job got worse. It is saved with the fix it needs: a skill edit, a fact, weight programming or training (`needs.py`, from the list of problems and fixes in `fixes.json`; how well it predicts is unproven in our lab, as we have yet to test). When a fix has been tested, tell it with `tried`: a failed one moves the label to the next best.
+- **uncertain**: no clear sign either way. It is saved and left alone.
 - **worse**: right answers as a whole, or stuck replies, are clearly worse. Only its record is kept, so it isn't tried again.
 
-From the second round on, the very first LoRA answers the final questions too. If a kind of job is clearly below it, by 15 points or more, the fix is at most uncertain: small drops that each pass can add up.
+From the second round on, the very first LoRA answers the final questions too. If a kind of job is clearly below it, by 15 points or more, the fix is held back: small drops that each pass can add up.
 
 After every 3 kept checkpoints the next round first looks back: the active one against the last one proven good. It goes back only if it is clearly worse.
 
@@ -48,6 +49,8 @@ You need Lamplight, Python with `numpy` and `gguf`, and for `train.py` also `tor
     python repair.py show config.json     the checkpoints and which one is active
     python repair.py back config.json     go back to the checkpoint before the active one
     python repair.py again config.json 3  ask promising checkpoint 3 more questions; give the config new final questions first
+    python repair.py tried config.json 3 "weight programming" failed
+                                          what came of a fix tried on held checkpoint 3 (passed or failed)
     python repair.py look config.json     look back now
     python answers.py old.jsonl new.jsonl compare two sets of marked answers
     python test_repair.py                 checks the program's decisions, with no model

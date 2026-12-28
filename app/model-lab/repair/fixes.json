@@ -1,0 +1,14 @@
+{
+ "fixes": [
+  {"name": "skill edit", "trial": "the older version's skill text, with the present weights"},
+  {"name": "fact", "trial": "the missing fact put in front of the question"},
+  {"name": "weight programming", "trial": "the held LoRA's changed pieces at 50%, then at the older version's values"},
+  {"name": "training", "trial": null}
+ ],
+ "problems": [
+  {"name": "stuck replies", "sign": "stuck", "at_least": 0.5, "fixes": ["weight programming", "training"], "source": "our Granite tests with planted faults, README.md"},
+  {"name": "worse after a skill edit", "changed": "skill", "fixes": ["skill edit", "training"], "source": "a guess: mend what was changed"},
+  {"name": "worse after a new fact", "changed": "fact", "fixes": ["fact", "training"], "source": "a guess: mend what was changed"},
+  {"name": "worse after a change to the weights", "changed": "weights", "fixes": ["weight programming", "training"], "source": "a guess: mend what was changed"}
+ ]
+}
