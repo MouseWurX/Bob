@@ -10,6 +10,8 @@ Tensors cut per layer:
   blk.N.ffn_gate_inp.weight          [n_embd, n_expert]      the router (one row per expert)
   blk.N.ffn_{gate,up,down}_exps.weight, blk.N.ffn_gate_up_exps.weight   [.., .., n_expert]
   blk.N.exp_probs_b.bias              [n_expert]             if present (NemoChonk, Cascade; also as ffn_exp_probs_b)
+  blk.N.exp_probs_b_vl.bias           [n_expert]             if present (DeepSeek 4.1's second set, for pictures)
+  blk.N.ffn_post_exp_norm.weight      [n_embd, n_expert]     if present (Ergo: one scale row per expert)
   blk.N.ffn_{gate,up,down}_exps.{scale,bias} and similar      anything else whose outermost size is n_expert
 The shared expert and everything else are copied as they are. <arch>.expert_count becomes the kept count; every layer
 must keep the same number. A layer the keep list doesn't cover (the MTP layer) keeps the experts kept most often across
@@ -25,7 +27,9 @@ from collections import Counter
 import numpy as np
 import gguf
 
-EXP_TENSOR_RE = re.compile(r"^blk\.(\d+)\.(ffn_gate_inp|ffn_gate_exps|ffn_up_exps|ffn_down_exps|ffn_gate_up_exps|(?:ffn_)?exp_probs_b)\.")
+EXP_TENSOR_RE = re.compile(r"^blk\.(\d+)\.(ffn_gate_inp|ffn_gate_exps|ffn_up_exps|ffn_down_exps|ffn_gate_up_exps|(?:ffn_)?exp_probs_b(?:_vl)?|ffn_post_exp_norm)\.")
+# Named like an expert part but not in the list above: if its outermost size is the expert count, stop instead of copying it whole.
+EXP_LIKE_RE = re.compile(r"^blk\.\d+\.\w*(?:exp|gate_inp)\w*\.")
 
 
 def shard_paths(src):
@@ -118,6 +122,8 @@ def main():
             cut = True
         elif m:
             sys.exit(f"{t.name}: expected {n_expert} experts on the outer axis, numpy shape {data.shape}")
+        elif EXP_LIKE_RE.match(t.name) and "shexp" not in t.name and data.shape[0] == n_expert:
+            sys.exit(f"{t.name}: looks like one row per expert, but this script doesn't know it. Add it to EXP_TENSOR_RE.")
         new_shape = (k,) + tuple(data.shape[1:]) if cut else tuple(data.shape)
         nbytes = data.nbytes // data.shape[0] * new_shape[0] if cut else data.nbytes
         if cut:
