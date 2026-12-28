@@ -402,6 +402,9 @@ makePack('sqlite', 'SQLite manual', { facts: [], tree: sqliteTree, pieces: sqlit
   check('v2 related: a kind it does not have lists its kinds', lr2(cfg, { path: 'Thengrirleaf', query: 'used as medicine for' }, { all: pa }) === `No links of the kind "used as medicine for" to Thengrirleaf. Its kinds:${kinds.split(':').slice(1).join(':')}`, lr2(cfg, { path: 'Thengrirleaf', query: 'used as medicine for' }, { all: pa }));
   check('v2 related: its own fact of that name', lr2(cfg, { path: 'Thengrirleaf', query: 'grows only near' }, { all: pa }) === 'Plants of Varn > Herbs > Thengrirleaf\n- grows only near: Mirmin (Plants)', lr2(cfg, { path: 'Thengrirleaf', query: 'grows only near' }, { all: pa }));
   check('v2 related without a query ends with the kinds', lr2(cfg, { path: 'Thengrirleaf' }, { all: pa }).endsWith(kinds));
+  const dz = buildTree('D', { facts: [{ thing: 'Lamp', property: 'colour', value: 'red', source: 'A' }, { thing: 'Lamp', property: 'colour', value: 'blue', source: 'A' }, { thing: 'Lamp', property: 'colour', value: 'red', source: 'B' }, { thing: 'Cell', property: 'mass', value: '1', disputed: true }, { thing: 'Cell', property: 'mass', value: '2', disputed: true }], tree: [{ thing: 'Lamp', path: 'X' }, { thing: 'Cell', path: 'X' }] });
+  const dl = lo(cfg, { path: 'Lamp' }, { all: [{ t: dz }] }), dc = lo(cfg, { path: 'Cell' }, { all: [{ t: dz }] });
+  check('v2 (54aeb4c2) two sources with a value in common do not disagree; marked facts with no source do', !/disagree/.test(dl) && /mass: 1 \/ 2 \(sources disagree\)/.test(dc), `${dl}\n${dc}`);
   check('v2 a thing with 50 links or fewer has no kinds list', !/by kind/.test(lo(cfg, { path: 'Drorlo cloth' }, { all: pa })));
 }
 

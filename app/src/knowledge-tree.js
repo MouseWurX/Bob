@@ -315,8 +315,14 @@ function rowsOf(it) {
   const rows = [];
   for (const g of groups) {
     const seen = new Set(), vals = g.filter((f) => { const n = normValue(f); if (seen.has(n)) return false; seen.add(n); return true; });
+    // as Lightsmith 54aeb4c2 (one_source, conflicts): never when every value comes from one named source; else when two
+    // sources (a fact with none is a source of its own) have no value in common, or the pack marked it
     const sources = new Set(g.map((f) => clean(f.source)));
-    const dis = sources.size > 1 && (vals.length > 1 || g.some((f) => f.disputed));
+    const one = sources.size === 1 && !sources.has('');
+    const sets = new Map();
+    g.forEach((f, i) => { const s = clean(f.source) || `\u0000${i}`; if (!sets.has(s)) sets.set(s, new Set()); sets.get(s).add(normValue(f)); });
+    const ss = [...sets.values()], differ = ss.some((x, i) => ss.slice(i + 1).some((y) => ![...x].some((v) => y.has(v))));
+    const dis = !one && (differ || g.some((f) => f.disputed));
     for (let n = 0; n < vals.length; n += LINE_VALUES) { const r = vals.slice(n, n + LINE_VALUES); r.dis = dis; rows.push(r); }
   }
   rows.sort((x, y) => Number(y.dis) - Number(x.dis)); // stable: file order kept within each kind
