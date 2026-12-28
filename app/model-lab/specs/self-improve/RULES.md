@@ -59,7 +59,7 @@ The seconds are worked out from one model at 19 and at 72 tokens a second and 50
 - **The trend** uses the checkpoints in between. Every kept checkpoint has answered the same hidden set, so it costs no extra answers while that set is in use. For each kind it tries every place to split the row of checkpoints and compares all those before with all those after (luck at most 0.5%). It shows which kind fell and at which checkpoint. It is only a hint: it puts that kind first and points to the change to look at, and it never holds back or undoes anything. Comparing each checkpoint with its neighbour is not done, because 20 questions a kind are too few for that. The programs are `fallen` and `trend` in `answers.py`.
 
 ## Looking back
-Small harms that no single test shows can add up. So after every 3 kept changes, the active version is compared with the last one proven good, on 200 questions of every kind. Clearly worse: go back to that one. Clearly better: the active one is now the one proven good. Can't tell: go on. It never holds up a change.
+Small harms that no single test shows can add up. So after every 3 kept changes, the active version is compared with the last one proven good, on 200 questions of every kind. Both answer them once more, with a new seed: the kept answers are the ones that got the changes in, so they flatter the active version. The hidden set may be used for it, and it doesn't count as one of the 5 uses. Clearly worse: go back to that one. Clearly better: the active one is now the one proven good. Can't tell: go on. It never holds up a change.
 
 A hidden set is retired after 5 changes have been tested on it, and Models makes a new one.
 
@@ -67,7 +67,7 @@ A hidden set is retired after 5 changes have been tested on it, and Models makes
 The same rule, in one test. The part is not getting stuck. It is clearly ahead when the whole range shows fewer stuck replies, luck is at most 5%, the same change to other, equally busy experts leaves more stuck, and no more replies run out of room.
 
 ## Before the loop rewrites anything
-1. Compare the app with itself on practice, with two different seeds and nothing changed. It should not pass. If it does, repeat it once; twice means something is wrong with the test.
+1. Compare the app with itself on practice, with two different seeds and nothing changed. All questions together should come out neither clearly ahead nor clearly behind. If they do, repeat it once; twice means something is wrong with the test.
 2. Compare skills off (old) with skills on (new) on practice, then on the hidden set, all questions, 4 rounds. That uses one of the 5 hidden tests.
 3. If more than 90% of practice answers are right with nothing changed, the questions are too easy to show a gain. Tell Models.
 
