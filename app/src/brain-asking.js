@@ -411,6 +411,9 @@ export const askingParts = {
     // Settings review: in Gaming the brain is on the processor beside the game, so a pick never makes it bigger there.
     want = pick && gaming(this.cfg) ? Math.min(pick, want || GAMING_CTX) : pick || want;
     if (!want) return null;
+    // Dec 28 (handoffs #179): on Lamplight 60+ GUPPI sizes the chat memory himself; Bob's room sums below don't run, and
+    // the engine reports the size it gave once loaded (llamacpp.js realCtx)
+    if (!gaming(this.cfg) && this.engine?.guppiOwns?.()) return pick || (max ? Math.min(want, max) : want);
     // Dec 6 (the owner: "qwen4 is native 1 million"): a brain that asks for its biggest (Qwen 4) gets the biggest size,
     // up to what it was made for, that fits this computer's card and RAM. A size picked by hand is used as picked.
     if (!pick && !gaming(this.cfg) && brainDefaults(model, 'bob').biggest && want === brainDefaults(model, 'bob').ctx) {
