@@ -851,6 +851,11 @@ export class LlamaCpp {
   // Built-in graphics keep Bob's own fit (Lamplight hasn't tested GUPPI there yet).
   guppiOwns({ cpu = false, card = null } = {}) {
     if (this.role === BESIDE || cpu || card === 'none' || this.cfg?.sharedGraphics === true) return false;
+    return this.guppiIn();
+  }
+  // Whether this engine has GUPPI inside: what its /props said (kept per engine file), else a guess from its release
+  // (Lightsmith does the same: pick by release, load again if /props doesn't say "guppi": true).
+  guppiIn() {
     let exe = ''; try { exe = this.exePath(); } catch {}
     const known = (this.guppiSeen ||= new Map()).get(exe);
     return typeof known === 'boolean' ? known : this.beNo() >= GUPPI_OWNS_FROM_BE;
@@ -914,7 +919,11 @@ export class LlamaCpp {
       const d = lc.draft, draft = path.isAbsolute(d.model) || /\.gguf$/i.test(d.model) ? d.model : this.resolve(d.model).gguf;
       args.push('-md', draft, ...draftNumArgs(this.buildNo(), d.max ?? 16, d.min ?? 1), '-ngld', String(d.ngld ?? 99));
     }
-    args.push(...copyGuessArgs(this.cfg, { build: this.buildNo(), args }), ...keepGuessesArgs(this.cfg, { args, be: this.beNo() }));
+    // MTP for everyday switched off by the user: no guessing at all (with LLAMA_GUPPI_HAND=1 this turns off both MTP and
+    // the repeat guesser), unless a guesser was picked above
+    args.push(...copyGuessArgs(this.cfg, { build: this.buildNo(), args }));
+    if (this.cfg?.turboEveryday === false && !args.some((a) => ['--spec-type', '-md', '--model-draft'].includes(a))) args.push('--spec-type', 'none');
+    args.push(...keepGuessesArgs(this.cfg, { args, be: this.beNo() }));
     const said = `${model}: GUPPI (Lamplight ${this.beNo()}) picks the engine's tuning himself${c ? `; chat memory ${c} as picked` : ''}${tune.said ? `; ${tune.said}` : ''}`;
     if (this.leanSaid !== said) { this.leanSaid = said; this.log?.('engine', said); }
     return args;
@@ -934,6 +943,9 @@ export class LlamaCpp {
     // Dec 14 Answer without refusing (Lamplight 0329): the live refusal dial, on for Bob's own engine; it does nothing
     // until the switch sends it a direction, and an engine without it ignores the variable
     if (this.role !== BESIDE) this.tuneEnv = { ...(this.tuneEnv || {}), ...DIAL_ENV };
+    // Dec 28 (Lamplight on #178): on built-in graphics GUPPI isn't tested yet, so Bob keeps his own fit whole there, and
+    // LLAMA_GUPPI_HAND=1 makes the engine take Bob's chat size, step and memory type instead of GUPPI's
+    if (this.role !== BESIDE && !cpu && this.cfg?.sharedGraphics === true && this.guppiIn()) this.tuneEnv = { ...this.tuneEnv, ...GUPPI_HAND_ENV };
     // Dec 6: Qwen 4's phrase table stays on the drive (conductor.js tableEnv), unless set by hand
     // Dec 23 2026: only when RAM is short (conductor.js tableWindowNeeded); with room, the table is read from RAM
     { const arch = ggufInfo(gguf)?.arch, sz = TABLE_ARCH.test(String(arch || '')) ? tableSizes(gguf, { read: readGguf, parts: brainParts }) : null;

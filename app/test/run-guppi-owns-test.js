@@ -45,6 +45,13 @@ const TUNING = ['-c', '--fit', '--fit-target', '-ngl', '-b', '-ub', '-ctk', '-ct
   e.guppiSeen = new Map();
   const g = make({ sharedGraphics: true }); g.beNo = () => 60;
   check('built-in graphics keep Bob\'s own fit (not tested with GUPPI yet)', !g.guppiOwns() && g.buildArgs('q36', { ctx: 65536 }).includes('--fit'));
+  check('built-in graphics on an engine with GUPPI: LLAMA_GUPPI_HAND=1, so Bob\'s whole fit wins', g.tuneEnv?.LLAMA_GUPPI_HAND === '1');
+  const g59 = make({ sharedGraphics: true }); g59.beNo = () => 59; g59.buildArgs('q36', { ctx: 65536 });
+  check('built-in graphics on an older engine: no GUPPI key', !('LLAMA_GUPPI_HAND' in (g59.tuneEnv || {})));
+  const off = make({ turboEveryday: false }); off.beNo = () => 60; const xa = off.buildArgs('q36', { ctx: 65536 });
+  check('MTP for everyday switched off: --spec-type none (no MTP, no repeat guesser)', xa[xa.indexOf('--spec-type') + 1] === 'none', xa.join(' '));
+  const cg = make({ turboEveryday: false, copyGuess: true }); cg.beNo = () => 60; const xc = cg.buildArgs('q36', { ctx: 65536 });
+  check('...but a guesser the user picked still goes in', !xc.includes('none') && xc.includes('--spec-type'), xc.join(' '));
   const b = e.buildArgs('q36', { ctx: 65536 });
   check('Lamplight 59: Bob\'s tuning as before', has(b, '-c') && has(b, '--cache-reuse') && has(b, '-ctk') && !e.guppiOwns(), b.join(' '));
 }
