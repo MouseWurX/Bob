@@ -174,7 +174,32 @@ export function buildTree(packName, { facts = [], tree = [], links = [], piecesF
   for (const it of items) { put(it.path, it); for (const a of it.also) put(a, it); }
   for (const it of items) it.toks = new Set([...words(it.name), ...words(it.summary), ...it.facts.slice(0, 40).flatMap((f) => words(`${f.property} ${f.value} ${f.unit || ''}`))]);
   const linkRows = links.filter((l) => l && l.from && l.to).map((l) => ({ from: clean(l.from), to: clean(l.to), why: clean(l.why) }));
-  return { pack, branches, loose, items, byPath, byPathLoose, nameExact, nameLoose, nameCount, links: linkRows, src };
+  const subjects = subjectsOf(pack, items, tree.length > 0, (id) => (pieces ? src.get(id)?.topic : ''), branches);
+  return { pack, branches, loose, items, byPath, byPathLoose, nameExact, nameLoose, nameCount, links: linkRows, src, subjects };
+}
+
+// ---- subjects (Lightsmith wording version 2, section 2): what a pack's things are filed under before anything else
+// ("Medicine"): the first part of a fact's path or topic, or of an article's passage topic. At most 3 a pack, the
+// fullest first; none when the only one is the pack's own name; with the pack's own tree.jsonl, only the fullest. Several
+// are the pack's top branches of those names; one is the whole pack. ----
+export const SUBJECTS = 3;
+function subjectsOf(pack, items, ownTree, topicOf, branches) {
+  const counts = new Map(), names = new Map();
+  for (const it of items) {
+    const f = it.facts[0];
+    const raw = f ? (f.path ?? f.topic ?? '') : (it.passages[0] ? topicOf(it.passages[0]) || '' : '');
+    const sub = clean(String(raw).split(/\s*>\s*/)[0]);
+    if (!sub) continue;
+    const k = key(sub);
+    if (!names.has(k)) names.set(k, sub);
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  let out = [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ name: names.get(k), n }));
+  if (out.length > SUBJECTS || (out.length === 1 && key(out[0].name) === key(pack))) return [];
+  if (ownTree && !items.some((it) => it.facts.length)) return []; // a tree that names every article: nothing to read
+  if (ownTree) out = out.slice(0, 1);
+  const root = branches.get('');
+  return out.map((x) => ({ ...x, b: out.length === 1 ? root : root.kids.find((k) => key(k.name) === key(x.name)) || root }));
 }
 
 // ---- the passages: from a list (tests), or an index of where each line of pieces.jsonl starts, read 4 MB at a time,
@@ -273,54 +298,133 @@ const itemAt = (t, p) => t.byPath.get(ekey(p)) || t.byPathLoose.get(key(p)) || n
 const branchAt = (t, rel) => t.branches.get(ekey(rel)) || t.loose.get(key(rel)) || null;
 const named = (t, name) => t.nameExact.get(ekey(name)) || t.nameLoose.get(key(name)) || [];
 const full = (t, b) => (b.rel ? `${t.pack}${SEP}${b.rel}` : t.pack);
-// An item's facts as lines: a property the sources disagree on is one line, its values side by side, before the rest
-// (Models, #156), so a page break can't hide the other value. Counted as one fact, as Lightsmith counts it.
+// An item's facts as lines, a property (and scope) each, as Lightsmith's fact_lines: its values side by side. "sources
+// disagree" only when the values come from different sources (version 2, section 9); two values from one source are
+// "mass: 1; 2 (Book A)". Lines the sources disagree on come first (Models, #156), so a page break can't hide a value.
+// Six values a line at most.
+const LINE_VALUES = 6;
+const normValue = (f) => key(`${valueOf(f)}`).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
 function rowsOf(it) {
   if (it.rows) return it.rows;
-  const rows = [], split = new Map();
+  const groups = [], at = new Map();
   for (const f of it.facts) {
-    if (!f.disputed) { rows.push([f]); continue; }
     const k = key(propOf(f));
-    if (!split.has(k)) { split.set(k, []); rows.push(split.get(k)); }
-    split.get(k).push(f);
+    if (!at.has(k)) { at.set(k, []); groups.push(at.get(k)); }
+    at.get(k).push(f);
   }
-  rows.sort((x, y) => Number(!!y[0].disputed) - Number(!!x[0].disputed)); // stable: file order kept within each kind
+  const rows = [];
+  for (const g of groups) {
+    const seen = new Set(), vals = g.filter((f) => { const n = normValue(f); if (seen.has(n)) return false; seen.add(n); return true; });
+    const sources = new Set(g.map((f) => clean(f.source)));
+    const dis = sources.size > 1 && (vals.length > 1 || g.some((f) => f.disputed));
+    for (let n = 0; n < vals.length; n += LINE_VALUES) { const r = vals.slice(n, n + LINE_VALUES); r.dis = dis; rows.push(r); }
+  }
+  rows.sort((x, y) => Number(y.dis) - Number(x.dis)); // stable: file order kept within each kind
   it.rows = rows;
   return rows;
 }
-const values = (r) => `${r.map((f) => `${valueOf(f)}${f.source ? ` (${clean(f.source)})` : ''}${lowNote(f)}`).join(' / ')}${r[0].disputed ? ' (sources disagree)' : ''}`;
+const srcOf = (f) => (f.source ? ` (${clean(f.source)})` : '');
+const values = (r) => {
+  const one = r.every((f) => clean(f.source) === clean(r[0].source));
+  const said = one && !r.dis ? `${r.map((f) => `${valueOf(f)}${lowNote(f)}`).join('; ')}${srcOf(r[0])}` : r.map((f) => `${valueOf(f)}${lowNote(f)}${srcOf(f)}`).join(r.dis ? ' / ' : '; ');
+  return `${said}${r.dis ? ' (sources disagree)' : ''}`;
+};
 const rowLine = (r) => `- ${propOf(r[0])}: ${values(r)}`;
 const factNote = (it) => {
   if (it.passages.length) return `article, ${plural(it.passages.length, 'part')}`;
-  const rows = rowsOf(it), d = rows.filter((r) => r[0].disputed).length;
+  const rows = rowsOf(it), d = rows.filter((r) => r.dis).length;
   return `${plural(rows.length, 'fact')}${d ? `, sources disagree on ${d}` : ''}`;
 };
+// whether the sources disagree on this fact (a plain query's line)
+const disputedFact = (it, f) => rowsOf(it).some((r) => r.dis && key(propOf(r[0])) === key(propOf(f)));
 const itemLine = (it, label = it.label, withPath = '') => `- ${withPath || label}${it.summary ? `: ${it.summary}` : ''} (${factNote(it)})`;
 const noMore = (o) => `No more (after the first ${o}).`;
 
 // ---- the actions ----
 export const MAP_NOTE_CHARS = 1200; // Lightsmith: the map in the turn's note, at most 1,200 characters
+export const MAP_HEAD = 'Knowledge map (lookup: browse a path, search, open an item):';
+const REST = 'Other packs';
+const heading = (sh) => sh.name || REST;
+const thingsIn = (t, b) => (b.rel ? b.total : t.items.length);
+// The packs by subject, the fullest subject first, and last, with no name, the packs no one subject has. A pack of two or
+// three subjects is in each by its branch of that name. Empty when there are fewer than two subjects.
+function shelves(list) {
+  const out = [], rest = { name: '', places: [] };
+  for (const { t } of list) {
+    const subs = t.subjects || [];
+    if (!subs.length) { rest.places.push({ t, b: t.branches.get('') }); continue; }
+    for (const x of subs) {
+      let sh = out.find((y) => key(y.name) === key(x.name));
+      if (!sh) { sh = { name: x.name.charAt(0).toUpperCase() + x.name.slice(1), places: [] }; out.push(sh); }
+      sh.places.push({ t, b: x.b });
+    }
+  }
+  if (out.length < 2) return [];
+  for (const sh of out) sh.places.sort((a, b) => thingsIn(b.t, b.b) - thingsIn(a.t, a.b));
+  const sum = (sh) => sh.places.reduce((n, p) => n + thingsIn(p.t, p.b), 0);
+  out.sort((a, b) => sum(b) - sum(a));
+  if (rest.places.length) out.push(rest);
+  return out;
+}
+const shelvesOrAll = (list) => { const v = shelves(list); return v.length ? v : [{ name: '', places: list.map(({ t }) => ({ t, b: t.branches.get('') })) }]; };
+const tops = (p) => (p.t.items.length > BIG_PACK ? MAP_BRANCHES_BIG : MAP_BRANCHES);
+function mapLine({ t, b }, most) {
+  const kids = b.kids.slice(0, most).map((k) => k.name), left = b.kids.length - kids.length;
+  return `- ${b.rel ? full(t, b) : t.pack} (${plural(thingsIn(t, b), 'thing')})${kids.length ? `: ${kids.join('; ')}${left > 0 ? `; +${left} more` : ''}` : ''}`;
+}
+const mapLines = (shs, most) => shs.flatMap((sh) => [...(shs.length > 1 ? [`${heading(sh)}:`] : []), ...sh.places.map((p) => mapLine(p, most(p)))]);
+// a subject on one line, with the names of its fullest packs
+const shelfLine = (sh, most) => { const names = sh.places.slice(0, most).map((p) => p.t.pack), left = sh.places.length - names.length; return `- ${heading(sh)}: ${names.join('; ')}${left > 0 ? `; +${left} more` : ''}`; };
 export function lookupMap(cfg, { all = null, max = 0 } = {}) {
   const list = all || trees(cfg);
   if (!list.length) return '';
-  const head = 'Knowledge map (lookup: browse a path, search, open an item):';
-  const make = (fewer) => list.map(({ t }) => {
-    const root = t.branches.get('');
-    const cap = Math.max(0, (t.items.length > BIG_PACK ? MAP_BRANCHES_BIG : MAP_BRANCHES) - fewer);
-    const kids = root.kids.slice(0, cap).map((k) => k.name);
-    const rest = root.kids.length - kids.length;
-    return `- ${t.pack} (${plural(t.items.length, 'thing')})${kids.length ? `: ${kids.join('; ')}${rest > 0 ? `; +${rest} more` : ''}` : ''}`;
-  });
-  let lines = make(0);
-  for (let fewer = 1; max && `${head}\n${lines.join('\n')}`.length > max && fewer <= MAP_BRANCHES_BIG; fewer++) lines = make(fewer);
-  const out = `${head}\n${lines.join('\n')}`;
-  return max && out.length > max ? `${out.slice(0, max - 1).replace(/[^\n]*$/, '').trimEnd()}` : out;
+  const shs = shelvesOrAll(list);
+  if (!max) return `${MAP_HEAD}\n${mapLines(shs, tops).join('\n')}`;
+  // beside a message: fewer branches of each pack before any pack is left out, then a line a subject with its packs'
+  // names, then the subjects by name alone
+  const long = (ls) => MAP_HEAD.length + ls.reduce((n, l) => n + l.length + 1, 0) > max;
+  let lines = [];
+  for (const most of [MAP_BRANCHES, 4, 2, 0]) { lines = mapLines(shs, (p) => (most === MAP_BRANCHES ? tops(p) : most)); if (!long(lines)) break; }
+  if (long(lines) && shs.length > 1) {
+    for (const most of [12, 6, 3]) { lines = shs.map((sh) => shelfLine(sh, most)); if (!long(lines)) break; }
+    if (long(lines)) lines = [`- Subjects, each a path to browse: ${shs.filter((sh) => sh.name).map(heading).join('; ')}`];
+  }
+  let out = MAP_HEAD;
+  for (let n = 0; n < lines.length; n++) {
+    if (out.length + lines[n].length > max) { out += shs.length > 1 ? '\n- more subjects than fit here (lookup with action map)' : `\n- +${lines.length - n} more packs (lookup with action map)`; break; }
+    out += `\n${lines[n]}`;
+  }
+  return out;
 }
+// The subject a path is or starts with, and what is left of it; a pack of that name comes first
+function subjectOf(list, p) {
+  const raw = clean(p), at = raw.indexOf(SEP), first = at < 0 ? raw : raw.slice(0, at), left = at < 0 ? '' : raw.slice(at + SEP.length).trim();
+  if (!first || list.some(({ t }) => key(t.pack) === key(first))) return null;
+  const sh = shelves(list).find((x) => x.name && key(x.name) === key(first));
+  return sh ? { sh, left } : null;
+}
+// One subject's packs
+function shelfPage(sh, offset) {
+  const n = sh.places.length, o = off(offset);
+  if (o && o >= n) return noMore(n);
+  const page = sh.places.slice(o, o + BROWSE_PAGE);
+  return `${sh.name} (${plural(n, 'pack')})${page.map((x) => `\n${mapLine(x, tops(x))}`).join('')}${more(o + page.length, n > o + page.length)}`;
+}
+// whether a query is the name of a thing under this place (browse then answers as search inside it)
+const underOf = (t, b) => (b.rel ? key(full(t, b)) : '');
+const isUnder = (it, under) => !under || [it.path, ...it.also].some((x) => key(x) === under || key(x).startsWith(under + SEP));
+const seeks = (places, query) => { const q = key(query); return !!q && places.some(({ t, b }) => q !== key(b.name) && named(t, query).some((it) => isUnder(it, underOf(t, b)))); };
 
-export function lookupBrowse(cfg, { path: p = '', offset = 0 } = {}, { all = null } = {}) {
+export function lookupBrowse(cfg, { path: p = '', offset = 0, query = '' } = {}, { all = null } = {}) {
   const list = all || trees(cfg);
   if (!list.length) return 'No knowledge pack is in use.';
+  // a subject is a heading in the map, and a model takes it for a folder: "Medicine", "Medicine > Pack > Branch"
+  const subj = subjectOf(list, p);
+  if (subj && !subj.left) return seeks(subj.sh.places, query) ? lookupSearch(cfg, { query, path: subj.sh.name, offset }, { all: list }) : shelfPage(subj.sh, offset);
+  if (subj) p = subj.left;
   const r = resolve(list, p);
+  // with a query that names a thing in there, browse answers as search inside the path
+  if (!r.root && !r.missing && !r.near && r.branch && query && seeks([{ t: r.t, b: r.branch }], query)) return lookupSearch(cfg, { query, path: full(r.t, r.branch), offset }, { all: list });
   if (r.root) return lookupMap(cfg, { all: list });
   if (r.missing) return `No pack called "${r.missing}". The packs in use: ${list.map(({ t }) => t.pack).join('; ')}.`;
   if (r.item && !(r.branch && !r.near)) return lookupOpen(cfg, { path: p }, { all: list });
@@ -467,6 +571,8 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
   const q = qwords(query);
   if (!q.length) return 'search needs a query.';
   let scope = list.map(({ t }) => ({ t, under: '' })), where = '';
+  const subj = subjectOf(list, p);
+  if (subj && !subj.left) { scope = subj.sh.places.map(({ t, b }) => ({ t, under: underOf(t, b) })); where = ` in ${subj.sh.name}`; p = ''; } else if (subj) p = subj.left;
   if (String(p || '').trim()) {
     const r = resolve(list, p);
     if (r.missing) return `No pack called "${r.missing}". The packs in use: ${list.map(({ t }) => t.pack).join('; ')}.`;
@@ -475,10 +581,12 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
   const hits = searchHits(scope, q);
   const asked = clean(query), o = off(offset);
   if (!hits.length) return `Nothing found for "${asked}"${where}. Try other words, or browse a branch.`;
-  // nothing has every word: say so, and give the nearest five instead of "nothing"
+  // nothing has every word: say so, and give the nearest instead of "nothing", a page at a time (later pages:
+  // 'Nearest to "q", 11-20:', Lightsmith version 2, section 4)
   if (hits[0].have < q.length) {
-    if (o) return noMore(o);
-    return [`Nothing has all of "${asked}"${where}. Nearest:`, ...hitLines(hits.slice(0, NEAREST), q)].join('\n');
+    const near = hits.slice(o, o + SEARCH_PAGE);
+    if (!near.length) return noMore(hits.length);
+    return [o ? `Nearest to "${asked}"${where}, ${o + 1}-${o + near.length}:` : `Nothing has all of "${asked}"${where}. Nearest:`, ...hitLines(near, q)].join('\n') + more(o + near.length, hits.length > o + near.length);
   }
   // Lightsmith c5f86bde: an item the words name whole goes first, then the items the words name in full ("Britraeck
   // Cross elevation" asks about Britraeck Cross, not Chestunn Cross)
@@ -487,14 +595,25 @@ export function lookupSearch(cfg, { query = '', path: p = '', offset = 0 } = {},
   const whole = all1.filter((h) => key(h.it.name) === key(query)), byName = hits.filter((h) => !whole.includes(h) && named1.has(h.it));
   all1 = [...whole, ...byName, ...all1.filter((h) => !whole.includes(h) && !byName.includes(h))];
   const page = all1.slice(o, o + SEARCH_PAGE);
-  if (!page.length) return noMore(o);
-  return [`Found for "${asked}"${where}, ${o + 1}-${o + page.length}:`, ...hitLines(page, q)].join('\n') + more(o + page.length, all1.length > o + page.length);
+  if (!page.length) return noMore(all1.length);
+  return [`Found for "${asked}"${where}, ${o + 1}-${o + page.length}:`, ...hitLines(page, q), ...(o ? [] : manyIn(all1, page.length, scope))].join('\n') + more(o + page.length, all1.length > o + page.length);
+}
+// Where the rest are, when more was found than shown: the places that hold at least 5 of the first 40, 3 at most
+// (version 2, section 4; not under "Nothing has all of")
+export const MANY_FOUND = 40, MANY_IN = 5, MANY_PLACES = 3;
+function manyIn(found, shown, scope) {
+  const first = found.slice(0, MANY_FOUND);
+  if (first.length <= shown) return [];
+  const here = new Set(scope.map((x) => x.under).filter(Boolean)), homes = new Map();
+  for (const h of first) { const home = h.at.split(SEP).slice(0, -1).join(SEP); if (here.has(key(home))) continue; homes.set(home, (homes.get(home) || 0) + 1); }
+  const said = [...homes].filter(([, n]) => n >= MANY_IN).sort((a, b) => b[1] - a[1]).slice(0, MANY_PLACES).map(([b, n]) => `${b} (${n})`);
+  return said.length ? [`(Of the first ${first.length} found, many are in: ${said.join('; ')}. To search one of these, give it as path.)`] : [];
 }
 
 // #156: the first page of open ends with up to 5 links, after the More line, so following a few needs no related
 // call; related has them all.
 export const OPEN_LINKS = 5;
-const openLinks = (t, it, text = '') => { const l = linksOf(t, it, undefined, text); return l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : ''; };
+const openLinks = (t, it, text = '') => { const l = linksOf(t, it, undefined, text); return (l.length ? `\nLinks:\n${l.slice(0, OPEN_LINKS).map((x) => linkLine(t, x)).join('\n')}${l.length > OPEN_LINKS ? `\n(+${l.length - OPEN_LINKS} more: related)` : ''}` : '') + kindsSaid(t, it); };
 const lastPart = (title) => { const s = clean(title).split(SEP); return s[s.length - 1] || ''; };
 // A part's name, as Lightsmith: the last part of its title, without the article's name before a colon (Models:
 // "4: Applications", not "4: Perfect graph theorem: Applications")
@@ -512,6 +631,7 @@ const sourceLine = (x) => { const s = clean(x?.source || x?.book || ''); return 
 export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0 } = {}, { all = null } = {}) {
   const list = all || trees(cfg);
   if (!list.length) return 'No knowledge pack is in use.';
+  { const subj = subjectOf(list, p); if (subj && !subj.left) return shelfPage(subj.sh, offset); if (subj) p = subj.left; }
   const asked = clean(p || title);
   if (!asked) return 'open needs a path (or a title).';
   const r = hasSep(asked) ? resolve(list, asked) : null;
@@ -560,6 +680,7 @@ export function lookupOpen(cfg, { path: p = '', title = '', offset = 0, part = 0
 export function lookupRelated(cfg, { path: p = '', title = '', query = '', offset = 0 } = {}, { all = null } = {}) {
   const list = all || trees(cfg);
   if (!list.length) return 'No knowledge pack is in use.';
+  { const subj = subjectOf(list, p); if (subj && !subj.left) return shelfPage(subj.sh, offset); if (subj) p = subj.left; }
   const asked = clean(p || title);
   if (!asked) return 'related needs a path.';
   let t = null, it = null;
@@ -567,6 +688,8 @@ export function lookupRelated(cfg, { path: p = '', title = '', query = '', offse
   if (r?.item) ({ t, item: it } = r);
   else { const same = list.flatMap(({ t: x }) => named(x, asked).map((i) => ({ t: x, it: i }))); if (same.length === 1) ({ t, it } = same[0]); }
   if (!it) return `Nothing found for "${asked}". Copy a path from a reply, or search by words.`;
+  const kind = ofKind(t, it, query, offset);
+  if (kind) return kind;
   // links that fit the question come first; none are dropped
   const q = qwords(query);
   const fits = (other) => !q.length || q.some((w) => other.toks?.has(w) || words(other.why || '').includes(w));
@@ -580,7 +703,7 @@ export function lookupRelated(cfg, { path: p = '', title = '', query = '', offse
   const out = [`Next to ${it.label} in ${dir.split(SEP).pop()}: ${shown.length ? shown.map((s) => s.x.label).join(', ') : 'nothing else'}${sibs.length > shown.length ? ` (+${sibs.length - shown.length} more: browse ${dir})` : ''}`];
   out.push(links.length ? 'Links:' : 'Links: none kept for it.');
   for (const l of page) out.push(`- ${l.incoming ? `${seg(l.name)} -> ${it.label}` : `${it.label} -> ${seg(l.name)}`} (${whyOf(l)})`);
-  return out.join('\n') + more(o + page.length, links.length > o + page.length);
+  return out.join('\n') + more(o + page.length, links.length > o + page.length) + (o ? '' : kindsSaid(t, it));
 }
 
 // An item's links, both ways: links.jsonl, and a fact whose value is another item's name. What it names comes before
@@ -603,11 +726,57 @@ export function namesIn(t, text, own) {
   }
   return out;
 }
+// Facts of other items whose whole value is this item ("works in: Cytoplasm"), found once a pack and kept
+function incoming(t, it) {
+  if (!t.byValue) {
+    t.byValue = new Map();
+    for (const o of t.items) for (const f of o.facts) { const to = named(t, valueOf(f))[0]; if (!to || to === o) continue; if (!t.byValue.has(to)) t.byValue.set(to, []); t.byValue.get(to).push({ it: o, prop: clean(propOf(f)) }); }
+  }
+  return t.byValue.get(it) || [];
+}
+// Lightsmith version 2, sections 5 and 6: past 50 such links, their kinds, the most first, 8 shown
+export const KINDS = 50, KINDS_SHOWN = 8;
+function kindsOf(t, it) {
+  const out = [], seen = new Set();
+  for (const x of incoming(t, it)) {
+    const k = key(x.prop), d = `${k}|${x.it.name}`;
+    if (seen.has(d)) continue; seen.add(d);
+    const y = out.find((z) => key(z.name) === k);
+    if (y) { y.n++; y.its.push(x.it); } else out.push({ name: x.prop, n: 1, its: [x.it] });
+  }
+  return out.sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+function kindLines(t, it) {
+  const kinds = kindsOf(t, it);
+  if (kinds.reduce((n, k) => n + k.n, 0) <= KINDS) return '';
+  const left = kinds.length - KINDS_SHOWN;
+  return kinds.slice(0, KINDS_SHOWN).map((k) => `\n- ${k.name} (${k.n})`).join('') + (left > 0 ? `\n- +${left} more kinds` : '');
+}
+const kindsSaid = (t, it) => { const l = kindLines(t, it); return l ? `\nLinked to ${it.label}, by kind (related, with a kind as query, lists them):${l}` : ''; };
+// related with a kind as query: the things linked by it, else (where kinds are listed) the item's own fact of that name,
+// else that there is none; null when the query is no kind and kinds aren't listed (the query then ranks links as before)
+function ofKind(t, it, kind, offset) {
+  if (!clean(kind) || key(kind) === key(it.name)) return null;
+  const kinds = kindsOf(t, it), asked = qwords(kind);
+  const k = kinds.find((x) => key(x.name) === key(kind)) || kinds.find((x) => asked.length && asked.every((w) => words(x.name).includes(w)));
+  if (k) {
+    const o = off(offset);
+    if (o >= k.n) return noMore(k.n);
+    const its = [...k.its].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)), here = its.slice(o, o + SEARCH_PAGE);
+    return `Linked to ${it.label} by "${clean(k.name)}", ${o + 1}-${o + here.length} of ${its.length}:${here.map((x) => `\n- ${x.label}`).join('')}${more(o + here.length, its.length > o + here.length)}`;
+  }
+  const lines = kindLines(t, it);
+  if (!lines) return null;
+  const own = rowsOf(it).filter((r) => key(propOf(r[0])) === key(kind));
+  if (own.length) return `${it.path}${own.map((r) => `\n${rowLine(r)}`).join('')}`;
+  return `No links of the kind "${clean(kind)}" to ${it.label}. Its kinds:${lines}`;
+}
 function linksOf(t, it, fits = () => true, text = null) {
   const nk = ekey(it.name), links = [], had = new Set();
   const add = (name, why, incoming) => { const other = named(t, name)[0]; const k = `${ekey(name)}|${incoming}`; if (other === it || had.has(k)) return; had.add(k); links.push({ name: clean(name), why: clean(why), incoming, other, ok: fits({ toks: other?.toks, why }) }); };
   for (const l of t.links) { if (ekey(l.from) === nk) add(l.to, l.why, false); else if (ekey(l.to) === nk) add(l.from, l.why, true); }
   for (const f of it.facts) if (named(t, f.value).length) add(f.value, f.property, false);
+  for (const x of incoming(t, it)) add(x.it.name, x.prop, true);
   if (it.passages.length) for (const n of namesIn(t, text ?? t.src?.get(it.passages[0])?.text ?? '', it.name)) add(n, '', false);
   return links.sort((a, c) => Number(c.ok) - Number(a.ok) || Number(a.incoming) - Number(c.incoming));
 }
@@ -682,7 +851,7 @@ export function lookupFind(cfg, { query = '', offset = 0 } = {}, { all = null } 
   }
   const page = order.slice(o, o + FIND_PAGE);
   if (!page.length) return noMore(o);
-  const line = (h, i) => `${o + i + 1}. ${h.it.label}: ${propOf(h.f)} = ${valueOf(h.f)}${h.f.disputed ? ' (sources disagree on this; check the others)' : ''}${lowNote(h.f)}.${h.f.source ? ` Source: ${clean(h.f.source)} (${h.t.pack} > ${clean(h.f.source)})` : ''}`;
+  const line = (h, i) => `${o + i + 1}. ${h.it.label}: ${propOf(h.f)} = ${valueOf(h.f)}${disputedFact(h.it, h.f) ? ' (sources disagree on this; check the others)' : ''}${lowNote(h.f)}.${h.f.source ? ` Source: ${clean(h.f.source)} (${h.t.pack} > ${clean(h.f.source)})` : ''}`;
   let tail = '';
   if (thing) {
     const ownAll = thing.it.facts.length, shown = order.slice(0, o + page.length).filter((h) => h.it === thing.it).length;
@@ -694,9 +863,14 @@ export function lookupFind(cfg, { query = '', offset = 0 } = {}, { all = null } 
 
 // What the app adds by itself to a lookup reply, as Lightsmith: the question again every 5th lookup of a turn, and from
 // the 40th a reminder of how many places he has looked at (he can still look).
-export function lookupAside(n, question) {
-  const out = [];
-  if (n > 0 && n % 5 === 0) out.push(`(The question: ${clean(question).slice(0, 200)})`);
+// Lightsmith version 2, section 7: after every open reply and every 5th lookup; a long message keeps its end, where
+// the ask usually is
+export const ASKED_CHARS = 200;
+export function lookupAside(n, question, args = {}) {
+  const out = [], q = clean(question);
+  let act = '';
+  try { act = String((typeof args === 'string' ? JSON.parse(args || '{}') : args || {}).action || '').toLowerCase(); } catch {}
+  if (q && n > 0 && (n % 5 === 0 || act === 'open')) out.push(`(The question: ${q.length > ASKED_CHARS ? `...${q.slice(-ASKED_CHARS).trimStart()}` : q})`);
   if (n >= 40) out.push(`(You have looked at ${n} places. Answer with what you have, or say what is missing.)`);
   return out.length ? `\n${out.join('\n')}` : '';
 }
@@ -707,9 +881,9 @@ export function lookupTool(getCfg) {
   return {
     // the arguments and their words as Lightsmith's lookup (cb73b42); Bob's older part and title still work
     schema: { type: 'function', function: { name: 'lookup', description: 'Look up reference knowledge in your packs. Use it before answering about their subjects. The library can also be gone through like folders, with action. If it finds nothing, use web_search.', parameters: { type: 'object', properties: {
-      action: { type: 'string', enum: LOOKUP_ACTIONS, description: 'Leave out to look up query. map: all packs. browse: the branches and items at path. search: items matching query, inside path if given. open: everything on the item at path. related: its neighbours and links' },
+      action: { type: 'string', enum: LOOKUP_ACTIONS, description: 'Leave out to look up query. map: all packs. browse: the branches and items at path. search: items matching query, inside path if given. open: everything on the item at path. related: its neighbours and links, or with query the links of that kind' },
       offset: { type: 'integer', description: 'For the next page, the number the last page gave' },
-      path: { type: 'string', description: 'A branch or an item as a reply writes it (Pack > Branch > Item), or an item\'s name' },
+      path: { type: 'string', description: 'A subject, a branch or an item as a reply writes it (Pack > Branch > Item), or an item\'s name' },
       query: { type: 'string', description: 'What to look up, in a few key words (names, numbers)' } } } } },
     run(a = {}) {
       const cfg = C();
@@ -739,6 +913,7 @@ export const FOLD_CHARS = 7000, KEEP_WHOLE = 2;
 export const FOLDED = /^\(Looked at /;
 export function foldedLine(a = {}) {
   const at = clean(a.path || a.title), o = Number(a.part) >= 1 ? Math.floor(a.part) - 1 : Math.floor(Number(a.offset) || 0);
+  if (String(a.action || '').toLowerCase() === 'related' && clean(a.query) && at) return `(Looked at what is related to ${at} by "${clean(a.query).slice(0, 120)}". The same call shows it again.)`;
   const what = String(a.action || '').toLowerCase() === 'map' ? 'the map' : a.query && (String(a.action || '').toLowerCase() === 'search' || !at) ? `"${clean(a.query).slice(0, 120)}"${at ? ` in ${at}` : ''}` : at || 'the map';
   return `(Looked at ${what}${o > 0 ? `, offset ${o}` : ''}. The same call shows it again.)`;
 }

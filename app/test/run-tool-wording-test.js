@@ -20,8 +20,9 @@ const size = (list) => list.reduce((n, f) => n + JSON.stringify(f).length, 0);
 const long = all.filter((f) => f.description.length > 420).map((f) => `${f.name} ${f.description.length}`);
 check('every tool says what it does in at most 420 characters', !long.length, long.join(', '));
 const params = all.flatMap((f) => Object.entries(f.parameters?.properties || {}).map(([k, v]) => [`${f.name}.${k}`, String(v.description || '')]));
-const longP = params.filter(([, d]) => d.length > 240).map(([n, d]) => `${n} ${d.length}`);
-check('every input is described in at most 240 characters', !longP.length, longP.join(', '));
+// Dec 28 2026: 250, for Lightsmith's lookup action words (version 2), copied word for word
+const longP = params.filter(([, d]) => d.length > 250).map(([n, d]) => `${n} ${d.length}`);
+check('every input is described in at most 250 characters', !longP.length, longP.join(', '));
 check('every tool has a description', all.every((f) => f.description.trim().length > 10), all.filter((f) => f.description.trim().length <= 10).map((f) => f.name).join(', '));
 // Before the wording pass: all tools ~47,500 characters, the starting core ~8,800.
 // 1.5.204: seven new tools (3D model and part, tool packs x3, look_at_job, pass_note), all off until switched on,
@@ -51,7 +52,8 @@ const core = all.filter((f) => CORE.includes(f.name));
 // descriptions were trimmed to make room, and the cap moved from 8,000 to 8,100.
 // Dec 26 2026: lookup is in the start list, but only while a knowledge pack is in use (hidden otherwise, so most chats
 // don't carry it); it adds about 650, and the cap moved to 8,800.
-check('the tools every chat starts with stay under 8,800 characters', size(core) < 8800, String(size(core)));
+// Dec 28 2026: 8,850, for the lookup tool's version 2 words (Lightsmith, word for word; about 40 more)
+check('the tools every chat starts with stay under 8,850 characters', size(core) < 8850, String(size(core)));
 check('no tool talks about GPU plumbing the brain can\'t act on', !all.some((f) => /steps out of the GPU/.test(f.description)));
 
 // "Learn from tool errors": the line he kept is on the tool he is handed, and runTool keeps it.
