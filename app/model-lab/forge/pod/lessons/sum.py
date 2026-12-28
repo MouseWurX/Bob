@@ -10,7 +10,7 @@ def bad_call(r):
             if not ok or (r.get('tools') and t['function']['name'] not in r['tools']): return True
     return False
 out, secs, rate = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]); rows = [json.loads(l) for l in open(out + '/answers.jsonl', encoding='utf-8')]; tot = sum(r['written_tokens'] for r in rows) or 1; usd = secs / 3600 * rate; paid = sum(r.get('usd', 0) for r in rows); g = collections.defaultdict(list)
-for r in rows: g[(r['type'], r['level'] if r['type'] in ('lean', 'math', 'detect', 'lookup', 'bug') else '')].append(r)
+for r in rows: g[(r['type'], r['shell'] + (' long' if '-long-' in r['id'] else '') if r['type'] == 'shell' else r['level'] if r['type'] in ('lean', 'math', 'detect', 'lookup', 'bug') else '')].append(r)
 print(f'{len(rows)} attempts, {tot} tokens written in {secs / 60:.0f} min ({tot / max(secs, 1):.0f} a second), ${usd:.2f} of card time while writing')
 paid and print(f'${paid:.2f} paid to the writer; the last money column is that alone')
 p = out + '/paid.json'; gap = json.load(open(p))['paid_usd'] - paid if paid and os.path.exists(p) else 0
