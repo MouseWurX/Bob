@@ -169,6 +169,18 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
   check('159: he says what failed', brain.session('main').at(-1)?.content === 'The search kept failing.');
   check('159: one hidden line told him why', hiddenNotes().some((t) => t === WRAP_NOTES.errors('Sam')));
 }
+{ // Dec 28 (handoffs #186): a browser step that worked is progress, even when a "try again" page repeats its words
+  const { browserStepWorked } = await import('../src/brain-run-on.js');
+  check('#186: a browser_act that worked counts; one that failed, or another tool, does not', browserStepWorked('browser_act', { text: 'Clicked 4. Page: Search' }) && !browserStepWorked('browser_act', { text: 'Error: no item 9' }) && !browserStepWorked('browser_act', { ok: false, text: 'x' }) && !browserStepWorked('web_search', { text: 'same' }));
+  reset();
+  const handsWas = brain.cfg.hands; brain.cfg.hands = { enabled: true, browser: { on: true } };
+  toolImpl = () => ({ text: 'Please try again. Results: none yet.' });
+  const n = STALE_ROUNDS + 2;
+  script = [...Array.from({ length: n }, (_, i) => call('browser_act', { action: 'click', item: i + 1 })), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'Stopped early' })];
+  await run('fill the form until the site answers');
+  check('#186: repeated "try again" pages after browser steps that worked keep the tools', ran.filter((r) => /browser_act/.test(r)).length === n && !events.some((e) => e.type === 'announce' && e.text === LOUD_LINES.stale), `ran ${ran.join(',')} tools ${seenTools.join(',')} logs ${logs.slice(0,8).join(' / ')}`);
+  brain.cfg.hands = handsWas;
+}
 { // 154: three rounds with nothing new -> answer
   reset();
   toolImpl = () => ({ text: 'No results.' });

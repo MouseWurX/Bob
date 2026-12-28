@@ -189,6 +189,7 @@
     "test/run-auto-session-test.js",
     "test/run-bar-colours-test.js",
     "test/run-office-test.js",
+    "test/run-office-formulas-test.js",
     "test/run-security-test.js",
     "test/run-brain-bay-test.js",
     "test/run-login-item-test.js",

@@ -57,6 +57,8 @@ import { settleOld } from './stale-asks.js';
 import { MAX_STEPS, GUEST_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, HAND_TOOLS, repeatCheck, repeatNote, trailOf, REPEAT_STOP_LINE, REPEATS_THEN_ANSWER, ANSWER_NOW_NUDGE } from './brain.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
+// a browser_act step that ran without an error (hands-browser.js): progress for the loop guard's nothing-new count
+export const browserStepWorked = (name, res) => name === 'browser_act' && res?.ok !== false && !/^Error:/.test(String(res?.text ?? ''));
 export const runOnParts = {
   async runOn(msgs, text, emit, signal, pics, job = null, sessionId = null, out = {}) {
     const user = { role: 'user', content: text, at: Date.now(), id: newMsgId() };
@@ -850,7 +852,10 @@ export const runOnParts = {
           const was = ctx.progress.record(key, res.text);
           ctx.progress.refusal(res.text); // Nov 23: refusals in a row end the tools (loop-guard.js REFUSED_IN_A_ROW)
           // #156: a new lookup screen, page or part is progress; a page past the end of a list isn't
-          if (was === 'new' && !(name === 'lookup' && pastEnd(res.text))) round.fresh++;
+          // Dec 28 2026 (handoffs #186, found in Lightsmith's copy): a site that says "try again" shows the same page after the
+          // form is filled again, so a browser step that worked counts as progress even when its words repeat (Models' 80
+          // test jobs: 9 ended early without this, none with it)
+          if ((was === 'new' && !(name === 'lookup' && pastEnd(res.text))) || browserStepWorked(name, res)) round.fresh++;
           // Lightsmith's own additions to a lookup reply: the question every 5th lookup, a count from the 40th
           if (name === 'lookup' && res && typeof res.text === 'string') { ctx.lookups = (ctx.lookups || 0) + 1; const extra = lookupAside(ctx.lookups, text); if (extra) res = { ...res, text: res.text + extra }; }
           if (/^Error:/.test(String(res.text))) round.failed++;
