@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import tempfile
 
 import numpy as np
@@ -205,6 +206,20 @@ def main():
     assert go2(40)[0] == "better" and go2(40)[2] >= 40 + 540, go2(40)
     assert go2(40, 45)[0] == "uncertain" and "f got worse" in go2(40, 45)[1][0], go2(40, 45)
     assert go2(-40)[0] == "worse" and go2(-40)[2] == 40, go2(-40)
+    # against the very first version: small drops that add up hold a change back, and only when they are clear and large
+    slow = lambda drop: answers.steps(lambda ids, *b: ask(40)([int(q) for q in ids], *b), ks, "c", first=lambda ids, a, n: [dict(id=x["id"], ok=x["ok"] or kind[x["id"].split("#")[0]] == "g" and (int(x["id"].split("#")[0]) * 7919 + int(x["id"].split("#")[1]) * 104729) % 100 < 50 + drop) for x in ask(0)([int(q) for q in ids], a, n)[0]])
+    assert slow(0)[0] == "better" and slow(5)[0] == "better", slow(5)
+    assert slow(40)[0] == "uncertain" and "g is now far below the first version" in slow(40)[1][0], slow(40)
+    first = kinds(mk(lambda i: row(i, True)))
+    low = kinds(mk(lambda i: row(i, i >= 10, i in range(10, 20))))
+    v = judge.verdict(low, kinds(mk(lambda i: row(i, i >= 10))), low, repair.RULES, None, first)
+    assert v[0] == "uncertain" and list(v[4]["fallen"]) == ["k0"], v
+    # the trend: a fall in one kind at the third of six checkpoints
+    dice = random.Random(3)
+    h = [{i: sum(dice.random() < (0.4 if kind[str(i)] == "g" and j >= 3 else 0.8) for _ in range(3)) / 3 for i in range(200)} for j in range(6)]
+    t = answers.trend(h, {i: kind[str(i)] for i in range(200)})
+    assert list(t) == ["g"] and t["g"][0] == 3, t
+
     assert answers.compare({**old, 1: None}, up)["left_out"] == [1]
     assert answers.shares([dict(id="a#0", ok=True), dict(id="a#1", ok=False), dict(id="b#0", ok=None)]) == {"a": 0.5, "b": None}
 

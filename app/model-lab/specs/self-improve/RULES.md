@@ -25,13 +25,17 @@ Practice first, on questions the loop may see: 2 rounds of the weak point's 20 q
 1. **Is it ahead?** Only the weak point's 20 questions, 2 rounds at a time, at most 8. Stop with a win as soon as it is clearly ahead (range above 0, luck at most 3%). Stop without one when it isn't ahead after 2 rounds, or luck is over 55% after 4 or over 25% after 6.
 2. **Does it harm?** Only for a win. The other 180 questions, 1 round and then 2 more. Stop when a kind is clearly behind (luck at most 3%), or all of them together are behind with luck at most 10%.
 
+3. **Has a part slid since the start?** Only for a change that passed both. Each other kind is also compared with the very first version, on the same questions and rounds. A kind that looks clearly behind it (luck at most 5%) gets 6 more rounds. If it is still 15 points or more below, the change is saved as uncertain and doesn't go live. Smaller drops are only shown.
+
 The parent's answers are kept, so only the new version has to answer. Both use the same seeds, and each round has its own.
 
 | | New answers | At 25 seconds each, one at a time | At 7 seconds |
 |---|---|---|---|
 | A dud, usual | 40 to 80 | half an hour | under 10 minutes |
 | A good change, usual | 500 to 600 | about 4 hours | about 1 hour |
-| The most there can be | 700 | 5 hours | 1.4 hours |
+| The most there can be, no kind asked again | 700 | 5 hours | 1.4 hours |
+| Each kind asked again in step 3 | 120, and once 120 by the first version | up to 1.7 hours | up to half an hour |
+| The first version, once for each hidden set | 540 to 600 | about 4 hours | about 1 hour |
 
 The seconds are worked out from one model at 19 and at 72 tokens a second and 500 tokens an answer. The loop measures its own on its first run and shows the hours before it starts. Answers are saved one by one, so a run can stop at any moment and go on later.
 
@@ -47,6 +51,12 @@ The seconds are worked out from one model at 19 and at 72 tokens a second and 50
 - **One LoRA, never a stack.** Each checkpoint is one file that holds every kept fix before it. Its rank stays at its parent's, so it doesn't grow or slow down with the rounds. A trained fix is folded into that rank before it is tested, so what is tested is what is kept.
 - A promising change gets at most 2 more tests, on questions it has not met, and is judged on all its answers together. Then it is active, or uncertain. If the active one has moved on, the fix is made again on that one and tested afresh.
 - Every saved change names its parent and the parent's fingerprint. Going back is one step. What was undone isn't tried again.
+
+## The first version, and the ones in between
+- **The first version** is the model as it was when it entered the loop, with whatever training it had by then. It never moves. The parent alone is not enough: five drops of 4 points each pass five tests and add up to 20. The idea is from [TAME](https://arxiv.org/pdf/2611.40416), which compares every kind of job with a fixed starting version.
+- **The plain model** it was trained from is a second reference. It answers each question once, its scores are shown for each kind, and it never holds up a change. A kind clearly behind it goes to the front of the weak points.
+- A kind that has fallen below the first version also goes to the front.
+- **The trend** uses the checkpoints in between. Every kept checkpoint has answered the same hidden set, so it costs no extra answers while that set is in use. For each kind it tries every place to split the row of checkpoints and compares all those before with all those after (luck at most 0.5%). It shows which kind fell and at which checkpoint. It is only a hint: it puts that kind first and points to the change to look at, and it never holds back or undoes anything. Comparing each checkpoint with its neighbour is not done, because 20 questions a kind are too few for that. The programs are `fallen` and `trend` in `answers.py`.
 
 ## Looking back
 Small harms that no single test shows can add up. So after every 3 kept changes, the active version is compared with the last one proven good, on 200 questions of every kind. Clearly worse: go back to that one. Clearly better: the active one is now the one proven good. Can't tell: go on. It never holds up a change.
@@ -88,5 +98,30 @@ A second simulation made many changes in a row, for the same number of answers (
 | **Small steps, as above** | **+8.7** | **+0.6** | **-0.4** |
 
 The weak side: harm of 10 to 20 points in one other kind still gets by in about half of the tests of a good change, because 20 questions a kind are few. More stories for each kind would help most. The look back halves the damage of a long run of bad luck at best.
+
+A third simulation (1,200 long runs of 12,000 answers for each row) added step 3. "Fell" means that some kind was at some time that far below the first version.
+
+| Changes on offer | Step 3 | Gain | Fell 10 or more | Fell 15 or more | Fell 20 or more |
+|---|---|---|---|---|---|
+| 1 in 5 helps, a third of those harm another kind | no | +7.9 | 59% | 41% | 14% |
+| | yes | +6.3 | 45% | 22% | 2% |
+| 1 in 3 helps, two thirds of those harm another kind | no | +5.6 | 93% | 76% | 38% |
+| | yes | +4.0 | 82% | 48% | 6% |
+| 1 in 20 helps | no | +1.2 | 48% | 32% | 11% |
+| | yes | +1.1 | 35% | 18% | 3% |
+
+About half of the lost gain is the time the first version needs to answer each new hidden set. Holding a change back already at 5 or 10 points below cost more gain, so it is not done. Drops of 10 points still get through often.
+
+The trend, in a simulation of 9 checkpoints with 2 rounds each, both set to one false alarm in 10 runs:
+
+| What happens to one kind | Seen by first against newest | Seen by the trend |
+|---|---|---|
+| Falls 10 points at checkpoint 3 | 12% | 24% |
+| Falls 15 points at checkpoint 3 | 30% | 64% |
+| Falls 20 points at checkpoint 3 | 58% | 94% |
+| Slides 2 points a checkpoint | 23% | 41% |
+| Slides 4 points a checkpoint | 90% | 99% |
+
+Letting the trend undo changes by itself did not lower the drops much and cost gain, so it only points.
 
 The first hidden set had 100 questions but only 23 stories, about 2 for each kind. That is too few to call any kind ahead, so it is replaced.

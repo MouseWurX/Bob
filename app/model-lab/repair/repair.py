@@ -450,14 +450,15 @@ class Round:
         P = self.score(e, self.parent, "final", "parent")
         F = self.score(e, lo, "final", "fix" + tag)
         X = self.score(e, rnd, "final", "random" + tag)
+        S = self.score(e, self.book.x["list"][0]["lora"], "final", "first") if self.n else {}
         code = sha(self.c["final"])[:8]   # so that questions of another set can be added later
         group = {f"{code}:{x['id']}": f"{code}:{x['group']}" for x in rows(self.c["final"]) if x.get("group")}
-        P, F, X = ({f"{code}:{i}": dict(r, id=f"{code}:{i}") for i, r in v.items()} for v in (P, F, X))
+        P, F, X, S = ({f"{code}:{i}": dict(r, id=f"{code}:{i}") for i, r in v.items()} for v in (P, F, X, S))
         if before:   # judged on all the answers together
-            P, F, X, group = {**before["P"], **P}, {**before["F"], **F}, {**before["X"], **X}, {**before["group"], **group}
-        self.answers = dict(P=P, F=F, X=X, group=group)
+            P, F, X, S, group = {**before["P"], **P}, {**before["F"], **F}, {**before["X"], **X}, {**before.get("S", {}), **S}, {**before["group"], **group}
+        self.answers = dict(P=P, F=F, X=X, S=S, group=group)
         a, b = judge.compare(P, F), judge.compare(X, F)
-        state, why, right, stuck, parts = judge.verdict(P, F, X, self.rules, group)
+        state, why, right, stuck, parts = judge.verdict(P, F, X, self.rules, group, S)
         for k, v in a.items():
             print(f"   {k:10} {v['n']} jobs | right {v['old']['right']} -> {v['new']['right']} | stuck {v['old']['loops']} -> {v['new']['loops']} (random {b[k]['old']['loops']}) | to the limit {v['old']['limit']} -> {v['new']['limit']}", flush=True)
         print(f"   Right answers: {answers.say(right)}\n   Stuck replies: {answers.say(stuck, dict(better='more stuck', worse='fewer stuck'))}", flush=True)
@@ -525,7 +526,7 @@ class Round:
     def save_answers(self, n):
         slim = lambda v: {i: {k: r[k] if k != "text" else r[k][:1] for k in ("id", "kind", "ok", "loop", "stop", "text")} for i, r in v.items()}
         a = self.answers
-        save(os.path.join(self.book.dir, f"{n:03d}", "answers.json"), dict(P=slim(a["P"]), F=slim(a["F"]), X=slim(a["X"]), group=a["group"]))
+        save(os.path.join(self.book.dir, f"{n:03d}", "answers.json"), dict(P=slim(a["P"]), F=slim(a["F"]), X=slim(a["X"]), S=slim(a["S"]), group=a["group"]))
 
     def look(self):
         """The active checkpoint against the last one proven good. It goes back only if it is clearly worse. Small harms that no single test shows add up here."""

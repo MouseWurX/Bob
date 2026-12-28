@@ -133,9 +133,10 @@ def compare(old, new):
     return out
 
 
-def verdict(parent, fix, rnd, rules, group=None):
+def verdict(parent, fix, rnd, rules, group=None, first=None):
     """The rule for keeping a repair: no part worse, and the part it was made for ahead: not getting stuck.
     parent, fix, rnd: {id: row} for the same final jobs, by the parent, the fix and the same change to other experts.
+    first: the very first version's, when that isn't the parent. A kind that has fallen far below it holds the fix back.
     Returns (state, reasons, the answer check, the same check on stuck replies, each kind). State: better, promising, uncertain or worse."""
     P, F, X = parent.values(), fix.values(), rnd.values()
     kind = {r["id"].split("#")[0]: r["kind"] for r in P}
@@ -145,6 +146,9 @@ def verdict(parent, fix, rnd, rules, group=None):
     end = [sum(r["loop"] or r["stop"] == "limit" for r in v) for v in (P, F)]
     if answers.ahead(stuck, rules["p"]):
         return "worse", why + [f"more stuck replies ({a} to {b})"], right, stuck, parts
+    low = answers.fallen(answers.shares(first.values()), answers.shares(F), kind, group) if first else {}
+    if low and state != "worse":
+        return "uncertain", why + [f"{k} is now far below the first version: {answers.say(c)}" for k, c in low.items()], right, stuck, {**parts, "fallen": low}
     if state in ("promising", "uncertain") and not any("got worse" in w for w in why):
         no = [t for t, wrong in ((f"stuck replies went from {a} to {b}, which could be luck ({stuck['luck']:.3f})", not answers.behind(stuck, rules["p"])),
                                  ("the same change to other experts left as few stuck", x <= b),

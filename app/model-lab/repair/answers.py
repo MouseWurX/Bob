@@ -10,6 +10,7 @@ import random
 import sys
 
 NEAR = 0.05   # "the same" means within this many points
+FELL = 0.15   # how far a kind may fall below the very first version before a change is held back
 
 
 def shares(rows, what="ok"):
@@ -87,13 +88,44 @@ def judge(old, new, group=None, kind=None, aim=None, max_p=0.05, lean_p=0.2, res
     return "uncertain", [f"no part is ahead: {say(whole)}"], whole, info
 
 
-STEPS = dict(aim_rounds=[2, 2, 2, 2], win_p=0.03, stop_p=[1, 0.55, 0.25], other_rounds=[1, 2], lean_p=0.2, rest_p=0.1)
+STEPS = dict(aim_rounds=[2, 2, 2, 2], win_p=0.03, stop_p=[1, 0.55, 0.25], other_rounds=[1, 2], lean_p=0.2, rest_p=0.1, first_p=0.05, first_fell=FELL, first_rounds=6)
 
 
-def steps(ask, kind, aim, group=None, rules=STEPS):
+def fallen(first, new, kind, group=None, max_p=0.05, fell=FELL):
+    """The kinds that are clearly below the very first version, and by `fell` or more. Many small drops, each too small for the test against the parent, add up here.
+    Returns {kind: check}."""
+    out = {}
+    for k in sorted(set(kind.values())):
+        ids = [q for q in new if kind.get(q) == k and q in first]
+        c = compare({q: first[q] for q in ids}, {q: new[q] for q in ids}, group)
+        if behind(c, max_p) and c["change"] <= -fell:
+            out[k] = c
+    return out
+
+
+def trend(history, kind, group=None, max_p=0.005):
+    """Did a kind fall somewhere along the checkpoints? history: [question -> share], oldest first, for the same questions. Every place to split them is tried:
+    all the checkpoints before it together against all those after it, which is steadier than the newest against the oldest. It is a hint and never decides.
+    Returns {kind: (the place in the list where the fall began, check)}."""
+    out = {}
+    for k in sorted(set(kind.values())):
+        ids = [q for q in history[0] if kind.get(q) == k and all(h.get(q) is not None for h in history)]
+        best = None
+        mean = lambda hs: {q: sum(h[q] for h in hs) / len(hs) for q in ids}
+        for i in range(1, len(history)):
+            c = compare(mean(history[:i]), mean(history[i:]), group)
+            if behind(c, max_p) and (best is None or c["change"] < best[1]["change"]):
+                best = (i, c)
+        if best:
+            out[k] = best
+    return out
+
+
+def steps(ask, kind, aim, group=None, rules=STEPS, first=None):
     """The same rule, asked in small steps so that a change that goes nowhere costs little.
     ask(questions, first round, rounds) -> (old rows, new rows). kind: question -> kind. First only the aimed kind, until it is clearly ahead or hopeless.
-    Only then the other kinds, and only to look for harm. Returns (state, reasons, answers asked of the new version, checks)."""
+    Only then the other kinds, and only to look for harm. first(questions, first round, rounds) -> rows of the very first version, asked once and kept:
+    a kind that looks clearly below it gets more rounds, and holds the change back if it is still `first_fell` or more below. Returns (state, reasons, answers asked of the new version, checks)."""
     r = {**STEPS, **rules}
     mine, others = [q for q in kind if kind[q] == aim], [q for q in kind if kind[q] != aim]
     A, B, n, used = [], [], 0, 0
@@ -122,6 +154,22 @@ def steps(ask, kind, aim, group=None, rules=STEPS):
         bad = [x for x in checks if x != aim and checks[x]["net"] < 0 and checks[x]["luck"] <= (r["rest_p"] if x == "the others together" else r["win_p"])]
         if bad:
             return "uncertain", [f"{x} got worse: {say(checks[x])}" for x in bad], used, checks
+    if first:
+        S = first(others, 0, n)
+        low = fallen(shares(S), shares(B), {q: kind[q] for q in others}, group, r["first_p"], 0)
+        ids = [q for q in others if kind[q] in low]
+        if ids:
+            _, b = ask(ids, n, r["first_rounds"])
+            used += len(b)
+            mine = lambda rows: shares([x for x in rows if kind[x["id"].split("#")[0]] in low])
+            old, new = mine(S + first(ids, n, r["first_rounds"])), mine(B + b)
+            low = {}
+            for x in sorted({kind[q] for q in ids}):
+                c = compare({q: old[q] for q in ids if kind[q] == x}, {q: new[q] for q in ids if kind[q] == x}, group)
+                if c["change"] <= -r["first_fell"]:
+                    low[x] = c
+            if low:
+                return "uncertain", [f"{x} is now far below the first version: {say(c)}" for x, c in low.items()], used, checks
     return "better", [], used, checks
 
 

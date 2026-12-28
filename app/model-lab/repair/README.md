@@ -29,6 +29,8 @@ clearly worse, and the part it was made for clearly ahead, which here is not get
 - **uncertain**: no sign either way, or something else got worse. It is saved and left alone.
 - **worse**: right answers as a whole, or stuck replies, are clearly worse. Only its record is kept, so it isn't tried again.
 
+From the second round on, the very first LoRA answers the final questions too. If a kind of job is clearly below it, by 15 points or more, the fix is at most uncertain: small drops that each pass can add up.
+
 After every 3 kept checkpoints the next round first looks back: the active one against the last one proven good. It goes back only if it is clearly worse.
 
 `checkpoints/active.json` names the one LoRA file to load, with its sha256, and the one before it. `back` makes the one before it active

@@ -5,7 +5,7 @@ The owner picked this order on December 26, 2026. It replaces "skills, then weig
 The owner starts or schedules each run. There is no fixed nightly run. Work waits in a list until then.
 
 ## What one run does
-1. Read `progress.json`. Carry on with the open weak point, or take the worst one that isn't finished.
+1. Read `progress.json`. Carry on with the open weak point, or take the worst one that isn't finished. A kind that has fallen below the first version, or that the trend points at, goes first, then a kind clearly behind the plain model (RULES.md).
 2. Pick its fix, cheapest first:
    - doesn't know how to do the job: a skill edit
    - missing fact: a Lightwell entry, looked up and sourced
