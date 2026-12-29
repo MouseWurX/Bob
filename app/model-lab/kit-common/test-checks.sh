@@ -111,6 +111,9 @@ ok "llama.cpp's own --override-kv is no way past the checks" 'chk "export A; lla
 for x in GATE_OVERRIDE=x GO_ON=1 "x.py --override y" "x.py --once" KC_SMALL=1 "python3 plain_drift.py" "python3 hyplan.py --quantize"; do ok "the kit check refuses $x" '! chk "export A; $x" > /dev/null'; done
 ok "a rounding hidden in the kit's Python is found" 'echo "import iq_round" > "$K/x.py"; ! chk "python3 x.py; kc_small_pass x" > "$K/said" && grep -q "rounds a model" "$K/said"; rm "$K/x.py"'
 ok "a kit with its own reader passes with the count, the plan and the round check" 'echo "import iq_round" > "$K/x.py"; chk "kc_small_pass x; kc_parts_ok a; python3 hyplan.py --quantize; kc_plan_ok a; kc_round_ok a; python3 x.py" > /dev/null; r=$?; rm "$K/x.py"; [ $r = 0 ]'
+PICK='def pick(m): return m\nF="Big-IQ1_M-00001-of-00005.gguf"\nnote="Big IQ1_M"'
+ok "a pick() of experts in a kit with one finished file is no planner of sizes" 'printf "$PICK\n" > "$K/x.py"; chk "python3 x.py" > /dev/null; r=$?; rm "$K/x.py"; [ $r = 0 ]'
+for x in 'S=["Q4_K_M","Q2_K"]' 'from gguf import GGUFWriter' 'P=json.load(open("prices.json"))' 'S=[f"Q{b}_K" for b in (2,3)]' 'T="MXFP4"'; do ok "a pick() is a planner beside: $x" 'printf "$PICK\n%s\n" "$x" > "$K/x.py"; ! chk "python3 x.py" > "$K/said" && grep -q "makes a plan" "$K/said"; r=$?; rm "$K/x.py"; [ $r = 0 ]'; done
 ok "the count and the two stops hold" 'python3 "$KCDIR/test-proof.py" > "$T/proof" || { cat "$T/proof"; false; }'
 ok "nothing is paid for twice" 'python3 "$KCDIR/test-once.py" > "$T/once" || { cat "$T/once"; false; }'
 ok "the kit check refuses a kit without its question" 'mv "$K/question.json" "$K/q"; ! chk "$FULL" > "$K/said" && grep -q "question.json" "$K/said"; r=$?; mv "$K/q" "$K/question.json"; [ $r = 0 ]'

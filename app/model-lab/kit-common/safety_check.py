@@ -89,7 +89,15 @@ if re.search(r'\bKC_SMALL=["\']?1', kit): bad.append('sets KC_SMALL itself: only
 CALC = re.search(r'\b(plain_drift|parts_drift|plain_probe|plain_correct|plan_speed|rco_pick|tensor_err|quant_recipe|wick_plan)\b', both)
 if CALC: bad.append(f'uses {CALC[1]}: prices that were calculated, not measured. part_sweep.py measures them')
 rounds = re.search(r'\b(iq_round|hyround|quant_round|wickbook_quant|trellis_quant)\b', both)
-own_plan = re.search(r'\b(bits_pick|clean_ladder|make_plan)\b|\bdef\s+(pick|plan|planner|knapsack)\s*\(|\b\w*plan\w*\.py\b(?<!plan_gate\.py)(?<!plan_guard\.py)', both)
+own_plan = re.search(r'\b(bits_pick|clean_ladder|make_plan)\b|\b\w*plan\w*\.py\b(?<!plan_gate\.py)(?<!plan_guard\.py)', both)
+# Dec 29 (sec1214's mix kit switches experts on and off in one finished file; its pick() ranks experts, and the only sizes in it are in that file's own name): a function with one of these
+# everyday names is a planner unless BOTH hold: the kit names at most one size outside the names of finished .gguf files, so there is nothing to choose between, and nothing in it writes a model
+named = re.search(r'\bdef\s+(pick|plan|planner|knapsack)\s*\(', both)
+if named and not own_plan:
+    rest = re.sub(r'[\w${}%.-]*\.gguf\b', '', both)
+    real = '\n'.join([kit] + ['\n'.join(l for l in open(p, encoding='utf-8', errors='replace').read().splitlines() if not l.lstrip().startswith('#')) for p in pys if os.path.relpath(p, kit_dir).replace(os.sep, '/').split('/')[0] != 'bare'])  # bare/ holds only the rehearsal
+    writes = re.search(r'\b(GGUFWriter|gguf_new_metadata|gguf_cut_experts|save_file|save_pretrained|llama-quantize|llama-export-lora|tofile|memmap)\b|--tensor-type|--override-tensor-type', real)
+    if len(set(re.findall(r'\bI?Q[1-8]_\w+', rest))) > 1 or re.search(r'\bMXFP4\b|quantize|\bI?Q[{%]|\b(?:bpw|tensor_types?|prices)\b|sweep', rest) or writes: own_plan = named
 plans = re.search(r'\b(quant_many|plain_plan)\.py\b|--tensor-type-file', kit) or own_plan and re.search(r'\bI?Q[1-8]_|\bMXFP4\b|quantize', both)
 if re.search(r'plan_gate\.py["\']?\s+(run|trial|require)\b', both):
     bad.append('calls plan_gate.py itself: go through kc_gate (gate.sh), which ends the run when the gate says stop (Dory2 went on and lost $1.50)')
