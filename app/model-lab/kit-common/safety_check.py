@@ -83,13 +83,21 @@ py = '\n'.join('\n'.join(l for l in open(p, encoding='utf-8', errors='replace').
 both = kit + '\n' + py
 def calls(fn): return re.search(r'(^|[\s;&|({])' + fn + r'(\s|$)', kit, re.M)
 def gate(what): return re.search(r'\bkc_gate\s+\S+\s+' + what + r'\b', kit)
-for word in re.findall(r'\b(?:GATE_OVERRIDE|KC_GATE_LOST|GO_ON|SKIP_(?:TESTS?|SWEEP|GATE|PRICES|CHECKS?)|FORCE_(?:PLAN|ROUND))\b|--(?:override|anyway|once|no-more-passes|partial-ok-prices)\b|kc-no-(?:gate|sweep)\b', both + '\n' + src):
+for word in re.findall(r'\b(?:GATE_OVERRIDE|KC_GATE_LOST|GO_ON|SKIP_(?:TESTS?|SWEEP|GATE|PRICES|CHECKS?)|FORCE_(?:PLAN|ROUND))\b|--(?:override(?!-kv\b)|anyway|once|no-more-passes|partial-ok-prices)\b|kc-no-(?:gate|sweep)\b', both + '\n' + src):
     bad.append(f'has {word}, a way past the checks. There is none')
 if re.search(r'\bKC_SMALL=["\']?1', kit): bad.append('sets KC_SMALL itself: only kc_small_pass does')
 CALC = re.search(r'\b(plain_drift|parts_drift|plain_probe|plain_correct|plan_speed|rco_pick|tensor_err|quant_recipe|wick_plan)\b', both)
 if CALC: bad.append(f'uses {CALC[1]}: prices that were calculated, not measured. part_sweep.py measures them')
 rounds = re.search(r'\b(iq_round|hyround|quant_round|wickbook_quant|trellis_quant)\b', both)
-own_plan = re.search(r'\b(bits_pick|clean_ladder|make_plan)\b|\bdef\s+(pick|plan|planner|knapsack)\s*\(|\b\w*plan\w*\.py\b(?<!plan_gate\.py)(?<!plan_guard\.py)', both)
+own_plan = re.search(r'\b(bits_pick|clean_ladder|make_plan)\b|\b\w*plan\w*\.py\b(?<!plan_gate\.py)(?<!plan_guard\.py)', both)
+# Dec 29 (sec1214's mix kit switches experts on and off in one finished file; its pick() ranks experts, and the only sizes in it are in that file's own name): a function with one of these
+# everyday names is a planner unless BOTH hold: the kit names at most one size outside the names of finished .gguf files, so there is nothing to choose between, and nothing in it writes a model
+named = re.search(r'\bdef\s+(pick|plan|planner|knapsack)\s*\(', both)
+if named and not own_plan:
+    rest = re.sub(r'[\w${}%.-]*\.gguf\b', '', both)
+    real = '\n'.join([kit] + ['\n'.join(l for l in open(p, encoding='utf-8', errors='replace').read().splitlines() if not l.lstrip().startswith('#')) for p in pys if os.path.relpath(p, kit_dir).replace(os.sep, '/').split('/')[0] != 'bare'])  # bare/ holds only the rehearsal
+    writes = re.search(r'\b(GGUFWriter|gguf_new_metadata|gguf_cut_experts|save_file|save_pretrained|llama-quantize|llama-export-lora|tofile|memmap)\b|--tensor-type|--override-tensor-type', real)
+    if len(set(re.findall(r'\bI?Q[1-8]_\w+', rest))) > 1 or re.search(r'\bMXFP4\b|quantize|\bI?Q[{%]|\b(?:bpw|tensor_types?|prices)\b|sweep', rest) or writes: own_plan = named
 plans = re.search(r'\b(quant_many|plain_plan)\.py\b|--tensor-type-file', kit) or own_plan and re.search(r'\bI?Q[1-8]_|\bMXFP4\b|quantize', both)
 if re.search(r'plan_gate\.py["\']?\s+(run|trial|require)\b', both):
     bad.append('calls plan_gate.py itself: go through kc_gate (gate.sh), which ends the run when the gate says stop (Dory2 went on and lost $1.50)')
@@ -113,6 +121,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import once
 top = kit_dir if os.path.isfile(os.path.join(kit_dir, 'question.json')) or not os.path.isfile(os.path.join(os.path.dirname(kit_dir), 'question.json')) else os.path.dirname(kit_dir)
 bad += once.check(top)
+# Dec 25 (Hy4.1's kit passed every check here and failed twice at its start on a paid pod: a package and a variable that only our own machines had):
+# the kit is started bare, the way the pod does it, before anything is rented (bare_start.sh), and not changed after
+import bare_check
+bad += bare_check.faults(top) + ['this kit ' + x for x in bare_check.record(top)]
 if len(sys.argv) > 2:
     intent = open(sys.argv[2]).read()
     if not re.search(r'^\s*cap_usd\s*=\s*[0-9.]+', intent, re.M):
@@ -121,4 +133,4 @@ if bad:
     print('SAFETY REFUSED (' + sys.argv[1] + '):')
     for b in bad: print('  ' + b)
     sys.exit(1)
-print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap, nothing assumed that can be checked, nothing paid for twice')
+print('SAFETY OK: safety.sh, live mirror, save per job, dollar cap only, no self-delete, downloads under a rate floor, time planned against the cap, nothing assumed that can be checked, nothing paid for twice, started bare')

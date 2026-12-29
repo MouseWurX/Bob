@@ -6,7 +6,7 @@
 #                                    kc_plan_extra polish=1200                     good to have, the first to go (run it with kc_opt)
 #   2. It times its slow steps on this pod in the first minutes, before the big downloads (kc_quant_trial, a rehearsal), and
 #      puts the real numbers in:      kc_measure rounding 4100
-#   3. kc_check_fit                   says BUDGET OK or OVER BUDGET, and stops there if the plan cannot fit
+#   3. kc_check_fit                   says BUDGET OK or OVER BUDGET. Over: names the stop it needs, waits half an hour for it ($OUT/MORE_USD), then stops
 #   4. kc_begin STEP                  before each step (it closes the one before). Every step's real time updates the sum
 #   5. kc_opt STEP SECS CMD...        extra work: skipped when it won't fit, stopped when the wrap's time comes. Then score.
 #   6. In the background: OVER BUDGET as soon as the sum says so, WRAP UP when only the wrap's time is left ($OUT/WRAP-UP.txt;
@@ -25,7 +25,7 @@ kc_threads() {
 kc_say() { echo "$*"; echo "$(date -u +%FT%TZ) $*" >> "${KC_OUT:?}/safety.log"; echo "$*" >> "$KC_OUT/budget.txt"; }
 kc_budget_start() {
   local age rate=${RATE_USD_H:-} name n
-  KC_STEPS=$KC_OUT/.kc-steps; : > "$KC_STEPS"; rm -f "$KC_OUT/.kc-fit" "$KC_OUT/WRAP-UP.txt" "$KC_OUT/OVER-BUDGET.txt"
+  KC_STEPS=$KC_OUT/.kc-steps; : > "$KC_STEPS"; rm -f "$KC_OUT/.kc-fit" "$KC_OUT/.kc-cap-at" "$KC_OUT/MORE_USD" "$KC_OUT/WRAP-UP.txt" "$KC_OUT/OVER-BUDGET.txt"
   age=$(ps -o etimes= -p 1 2>/dev/null | tr -d ' '); KC_BILL_START=${KC_BILL_START:-$(( $(date +%s) - ${age:-0} ))}
   if ! awk -v r="$rate" 'BEGIN { exit !(r + 0 > 0) }'; then
     # a guess on the high side, by card, so the warning comes early rather than late
@@ -39,7 +39,23 @@ kc_budget_start() {
   { echo "nproc $(nproc), used $(kc_threads)"; echo "cpu.max $(cat /sys/fs/cgroup/cpu.max 2>/dev/null)"; lscpu 2>/dev/null; free -g 2>/dev/null; } > "$KC_OUT/machine.txt"
   kc_cap_watch & KC_CAP_PID=$!
 }
-kc_left() { echo $(( KC_CAP_AT - $(date +%s) )); }
+# the cap can be raised while the pod runs (owner, Dec 26: "not to let shit stop"): the laptop writes its new stop for this pod, in dollars, to
+# $OUT/MORE_USD. The new end is kept in a file, because the background watch and child scripts hold their own copy of KC_CAP_AT
+kc_cap_at() { cat "$KC_OUT/.kc-cap-at" 2>/dev/null || echo "$KC_CAP_AT"; }
+kc_left() { echo $(( $(kc_cap_at) - $(date +%s) )); }
+kc_margin() { [ -n "${KC_CAP_MARGIN_USD:-}" ] && echo "$KC_CAP_MARGIN_USD" || awk -v r="$KC_RATE" 'BEGIN { m = r * 8 / 60; printf "%.2f", m < 0.25 ? 0.25 : m }'; }
+kc_cap_raise() {  # 0 when a higher stop was there and is now used
+  local d at; [ -s "$KC_OUT/MORE_USD" ] || return 1; d=$(tr -dc '0-9.' < "$KC_OUT/MORE_USD" 2>/dev/null); [[ "$d" =~ ^[0-9]+([.][0-9]+)?$ ]] || return 1
+  at=$(awk -v s="$KC_BILL_START" -v d="$d" -v m="$(kc_margin)" -v r="$KC_RATE" 'BEGIN { printf "%.0f", s + (d - m) / r * 3600 }')
+  [ "$at" -gt "$(kc_cap_at)" ] || return 1
+  echo "$at" > "$KC_OUT/.kc-cap-at.$BASHPID" && mv -f "$KC_OUT/.kc-cap-at.$BASHPID" "$KC_OUT/.kc-cap-at"; rm -f "$KC_OUT/WRAP-UP.txt"
+  kc_say "CAP RAISED: the laptop's stop for this pod is now \$$d; $(( $(kc_left) / 60 )) min left"
+}
+kc_cap_sync() { KC_CAP_AT=$(kc_cap_at); CAP_USD=$(awk -v s="$KC_BILL_START" -v a="$KC_CAP_AT" -v r="$KC_RATE" 'BEGIN { printf "%.2f", (a - s) / 3600 * r }'); export KC_CAP_AT CAP_USD; }
+kc_more_line() {  # the stop to ask for: everything still to come with a tenth on top, and the laptop's margin, up to the next half dollar
+  awk -v need="$(kc_need all)" -v r="$KC_RATE" -v b="$KC_BILL_START" -v t="$(date +%s)" -v l="$(kc_last)" -v m="$(kc_margin)" \
+    'BEGIN { x = ((t - b) + need * 1.1 + l) / 3600 * r + m; y = int(x * 2); if (y < x * 2) y++; printf "NEEDS MORE: a stop of $%.2f for this pod (now it works to $%s)", y / 2, ENVIRON["CAP_USD"] }'
+}
 # the list of steps: name, seconds expected, kind (work, wrap, extra), state (todo, now, done), when it began
 kc_steps_edit() { ( flock 8; awk -F'\t' -v OFS='\t' "$@" "$KC_STEPS" > "$KC_STEPS.new" && mv -f "$KC_STEPS.new" "$KC_STEPS" ) 8> "$KC_STEPS.lock"; }
 kc_plan_add() { local k=$1 s; shift; for s in "$@"; do [[ "$s" =~ ^[A-Za-z0-9_.-]+=[0-9]+$ ]] || { echo "kc_plan: NAME=SECONDS wanted, not $s" >&2; return 2; }; printf '%s\t%s\t%s\ttodo\t0\n' "${s%%=*}" "$([ "${KC_SMALL:-0}" = 1 ] && echo 1 || echo "${s#*=}")" "$k" >> "$KC_STEPS"; done; }
@@ -48,12 +64,17 @@ kc_plan_wrap() { kc_plan_add wrap "$@"; }
 kc_plan_extra() { kc_plan_add extra "$@"; }
 kc_known() { cut -f1 "$KC_STEPS" | grep -qxF "$1" || { echo "budget: step $1 is not in kc_plan" >&2; return 2; }; }
 kc_measure() { kc_known "$1" || return; [ "${KC_SMALL:-0}" = 1 ] && return 0; local s; s=$(awk -v x="$2" 'BEGIN { printf "%.0f", x }'); kc_steps_edit -v n="$1" -v s="$s" '$1 == n { $2 = s } { print }'; echo "BUDGET: $1 takes about $(( (s + 59) / 60 )) min on this pod (timed)" | tee -a "$KC_OUT/budget.txt"; }
+# kc_measure_left STEP SECONDS: for a step that is already running and has timed what is still to come of it. kc_measure wants the whole step: given only
+# the rest, the time already spent in the step was taken off twice (kit checker, Dec 27: Panoptalisk's trainer, about ten minutes short)
+kc_measure_left() {
+  local s; kc_known "$1" || return; s=$(awk -F'\t' -v n="$1" -v t="$(date +%s)" '$1 == n { print ($4 == "now" ? t - $5 : 0) }' "$KC_STEPS"); kc_measure "$1" "$(awk -v x="$2" -v s="$s" 'BEGIN { printf "%.0f", x + s }')"
+}
 kc_end() {
   local now l; now=$(date +%s); l=$(awk -F'\t' -v t="$now" '$4 == "now" { printf "%s took %.1f min (%.1f expected)", $1, (t - $5) / 60, $2 / 60 }' "$KC_STEPS")
   [ -n "$l" ] || return 0
   kc_steps_edit '$4 == "now" { $4 = "done" } { print }'; echo "BUDGET: $l" >> "$KC_OUT/budget.txt"; kc_fit_note
 }
-kc_begin() { kc_known "$1" || return; kc_end; kc_steps_edit -v n="$1" -v t="$(date +%s)" '$1 == n && $4 == "todo" { $4 = "now"; $5 = t } { print }'; }
+kc_begin() { kc_known "$1" || return; kc_cap_sync; kc_end; kc_steps_edit -v n="$1" -v t="$(date +%s)" '$1 == n && $4 == "todo" { $4 = "now"; $5 = t } { print }'; }
 # seconds still to come: of the wrap alone (wrap), of all but the extras (must), or of everything (all). A running step counts for what is left of it
 kc_need() { awk -F'\t' -v k="$1" -v t="$(date +%s)" '$4 != "done" && (k == "all" || $3 == k || (k == "must" && $3 != "extra")) { x = $2; if ($4 == "now") { x -= t - $5; if (x < 0) x = 0 } s += x } END { printf "%.0f", s }' "$KC_STEPS"; }
 kc_reserve() { echo $(( $(kc_need wrap) + $(kc_last) )); }
@@ -67,18 +88,28 @@ kc_fit_note() {  # says it once each time the answer changes
   local s; kc_fits && s=OK || s=OVER; [ -s "$KC_STEPS" ] || return 0
   [ "$s" = "$(cat "$KC_OUT/.kc-fit" 2>/dev/null)" ] && return 0
   echo "$s" > "$KC_OUT/.kc-fit"
-  if [ $s = OVER ]; then kc_say "OVER BUDGET: the plan needs $(kc_fit_line)"; echo "$(date -u +%FT%TZ) needs $(kc_fit_line)" >> "$KC_OUT/OVER-BUDGET.txt"
+  if [ $s = OVER ]; then kc_say "OVER BUDGET: the plan needs $(kc_fit_line)"; kc_say "$(kc_more_line)"; echo "$(date -u +%FT%TZ) needs $(kc_fit_line)" >> "$KC_OUT/OVER-BUDGET.txt"
   else kc_say "BUDGET OK: $(kc_fit_line)"; fi
 }
 kc_check_fit() {  # call it once the slow steps are timed and before the big downloads
   rm -f "$KC_OUT/.kc-fit"; kc_fit_note
   kc_fits && return 0
   [ $(( $(kc_need must) + ${KC_LAST_SECS:-150} )) -le "$(kc_left)" ] && { kc_say "BUDGET: it fits without the extras, so those may be cut"; return 0; }
+  # it says what it needs and waits on the pod with its work, so a few dollars more cost no new setup. KC_WAIT_MORE_SECS=0 stops at once
+  local until=$(( $(date +%s) + ${KC_WAIT_MORE_SECS:-1800} )) said=0
+  while [ "$(date +%s)" -lt "$until" ] && [ "$(kc_left)" -gt $(( $(kc_last) + 60 )) ]; do
+    if [ $(( $(date +%s) - said )) -ge 300 ]; then
+      said=$(date +%s); kc_say "$(kc_more_line). It needs $(kc_fit_line). Waiting $(( (until - said + 59) / 60 )) min with everything kept: write the new stop to $KC_OUT/MORE_USD"
+    fi
+    kc_cap_raise; kc_cap_sync; kc_fits && { kc_fit_note; return 0; }
+    sleep "${KC_MORE_TICK:-5}"
+  done
   kc_stop "OVER BUDGET: stopped early, before the expensive part. It needs $(kc_fit_line). Raise the cap or cut the plan"
 }
 kc_wrap_now() { [ -e "$KC_OUT/WRAP-UP.txt" ] || { [ -s "$KC_STEPS" ] && [ "$(kc_left)" -le "$(kc_reserve)" ]; }; }
 kc_cap_watch() {
   while sleep "${KC_WATCH_TICK:-60}"; do
+    kc_cap_raise; kc_cap_sync
     [ -s "$KC_STEPS" ] && kc_fit_note
     if [ -s "$KC_STEPS" ] && [ ! -e "$KC_OUT/WRAP-UP.txt" ] && kc_wrap_now; then
       kc_say "WRAP UP: $(( $(kc_left) / 60 )) min left under the cap, all of it needed to score and save. No more extra work"; date -u +%FT%TZ > "$KC_OUT/WRAP-UP.txt"

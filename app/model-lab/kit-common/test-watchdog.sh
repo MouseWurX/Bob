@@ -36,7 +36,7 @@ echo "finished" >> "\$OUT/steps.log"
 EOF
   ln -s "$KCDIR" "$C/kit/kit-common"
   local t0=$(date +%s)
-  ( cd "$C" && env KCWD_MARK=$$ KC="$C/kit/kit-common" OUT="$C/out" W="$C/work" KC_SCAN="$C" CAP_USD=1 KC_LIVE_SECS=2 KC_WATCH_TICK=1 \
+  ( cd "$C" && env KCWD_MARK=$$ KC="$C/kit/kit-common" OUT="$C/out" W="$C/work" KC_SCAN="$C" CAP_USD=1 KC_BILL_START="$(date +%s)" KC_LIVE_SECS=2 KC_WATCH_TICK=1 \
       KC_STALL_SECS=8 KC_DL_TICK=1 KC_DL_GRACE_SECS=5 KC_DL_WINDOW_SECS=5 KC_DL_MIN_MBS=1 KC_DL_NET=0 "$@" \
       timeout 120 bash "$C/kit/case-pod.sh" kcwd-test-$$ > "$C/console.log" 2>&1 )
   RC=$?; SECS=$(( $(date +%s) - t0 ))
@@ -85,7 +85,13 @@ run_case silent 'for i in $(seq 1 15); do head -c 2097152 /dev/urandom >> "$W/me
 ok "silent: a step growing the work folder finishes" 'grep -q finished "$C/out/steps.log" && [ ! -e "$C/out/STOPPED.txt" ]'
 ok "silent: no process left running" '[ "$LEFT" -eq 0 ]'
 
+# 6b. Dec 26: a shared drive's folder given as an output; its big files are there already and must not be packed again
+run_case stays 'kc_add_output "$SHARED"; echo small > "$SHARED/scores.tsv"; head -c 3145728 /dev/urandom > "$SHARED/a.gguf"; head -c 3145728 /dev/urandom > "$OUT/own.bin"; sleep 3' KC_STRAY_FILE_MB=1 KC_STAYS="$T/stays/shared" SHARED="$T/stays/shared"
+packed() { for f in "$C"/out.live/*.tgz; do tar tzf "$f"; done; }
+ok "stays: a big file on the kept drive is not packed, its small ones and the run's own big ones are" 'packed > "$C/list"; ! grep -q "shared/a.gguf" "$C/list" && grep -q "shared/scores.tsv" "$C/list" && grep -q "out/own.bin" "$C/list" && [ -s "$C/shared/a.gguf" ] && [ -s "$C/out.done" ]'
+
 # (every kit here has a plan, so only the download rules are in play)
+started() { python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import bare_check as b; json.dump(dict(state="passed", files=b.fingerprint(sys.argv[2])), open(sys.argv[2] + "/bare-start.json", "w"))' "$KCDIR" "$1"; }  # the record a bare start leaves: these small kits only try the other rules (test-bare.sh tries this one)
 # 7. safety_check.py refuses a kit with a raw download and accepts kc_download or the small-download mark
 K=$T/check; mkdir -p "$K"/raw "$K"/good "$K"/off "$K"/long
 for k in raw k2 good off long noplan quant nproc; do python3 "$KCDIR/test-once.py" good "$K/$k"; done  # each asks its one question, so only the rule in play can refuse it
@@ -96,7 +102,7 @@ mkdir -p "$K/k2/stages"; printf '%s\nbash stages/get.sh\n' "$pod" > "$K/k2/two-p
 printf 'python -c "from huggingface_hub import snapshot_download; snapshot_download(\\"x\\")"\n' > "$K/k2/stages/get.sh"
 ok "check: a raw snapshot_download in another script of the kit is refused" 'python3 "$KCDIR/safety_check.py" "$K/k2/two-pod.sh" | grep -q "stages/get.sh:1"'
 printf '%s\nkc_download "$W/base" hf download Qwen/Big --local-dir "$W/base" >> "$OUT/dl.log" 2>&1\nhf download Qwen/Big tokenizer.json --local-dir "$W/t"  # kc-small-download\n' "$pod" > "$K/good/good-pod.sh"
-ok "check: kc_download and the small-download mark pass" 'python3 "$KCDIR/safety_check.py" "$K/good/good-pod.sh" >/dev/null'
+ok "check: kc_download and the small-download mark pass" 'started "$K/good"; python3 "$KCDIR/safety_check.py" "$K/good/good-pod.sh" >/dev/null'
 printf '%s\nexport KC_DL_MIN_MBS=0\n' "$pod" > "$K/off/off-pod.sh"
 ok "check: turning the floor off is refused" '! python3 "$KCDIR/safety_check.py" "$K/off/off-pod.sh" >/dev/null'
 printf '%s\nexport KC_STALL_SECS=7200\n' "$pod" > "$K/long/long-pod.sh"
@@ -107,7 +113,7 @@ mkdir -p "$K"/noplan "$K"/quant "$K"/nproc
 printf 'source "$KC/safety.sh"; kc_safety_start "$OUT"; kc_job_saved "$OUT" x\n' > "$K/noplan/a-pod.sh"
 ok "check: a kit with no plan against the cap is refused" 'python3 "$KCDIR/safety_check.py" "$K/noplan/a-pod.sh" | grep -c "budget.sh" | grep -qx 3'
 printf '%s\n"$B/llama-quantize" a b Q8_0\n' "$pod" > "$K/quant/a-pod.sh"
-ok "check: an untimed llama-quantize is refused, a timed one passes" '! python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null && echo "kc_quant_trial x y z" >> "$K/quant/a-pod.sh" && python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null'
+ok "check: an untimed llama-quantize is refused, a timed one passes" '! python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null && echo "kc_quant_trial x y z" >> "$K/quant/a-pod.sh" && started "$K/quant" && python3 "$KCDIR/safety_check.py" "$K/quant/a-pod.sh" >/dev/null'
 printf '%s\nJOBS=$(nproc)\n' "$pod" > "$K/nproc/a-pod.sh"
 ok "check: nproc is refused" '! python3 "$KCDIR/safety_check.py" "$K/nproc/a-pod.sh" >/dev/null'
 
