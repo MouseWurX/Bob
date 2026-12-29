@@ -81,6 +81,11 @@ Bob. Lessons are not filtered yet: before training, drop the ones where the tool
    and `--split holdout` tests on phrasings the brain never trained on. Seeds never come from the benchmark's held-out 5%.
    `tool-score --split train --sample N` does the same harvest on Bob's ordinary training lessons.
 
+## The repair loop
+
+[repair/](repair/README.md) (Python): for a mixture-of-experts model that gets stuck repeating itself. It finds the experts at
+fault, fixes their weights in the model's LoRA, tests the fix on new questions and saves it as a checkpoint beside its parent.
+
 ## The lesson kit (14 Nov 2026, the plan is `docs/TOOL-LESSONS-PLAN.md`)
 
 Nothing here trains, rents or uploads. Run the teacher on a rental (`--url`), never on the home PC.
