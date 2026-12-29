@@ -254,12 +254,58 @@ function convert(value, from, to) {
   return Number(((v * ua.size) / ub.size).toPrecision(12));
 }
 
+// ---------------------------------------------------------------- dates
+// Dec 28 2026 (handoffs #189, found in Lightsmith's calculator): "2026-11-07 - 5" was read as 2026 - 11 - 7 - 5 = 2003
+// and "2027-01-27 - 2026-01-27" as -55, both labelled "give this number as it is". Brains reach for the calculator for
+// dates in about 1 of 6 office jobs. So a date written YYYY-MM-DD is a date: plus or minus days, weeks, months or
+// years gives a date, one date minus another gives the days between, and "days between A and B" too. Any other sum
+// with a date in it is refused, never worked out as plain numbers. Dates are counted on the calendar alone (no time
+// zones, no clock changes).
+const ISO = String.raw`(\d{4})-(\d{1,2})-(\d{1,2})`;
+const DATE_ANY = new RegExp(String.raw`\b\d{4}-\d{1,2}-\d{1,2}\b`);
+const DAY_MS = 86400000;
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function isoDay(y, m, d, text) {
+  const t = Date.UTC(Number(y), Number(m) - 1, Number(d));
+  const back = new Date(t);
+  if (back.getUTCFullYear() !== Number(y) || back.getUTCMonth() !== Number(m) - 1 || back.getUTCDate() !== Number(d)) throw new Error(`${text} isn't a real date.`);
+  return t;
+}
+const isoText = (t) => new Date(t).toISOString().slice(0, 10);
+const dayLine = (t) => `${isoText(t)} (a ${WEEKDAYS[new Date(t).getUTCDay()]})`;
+function addMonths(t, n) {
+  const d = new Date(t), y = d.getUTCFullYear(), m = d.getUTCMonth() + n, day = d.getUTCDate();
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); // the 31st of a short month is its last day
+  return Date.UTC(y, m, Math.min(day, last));
+}
+const UNIT_DAYS = { day: 1, days: 1, d: 1, week: 7, weeks: 7, w: 7 };
+const UNIT_MONTHS = { month: 1, months: 1, year: 12, years: 12, y: 12 };
+// -> the answer line, or null when the sum has no date in it. Throws for a sum with a date it can't work out.
+function dateSum(text) {
+  const s = String(text ?? '').trim().replace(/\s+/g, ' ');
+  if (!DATE_ANY.test(s)) return null;
+  const day = (g, k) => isoDay(g[k], g[k + 1], g[k + 2], `${g[k]}-${g[k + 1]}-${g[k + 2]}`);
+  const days = (n) => `${n} day${Math.abs(n) === 1 ? '' : 's'}`;
+  let m = s.match(new RegExp(String.raw`^(?:how many )?(?:the )?(?:number of )?days? (?:between|from) ${ISO} (?:and|to|until) ${ISO}\??$`, 'i'));
+  if (m) { const a = day(m, 1), b = day(m, 4); return `${days(Math.round(Math.abs(b - a) / DAY_MS))} between ${isoText(a)} and ${isoText(b)}`; }
+  m = s.match(new RegExp(String.raw`^${ISO} ?- ?${ISO}$`));
+  if (m) { const a = day(m, 1), b = day(m, 4); return `${days(Math.round((a - b) / DAY_MS))} (${isoText(a)} minus ${isoText(b)})`; }
+  m = s.match(new RegExp(String.raw`^${ISO} ?([+-]) ?(\d+) ?([a-z]*)$`, 'i'));
+  if (m) {
+    const t = day(m, 1), sign = m[4] === '-' ? -1 : 1, n = Number(m[5]), unit = (m[6] || 'days').toLowerCase();
+    if (UNIT_DAYS[unit]) return `${dayLine(t + sign * n * UNIT_DAYS[unit] * DAY_MS)} (${isoText(t)} ${m[4]} ${n} ${unit || 'days'})`;
+    if (UNIT_MONTHS[unit]) return `${dayLine(addMonths(t, sign * n * UNIT_MONTHS[unit]))} (${isoText(t)} ${m[4]} ${n} ${unit})`;
+    throw new Error(`I can add days, weeks, months or years to a date, not "${m[6]}".`);
+  }
+  throw new Error('That sum has a date in it, and I only work dates out as a date plus or minus days, weeks, months or years ("2026-11-07 + 21 days"), one date minus another ("2027-01-27 - 2026-01-27") or "days between 2026-01-27 and 2027-01-27". Write it one of those ways.');
+}
+
 // ---------------------------------------------------------------- the tool
 const fn = (name, description, properties, required) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 
 function calculatorTool(cfg, on = () => true) {
   return {
-    schema: fn('calculate', 'Work out a sum exactly, or convert units. Use it for any arithmetic, money, percent or unit question instead of working it out yourself.', {
+    schema: fn('calculate', 'Work out a sum, unit change or date exactly (2026-11-07 + 21 days; date - date = days). Use it for any maths, money, unit or date question; never guess.', {
       sum: { type: 'string', description: 'The sum, like "(1299.99 * 0.13) + 15", "15% of 80", "sqrt(2)", "2^64", "round(22/7, 3)". Leave out for a unit conversion.' },
       value: { type: 'string', description: 'Unit conversion: the amount (a number or a sum).' },
       from: { type: 'string', description: 'Unit conversion: its unit, like km, lb, F, cup, GB.' },
@@ -271,6 +317,8 @@ function calculatorTool(cfg, on = () => true) {
         const out = convert(value ?? sum ?? '1', from, to);
         return `${value ?? sum ?? 1} ${from} = ${plain(out)} ${to} (worked out by the calculator; give this number as it is).`;
       }
+      const ds = dateSum(sum ?? value);
+      if (ds) return `${String(sum ?? value).trim()} = ${ds} (worked out by the calculator on the calendar; give this as it is).`;
       const r = show(evaluate(sum ?? value));
       return `${String(sum ?? value).trim()} = ${r.exact ? '' : 'about '}${r.text}${r.fraction && r.fraction.length < 40 ? ` (exactly ${r.fraction})` : ''} (worked out by the calculator; give this number as it is).`;
     },
@@ -278,5 +326,5 @@ function calculatorTool(cfg, on = () => true) {
   };
 }
 
-globalThis.BobCalc = { evaluate, show, unitKinds, convert, calculatorTool };
+globalThis.BobCalc = { evaluate, show, unitKinds, convert, dateSum, calculatorTool };
 })();
