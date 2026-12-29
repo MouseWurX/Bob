@@ -4,7 +4,7 @@ import { PLAY_MAX_GB } from './lab-playground.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { MIX_IDS, PARENT_WAYS, planMix, planStack, mixGguf, shareOf, stackGguf } from './lab-merge.js';
-import { planRefusals, pickLayers, removeRefusals, writeTeachBack, TEACH_BACK_SET, RELUCTANT_PROMPTS, PLAIN_PROMPTS, readDirections, reflexCheck, keptCheck } from './lab-refusals.js';
+import { planRefusals, pickLayers, removeRefusals, writeTeachBack, TEACH_BACK_SET, RELUCTANT_PROMPTS, PLAIN_PROMPTS, pairedPrompts, readDirections, reflexCheck, keptCheck } from './lab-refusals.js';
 import { brainFacts, readGguf } from './lab-gguf.js';
 import { planExperts, expertsGguf, MOE_MAX } from './lab-moe.js'; // Dec 6: experts from several brains
 import { startServer } from './lab-test.js';
@@ -169,7 +169,7 @@ export const homeJobs = {
         const out = path.join(s.dir, 'direction.gguf');
         if (!fs.existsSync(out)) {
           const pos = path.join(s.dir, 'prompts-reluctant.txt'), neg = path.join(s.dir, 'prompts-plain.txt');
-          fs.writeFileSync(pos, RELUCTANT_PROMPTS.join('\n') + '\n'); fs.writeFileSync(neg, PLAIN_PROMPTS.join('\n') + '\n');
+          const pp = pairedPrompts(); fs.writeFileSync(pos, pp.reluctant.join('\n') + '\n'); fs.writeFileSync(neg, pp.plain.join('\n') + '\n');
           const args = ['-m', s.src, '--positive-file', pos, '--negative-file', neg, '-o', out, '--method', 'mean'];
           await run(tools.cvector.path, [...args, '-ngl', '999'], { signal, log }).catch((e) => { if (signal.aborted) throw e; return run(tools.cvector.path, [...args, '-ngl', '0'], { signal, log }); });
         }

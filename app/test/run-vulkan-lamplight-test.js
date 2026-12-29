@@ -58,7 +58,7 @@ check('the name list matches only our files', VULKAN_OWN_FILES.test('ggml-vulkan
 // the install step and the build use them
 const engines = read(path.join(app, 'src', 'engines.js'));
 const overlay = engines.slice(engines.indexOf('async function installOverlay'), engines.indexOf('export const VULKAN_OWN_FILES'));
-check('the overlay install drops them over CUDA', /dropVulkanOverCuda\(over, base\.asset\.name\)/.test(overlay));
+check('the Lamplight install keeps only the card part this PC runs (CUDA on NVIDIA, else Vulkan)', /dropVulkanOverCuda\(stage, nvidia \? 'cuda' : 'other'\)/.test(overlay));
 const llama = read(path.join(app, 'src', 'llamacpp.js'));
 check('the engine start reads the file beside the engine', /vk = vulkanFeatures\(path\.dirname\(exe\)\), vc = vulkanCaps\(files, vk\)/.test(llama) && /q3CardOk\(files, process\.platform, vk\)/.test(llama) && /tiers = [^\n]*vc\.lse/.test(llama) && /q2 = [^\n]*vc\.q2/.test(llama) && /sink = [^\n]*vc\.lse/.test(llama));
 // The build that packs our Vulkan part and the file, and patch 0135, live in Lamplight's repo (github.com/MouseWurX/Lamplight)

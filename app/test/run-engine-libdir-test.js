@@ -38,7 +38,7 @@ check(/env: libDirEnv\(this\.exe\(\), \{ \.\.\.process\.env, CUDA_VISIBLE_DEVICE
 // (libggml.so.1 -> libggml.so.1.0.0) into one pointing at the side folder it then deletes, so the engine stopped with
 // "libggml.so.1: cannot open shared object file". Every engine-folder copy now keeps links as they are.
 const eng = read('src/engines.js');
-check(!/fs\.cpSync\(/.test(eng) && (eng.match(/^ +copyTree\(/gm) || []).length === 4, 'all four engine-folder copies go through copyTree, which keeps library links as they are');
+check(!/fs\.cpSync\(/.test(eng) && (eng.match(/^ +copyTree\(/gm) || []).length === 3, 'all three engine-folder copies go through copyTree, which keeps library links as they are (Dec 29: Lamplight goes in by itself, so the copy on top is gone; its CUDA runtime files are copied as plain files)');
 // Real folders, nothing read from this computer: a side folder with links, copied on top of an engine folder that
 // has links of the same names, then deleted. Skipped only where this file system can't make links (Windows without
 // the right to); Windows zips carry no links anyway.
