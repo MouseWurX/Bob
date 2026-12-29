@@ -29,7 +29,7 @@ for (const m of S.models) {
   check(`${m.name}: pinned to an exact Hugging Face commit, with size and sha256`, /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\/[\w.-]+\.gguf$/.test(f.url) && /^[0-9a-f]{64}$/.test(f.sha256) && f.bytes > 1e8 && f.url.endsWith(f.name));
 }
 check('Gemma 4 E2B is the recommended phone brain', S.models[0].id === 'gemma4-e2b' && S.models[0].pick === 'recommended');
-check('llama.cpp is pinned to a full commit', /^[0-9a-f]{40}\s*$/.test(fs.readFileSync(path.join(root, 'android/llama.cpp.pin'), 'utf8')));
+check('the phone engine is Lamplight, pinned to a full commit', /^[0-9a-f]{40}\s*$/.test(fs.readFileSync(path.join(root, 'android/lamplight.pin'), 'utf8')) && /github\.com\/MouseWurX\/Lamplight/.test(fs.readFileSync(path.join(root, 'android/tools/fetch-engine.sh'), 'utf8').replace(/\r\n/g, '\n')) && /third_party\/lamplight\/llama\.cpp/.test(fs.readFileSync(path.join(root, 'android/app/src/main/cpp/CMakeLists.txt'), 'utf8')));
 
 // Tailscale addresses only (same rule as NetBob.kt and desktop Bob's fromTailscaleOrLocal).
 const good = { 'my-pc.tail1234.ts.net': 'http://my-pc.tail1234.ts.net:7777', '100.101.102.103': 'http://100.101.102.103:7777', '100.64.0.1:8080': 'http://100.64.0.1:8080', 'HTTP://My-PC.tail1234.ts.net/': 'http://my-pc.tail1234.ts.net:7777' };
@@ -182,6 +182,15 @@ check('photo: never goes to the phone brain', /if \(photo && !to\)/.test(js) && 
   check('families: every phone brain has a family', pm.models.every((m) => typeof m.family === 'string' && m.family.length > 0));
   check('families: the picker groups them under headers that open and close (remembered)', /el\('details', \{ class: 'fam'/.test(js) && /store\.set\('openFamilies'/.test(js));
 }
+
+// Dory 2.0 4B: on the phone list, pinned to an exact Hugging Face commit, and run at 2 loops (NVIDIA's pick) by the phone engine.
+{ const pm = JSON.parse(fs.readFileSync(path.join(root, 'android/phone-models.json'), 'utf8')), d = pm.models.find((m) => m.id === 'dory2-4b');
+  const cpp = fs.readFileSync(path.join(root, 'android/app/src/main/cpp/bob_brain.cpp'), 'utf8').replace(/\r\n/g, '\n'), help = fs.readFileSync(path.join(www, 'help.js'), 'utf8');
+  check('dory2: on the phone list, pinned and checksummed, no switch', !!d && !d.naughty && /\/resolve\/[0-9a-f]{40}\//.test(d.file.url) && /^[0-9a-f]{64}$/.test(d.file.sha256) && d.file.bytes > 2e9 && d.file.bytes < 3e9);
+  check('dory2: the phone engine runs it at 2 loops', /model_arch\(p\) == "dory2"/.test(cpp) && /"dory2\.num_loops"/.test(cpp) && /val_i64 = 2;/.test(cpp));
+  check('dory2: on the iPhone, the processor only (Metal lacks a Dory 2.0 step yet)', /#if defined\(__APPLE__\)\n\s+\/\/[^\n]*\n\s+mp\.n_gpu_layers = 0;/.test(cpp));
+  check('android: every CPU kind is built and unpacked at install', /GGML_CPU_ALL_VARIANTS=ON/.test(fs.readFileSync(path.join(root, 'android/app/build.gradle.kts'), 'utf8')) && /GGML_BACKEND_DL=ON/.test(fs.readFileSync(path.join(root, 'android/app/build.gradle.kts'), 'utf8')) && /useLegacyPackaging = true/.test(fs.readFileSync(path.join(root, 'android/app/build.gradle.kts'), 'utf8')));
+  check('dory2: Help, glossary and FAQ', /<strong>Dory 2\.0 4B<\/strong>/.test(help) && /<dt>Looped brain<\/dt>/.test(help) && /Why is Dory 2\.0 slower/.test(help)); }
 
 // Save to this phone: every type is a button (the original too), and the file lands on the phone, not only on the PC.
 check('save: every type, original included, saves on this phone', /'Save to this phone as '/.test(js) && /f === have \? ' \(original\)'/.test(js) && /phone\('media\.save'/.test(js) && /phone\('media\.saveData'/.test(js) && /MediaStore\.Images\.Media\.EXTERNAL_CONTENT_URI to "Pictures\/Bob"/.test(bridge));

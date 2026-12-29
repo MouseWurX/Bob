@@ -72,7 +72,8 @@ globalThis.BobHelp = {
       html: `<p>Menu, <strong>Phone brain</strong>, <strong>On-device brain</strong> (off to start with). It needs a one-time download:</p>
 <ul><li><strong>Gemma 4 E2B</strong> (recommended, about 2.8 GB): quick and light, from the same family as my brains on your other replicant matrix.</li>
 <li><strong>Qwen3 4B Instruct</strong> (about 2.5 GB): a little better at step-by-step thinking, but slower, and the phone runs warmer.</li>
-<li><strong>LFM3 1.7B</strong> (about 1.1 GB) and <strong>Qwen3.5 4B</strong> (about 2.7 GB): the best at using tools (below). LFM3 is Liquid AI's own licence: free for personal use. Neither is proven on a phone yet in our lab, as we have yet to test.</li></ul>
+<li><strong>LFM3 1.7B</strong> (about 1.1 GB) and <strong>Qwen3.5 4B</strong> (about 2.7 GB): the best at using tools (below). LFM3 is Liquid AI's own licence: free for personal use. Neither is proven on a phone yet in our lab, as we have yet to test.</li>
+<li><strong>Dory 2.0 4B</strong> (six sizes, 1.5 to 2.7 GB; 2.4 GB is the best balance, the smaller ones are for phones short on memory and slip more): NVIDIA's looped brain, in our own smallest file. It runs its middle layers twice for every word, so it's smart for its size but slower than its size suggests. This app's own engine (Lamplight) runs it; ordinary llama.cpp can't open it yet. On iPhone it runs on the processor only for now, not the graphics. NVIDIA's licence, OpenMDW 1.1. Not proven on a phone yet in our lab, as we have yet to test.</li></ul>
 <p>Each download asks first, shows its size, comes from an exact pinned version, and is checked against its checksum before I use it. If the check fails, the file is deleted. Pause keeps what's downloaded; Resume carries on. A network hiccup is retried twice by itself. A brain over 256 MB comes down in 4 pieces at the same time, which is often quicker; if the website can't send it in parts, I fetch it in one stream instead. Same file, same checksum either way.</p>
 <p><strong>Use this one</strong> picks which downloaded brain answers. <strong>Delete</strong> frees its space (tap twice).</p>
 <p>What the phone brain can't do: pictures, music, programs, PDFs or slides. Files and web search only with <strong>Let the phone brain use tools</strong> on. It's honest about that and points you to a bigger Bob.</p>`
@@ -366,6 +367,8 @@ globalThis.BobHelp = {
 <dt>Low-data mode</dt><dd>Text only: what your other Bob makes waits for your tap. Settings, Data.</dd>
 <dt>Bob on your network</dt><dd>A Bob running on one of your replicant matrices that lets this phone in. He does the heavy lifting.</dd>
 <dt>Phone brain</dt><dd>A small AI model that runs on this phone, without the internet.</dd>
+<dt>Looped brain</dt><dd>A brain that runs the same middle layers more than once for every word, like Dory 2.0. More rounds think harder but go slower; on the phone I run two.</dd>
+<dt>Lamplight</dt><dd>My own engine: llama.cpp with our changes. The phone brain runs on it, so new brains like Dory 2.0 work here too.</dd>
 <dt>Chest</dt><dd>The newest things your other Bob made, shown as little pictures with names. Menu, Chest here; Made by Bob on your other replicant matrix.</dd>
 <dt>Tailscale</dt><dd>A free app that makes a private, scrambled link between your own devices, wherever they are.</dd>
 <dt>Model family</dt><dd>Models made by the same team and built the same way, like Qwen or Gemma. One family comes in many sizes, from phone-sized to big. Under Phone brain each family has its own header you open and close.</dd>
@@ -421,6 +424,7 @@ globalThis.BobHelp = {
       id: 'faq', title: 'Questions and fixes',
       html: `<table>
 <tr><th>What happens</th><th>What to do</th></tr>
+<tr><td>Why is Dory 2.0 slower than other brains its size?</td><td>It's a looped brain: it runs its middle layers twice for every word, so each word costs about as much as a brain twice its size. That's what makes it smart for 2.4 GB. If you want quick, Gemma 4 E2B is faster.</td></tr>
 <tr><td>Can I use Gemini 4 Neon on my phone without my PC?</td><td>Yes. Phone brain page, 🏗 Rented brain: Service Google Gemini, Model gemini-4-neon, paste your Gemini key (Google AI Studio, paid tier), set a Month limit, and switch it on. It answers whenever no Bob on your network can.</td></tr>
 <tr><td>The rented brain says it isn't answering yet</td><td>The line under it says why: no key saved for that service, or the Month limit is still 0. A month that reached its limit stops it until next month or until you raise it.</td></tr>
 <tr><td>No Try again, Edit or Delete in the … menu</td><td>Settings, Try again, Edit and Delete: turn it back on. They also wait while I'm still answering in that chat.</td></tr>

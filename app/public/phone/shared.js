@@ -64,6 +64,102 @@ globalThis.BobShared = {
    }
   },
   {
+   "id": "dory2-4b",
+   "name": "Dory 2.0 4B",
+   "family": "Nemotron",
+   "pick": "tools",
+   "what": "NVIDIA's Dory 2.0, in our 2.4 GB file, the best balance of size and care. A looped brain: it runs its middle layers twice for every word, so it is smart for its size but slower than its size suggests. Needs this app's own engine (Lamplight). On iPhone it runs on the processor only for now. NVIDIA's licence (OpenMDW 1.1). Unproven on a phone in our lab, as we have yet to test.",
+   "license": "OpenMDW 1.1",
+   "maxTokens": 1024,
+   "engine": "lamplight",
+   "file": {
+    "name": "Wicked-Dory2.0-4B-2.4GB-IQ4_XS.gguf",
+    "url": "https://huggingface.co/MouseWurX/Wicked-Dory2.0-4B-GGUF/resolve/3daf1a2858a335baa88eb900f7d2f136c48b7b10/Wicked-Dory2.0-4B-2.4GB-IQ4_XS.gguf",
+    "bytes": 2403995040,
+    "sha256": "bdd5aae3441956ea0390fb9d43e4711a83a90ada505bbaeae2f010b919db50cf"
+   }
+  },
+  {
+   "id": "dory2-4b-q4km",
+   "name": "Dory 2.0 4B (2.7 GB)",
+   "family": "Nemotron",
+   "pick": "second",
+   "what": "NVIDIA's Dory 2.0, in our 2.7 GB file: closer to NVIDIA's original than the 2.4 GB one, but a little bigger. A looped brain: it runs its middle layers twice for every word, so it is smart for its size but slower than its size suggests. Needs this app's own engine (Lamplight). On iPhone it runs on the processor only for now. NVIDIA's licence (OpenMDW 1.1). Unproven on a phone in our lab, as we have yet to test.",
+   "license": "OpenMDW 1.1",
+   "maxTokens": 1024,
+   "engine": "lamplight",
+   "file": {
+    "name": "Wicked-Dory2.0-4B-2.7GB-Q4_K_M.gguf",
+    "url": "https://huggingface.co/MouseWurX/Wicked-Dory2.0-4B-GGUF/resolve/3daf1a2858a335baa88eb900f7d2f136c48b7b10/Wicked-Dory2.0-4B-2.7GB-Q4_K_M.gguf",
+    "bytes": 2687995040,
+    "sha256": "495d2f3d10298e14d205b0118217460b32b32097b8027f6ae26a70f36af599f0"
+   }
+  },
+  {
+   "id": "dory2-4b-iq3m",
+   "name": "Dory 2.0 4B (2.1 GB)",
+   "family": "Nemotron",
+   "pick": "small",
+   "what": "NVIDIA's Dory 2.0, in our 2.1 GB file: smaller than the 2.4 GB one, so quicker to load and lighter on memory, and a little further from NVIDIA's original. A looped brain: it runs its middle layers twice for every word, so it is smart for its size but slower than its size suggests. Needs this app's own engine (Lamplight). On iPhone it runs on the processor only for now. NVIDIA's licence (OpenMDW 1.1). Unproven on a phone in our lab, as we have yet to test.",
+   "license": "OpenMDW 1.1",
+   "maxTokens": 1024,
+   "engine": "lamplight",
+   "file": {
+    "name": "Wicked-Dory2.0-4B-2.1GB-IQ3_M.gguf",
+    "url": "https://huggingface.co/MouseWurX/Wicked-Dory2.0-4B-GGUF/resolve/3daf1a2858a335baa88eb900f7d2f136c48b7b10/Wicked-Dory2.0-4B-2.1GB-IQ3_M.gguf",
+    "bytes": 2054998688,
+    "sha256": "816665012ff1551be05a5d58e48115f5644ca774781a9d7bf3c5cba4b6403eff"
+   }
+  },
+  {
+   "id": "dory2-4b-iq3xxs",
+   "name": "Dory 2.0 4B (1.8 GB)",
+   "family": "Nemotron",
+   "pick": "small",
+   "what": "NVIDIA's Dory 2.0, in our 1.8 GB file, for a phone with 6 GB: lighter again, and further from NVIDIA's original than the bigger files. A looped brain: it runs its middle layers twice for every word, so it is smart for its size but slower than its size suggests. Needs this app's own engine (Lamplight). On iPhone it runs on the processor only for now. NVIDIA's licence (OpenMDW 1.1). Unproven on a phone in our lab, as we have yet to test.",
+   "license": "OpenMDW 1.1",
+   "maxTokens": 1024,
+   "engine": "lamplight",
+   "file": {
+    "name": "Wicked-Dory2.0-4B-1.8GB-IQ3_XXS.gguf",
+    "url": "https://huggingface.co/MouseWurX/Wicked-Dory2.0-4B-GGUF/resolve/3daf1a2858a335baa88eb900f7d2f136c48b7b10/Wicked-Dory2.0-4B-1.8GB-IQ3_XXS.gguf",
+    "bytes": 1830996384,
+    "sha256": "f524d44cb72e654d83d6ba81829c456e4fed6f609ff336c474e4385f99e4c94a"
+   }
+  },
+  {
+   "id": "dory2-4b-iq2m",
+   "name": "Dory 2.0 4B (1.6 GB)",
+   "family": "Nemotron",
+   "pick": "small",
+   "what": "NVIDIA's Dory 2.0, in our 1.6 GB file, squeezed hard for small phones: expect more slips than the bigger files. A looped brain: it runs its middle layers twice for every word, so it is smart for its size but slower than its size suggests. Needs this app's own engine (Lamplight). On iPhone it runs on the processor only for now. NVIDIA's licence (OpenMDW 1.1). Unproven on a phone in our lab, as we have yet to test.",
+   "license": "OpenMDW 1.1",
+   "maxTokens": 1024,
+   "engine": "lamplight",
+   "file": {
+    "name": "Wicked-Dory2.0-4B-1.6GB-IQ2_M.gguf",
+    "url": "https://huggingface.co/MouseWurX/Wicked-Dory2.0-4B-GGUF/resolve/3daf1a2858a335baa88eb900f7d2f136c48b7b10/Wicked-Dory2.0-4B-1.6GB-IQ2_M.gguf",
+    "bytes": 1649999264,
+    "sha256": "7938bfca745042383b9743e4b69f6fdeb9d786ad0f34547ced716c0200267573"
+   }
+  },
+  {
+   "id": "dory2-4b-iq2s",
+   "name": "Dory 2.0 4B (1.5 GB)",
+   "family": "Nemotron",
+   "pick": "small",
+   "what": "NVIDIA's Dory 2.0, in our smallest file (1.5 GB), squeezed hardest: keep it to simple chats. A looped brain: it runs its middle layers twice for every word, so it is smart for its size but slower than its size suggests. Needs this app's own engine (Lamplight). On iPhone it runs on the processor only for now. NVIDIA's licence (OpenMDW 1.1). Unproven on a phone in our lab, as we have yet to test.",
+   "license": "OpenMDW 1.1",
+   "maxTokens": 1024,
+   "engine": "lamplight",
+   "file": {
+    "name": "Wicked-Dory2.0-4B-1.5GB-IQ2_S.gguf",
+    "url": "https://huggingface.co/MouseWurX/Wicked-Dory2.0-4B-GGUF/resolve/3daf1a2858a335baa88eb900f7d2f136c48b7b10/Wicked-Dory2.0-4B-1.5GB-IQ2_S.gguf",
+    "bytes": 1529899680,
+    "sha256": "a013867f81efb4ff616717f2973e49d30e7b57acae621554af117f4a8d9e49c6"
+   }
+  },
+  {
    "id": "qwen3.5-2b",
    "name": "Qwen3.5 2B",
    "family": "Qwen",

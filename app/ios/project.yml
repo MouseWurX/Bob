@@ -37,11 +37,11 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Bob/Bob-Bridging-Header.h
         GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "GGML_USE_METAL=1"]
         HEADER_SEARCH_PATHS:
-          - "$(SRCROOT)/../android/third_party/llama.cpp/include"
-          - "$(SRCROOT)/../android/third_party/llama.cpp/ggml/include"
-          - "$(SRCROOT)/../android/third_party/llama.cpp/common"
-          - "$(SRCROOT)/../android/third_party/llama.cpp/vendor"
-          - "$(SRCROOT)/../android/third_party/llama.cpp"
+          - "$(SRCROOT)/../android/third_party/lamplight/llama.cpp/include"
+          - "$(SRCROOT)/../android/third_party/lamplight/llama.cpp/ggml/include"
+          - "$(SRCROOT)/../android/third_party/lamplight/llama.cpp/common"
+          - "$(SRCROOT)/../android/third_party/lamplight/llama.cpp/vendor"
+          - "$(SRCROOT)/../android/third_party/lamplight/llama.cpp"
           - "$(SRCROOT)/../android/app/src/main/cpp"
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/build/engine/iphoneos"
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": "$(SRCROOT)/build/engine/iphonesimulator"

@@ -1,7 +1,7 @@
 # Builds Bob for Android (the android/ folder) into an APK: on every new version on main, on a pull request that changes
 # it once it is ready for review, and on demand.
 #  1. Runs the phone page's own tests (node test/run-android-test.js).
-#  2. Fetches llama.cpp at the exact commit in android/llama.cpp.pin (the phone brain's engine).
+#  2. Fetches Lamplight (our llama.cpp) at the exact commit in android/lamplight.pin (the phone brain's engine).
 #  3. Builds the APK with Gradle and keeps it as a download on the run's page.
 #  4. On a new version on main (or by hand): waits for the Windows job to publish release vX.Y.Z, then adds
 #     Bob-<version>-android.apk and its checksum to it, like the Linux job does with the AppImage.
@@ -46,8 +46,8 @@ jobs:
           node-version: 22
       - name: Phone page tests
         run: node test/run-android-test.js
-      - name: Fetch llama.cpp (pinned)
-        run: sh android/tools/fetch-llama.sh
+      - name: Fetch Lamplight (pinned)
+        run: sh android/tools/fetch-engine.sh
       - name: Android tools (the NDK and CMake named in android/app/build.gradle.kts)
         run: |
           NDK=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
