@@ -88,7 +88,7 @@ if (e.unavailable) {
   const official = { [exe]: 'official server', [lib]: 'official llama', [basePart]: 'official ggml', 'libmtmd-leftover': 'official only', ...Object.fromEntries(rt.map((n) => [n, 'cuda runtime'])) };
   const base = mk(baseName, official);
   const rtZip = win ? mk(rtName, Object.fromEntries(rt.map((n) => [n, 'cuda runtime']))) : base;
-  const own = mk(ownName, { [exe]: 'brain engine server', [lib]: 'brain engine llama', [basePart]: 'lamplight ggml', [cudaPart]: rt.map((n) => n + '\0').join('x'), [vkPart]: 'lamplight vulkan', 'lamplight-vulkan.json': '{}', 'LICENSE-llama.cpp': 'MIT' });
+  const own = mk(ownName, { [exe]: 'brain engine server', [lib]: 'brain engine llama', [basePart]: 'lamplight ggml', [cudaPart]: rt.map((n) => n + '\0').join(''), [vkPart]: 'lamplight vulkan', 'lamplight-vulkan.json': '{}', 'LICENSE-llama.cpp': 'MIT' });
   let corrupt = false;
   const asked = [];
   const realFetch = globalThis.fetch;

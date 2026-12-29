@@ -728,7 +728,7 @@ async function installOverlay(cfg, e, { nvidia, pub, signal, tick }) {
 // The CUDA runtime files a Windows ggml-cuda dll was linked against (cudart64_13.dll, cublas64_13.dll...), from its import names.
 export function cudaRuntimeNeedsWin(file, read = fs.readFileSync) {
   let t = ''; try { t = Buffer.from(read(file)).toString('latin1'); } catch { return []; }
-  return [...new Set((t.match(/\b(?:cudart|cublasLt|cublas)64_\d+\.dll/gi) || []).map((x) => x.toLowerCase()))].sort();
+  return [...new Set((t.match(/(?:cudart|cublasLt|cublas)64_\d+\.dll/gi) || []).map((x) => x.toLowerCase()))].sort();
 }
 // Only the CUDA runtime goes beside Lamplight: cudart, cublas and cublasLt, nothing of llama.cpp's own.
 export const CUDA_RUNTIME_FILES = /^(?:(?:cudart|cublasLt|cublas)64_\d+\.dll|lib(?:cudart|cublasLt|cublas)\.so(?:\.\d+)*)$/i;
@@ -759,7 +759,7 @@ async function cudaRuntimeFrom(b, dir, e, { nvidia, pub, signal, tick, find = fi
     await get(a, tmp, pub, signal, tick);
     const walk = (d, depth) => { for (const ent of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, ent.name);
       if (ent.isDirectory() && depth < 4) walk(p, depth + 1);
-      else if (CUDA_RUNTIME_FILES.test(ent.name) && (!needs.length || e.os !== 'win' || needs.includes(ent.name.toLowerCase()) || /^cublasLt/i.test(ent.name)) && !fs.existsSync(path.join(dir, ent.name))) fs.copyFileSync(p, path.join(dir, ent.name)); /* a link's target, as a plain file */ } };
+      else if (CUDA_RUNTIME_FILES.test(ent.name) && (!major || (ent.name.match(/(?:64_|\.so\.)(\d+)/) || [])[1] === major) && !fs.existsSync(path.join(dir, ent.name))) fs.copyFileSync(p, path.join(dir, ent.name)); /* a link's target, as a plain file */ } };
     walk(tmp, 0);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   return rel.tag_name || b.tag;
