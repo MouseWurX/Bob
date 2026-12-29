@@ -305,7 +305,7 @@ const fn = (name, description, properties, required) => ({ type: 'function', fun
 
 function calculatorTool(cfg, on = () => true) {
   return {
-    schema: fn('calculate', 'Work out a sum exactly, convert units, or count dates (YYYY-MM-DD + 21 days; a date - a date = days between). Use it for any arithmetic, money, percent, unit or date question instead of guessing.', {
+    schema: fn('calculate', 'Work out a sum, unit change or date exactly (2026-11-07 + 21 days; date - date = days). Use it for any maths, money, unit or date question; never guess.', {
       sum: { type: 'string', description: 'The sum, like "(1299.99 * 0.13) + 15", "15% of 80", "sqrt(2)", "2^64", "round(22/7, 3)". Leave out for a unit conversion.' },
       value: { type: 'string', description: 'Unit conversion: the amount (a number or a sum).' },
       from: { type: 'string', description: 'Unit conversion: its unit, like km, lb, F, cup, GB.' },

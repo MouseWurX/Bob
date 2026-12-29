@@ -340,7 +340,7 @@ const read = (f) => fs.readFileSync(path.join(here, '..', f), 'utf8').replace(/\
   check('#189: never a plain number for a date sum', !/= 2003|= -55/.test((await out('2026-11-07 - 5')) + (await out('2027-01-27 - 2026-01-27'))));
   check('#189: a sum it can\'t do with a date in it is refused, not worked out', (await out('2026-11-07 * 2')).startsWith('ERR That sum has a date in it') && (await out('2026-02-30 + 1')).includes("isn't a real date") && (await out('2026-11-07 + 3 fortnights')).startsWith('ERR'));
   check('#189: sums without dates are as before', dateSum('2+2') === null && (await out('2+2')).includes('= 4'));
-  check('#189: the tool says it does dates, and how to write them', /YYYY-MM-DD/.test(tool.schema.function.description) && /days between/.test(tool.schema.function.description));
+  check('#189: the tool says it does dates, and how to write them', /date - date = days/.test(tool.schema.function.description) && /21 days/.test(tool.schema.function.description));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
