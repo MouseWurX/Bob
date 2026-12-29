@@ -138,7 +138,41 @@ def again():
         assert r["lora"] is None and not os.path.exists(os.path.join(d, "fix.gguf")) and b.x["now"] == 0 and b.was_worse("turned to 0.5", ["layer 1 expert 2"]) and not b.was_worse("turned to 0.75", ["layer 1 expert 2"])
 
 
+def undone():
+    """The owner's undo in the app is followed: what was built on the undone checkpoint goes too."""
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+        c = world(d)
+        b = repair.Book(c["out"], c["lora"], "m")
+        def make(f):
+            for x in ("fix.gguf", "random.gguf"):
+                addon.scale(c["lora"], os.path.join(d, x), {("expert", 1, 2): f})
+            return b.add(os.path.join(d, "fix.gguf"), os.path.join(d, "random.gguf"), dict(fix=f"turned to {f}", turned=["layer 1 expert 2"], why=["x"]), "better")
+        press = lambda *r: repair.save(os.path.join(c["out"], "lora.json"), dict(undone=[x["sha256"] for x in r], on=True))
+        one, two, three = make(.75), make(.5), make(.25)
+        b.x["anchor"] = 3
+        repair.save(b.f, b.x)
+        press()
+        assert repair.Round(c).n == 3
+        press(two)
+        try:
+            make(.1)
+            raise AssertionError("saved a checkpoint built on an undone one")
+        except SystemExit as e:
+            assert "undone in the app" in str(e) and len(b.x["list"]) == 4
+        x = repair.Round(c).book
+        active = json.load(open(os.path.join(c["out"], "checkpoints", "active.json")))["active"]
+        assert x.x["now"] == x.x["anchor"] == active["n"] == 1 and [r["state"] for r in x.x["list"]] == ["given", "better", "undone", "undone"], x.x
+        assert repair.Round(c).n == 1   # followed once: a second start changes nothing
+        press(b.x["list"][0])
+        try:
+            repair.Round(c)
+            raise AssertionError("built on an undone start")
+        except SystemExit as e:
+            assert "started from" in str(e)
+
+
 def main():
+    undone()
     r, b, o = go(fault=[(2, 5)])
     assert r["what"] == "better" and b["now"] == 1 and b["list"][1]["turned"] == ["layer 2 expert 5"] and b["list"][1]["fix"] == "turned to 0.25", (r, b, o)
     r, b, o = go(fault=[(0, 1), (3, 6)])

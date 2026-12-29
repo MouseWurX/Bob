@@ -37,7 +37,8 @@ From the second round on, the very first LoRA answers the final questions too. I
 After every 3 kept checkpoints the next round first looks back: the active one against the last one proven good. It goes back only if it is clearly worse.
 
 `checkpoints/active.json` names the one LoRA file to load, with its sha256, and the one before it. `back` makes the one before it active
-again. Each checkpoint already holds every kept fix before it, so LoRAs are never stacked. The file keeps its parent's rank, so
+again. The app's undo button does the same: the app lists the sha256 of an undone checkpoint under `"undone"` in `lora.json` in the `out`
+folder, and `run`, `again` and `look` then go back to before it, and before anything built on it. If it is undone while one of them runs, nothing is saved. Each checkpoint already holds every kept fix before it, so LoRAs are never stacked. The file keeps its parent's rank, so
 it doesn't grow: turning a piece changes numbers in place, and a trained piece is folded in before the test (untouched experts stay exact).
 
 If nothing works, the round lists the stuck questions for lessons.

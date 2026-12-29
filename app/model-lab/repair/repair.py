@@ -59,6 +59,7 @@ class Book:
     def __init__(self, out, parent, model):
         self.dir = os.path.join(os.path.abspath(out), "checkpoints")   # the app reads these paths from another folder
         self.f = os.path.join(self.dir, "index.json")
+        self.app = os.path.join(out, "lora.json")   # the app's own file: the owner's undo button puts a checkpoint's sha256 in its "undone" list
         os.makedirs(self.dir, exist_ok=True)
         if not os.path.exists(self.f):
             save(self.f, dict(model=model, now=0, list=[dict(n=0, lora=os.path.abspath(parent) if parent else None, sha256=sha(parent) if parent else None, parent=None, state="given")]))
@@ -79,6 +80,7 @@ class Book:
         return self.x["list"][self.x["now"]]
 
     def add(self, lora, rnd, record, state):
+        self.stop_if_undone()
         n = len(self.x["list"])
         d = os.path.join(self.dir, f"{n:03d}")
         os.makedirs(d, exist_ok=True)
@@ -138,6 +140,38 @@ class Book:
             a = self.x["list"][a["parent"]]
         self.x["now"] = n
 
+    def pressed(self):
+        """The earliest checkpoint under the active one that the owner has undone in the app. What was built on it holds its fix too."""
+        try:
+            with open(self.app, encoding="utf-8-sig") as f:
+                gone = json.load(f).get("undone") or []
+        except FileNotFoundError:
+            return None
+        r, found = self.now(), None
+        while r:
+            found = r if r["sha256"] and r["sha256"] in gone else found
+            r = self.x["list"][r["parent"]] if r["parent"] is not None else None
+        return found
+
+    def follow(self):
+        """Do what the owner's undo in the app asks: go back to before the undone checkpoint."""
+        u = self.pressed()
+        if not u:
+            return
+        if u["parent"] is None:
+            raise SystemExit("the LoRA everything started from is undone in the app, and there is none before it. Take the undo back there, or start from another LoRA in a new `out` folder")
+        self.undo_to(u["parent"])
+        if self.x.get("anchor", 0) >= u["n"]:
+            self.x["anchor"] = u["parent"]
+        self.x["since_look"] = 0
+        save(self.f, self.x)
+        self.point()
+        print(f"Checkpoint {u['n']} was undone in the app, so checkpoint {u['parent']} is active again.", flush=True)
+
+    def stop_if_undone(self):
+        if u := self.pressed():
+            raise SystemExit(f"checkpoint {u['n']} was undone in the app while this ran, so nothing built on it is saved. Run it again to start from the one before")
+
     def point(self):
         """active.json: the one LoRA file the app loads, and the one to go back to."""
         a = self.now()
@@ -164,6 +198,7 @@ class Round:
         self.out = cfg["out"]
         os.makedirs(self.out, exist_ok=True)
         self.book = Book(self.out, cfg.get("lora"), cfg["model"])
+        self.book.follow()
         self.n = self.book.now()["n"]
         h = hashlib.sha256(json.dumps({k: v for k, v in cfg.items() if k not in ("out", "engine", "port", "only_find", "suspects", "kld_text")}, sort_keys=True).encode())
         for k in ("find", "stuck", "practice", "final"):
@@ -565,6 +600,7 @@ class Round:
             state, res = self.final_test(e, lo, rnd, tag, before)
             e.drop(lo)
             e.drop(rnd)
+        self.book.stop_if_undone()
         if moved:
             new = self.book.add(lo, rnd, dict({k: full[k] for k in ("fix", "turned", "units", "other_units", "model")}, redone_from=n, final_sha256=code, **res), state)
             self.save_answers(new["n"])
