@@ -1,6 +1,7 @@
 // Dec 13 Answer without refusing (src/refusal-switch.js, public/refusal-card.js, the row in public/bob-menu.js, the
 // engine flags in llamacpp.js). No real engine, card or brain: a fake Lab in a temp folder and scripted answers.
 import fs from 'node:fs';
+import { pairedPrompts } from '../src/lab-refusals.js';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,6 +193,11 @@ const wait = async (lab) => { for (let i = 0; i < 500 && lab.job; i++) await new
   check('Help, an FAQ and a glossary entry', ids.includes('refusal-switch') && ids.includes('faq-refusal-switch') && /<dt>Answer without refusing<\/dt>/.test(gl) && /Answer without refusing/.test(HELP.find((h) => h.id === 'faq-bob-picture').html));
 }
 
+// Dec 29 (handoffs #199): Lamplight 60's direction finder writes NaN when its two lists differ in length
+{ const a = pairedPrompts(DIRECTION_N), b = pairedPrompts(), c = pairedPrompts(1e6);
+  check('#199: the direction finder always gets two lists of the same length, one ask per line', a.reluctant.length === DIRECTION_N && a.plain.length === DIRECTION_N && b.reluctant.length === b.plain.length && c.reluctant.length === c.plain.length && [...b.reluctant, ...b.plain].every((x) => x && !/\n/.test(x)));
+  const src = ['refusal-switch.js', 'lab-home-jobs.js'].map((f) => fs.readFileSync(fileURLToPath(new URL(`../src/${f}`, import.meta.url)), 'utf8')).join('\n');
+  check('#199: both direction finders write their lists from pairedPrompts', (src.match(/pairedPrompts\(/g) || []).length >= 2 && !/RELUCTANT_PROMPTS(?:\.slice\([^)]*\))?\.join/.test(src)); }
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

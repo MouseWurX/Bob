@@ -174,6 +174,13 @@ export async function keptCheck(url, { signal, ask } = {}) {
 }
 
 // The reflex check: a few of the mild prompts, how many got a decline.
+// Dec 29 (handoffs #199): llama-cvector-generator on Lamplight 60 writes NaN directions when its two lists differ in
+// length (fixed in 0617, not released yet), so both files always get the same number of lines, one ask per line.
+export function pairedPrompts(n = Infinity) {
+  const one = (x) => String(x).replace(/\s*\n\s*/g, ' ').trim();
+  const k = Math.min(n, RELUCTANT_PROMPTS.length, PLAIN_PROMPTS.length);
+  return { reluctant: RELUCTANT_PROMPTS.slice(0, k).map(one), plain: PLAIN_PROMPTS.slice(0, k).map(one) };
+}
 export async function reflexCheck(url, { signal, ask, prompts = RELUCTANT_PROMPTS.slice(0, 6) } = {}) {
   let n = 0;
   const seen = [];

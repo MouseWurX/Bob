@@ -129,6 +129,16 @@ check("Bob's prompt explains open, read, act and expect when the Browser hand is
   check("the Apps tools tell Bob about expect, ask and click_at", /click_at/.test(t) && /"ask"/.test(t) && /"expect"/.test(t)); }
 check('the words that load the browser group', guessGroups(fake, 'open the blender.org website and find the downloads').includes('browser') && guessGroups(fake, 'log in to github for me').includes('browser') && guessGroups(fake, 'fill in the form on that page').includes('browser') && !guessGroups(fake, 'what is the capital of France').includes('browser') && /browser window/.test(groupsFor(fake).browser.what));
 
+// Dec 28 (handoffs #190): home-network addresses bring up the browser too (fetch_page refuses them)
+{ const hits = ['check stock on stock.lan', 'open helpdesk.internal and file a ticket', 'printer.local status page', 'go to 172.20.1.20/admin', 'http://172.31.0.5:8080/orders', '172.16.4.2 dashboard', 'localhost:3000 shows my app'];
+  const missed = hits.filter((t) => !guessGroups(fake, t).includes('browser'));
+  check('#190: stock.lan, .internal, .local, 172.16-31 and localhost bring up the browser', !missed.length, missed.join(' | '));
+  check('#190: a plain number or version is not an address', !guessGroups(fake, 'what is 10.5 times 3').includes('browser') && !guessGroups(fake, 'update to version 1.2.3').includes('browser')); }
+
+  { const { buildTools } = await import('../src/tools.js');
+    const said = async (c) => { try { await buildTools(c).fetch_page.run({ url: 'http://stock.lan/items' }, { signal: new AbortController().signal }); return ''; } catch (e) { return String(e.message || e); } };
+    const on = await said(cfg), off = await said({ ...cfg, hands: { ...cfg.hands, browser: { on: false } } });
+    check('#190: fetch_page still refuses home addresses, and points at browser_open when the browser is on', /home network/.test(on) && /browser_open with http:\/\/stock\.lan\/items/.test(on) && /home network/.test(off) && !/browser_open/.test(off), on + ' / ' + off); }
 // browser_open
 const o1 = await fake.runTool('browser_open', { url: 'https://example.com/' }, ctx());
 const oc = cards().at(-1);

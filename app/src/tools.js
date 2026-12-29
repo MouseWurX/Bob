@@ -893,7 +893,8 @@ export function buildTools(cfg) {
         let u = new URL(address), res;
         for (let hop = 0; ; hop++) {
           if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https links.');
-          if (isPrivateHost(u.hostname)) throw new Error('I don\'t open addresses on the home network.');
+          // Dec 28 (#190): the refusal stays; with the Browser hand on, it says where such a page can be opened
+          if (isPrivateHost(u.hostname)) throw new Error(`I don't open addresses on the home network.${handOn(cfg, 'browser') ? ` Bob's browser can: call browser_open with ${u.href}.` : ''}`);
           res = await get(u, { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Bob/0.1' }, redirect: 'manual' });
           const next = res.status >= 300 && res.status < 400 && res.headers.get('location');
           if (!next) break;

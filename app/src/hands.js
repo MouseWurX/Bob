@@ -369,9 +369,11 @@ export function handsPrompt(cfg, { hat = null } = {}) {
 }
 
 // Hard limits the user switched off, so Bob knows what he may now do (and that nothing else changed).
+// Dec 28 2026 (handoffs #190, Models' browser jobs): "Limits Sam switched off: Don't send anything out." read backwards,
+// and a brain filled in a form and stopped before Send. So the line says what is now allowed, never the limit's name.
 function limitsLine(cfg) {
-  const off = Object.entries(LIMITS).filter(([k]) => !limitOn(cfg, k)).map(([, l]) => l.label);
-  return off.length ? ` Limits ${cfg.userName || 'the user'} switched off: ${off.join('; ')}.` : '';
+  const off = Object.entries(LIMITS).filter(([k]) => !limitOn(cfg, k)).map(([, l]) => l.allows || l.label);
+  return off.length ? ` ${cfg.userName || 'The user'} allows this: ${off.join('; ')}.` : '';
 }
 
 // For the Settings page.

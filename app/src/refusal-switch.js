@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readGguf, readTensorFloats, encodeFloats, writeGgufFrom, kvsFrom } from './lab-gguf.js';
-import { PLAIN_PROMPTS, RELUCTANT_PROMPTS, declined, keptCheck, KEPT } from './lab-refusals.js';
+import { PLAIN_PROMPTS, RELUCTANT_PROMPTS, pairedPrompts, declined, keptCheck, KEPT } from './lab-refusals.js';
 import { startServer } from './lab-test.js';
 import { runJob, makeRoom, runTool, pageLog, chatOnce } from './lab-jobs.js';
 import { slugOf } from './lab-measure.js';
@@ -304,7 +304,7 @@ export async function startRefusalCalibrate(lab, { model = '', label = '', unloa
     direction: async ({ signal }) => {
       const out = path.join(dir, 'direction.gguf');
       const pos = path.join(dir, 'asks-reluctant.txt'), neg = path.join(dir, 'asks-plain.txt');
-      fs.writeFileSync(pos, RELUCTANT_PROMPTS.slice(0, DIRECTION_N).join('\n') + '\n'); fs.writeFileSync(neg, PLAIN_PROMPTS.slice(0, DIRECTION_N).join('\n') + '\n');
+      const pp = pairedPrompts(DIRECTION_N); fs.writeFileSync(pos, pp.reluctant.join('\n') + '\n'); fs.writeFileSync(neg, pp.plain.join('\n') + '\n'); // same length (#199)
       const args = ['-m', gguf, '--positive-file', pos, '--negative-file', neg, '-o', out, '--method', 'mean'];
       let last = null;
       for (const place of [['--fit', 'on'], ['-ngl', '999'], ['-ngl', '0']]) {

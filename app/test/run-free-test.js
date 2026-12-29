@@ -129,7 +129,7 @@ const put = (rel, body = 'x', root = work) => { const f = path.join(root, rel); 
   const rc = await fake.runTool('run_command', { cmd: 'format', args: ['C:'], cwd: work }, ctx());
   check('hard limits still refuse in free mode', /^Error:.*never run/.test(rc.text) && cards === 1);
   check('Bob\'s prompt says no cards, and that limits still apply', /work without asking/.test(handsPrompt(c2)) && /hard limits still apply/i.test(handsPrompt(c2)) && !/Every action shows a card/.test(handsPrompt(c2)));
-  check('Bob is told which limits were switched off', /switched off: Recycle Bin only/.test(handsPrompt({ ...c2, hands: { ...c2.hands, limits: { recycleOnly: false } } })));
+  check('Bob is told what the limits he lost allow (#190: never the limit\'s own name, which read backwards)', /allows this: deleting files for good/.test(handsPrompt({ ...c2, hands: { ...c2.hands, limits: { recycleOnly: false } } })));
 
   const cloud = { check: () => 'Send this job to a cloud helper. It costs money.', run: async () => 'ok', alwaysAsk: true };
   fake.tools.ask_cloud_test = cloud;

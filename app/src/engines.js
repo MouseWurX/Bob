@@ -552,6 +552,7 @@ function flatten(folder, exeNames) {
   const where = find(folder, 0);
   if (!where || where === folder) return;
   for (const f of fs.readdirSync(where)) fs.renameSync(path.join(where, f), path.join(folder, f));
+  try { fs.rmdirSync(where); } catch {} // Dec 29: the emptied top folder of the download goes too (only when empty)
 }
 
 // The newest release that actually has a Windows build. Some projects (whisper.cpp 1.9.5, for one) ship a
@@ -687,41 +688,33 @@ export async function installEngine(cfg, id, { nvidia, pub, signal, tick, tag, n
   return { version: rel.tag_name, asset: asset.name };
 }
 
-// An engine that is a few files on top of another (Brain Engine on llama.cpp): the base engine's tested release and
-// this engine's own release download into a side folder, the own files go on top, and the side folder takes the
-// engine's place in one step. Both files are checked against GitHub's sha256 like every other engine.
+// Brain Engine (Lamplight): Dec 29 (handoffs #198 follow-up) its download is a whole engine (its own ggml, every processor
+// variant, the CUDA and Vulkan parts), so it goes in a folder of its own, never laid over the official llama.cpp build
+// (a leftover official library could load silently). Only the CUDA runtime, which Lamplight doesn't ship, comes from
+// llama.cpp's tested release, and only those runtime files are kept (cudaRuntimeFrom). Every file is checked against
+// GitHub's sha256 like every other engine; the side folder takes the engine's place in one step.
 async function installOverlay(cfg, e, { nvidia, pub, signal, tick }) {
   if (!e.tag) throw new Error(`${e.name} isn't pinned to a release in this build of Bob, so I won't download it.`);
   const b0 = engineFor(ENGINES.find((x) => x.id === e.base));
   const b = { ...b0, tag: b0.tested || b0.tag };
-  if (!b.tag) throw new Error(`${e.name} needs ${b.name}'s tested build, and this Bob doesn't name one.`);
-  const base = await findRelease(b, nvidia, signal);
   const own = await findRelease(e, nvidia, signal);
   if (!own.rel.prerelease && !/^(?:brain-engine|lamplight)-/.test(own.rel.tag_name)) throw new Error(`${e.name}'s release isn't the one I expect. Stopped.`);
-  const rtRe = nvidia && b.runtime(base.asset.name);
-  const rt = rtRe ? (base.rel.assets || []).find((a) => rtRe.test(a.name)) : null;
-  pub.total = base.asset.size + (rt?.size || 0) + own.asset.size; pub.done = 0;
+  pub.total = own.asset.size; pub.done = 0;
   const folder = path.join(cfg.agentDir, e.dir), stage = folder + '.new';
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
+  let runtimeFrom = '';
   try {
-    await grab(base.asset, stage, pub, signal, tick);
-    if (rt) await grab(rt, stage, pub, signal, tick);
-    flatten(stage, [b.exe]);
-    // the base has to be a whole engine before anything goes on top: never swap in a folder without it
-    if (!fs.existsSync(path.join(stage, b.exe))) throw new Error(`${b.name}'s download (${base.asset.name}) has no ${b.exe} in it, so I kept the ${e.name} you have.`);
-    if (e.os === 'linux' && rt) liftLibraries(stage);
-    const over = stage + '.own';
-    fs.rmSync(over, { recursive: true, force: true }); fs.mkdirSync(over, { recursive: true });
-    await grab(own.asset, over, pub, signal, tick);
-    flatten(over, [e.exe]);
-    dropVulkanOverCuda(over, base.asset.name);
-    copyTree(over, stage); // Nov 27: keeps Linux library links (fs.cpSync pointed them at this side folder, deleted next)
-    fs.rmSync(over, { recursive: true, force: true });
+    await grab(own.asset, stage, pub, signal, tick);
+    flatten(stage, [e.exe]);
+    // an NVIDIA card runs the CUDA part (our Vulkan part would show the same card twice); any other card or none
+    // runs Vulkan or the processor, where the CUDA part has no runtime beside it and can't load
+    dropVulkanOverCuda(stage, nvidia ? 'cuda' : 'other');
     if (e.os !== 'win') makeRunnable(stage);
     if (!fs.existsSync(path.join(stage, e.exe))) throw new Error(`${e.name} unpacked, but ${e.exe} isn't in it. The release layout may have changed.`);
-  } catch (err) { fs.rmSync(stage, { recursive: true, force: true }); fs.rmSync(stage + '.own', { recursive: true, force: true }); throw err; }
-  const mark = { version: own.rel.tag_name, base: base.rel.tag_name, asset: own.asset.name, print: assetPrint(own.asset), at: new Date().toISOString() };
+    if (nvidia && missingParts(stage, e).includes('runtime') && b.tag) runtimeFrom = await cudaRuntimeFrom(b, stage, e, { nvidia, pub, signal, tick });
+  } catch (err) { fs.rmSync(stage, { recursive: true, force: true }); throw err; }
+  const mark = { version: own.rel.tag_name, base: b.tag || null, ...(runtimeFrom ? { runtime: runtimeFrom } : {}), asset: own.asset.name, print: assetPrint(own.asset), at: new Date().toISOString() };
   const missing = missingParts(stage, e);
   if (missing.length) holdIncomplete(cfg, e, stage, missing, mark);
   fs.writeFileSync(path.join(stage, `bob-${e.id}.json`), JSON.stringify(mark, null, 2));
@@ -730,6 +723,46 @@ async function installOverlay(cfg, e, { nvidia, pub, signal, tick }) {
   try { swapIn(folder, stage); }
   catch (err) { fs.rmSync(stage, { recursive: true, force: true }); throw new Error(`${e.name} is in use right now (${err.code || err.message}). Wait for the Lab job to finish (or press Unload everything), then try again.`); }
   return { version: own.rel.tag_name, asset: own.asset.name };
+}
+
+// The CUDA runtime files a Windows ggml-cuda dll was linked against (cudart64_13.dll, cublas64_13.dll...), from its import names.
+export function cudaRuntimeNeedsWin(file, read = fs.readFileSync) {
+  let t = ''; try { t = Buffer.from(read(file)).toString('latin1'); } catch { return []; }
+  return [...new Set((t.match(/(?:cudart|cublasLt|cublas)64_\d+\.dll/gi) || []).map((x) => x.toLowerCase()))].sort();
+}
+// Only the CUDA runtime goes beside Lamplight: cudart, cublas and cublasLt, nothing of llama.cpp's own.
+export const CUDA_RUNTIME_FILES = /^(?:(?:cudart|cublasLt|cublas)64_\d+\.dll|lib(?:cudart|cublasLt|cublas)\.so(?:\.\d+)*)$/i;
+// The llama.cpp release file that carries the CUDA major version Lamplight's CUDA part needs: on Windows its cudart zip,
+// on Linux the Ubuntu CUDA build (its runtime sits inside); the newest minor version of that major wins.
+export function runtimeAssetFor(assets, major, os_ = OS) {
+  const re = os_ === 'win' ? /^cudart-.*win-cuda-?(\d+)(?:\.(\d+))?-x64\.zip$/ : /bin-ubuntu-cuda-?(\d+)(?:\.(\d+))?-x64\.(?:zip|tar\.gz)$/;
+  const fit = (assets || []).map((a) => ({ a, m: String(a.name).match(re) })).filter((x) => x.m && (!major || Number(x.m[1]) === Number(major)));
+  fit.sort((x, y) => Number(y.m[1]) - Number(x.m[1]) || Number(y.m[2] || 0) - Number(x.m[2] || 0));
+  return fit[0]?.a || null;
+}
+// Fetch that file into a side folder and copy only the runtime files Lamplight's CUDA part names into `dir`. The
+// release's tag, or '' when there was nothing to add.
+async function cudaRuntimeFrom(b, dir, e, { nvidia, pub, signal, tick, find = findRelease, get = grab } = {}) {
+  const names = fs.readdirSync(dir);
+  const cudaLib = e.os === 'win' ? /^ggml-cuda.*\.dll$/i : /^libggml-cuda.*\.so(\.\d+)*$/;
+  const part = names.find((n) => cudaLib.test(n));
+  if (!part) return '';
+  const needs = (e.os === 'win' ? cudaRuntimeNeedsWin : cudaRuntimeNeeds)(path.join(dir, part));
+  const major = needs.map((n) => (n.match(/(?:64_|\.so\.)(\d+)/) || [])[1]).find(Boolean) || '';
+  const { rel } = await find(b, nvidia, signal);
+  const a = runtimeAssetFor(rel.assets, major, e.os);
+  if (!a) throw new Error(`${b.name}'s release ${b.tag} has no CUDA ${major || ''} runtime for ${e.name}.`.replace('  ', ' '));
+  const tmp = dir + '.runtime';
+  fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
+  try {
+    pub.total = (pub.total || 0) + (a.size || 0);
+    await get(a, tmp, pub, signal, tick);
+    const walk = (d, depth) => { for (const ent of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, ent.name);
+      if (ent.isDirectory() && depth < 4) walk(p, depth + 1);
+      else if (CUDA_RUNTIME_FILES.test(ent.name) && (!major || (ent.name.match(/(?:64_|\.so\.)(\d+)/) || [])[1] === major) && !fs.existsSync(path.join(dir, ent.name))) fs.copyFileSync(p, path.join(dir, ent.name)); /* a link's target, as a plain file */ } };
+    walk(tmp, 0);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  return rel.tag_name || b.tag;
 }
 
 // Nov 26: Lamplight carries its own Vulkan backend (ggml-vulkan.dll / libggml-vulkan.so, with lamplight-vulkan.json),
@@ -755,7 +788,8 @@ export function dropVulkanOverCuda(dir, baseName) {
 // llama.cpp build for this card for ggml, its CUDA runtime file for the runtime). Files already there are never
 // overwritten, so Brain Engine's own files stay on top. Checked again; complete, it takes the old engine's place
 // (the old one kept for Go back); still not, it stays aside and the old engine stays.
-export async function fetchMissing(cfg, id, { nvidia, pub, signal, tick, find = findRelease, get = grab } = {}) {
+export async function fetchMissing(cfg, id, { nvidia, pub, signal, tick, find = findRelease, get = grab, systemLibs } = {}) {
+  const parts = (d) => missingParts(d, e, OS, systemLibs ? { systemLibs } : {});
   const e = engineFor(ENGINES.find((x) => x.id === id));
   if (!e) throw new Error('No such engine.');
   const held = incompleteUpdate(cfg, e);
@@ -764,7 +798,10 @@ export async function fetchMissing(cfg, id, { nvidia, pub, signal, tick, find = 
   if (held.missing.includes('exe')) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error(`The ${e.name} download had no engine program in it, so there's nothing to finish. Press Check for updates to get it again.`); }
   const b0 = engineFor(ENGINES.find((x) => x.id === (e.base || e.id)));
   const b = { ...b0, tag: (e.base ? b0.tested || b0.tag : held.mark?.version) || b0.tested || b0.tag };
-  const { rel, asset } = await find(b, nvidia, signal);
+  // Dec 29: Lamplight is a whole engine by itself; nothing of llama.cpp's own goes into its folder, only the CUDA runtime
+  if (e.base && held.missing.includes('llama')) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error(`The ${e.name} download was missing its own library files, so there's nothing to finish from elsewhere. Press Check for updates to get it again.`); }
+  if (e.base) { pub.done = 0; pub.total = 0; await cudaRuntimeFrom(b, dir, e, { nvidia, pub, signal, tick, find, get }); }
+  const { rel, asset } = e.base ? { rel: { assets: [] }, asset: { name: '', size: 0 } } : await find(b, nvidia, signal);
   const rtRe = nvidia && b.runtime(asset.name);
   const rt = rtRe ? (rel.assets || []).find((a) => rtRe.test(a.name)) : null;
   const tmp = dir + '.fetch';
@@ -777,11 +814,11 @@ export async function fetchMissing(cfg, id, { nvidia, pub, signal, tick, find = 
       copyTree(tmp, dir, { overwrite: false }); // what's there stays
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   };
-  pub.done = 0; pub.total = (held.missing.includes('llama') ? asset.size || 0 : 0) + (rt?.size || 0);
-  if (held.missing.includes('llama')) await add(asset);
-  if (missingParts(dir, e).includes('runtime')) { if (!rt) throw new Error(`${b.name}'s release has no CUDA runtime file for this build.`); await add(rt); }
+  if (!e.base) { pub.done = 0; pub.total = (held.missing.includes('llama') ? asset.size || 0 : 0) + (rt?.size || 0); }
+  if (!e.base && held.missing.includes('llama')) await add(asset);
+  if (!e.base && parts(dir).includes('runtime')) { if (!rt) throw new Error(`${b.name}'s release has no CUDA runtime file for this build.`); await add(rt); }
   if (e.os !== 'win') makeRunnable(dir);
-  const missing = missingParts(dir, e);
+  const missing = parts(dir);
   if (missing.length) {
     fs.writeFileSync(path.join(dir, 'bob-incomplete.json'), JSON.stringify({ ...held, missing, at: new Date().toISOString() }, null, 2));
     const err = new Error(`${e.name} is still missing ${partsText(missing)} after fetching, so I left the one you have in place.`); err.incomplete = missing; throw err;

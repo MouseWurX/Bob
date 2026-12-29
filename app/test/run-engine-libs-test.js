@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pickAsset, missingParts, partsText, incompleteUpdate, incompleteDir, fetchMissing, engineStatus, removeEngine, ENGINES, engineFor } from '../src/engines.js';
+import { cudaRuntimeNeedsWin, runtimeAssetFor, pickAsset, missingParts, partsText, incompleteUpdate, incompleteDir, fetchMissing, engineStatus, removeEngine, ENGINES, engineFor } from '../src/engines.js';
 import { publicText } from './source-text.js';
 
 let failures = 0, passed = 0;
@@ -56,6 +56,13 @@ check(missingParts(folder(['llama-server', 'libggml.dylib']), lin, 'mac').length
 check(missingParts(folder(['sd-cli.exe']), raw('sdcpp'), 'win').length === 0, 'other engines aren\'t held to it');
 check(/llama\.cpp library files \(ggml\) and the CUDA runtime files/.test(partsText(['llama', 'runtime'])), 'what\'s missing, in plain words');
 
+// Dec 29: which CUDA runtime Lamplight's CUDA part needs, and the llama.cpp file that carries it (Windows and Linux)
+{ const buf = Buffer.from('MZ..KERNEL32.dll\0cudart64_13.dll\0cublas64_13.dll\0cublasLt64_13.dll\0ggml-base.dll\0');
+  check(JSON.stringify(cudaRuntimeNeedsWin('x', () => buf)) === JSON.stringify(['cublas64_13.dll', 'cublaslt64_13.dll', 'cudart64_13.dll']), 'Windows: the runtime names are read from the CUDA part itself');
+  const as = ['cudart-llama-bin-win-cuda-12.4-x64.zip', 'cudart-llama-bin-win-cuda-13.1-x64.zip', 'cudart-llama-bin-win-cuda-13.5-x64.zip', 'llama-b1-bin-win-cuda-13.5-x64.zip', 'llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz', 'llama-b1-bin-ubuntu-cuda-13.1-x64.tar.gz', 'llama-b1-bin-ubuntu-x64.tar.gz'].map((name) => ({ name }));
+  check(runtimeAssetFor(as, '13', 'win')?.name === 'cudart-llama-bin-win-cuda-13.5-x64.zip' && runtimeAssetFor(as, '12', 'win')?.name === 'cudart-llama-bin-win-cuda-12.4-x64.zip' && runtimeAssetFor(as, '11', 'win') === null, 'Windows: the cudart zip of the same CUDA major, newest minor; none for a major the release lacks');
+  check(runtimeAssetFor(as, '12', 'linux')?.name === 'llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz' && runtimeAssetFor(as, '', 'linux')?.name === 'llama-b1-bin-ubuntu-cuda-13.1-x64.tar.gz', 'Linux: the Ubuntu CUDA build of that major (its runtime sits inside), else the newest'); }
+
 // An update kept aside; the engine shows it; Download the missing files fetches only those and swaps it in.
 {
   const A = path.join(tmp, 'Agent');
@@ -64,26 +71,37 @@ check(/llama\.cpp library files \(ggml\) and the CUDA runtime files/.test(partsT
     const exe = e.exe, lib = process.platform === 'win32' ? ['ggml.dll', 'ggml-base.dll'] : ['libggml-base.so', 'libggml.so'];
     const cfg = { agentDir: A };
     const live = folder([exe, ...lib], path.join(A, e.dir)); fs.writeFileSync(path.join(live, `bob-${e.id}.json`), JSON.stringify({ version: 'brain-engine-old' }));
-    const held = folder([exe, 'brain-engine-own.txt'], incompleteDir(cfg, e));
-    fs.writeFileSync(path.join(held, 'bob-incomplete.json'), JSON.stringify({ id: e.id, missing: ['llama'], mark: { version: 'brain-engine-new', print: 'p' } }));
-    check(incompleteUpdate(cfg, e)?.missing[0] === 'llama', 'the kept-aside update says what it lacks');
-    { const f = path.join(incompleteDir(cfg, e), 'bob-incomplete.json'); const keep = fs.readFileSync(f, 'utf8'); fs.writeFileSync(f, '\uFEFF' + keep); check(incompleteUpdate(cfg, e)?.missing[0] === 'llama', 'a note that starts with a BOM (saved by a Windows editor) is still read'); fs.writeFileSync(f, keep); }
+    const win = process.platform === 'win32';
+    const cudaPart = win ? 'ggml-cuda.dll' : 'libggml-cuda.so', rtNames = win ? ['cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll'] : ['libcudart.so.12', 'libcublas.so.12', 'libcublasLt.so.12'];
+    const held = folder([exe, ...lib, 'brain-engine-own.txt'], incompleteDir(cfg, e));
+    fs.writeFileSync(path.join(held, cudaPart), rtNames.map((n) => n + '\0').join('')); // names its runtime, like the real one
+    fs.writeFileSync(path.join(held, 'bob-incomplete.json'), JSON.stringify({ id: e.id, missing: ['runtime'], mark: { version: 'brain-engine-new', print: 'p' } }));
+    check(incompleteUpdate(cfg, e)?.missing[0] === 'runtime', 'the kept-aside update says what it lacks');
+    { const f = path.join(incompleteDir(cfg, e), 'bob-incomplete.json'); const keep = fs.readFileSync(f, 'utf8'); fs.writeFileSync(f, '\uFEFF' + keep); check(incompleteUpdate(cfg, e)?.missing[0] === 'runtime', 'a note that starts with a BOM (saved by a Windows editor) is still read'); fs.writeFileSync(f, keep); }
     const st = engineStatus(cfg).find((x) => x.id === e.id);
-    check(st.incomplete?.what === 'the llama.cpp library files (ggml)' && st.incomplete.version === 'brain-engine-new' && st.version === 'brain-engine-old', 'Settings, Engines shows the old one still in use and what the update is missing');
+    check(st.incomplete?.what === 'the CUDA runtime files' && st.incomplete.version === 'brain-engine-new' && st.version === 'brain-engine-old', 'Settings, Engines shows the old one still in use and what the update is missing');
     const fetched = [];
-    const find = async () => ({ rel: { assets: [] }, asset: { name: 'llama-b1-bin.zip', size: 5 } });
-    const get = async (a, dir) => { fetched.push(a.name); for (const f of [exe, ...lib]) fs.writeFileSync(path.join(dir, f), f === exe ? 'BASE' : 'x'); };
-    const r = await fetchMissing(cfg, e.id, { nvidia: false, pub: {}, tick: () => {}, find, get });
-    check(JSON.stringify(fetched) === '["llama-b1-bin.zip"]', 'only the missing part is downloaded');
+    const rtAsset = win ? 'cudart-llama-bin-win-cuda-12.4-x64.zip' : 'llama-b1-bin-ubuntu-cuda-12.4-x64.tar.gz';
+    const find = async () => ({ rel: { tag_name: 'b1', assets: [{ name: 'cudart-llama-bin-win-cuda-13.1-x64.zip' }, { name: 'llama-b1-bin-ubuntu-cuda-13.1-x64.tar.gz' }, { name: rtAsset, size: 5 }] }, asset: { name: 'llama-b1-bin.zip', size: 5 } });
+    const get = async (a, dir) => { fetched.push(a.name); const sub = path.join(dir, 'build', 'bin'); fs.mkdirSync(sub, { recursive: true }); for (const f of [exe, ...lib, 'llama-cli', ...rtNames]) fs.writeFileSync(path.join(sub, f), f === exe ? 'BASE' : 'official'); };
+    const r = await fetchMissing(cfg, e.id, { nvidia: true, pub: {}, tick: () => {}, find, get, systemLibs: () => '' });
+    check(JSON.stringify(fetched) === JSON.stringify([rtAsset]), 'only the CUDA runtime is downloaded, for the CUDA version Lamplight\'s CUDA part names (12, not the newer 13)', fetched.join());
     const ver = JSON.parse(fs.readFileSync(path.join(A, e.dir, `bob-${e.id}.json`), 'utf8')).version;
-    check(r.version === 'brain-engine-new' && ver === 'brain-engine-new' && lib.every((f) => fs.existsSync(path.join(A, e.dir, f))), 'once whole, the new build takes the old one\'s place');
-    check(fs.readFileSync(path.join(A, e.dir, exe), 'utf8') === 'x' && fs.existsSync(path.join(A, e.dir, 'brain-engine-own.txt')), 'files already there (Brain Engine\'s own) aren\'t overwritten by the llama.cpp download');
+    const has = (f) => fs.existsSync(path.join(A, e.dir, f)), txt = (f) => fs.readFileSync(path.join(A, e.dir, f), 'utf8');
+    check(r.version === 'brain-engine-new' && ver === 'brain-engine-new' && rtNames.every(has), 'once whole, the new build takes the old one\'s place, with the runtime files beside it');
+    check(txt(exe) === 'x' && lib.every((f) => txt(f) === 'x') && !has('llama-cli') && has('brain-engine-own.txt'), 'nothing of llama.cpp\'s own goes in: not its server, its ggml files or its tools (Lamplight is whole by itself)');
     check(fs.existsSync(path.join(A, e.dir + '.previous')) && !incompleteUpdate(cfg, e) && !fs.existsSync(path.join(A, e.dir, 'bob-incomplete.json')), 'the old one is kept for Go back, and nothing is left waiting');
 
-    // Still missing after the fetch: stays aside, the engine you have stays.
+    // Its own library files missing: llama.cpp's can't stand in for them; the half download goes, the engine stays.
     folder([exe], incompleteDir(cfg, e)); fs.writeFileSync(path.join(incompleteDir(cfg, e), 'bob-incomplete.json'), JSON.stringify({ id: e.id, missing: ['llama'], mark: { version: 'v3' } }));
     let err = null;
-    try { await fetchMissing(cfg, e.id, { pub: {}, tick: () => {}, find, get: async () => {} }); } catch (x) { err = x; }
+    try { await fetchMissing(cfg, e.id, { pub: {}, tick: () => {}, find, get: async () => { throw new Error('fetched'); } }); } catch (x) { err = x; }
+    check(/Check for updates/.test(err?.message || '') && !incompleteUpdate(cfg, e) && JSON.parse(fs.readFileSync(path.join(A, e.dir, `bob-${e.id}.json`), 'utf8')).version === 'brain-engine-new', 'its own files missing: nothing is fetched from llama.cpp, and the engine in use isn\'t touched');
+    // Still missing after the fetch: stays aside, the engine you have stays.
+    folder([exe], incompleteDir(cfg, e)); fs.writeFileSync(path.join(incompleteDir(cfg, e), cudaPart), rtNames.map((n) => n + '\0').join(''));
+    fs.writeFileSync(path.join(incompleteDir(cfg, e), 'bob-incomplete.json'), JSON.stringify({ id: e.id, missing: ['runtime'], mark: { version: 'v3' } }));
+    err = null;
+    try { await fetchMissing(cfg, e.id, { nvidia: true, pub: {}, tick: () => {}, find, get: async () => {}, systemLibs: () => '' }); } catch (x) { err = x; }
     check(/still missing/.test(err?.message || '') && incompleteUpdate(cfg, e) && JSON.parse(fs.readFileSync(path.join(A, e.dir, `bob-${e.id}.json`), 'utf8')).version === 'brain-engine-new', 'still not whole: it stays aside, and the engine in use isn\'t touched');
     removeEngine(cfg, e.id);
     check(!fs.existsSync(incompleteDir(cfg, e)), 'Remove also clears an update kept aside');
