@@ -7,7 +7,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { cleanMoreTools, moreToolsOff, MORE_TOOLS, SWITCHES, cleanBase, moreToolsLine, calendarKey, apiKeyName, EMAIL_KEY, DEFAULT_ON, DEFAULTS_V, toolOn } from '../src/more-tools.js';
-import { evaluate, show, convert } from '../src/calc.js';
+import { evaluate, show, convert, dateSum, calculatorTool } from '../src/calc.js';
 import { makePassword, passwordTool } from '../src/passwords.js';
 import { nextRepeat, firstRepeat, moveOn } from '../src/tools.js';
 import { Imap, withMailbox, listMail, readMessage, decodeWords } from '../src/email-read.js';
@@ -328,6 +328,19 @@ const read = (f) => fs.readFileSync(path.join(here, '..', f), 'utf8').replace(/\
   check('Help names every switch', SWITCHES.every((s) => help.includes(s.label.replace(/'/g, "\\'")) || help.includes(s.label)));
   check('there are FAQs for email, Python and passwords', ['faq-email-safe', 'faq-python-safe', 'faq-passwords'].every((id) => help.includes(`id: '${id}'`)));
   check('the panel sits on the How Bob works card', /adv-tools/.test(read('public/settings-map.js')));
+}
+
+// Dec 28 2026 (handoffs #189, found in Lightsmith's calculator): dates are dates, never 2026 - 11 - 7
+{ const tool = calculatorTool({});
+  const out = async (sum) => { try { return await tool.run({ sum }); } catch (e) { return 'ERR ' + e.message; } };
+  check('#189: a date minus a number is that many days earlier', (await out('2026-11-07 - 5')).includes('= 2026-11-02 (a Monday)'));
+  check('#189: one date minus another is the days between', (await out('2027-01-27 - 2026-01-27')).includes('= 365 days') && (await out('2026-01-27 - 2027-01-27')).includes('= -365 days'));
+  check('#189: "+ 21 days", weeks, months to a short month, a leap day plus a year', dateSum('2026-11-07 + 21 days').startsWith('2026-11-28') && dateSum('2026-12-28 - 2 weeks').startsWith('2026-12-14') && dateSum('2026-01-31 + 1 month').startsWith('2026-02-28') && dateSum('2024-02-29 + 1 year').startsWith('2025-02-28'));
+  check('#189: "days between A and B"', dateSum('days between 2026-01-27 and 2027-01-27').startsWith('365 days between'));
+  check('#189: never a plain number for a date sum', !/= 2003|= -55/.test((await out('2026-11-07 - 5')) + (await out('2027-01-27 - 2026-01-27'))));
+  check('#189: a sum it can\'t do with a date in it is refused, not worked out', (await out('2026-11-07 * 2')).startsWith('ERR That sum has a date in it') && (await out('2026-02-30 + 1')).includes("isn't a real date") && (await out('2026-11-07 + 3 fortnights')).startsWith('ERR'));
+  check('#189: sums without dates are as before', dateSum('2+2') === null && (await out('2+2')).includes('= 4'));
+  check('#189: the tool says it does dates, and how to write them', /YYYY-MM-DD/.test(tool.schema.function.description) && /days between/.test(tool.schema.function.description));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
