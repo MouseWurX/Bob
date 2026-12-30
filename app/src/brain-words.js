@@ -23,7 +23,8 @@ export const CUT_NOTE = (n) => `\n(${n} more characters were cut here so the cha
 export function fitContext(messages, ctx, tools, share = 0.75, per = 3, { dropShare = 0 } = {}) {
   if (!(Number(ctx) > 0) || !Array.isArray(messages)) return messages;
   if (!(Number(per) > 0)) per = 3;
-  const size = (m) => Math.ceil(String(m.content ?? '').length / per) + (m.images?.length || 0) * 800 + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / per) : 0) + 8;
+  // Dec 30 (handoffs #202): a step's own thinking (reasoning_content, Qwen 4) is sent back within the job, so it counts
+  const size = (m) => Math.ceil(String(m.content ?? '').length / per) + (m.images?.length || 0) * 800 + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / per) : 0) + (m.reasoning_content ? Math.ceil(String(m.reasoning_content).length / per) : 0) + 8;
   const budget = Math.floor(ctx * share) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0);
   let total = messages.reduce((a, m) => a + size(m), 0);
   // Lightsmith e72580d1: when the notes kept on older messages fill a quarter of the chat memory, or the request is
@@ -44,6 +45,9 @@ export function fitContext(messages, ctx, tools, share = 0.75, per = 3, { dropSh
   const dropBudget = dropShare > 0 ? Math.floor(ctx * dropShare) - (tools ? Math.ceil(JSON.stringify(tools).length / per) : 0) : 0;
   if (total <= budget) return dropBudget && total > dropBudget ? dropOld(messages, dropBudget, size) : messages;
   const out = messages.slice();
+  // #202: short of room, the oldest steps' thinking goes first (the newest step keeps its own), before tool results are cut
+  { const thinks = out.map((m, i) => (m.role === 'assistant' && m.reasoning_content ? i : -1)).filter((i) => i >= 0).slice(0, -1);
+    for (const i of thinks) { if (total <= budget) return out; total -= size(out[i]); const { reasoning_content, ...rest } = out[i]; out[i] = rest; total += size(out[i]); } }
   const tool = out.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);
   const lastAsk = [...messages].reverse().find((m) => m.role === 'user');
   const ask = String(lastAsk?.text ?? lastAsk?.content ?? '');

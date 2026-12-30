@@ -814,6 +814,8 @@ export class LlamaCpp {
   // Dec 27 (handoffs #145, #169): Lamplight 59's GUPPI puts the repeat guesser beside Qwen 4's MTP (0556-0577, 512 MiB of
   // RAM in its plan; the log says "the repeat guesser is on beside MTP"). Bob then leaves out what would get in its way.
   repeatGuesser(gguf) { try { return this.beNo() >= REPEAT_GUESSER_FROM_BE && /^qwen4/i.test(String(ggufInfo(gguf)?.arch || '')); } catch { return false; } }
+  // Dec 30 (handoffs #202): Qwen 4's template shows the thinking of the job's earlier steps; Bob keeps it and sends it back
+  keepsThinking(model) { try { return /^qwen4/i.test(String(ggufInfo(this.resolve(model).gguf)?.arch || '')); } catch { return false; } }
   tableBrain(gguf) { try { return Boolean(gguf) && hasLookupTable(ggufInfo(gguf)); } catch { return false; } }
   // The brain file is bigger than the card's share plus the RAM it may use. totalRam is swapped in by the tests.
   biggerThanMemory(gguf) {
@@ -1356,7 +1358,7 @@ export class LlamaCpp {
       await this.sendPerWord(model); // before the reading, which a change of experts per word would throw away
       const res = await fetch(this.url + '/v1/chat/completions', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages: [...LlamaCpp.toOpenAI(messages), { role: 'user', content: '.' }], tools: tools?.length ? tools : undefined, max_tokens: 1, stream: false, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
+        body: JSON.stringify({ model, messages: [...LlamaCpp.toOpenAI(messages, { thinking: this.keepsThinking(model) }), { role: 'user', content: '.' }], tools: tools?.length ? tools : undefined, max_tokens: 1, stream: false, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
         signal: AbortSignal.timeout(600000)
       });
       if (!res.ok) throw new Error(`llama-server returned ${res.status}`);
@@ -2103,15 +2105,20 @@ export class LlamaCpp {
   // with the call whose id it names, so two calls to the same tool in one reply can't swap results, and the same chat
   // reads the same way on every request (the engine can reuse what it already read). Older chats saved without ids
   // still match by tool name, in order.
-  static toOpenAI(messages) {
+  // Dec 30 (handoffs #202): with `thinking` (Qwen 4), an assistant step of the job running now (after the last user
+  // message) carries its own thinking back as reasoning_content, so the chat template doesn't write an empty think
+  // block in its place (a brain that sees empty ones copies them and skips thinking). Older turns never carry it.
+  static toOpenAI(messages, { thinking = false } = {}) {
     const out = [];
     let pending = [];
     let n = 0;
-    for (const m of messages) {
+    const lastUser = thinking ? messages.findLastIndex((m) => m?.role === 'user') : Infinity;
+    const thought = (m, i) => (thinking && i > lastUser && m.role === 'assistant' && typeof m.reasoning_content === 'string' && m.reasoning_content.trim() ? { reasoning_content: m.reasoning_content } : {});
+    for (const [i, m] of messages.entries()) {
       if (m.role === 'assistant' && m.tool_calls?.length) {
         pending = m.tool_calls.map((c) => ({ id: typeof c.id === 'string' && c.id ? c.id : `call_${++n}`, name: c.function?.name }));
         out.push({
-          role: 'assistant', content: m.content || '',
+          role: 'assistant', content: m.content || '', ...thought(m, i),
           tool_calls: m.tool_calls.map((c, i) => ({
             id: pending[i].id, type: 'function', ...(c.extra_content && typeof c.extra_content === 'object' ? { extra_content: c.extra_content } : {}),
             function: { name: c.function?.name, arguments: typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments || {}) }
@@ -2126,7 +2133,7 @@ export class LlamaCpp {
         // Pictures go as OpenAI image parts (llama-server needs the model's mmproj file for these).
         out.push(m.images?.length
           ? { role: m.role, content: [{ type: 'text', text: m.content || '' }, ...m.images.map((b) => ({ type: 'image_url', image_url: { url: `data:image/${b.startsWith('iVBOR') ? 'png' : b.startsWith('/9j') ? 'jpeg' : 'webp'};base64,${b}` } }))] }
-          : { role: m.role, content: m.content || '' });
+          : { role: m.role, content: m.content || '', ...thought(m, i) });
       }
     }
     return out;
@@ -2643,7 +2650,7 @@ export class LlamaCpp {
     return fetch(this.url + '/v1/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model, messages: LlamaCpp.toOpenAI(messages), tools: tools && tools.length ? frozenTools(tools) : undefined, stream: true, cache_prompt: true, ...(Number(this.lc?.parallel ?? 1) === 1 ? { id_slot: 0 } : {}), max_tokens: this.current === model && this.currentCtx > 0 ? this.currentCtx : undefined, // Nov 24: no reply cap, only the memory (a repeating reply is stopped below). 1.5.148 had half the memory. 1.5.26: no empty enums (llama.cpp rejects them)
+      body: JSON.stringify({ model, messages: LlamaCpp.toOpenAI(messages, { thinking: this.keepsThinking(model) }), tools: tools && tools.length ? frozenTools(tools) : undefined, stream: true, cache_prompt: true, ...(Number(this.lc?.parallel ?? 1) === 1 ? { id_slot: 0 } : {}), max_tokens: this.current === model && this.currentCtx > 0 ? this.currentCtx : undefined, // Nov 24: no reply cap, only the memory (a repeating reply is stopped below). 1.5.148 had half the memory. 1.5.26: no empty enums (llama.cpp rejects them)
         ...this.sampling(model, { tools: !!tools?.length, think, task }),
         ...(Number.isFinite(temperature) ? { temperature } : {}),
         // Nov 24 (the Legion Go check couldn't tell drift from chance): llamacpp.testSeed in the config file, for test
@@ -2662,7 +2669,7 @@ export class LlamaCpp {
   statsOut(st) { if (st) { try { (this.onStats || this.main?.onStats)?.(st); } catch {} } return st; }
 
   async readStream(res, { model, messages, tools, signal, onToken, onThink, think, budget, onOver, onChunk = () => {} }) {
-    let content = '';
+    let content = '', reasoning = '';
     let held = null; // null: not decided yet; false: streaming normally; a string: held back
     let thought = 0, traced = false; const asked = this.wantTrace?.() === true; // fNRI's small cube: was the trace asked for, and did it come
     const calls = [];
@@ -2701,6 +2708,7 @@ export class LlamaCpp {
           if (sinceCheck >= REPEAT_EVERY) { sinceCheck = 0; if (repeating(tail)) { looping = true; done = true; finish = 'length'; break read; } }
         }
         if (budget && d.reasoning_content && ++thought > budget && !content) onOver(); // stop.over marks it, so real errors aren't retried
+        if (d.reasoning_content) reasoning += d.reasoning_content; // #202: kept with the reply (keepsThinking)
         if (d.reasoning_content && onThink) onThink(d.reasoning_content); // 1.5.53: only while the thinking window is open
         if (d.content) {
           content += d.content;
@@ -2738,14 +2746,15 @@ export class LlamaCpp {
     });
     if (looping) this.log?.('warn', `${model}'s reply kept repeating the same words, so it was stopped there (${content.length.toLocaleString()} characters)`);
     if (end === 'length' && !looping) this.log?.('engine', `${model}'s reply hit the length limit${tool_calls.some((c) => c.cut) ? ' in the middle of a tool call' : ''}`);
+    const kept = reasoning.trim() && this.keepsThinking(model) ? { reasoning_content: reasoning } : {}; // #202
     if (!tool_calls.length && tools?.length) {
       const names = new Set(tools.map((t) => t.function?.name).filter(Boolean));
       const rescued = textCalls(content, names);
       this.textCallNote(model, { offered: true, rescued: Boolean(rescued) }); // 228
-      if (rescued) return { role: 'assistant', content: rescued.text, tool_calls: rescued.calls };
+      if (rescued) return { role: 'assistant', content: rescued.text, tool_calls: rescued.calls, ...kept };
     } else if (tool_calls.length) this.textCallNote(model, { offered: true, real: true });
     if (held) onToken && onToken(cleanHarmony(held)); // it wasn't a call after all: show it now
     if (held && /<\|(channel|message|start|end)\|>/.test(content)) content = cleanHarmony(content);
-    return { role: 'assistant', content, tool_calls: tool_calls.length ? tool_calls : undefined, ...(end === 'length' ? { cut: looping ? 'repeat' : 'length' } : {}) };
+    return { role: 'assistant', content, tool_calls: tool_calls.length ? tool_calls : undefined, ...kept, ...(end === 'length' ? { cut: looping ? 'repeat' : 'length' } : {}) };
   }
 }

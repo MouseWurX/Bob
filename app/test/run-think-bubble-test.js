@@ -68,7 +68,7 @@ const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8')
   check('the run says which message is the answer', /const shown = pickAnswer\(msgs\.slice\(base\), mooted\?\.rounds\)/.test(brain) && /emit\(\{ type: 'final', text: shown\.text/.test(brain));
   check('"How I got here" and the answer id go on the answer, not a step', (brain.match(/!m\.tool_calls\?\.length && !m\.step\)/g) || []).length >= 2);
   check('history marks steps and shows a corrected answer', /m\.showText \|\| m\.content/.test(brain) && /m\.step \? \{ step: true \}/.test(brain));
-  check('the engines send only role and content', /\{ role: m\.role, content: m\.content \|\| '' \}/.test(read('src/llamacpp.js')));
+  check('the engines send only role and content (and, for Qwen 4 within a job, its own thinking: #202)', /\{ role: m\.role, content: m\.content \|\| '', \.\.\.thought\(m, i\) \}/.test(read('src/llamacpp.js')) && /\? \{ reasoning_content: m\.reasoning_content \} : \{\}/.test(read('src/llamacpp.js')));
   check('Bob-Net leaves the window fields out', /step, showText, \.\.\.rest/.test(read('src/share-brains.js')));
   check('nothing new in the start prompt', !/think-bubble|thinkBubble|pickAnswer/.test(read('src/prompts.js') + (fs.existsSync(new URL('../src/system-prompt.js', import.meta.url)) ? read('src/system-prompt.js') : '')));
   check('the chat hands events to the bubble first', /if \(!elsewhere && thinkBubbles\.take\(ev\)\) \{ scrollDown\(\); return; \}/.test(app));
