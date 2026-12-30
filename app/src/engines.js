@@ -690,8 +690,9 @@ export async function installEngine(cfg, id, { nvidia, pub, signal, tick, tag, n
 
 // Brain Engine (Lamplight): Dec 29 (handoffs #198 follow-up) its download is a whole engine (its own ggml, every processor
 // variant, the CUDA and Vulkan parts), so it goes in a folder of its own, never laid over the official llama.cpp build
-// (a leftover official library could load silently). Only the CUDA runtime, which Lamplight doesn't ship, comes from
-// llama.cpp's tested release, and only those runtime files are kept (cudaRuntimeFrom). Every file is checked against
+// (a leftover official library could load silently). Dec 30 (Lamplight 61): NVIDIA's CUDA runtime comes from Lamplight's
+// own release too (its cudart file), so nothing at all is fetched from llama.cpp, and only the runtime files are kept
+// (cudaRuntimeFrom). Every file is checked against
 // GitHub's sha256 like every other engine; the side folder takes the engine's place in one step.
 async function installOverlay(cfg, e, { nvidia, pub, signal, tick }) {
   if (!e.tag) throw new Error(`${e.name} isn't pinned to a release in this build of Bob, so I won't download it.`);
@@ -712,7 +713,7 @@ async function installOverlay(cfg, e, { nvidia, pub, signal, tick }) {
     dropVulkanOverCuda(stage, nvidia ? 'cuda' : 'other');
     if (e.os !== 'win') makeRunnable(stage);
     if (!fs.existsSync(path.join(stage, e.exe))) throw new Error(`${e.name} unpacked, but ${e.exe} isn't in it. The release layout may have changed.`);
-    if (nvidia && missingParts(stage, e).includes('runtime') && b.tag) runtimeFrom = await cudaRuntimeFrom(b, stage, e, { nvidia, pub, signal, tick });
+    if (nvidia && missingParts(stage, e).includes('runtime')) runtimeFrom = await cudaRuntimeFrom(own.rel, stage, e, { pub, signal, tick });
   } catch (err) { fs.rmSync(stage, { recursive: true, force: true }); throw err; }
   const mark = { version: own.rel.tag_name, base: b.tag || null, ...(runtimeFrom ? { runtime: runtimeFrom } : {}), asset: own.asset.name, print: assetPrint(own.asset), at: new Date().toISOString() };
   const missing = missingParts(stage, e);
@@ -732,26 +733,25 @@ export function cudaRuntimeNeedsWin(file, read = fs.readFileSync) {
 }
 // Only the CUDA runtime goes beside Lamplight: cudart, cublas and cublasLt, nothing of llama.cpp's own.
 export const CUDA_RUNTIME_FILES = /^(?:(?:cudart|cublasLt|cublas)64_\d+\.dll|lib(?:cudart|cublasLt|cublas)\.so(?:\.\d+)*)$/i;
-// The llama.cpp release file that carries the CUDA major version Lamplight's CUDA part needs: on Windows its cudart zip,
-// on Linux the Ubuntu CUDA build (its runtime sits inside); the newest minor version of that major wins.
+// Lamplight's own release file with NVIDIA's CUDA runtime for the major version its CUDA part needs (from Lamplight 61:
+// lamplight-<N>b<llama>-cudart-win-cuda-13.5-x64.zip, ...-cudart-linux-cuda-12.8-x64.tar.gz); the newest minor wins.
 export function runtimeAssetFor(assets, major, os_ = OS) {
-  const re = os_ === 'win' ? /^cudart-.*win-cuda-?(\d+)(?:\.(\d+))?-x64\.zip$/ : /bin-ubuntu-cuda-?(\d+)(?:\.(\d+))?-x64\.(?:zip|tar\.gz)$/;
+  const re = os_ === 'win' ? /^(?:lamplight|brain-engine)-.*-cudart-win-cuda-?(\d+)(?:\.(\d+))?-x64\.zip$/ : /^(?:lamplight|brain-engine)-.*-cudart-linux-cuda-?(\d+)(?:\.(\d+))?-x64\.(?:zip|tar\.gz)$/;
   const fit = (assets || []).map((a) => ({ a, m: String(a.name).match(re) })).filter((x) => x.m && (!major || Number(x.m[1]) === Number(major)));
   fit.sort((x, y) => Number(y.m[1]) - Number(x.m[1]) || Number(y.m[2] || 0) - Number(x.m[2] || 0));
   return fit[0]?.a || null;
 }
 // Fetch that file into a side folder and copy only the runtime files Lamplight's CUDA part names into `dir`. The
 // release's tag, or '' when there was nothing to add.
-async function cudaRuntimeFrom(b, dir, e, { nvidia, pub, signal, tick, find = findRelease, get = grab } = {}) {
+async function cudaRuntimeFrom(rel, dir, e, { pub, signal, tick, get = grab } = {}) {
   const names = fs.readdirSync(dir);
   const cudaLib = e.os === 'win' ? /^ggml-cuda.*\.dll$/i : /^libggml-cuda.*\.so(\.\d+)*$/;
   const part = names.find((n) => cudaLib.test(n));
   if (!part) return '';
   const needs = (e.os === 'win' ? cudaRuntimeNeedsWin : cudaRuntimeNeeds)(path.join(dir, part));
   const major = needs.map((n) => (n.match(/(?:64_|\.so\.)(\d+)/) || [])[1]).find(Boolean) || '';
-  const { rel } = await find(b, nvidia, signal);
   const a = runtimeAssetFor(rel.assets, major, e.os);
-  if (!a) throw new Error(`${b.name}'s release ${b.tag} has no CUDA ${major || ''} runtime for ${e.name}.`.replace('  ', ' '));
+  if (!a) throw new Error(`${e.name}'s release ${rel.tag_name || ''} has no CUDA ${major || ''} runtime file, so its NVIDIA part can't run. Its processor and Vulkan parts still can.`.replace(/  +/g, ' '));
   const tmp = dir + '.runtime';
   fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
   try {
@@ -759,10 +759,11 @@ async function cudaRuntimeFrom(b, dir, e, { nvidia, pub, signal, tick, find = fi
     await get(a, tmp, pub, signal, tick);
     const walk = (d, depth) => { for (const ent of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, ent.name);
       if (ent.isDirectory() && depth < 4) walk(p, depth + 1);
+      else if (/^LICENSE-nvidia/i.test(ent.name) && !fs.existsSync(path.join(dir, ent.name))) fs.copyFileSync(p, path.join(dir, ent.name)); // NVIDIA's licence goes with its files
       else if (CUDA_RUNTIME_FILES.test(ent.name) && (!major || (ent.name.match(/(?:64_|\.so\.)(\d+)/) || [])[1] === major) && !fs.existsSync(path.join(dir, ent.name))) fs.copyFileSync(p, path.join(dir, ent.name)); /* a link's target, as a plain file */ } };
     walk(tmp, 0);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-  return rel.tag_name || b.tag;
+  return rel.tag_name || '';
 }
 
 // Nov 26: Lamplight carries its own Vulkan backend (ggml-vulkan.dll / libggml-vulkan.so, with lamplight-vulkan.json),
@@ -800,7 +801,7 @@ export async function fetchMissing(cfg, id, { nvidia, pub, signal, tick, find = 
   const b = { ...b0, tag: (e.base ? b0.tested || b0.tag : held.mark?.version) || b0.tested || b0.tag };
   // Dec 29: Lamplight is a whole engine by itself; nothing of llama.cpp's own goes into its folder, only the CUDA runtime
   if (e.base && held.missing.includes('llama')) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error(`The ${e.name} download was missing its own library files, so there's nothing to finish from elsewhere. Press Check for updates to get it again.`); }
-  if (e.base) { pub.done = 0; pub.total = 0; await cudaRuntimeFrom(b, dir, e, { nvidia, pub, signal, tick, find, get }); }
+  if (e.base) { pub.done = 0; pub.total = 0; const own = await find({ ...e, tag: held.mark?.version || e.tag }, nvidia, signal); await cudaRuntimeFrom(own.rel, dir, e, { pub, signal, tick, get }); }
   const { rel, asset } = e.base ? { rel: { assets: [] }, asset: { name: '', size: 0 } } : await find(b, nvidia, signal);
   const rtRe = nvidia && b.runtime(asset.name);
   const rt = rtRe ? (rel.assets || []).find((a) => rtRe.test(a.name)) : null;

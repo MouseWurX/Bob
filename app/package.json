@@ -418,12 +418,12 @@
     "build": 308,
     "bundledLlamaTag": "b12359",
     "bundledLlamaSha": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
-    "brainEngineVersion": 60,
+    "brainEngineVersion": 61,
     "brainEngine": {
       "repo": "MouseWurX/Lamplight",
-      "tag": "lamplight-60b12359",
-      "win-x64": "sha256:3ff77645dded3e23e7f031c6b3ddd24e3205a4d5d3166c2aceb08e811da8886c",
-      "linux-x64": "sha256:5988ca33171ec3a72d73f0538292050b1b38e4daed03072896b73b229f60571f"
+      "tag": "lamplight-61b12359",
+      "win-x64": "sha256:8aee5dd673db46e7f0482324afd8d0996634aceb4aa324222ee65c833dfa570f",
+      "linux-x64": "sha256:ce12bb854e593df45bd9f0590189d2466f923b4e96bbf8dc565b1b5e27adb945"
     },
     "electronSha256": "5099bdc11c6a78edff35851491c1f8228a1c2e844e1b376eee219402c42c6011",
     "layout": "From 0.9.32 Bob app\\Bob.exe is Electron's official electron.exe (devDependencies.electron), only renamed, and Bob's files sit in Bob app\\resources\\app. Updates never build an exe. electronSha256 (optional) pins the official zip's checksum; otherwise it is checked against Electron's SHASUMS256.txt. electron-builder (dist scripts) is only for making a portable exe by hand.",

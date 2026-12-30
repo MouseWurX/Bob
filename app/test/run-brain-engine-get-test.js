@@ -80,22 +80,22 @@ if (e.unavailable) {
   const cudaPart = win ? 'ggml-cuda.dll' : 'libggml-cuda.so', vkPart = win ? 'ggml-vulkan.dll' : 'libggml-vulkan.so', basePart = win ? 'ggml-base.dll' : 'libggml-base.so';
   const rt = win ? ['cudart64_99.dll', 'cublas64_99.dll', 'cublasLt64_99.dll'] : ['libcudart.so.99', 'libcublas.so.99', 'libcublasLt.so.99'];
   const baseName = win ? `llama-${TESTED_LLAMA}-bin-win-cuda-99.1-x64.zip` : `llama-${TESTED_LLAMA}-bin-ubuntu-cuda-99.1-x64.tar.gz`;
-  const rtName = win ? 'cudart-llama-bin-win-cuda-99.1-x64.zip' : baseName;
+  const rtName = `${ENGINES.find((e) => e.id === 'brainengine').tag}-cudart-${win ? 'win' : 'linux'}-cuda-99.1-x64.${win ? 'zip' : 'tar.gz'}`; // Lamplight 61+: its own release
   // the pinned release, from the repo the pin names (Lamplight's own GitHub from Lamplight 47)
   const pinned = ENGINES.find((e) => e.id === 'brainengine');
   const ownTag = pinned.tag;
   const ownName = win ? `${ownTag}-win-x64.zip` : `${ownTag}-linux-x64.tar.gz`;
   const official = { [exe]: 'official server', [lib]: 'official llama', [basePart]: 'official ggml', 'libmtmd-leftover': 'official only', ...Object.fromEntries(rt.map((n) => [n, 'cuda runtime'])) };
   const base = mk(baseName, official);
-  const rtZip = win ? mk(rtName, Object.fromEntries(rt.map((n) => [n, 'cuda runtime']))) : base;
+  const rtZip = mk(rtName, { ...Object.fromEntries(rt.map((n) => [n, 'cuda runtime'])), 'LICENSE-nvidia-cuda.txt': 'NVIDIA terms', 'README-other.txt': 'x' });
   const own = mk(ownName, { [exe]: 'brain engine server', [lib]: 'brain engine llama', [basePart]: 'lamplight ggml', [cudaPart]: rt.map((n) => n + '\0').join(''), [vkPart]: 'lamplight vulkan', 'lamplight-vulkan.json': '{}', 'LICENSE-llama.cpp': 'MIT' });
-  let corrupt = false;
+  let corrupt = false, llamaAsked = false;
   const asked = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (u) => {
     u = String(u);
-    if (u.includes('/repos/ggml-org/llama.cpp/releases/tags/')) return { ok: true, json: async () => ({ tag_name: TESTED_LLAMA, assets: win ? [base, rtZip] : [base] }) };
-    if (u.includes(`/repos/${pinned.repo}/releases/tags/${ownTag}`)) return { ok: true, json: async () => ({ tag_name: ownTag, prerelease: true, assets: [own] }) };
+    if (u.includes('/repos/ggml-org/llama.cpp/releases/tags/')) { llamaAsked = true; return { ok: true, json: async () => ({ tag_name: TESTED_LLAMA, assets: [base] }) }; } // llama.cpp's release: never asked for now
+    if (u.includes(`/repos/${pinned.repo}/releases/tags/${ownTag}`)) return { ok: true, json: async () => ({ tag_name: ownTag, prerelease: true, assets: [own, rtZip] }) };
     const a = [base, rtZip, own].find((x) => x.browser_download_url === u);
     if (!a) return { ok: false, status: 404 };
     asked.push(a.name);
@@ -117,8 +117,8 @@ if (e.unavailable) {
   // an NVIDIA card: its CUDA part, and only the CUDA runtime files from llama.cpp's tested release
   asked.length = 0;
   r = await installEngine(cfg, 'brainengine', { nvidia: true, pub: {}, tick: () => {} }).catch((err) => ({ error: err.message }));
-  check(!r.error && JSON.stringify(asked) === JSON.stringify([ownName, rtName]), `NVIDIA: Lamplight, then the CUDA runtime for the version its CUDA part names (${r.error || asked.join()})`);
-  check(read(exe) === 'brain engine server' && read(lib) === 'brain engine llama' && read(basePart) === 'lamplight ggml' && Boolean(read(cudaPart)) && !read(vkPart) && rt.every((n) => read(n) === 'cuda runtime') && !read('libmtmd-leftover'), 'NVIDIA: Lamplight\'s files and CUDA part, the runtime beside it, no Vulkan part (the card would show twice), nothing else of llama.cpp\'s');
+  check(!r.error && JSON.stringify(asked) === JSON.stringify([ownName, rtName]) && !llamaAsked, `NVIDIA: Lamplight, then the CUDA runtime from Lamplight's own release (llama.cpp's isn't asked) for the version its CUDA part names (${r.error || asked.join()})`);
+  check(read(exe) === 'brain engine server' && read(lib) === 'brain engine llama' && read(basePart) === 'lamplight ggml' && Boolean(read(cudaPart)) && !read(vkPart) && rt.every((n) => read(n) === 'cuda runtime') && read('LICENSE-nvidia-cuda.txt') === 'NVIDIA terms' && !read('README-other.txt') && !read('libmtmd-leftover'), 'NVIDIA: Lamplight\'s files and CUDA part, the runtime beside it, no Vulkan part (the card would show twice), nothing else of llama.cpp\'s');
   corrupt = true;
   const bad = await installEngine(cfg, 'brainengine', { nvidia: false, pub: {}, tick: () => {} }).then(() => '', (err) => err.message);
   check(/damaged/.test(bad) && read(exe) === 'brain engine server' && !fs.existsSync(dir + '.new'), 'a damaged download is refused and the working copy stays');
