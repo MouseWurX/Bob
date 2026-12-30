@@ -91,6 +91,8 @@ export const chatParts = {
     // in a batch (historySlack), so the chat's start changes now and then, not every turn (Lamplight, handoffs #145)
     if (msgs.length > keep + historySlack(keep)) while (msgs.length > keep) dropped.push(msgs.shift());
     while (msgs.length && msgs[0].role !== 'user') dropped.push(msgs.shift()); // never start mid tool-call
+    // Dec 30 (handoffs #202): a step's thinking is only sent back within its own job, so it isn't kept past it
+    { const lu = msgs.map((m) => m.role).lastIndexOf('user'); for (const m of [...dropped, ...msgs.slice(0, Math.max(0, lu))]) delete m.reasoning_content; }
     if (dropped.length) { try { keepOlder(this.cfg, id, dropped); } catch {} }
     for (const m of msgs) delete m.images; // pictures stay on the shelf; Bob keeps the description
     try { writeJson(this.cfg, this.sessionFile(id), msgs); } catch {} // 🔒 locked when Lock my chats and memory is on
