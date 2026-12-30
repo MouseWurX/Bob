@@ -59,9 +59,9 @@ check(/llama\.cpp library files \(ggml\) and the CUDA runtime files/.test(partsT
 // Dec 29: which CUDA runtime Lamplight's CUDA part needs, and the llama.cpp file that carries it (Windows and Linux)
 { const buf = Buffer.from('MZ..KERNEL32.dll\0cudart64_13.dll\0cublas64_13.dll\0cublasLt64_13.dll\0ggml-base.dll\0');
   check(JSON.stringify(cudaRuntimeNeedsWin('x', () => buf)) === JSON.stringify(['cublas64_13.dll', 'cublaslt64_13.dll', 'cudart64_13.dll']), 'Windows: the runtime names are read from the CUDA part itself');
-  const as = ['cudart-llama-bin-win-cuda-12.4-x64.zip', 'cudart-llama-bin-win-cuda-13.1-x64.zip', 'cudart-llama-bin-win-cuda-13.5-x64.zip', 'llama-b1-bin-win-cuda-13.5-x64.zip', 'llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz', 'llama-b1-bin-ubuntu-cuda-13.1-x64.tar.gz', 'llama-b1-bin-ubuntu-x64.tar.gz'].map((name) => ({ name }));
-  check(runtimeAssetFor(as, '13', 'win')?.name === 'cudart-llama-bin-win-cuda-13.5-x64.zip' && runtimeAssetFor(as, '12', 'win')?.name === 'cudart-llama-bin-win-cuda-12.4-x64.zip' && runtimeAssetFor(as, '11', 'win') === null, 'Windows: the cudart zip of the same CUDA major, newest minor; none for a major the release lacks');
-  check(runtimeAssetFor(as, '12', 'linux')?.name === 'llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz' && runtimeAssetFor(as, '', 'linux')?.name === 'llama-b1-bin-ubuntu-cuda-13.1-x64.tar.gz', 'Linux: the Ubuntu CUDA build of that major (its runtime sits inside), else the newest'); }
+  const as = ['lamplight-61b1-cudart-win-cuda-12.4-x64.zip', 'lamplight-61b1-cudart-win-cuda-13.1-x64.zip', 'lamplight-61b1-cudart-win-cuda-13.5-x64.zip', 'lamplight-61b1-cudart-win-cuda-13.5-x64.zip.sha256', 'lamplight-61b1-win-x64.zip', 'cudart-llama-bin-win-cuda-13.9-x64.zip', 'lamplight-61b1-cudart-linux-cuda-12.8-x64.tar.gz', 'lamplight-61b1-cudart-linux-cuda-13.1-x64.tar.gz', 'llama-b1-bin-ubuntu-cuda-12.9-x64.tar.gz'].map((name) => ({ name }));
+  check(runtimeAssetFor(as, '13', 'win')?.name === 'lamplight-61b1-cudart-win-cuda-13.5-x64.zip' && runtimeAssetFor(as, '12', 'win')?.name === 'lamplight-61b1-cudart-win-cuda-12.4-x64.zip' && runtimeAssetFor(as, '11', 'win') === null, 'Windows: Lamplight\'s own cudart zip of the same CUDA major, newest minor (never llama.cpp\'s, never the .sha256); none for a major the release lacks');
+  check(runtimeAssetFor(as, '12', 'linux')?.name === 'lamplight-61b1-cudart-linux-cuda-12.8-x64.tar.gz' && runtimeAssetFor(as, '', 'linux')?.name === 'lamplight-61b1-cudart-linux-cuda-13.1-x64.tar.gz', 'Linux: Lamplight\'s own cudart file of that major (not llama.cpp\'s Ubuntu build), else the newest'); }
 
 // An update kept aside; the engine shows it; Download the missing files fetches only those and swaps it in.
 {
@@ -81,8 +81,8 @@ check(/llama\.cpp library files \(ggml\) and the CUDA runtime files/.test(partsT
     const st = engineStatus(cfg).find((x) => x.id === e.id);
     check(st.incomplete?.what === 'the CUDA runtime files' && st.incomplete.version === 'brain-engine-new' && st.version === 'brain-engine-old', 'Settings, Engines shows the old one still in use and what the update is missing');
     const fetched = [];
-    const rtAsset = win ? 'cudart-llama-bin-win-cuda-12.4-x64.zip' : 'llama-b1-bin-ubuntu-cuda-12.4-x64.tar.gz';
-    const find = async () => ({ rel: { tag_name: 'b1', assets: [{ name: 'cudart-llama-bin-win-cuda-13.1-x64.zip' }, { name: 'llama-b1-bin-ubuntu-cuda-13.1-x64.tar.gz' }, { name: rtAsset, size: 5 }] }, asset: { name: 'llama-b1-bin.zip', size: 5 } });
+    const rtAsset = win ? 'lamplight-61b1-cudart-win-cuda-12.4-x64.zip' : 'lamplight-61b1-cudart-linux-cuda-12.4-x64.tar.gz';
+    const find = async () => ({ rel: { tag_name: 'b1', assets: [{ name: 'lamplight-61b1-cudart-win-cuda-13.1-x64.zip' }, { name: 'lamplight-61b1-cudart-linux-cuda-13.1-x64.tar.gz' }, { name: 'cudart-llama-bin-win-cuda-12.9-x64.zip' }, { name: rtAsset, size: 5 }] }, asset: { name: 'llama-b1-bin.zip', size: 5 } });
     const get = async (a, dir) => { fetched.push(a.name); const sub = path.join(dir, 'build', 'bin'); fs.mkdirSync(sub, { recursive: true }); for (const f of [exe, ...lib, 'llama-cli', ...rtNames]) fs.writeFileSync(path.join(sub, f), f === exe ? 'BASE' : 'official'); };
     const r = await fetchMissing(cfg, e.id, { nvidia: true, pub: {}, tick: () => {}, find, get, systemLibs: () => '' });
     check(JSON.stringify(fetched) === JSON.stringify([rtAsset]), 'only the CUDA runtime is downloaded, for the CUDA version Lamplight\'s CUDA part names (12, not the newer 13)', fetched.join());
