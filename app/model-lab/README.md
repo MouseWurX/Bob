@@ -22,6 +22,9 @@ Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf and its mmproj under `<parent>/models` (found by
 4. `node loop-test.mjs --model <brain.gguf>` — the tool quiz through Bob's real turn loop (his toolbox, checks and retries), with
    stand-in tools that touch nothing, plus 8 jobs that take several steps. Add `--plain` for a second run without the loop helps
    (src/loop-help.js) to compare. `--quick` runs a quarter of the quiz. Report: out\loop-test-*.md.
+   `node think-back-ab.mjs` (Dec 30 2026, handoffs #202) runs those 8 jobs twice on a Qwen 4 brain at High effort, without and
+   with its own thinking sent back (`--think-back off|on`, `--multi-only`, `--effort`), and writes one table: steps that skipped
+   thinking, tokens written and read, jobs done. Report: out\think-back-<time>\think-back-ab.md.
    `--web http://127.0.0.1:PORT` (Dec 27 2026, handoffs #165) runs web_search and fetch_page for real against a saved-pages
    server on this computer: every web request goes to `<web>/fetch?url=<wanted address>` and its answer is used as the
    site's. Only an address on this computer is taken; nothing reaches the internet (saved-web.mjs).

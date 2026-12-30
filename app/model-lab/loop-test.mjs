@@ -33,6 +33,12 @@
 //                   Bob's own search-page reading, page cleaning, parts and find do the rest. Only an address on this
 //                   computer is taken, and nothing reaches the real internet while it is on. The free search pages'
 //                   5 to 10 second gap is skipped (the server is ours); Bob's other search manners stay as they are.
+//
+// Dec 30 2026 (handoffs #202), Qwen 4's own thinking sent back within a job:
+// --think-back on|off  on: each step of the job carries its thinking back (Bob's way since PR 557); off: it doesn't
+//                   (the way before, so the template writes empty think blocks). The reply's length is not capped in
+//                   this mode. The report adds steps that skipped thinking and the tokens read and written.
+// --multi-only      only the jobs that take several steps.   --effort low|medium|high|max  the job's effort (low).
 import fs from 'node:fs';
 import path from 'node:path';
 import { opts, locate, startServer, stamp, checkFree } from './common.mjs';
@@ -86,6 +92,7 @@ if (o.questions) {
 if (o.quick) jobs = jobs.filter((_, i) => i % 4 === 0);
 if (o.jobs) jobs = jobs.slice(0, Number(o.jobs));
 if (!o.questions) jobs.push(...MULTI);
+if (o['multi-only']) jobs = jobs.filter((j) => j.job === 'multi');
 // Nov 11 (item 11): the answers you saved with "Save as a test" in the chat (Bob's data folder, my-tests.jsonl).
 if (o.mine) {
   const file = String(o.mine);
@@ -117,6 +124,8 @@ if (!process.env.LAB_URL) {
 }
 const url = server ? server.url : process.env.LAB_URL;
 let asks = 0;
+const thinkBack = o['think-back'] === undefined ? null : !/^(off|no|0|false)$/i.test(String(o['think-back']));
+let steps = [];
 // 1.5.206 PC check: Bob's real engine (llamacpp.js) folds mid-chat system notes into user notes for a template that
 // only takes a system message first (Riker's does). This stand-in didn't, so every "where we are" note was a 500 and
 // those jobs ended with no words. It folds the same way now: from /props up front, or after the first refusal.
@@ -129,7 +138,7 @@ brain.engine = {
   async chat(q) {
     asks++;
     const msgs = (await strictTemplate()) ? foldSystem(q.messages) : q.messages;
-    const body = { cache_prompt: true, messages: LlamaCpp.toOpenAI(msgs), ...(q.tools?.length ? { tools: q.tools } : {}), max_tokens: 1536, stream: false,
+    const body = { cache_prompt: true, messages: LlamaCpp.toOpenAI(msgs, { thinking: thinkBack === true }), ...(q.tools?.length ? { tools: q.tools } : {}), ...(thinkBack === null ? { max_tokens: 1536 } : {}), stream: false,
       chat_template_kwargs: { enable_thinking: q.think === undefined ? true : Boolean(q.think) }, temperature: q.tools?.length ? 0.6 : 0.7, top_p: 0.8, top_k: 20 };
     const r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: q.signal });
     if (!r.ok) {
@@ -137,10 +146,14 @@ brain.engine = {
       if (!strict && MID_SYSTEM_REFUSED.test(full)) { strict = true; refusals++; asks--; return this.chat(q); }
       throw new Error(`llama-server ${r.status}: ${full.slice(0, 300)}`);
     }
-    const m = (await r.json()).choices?.[0]?.message || {};
+    const out = await r.json(), m = out.choices?.[0]?.message || {};
+    // #202: what each step thought, and the tokens it read and wrote
+    const thought = String(m.reasoning_content || '').trim(), thinking = q.think === undefined ? true : Boolean(q.think);
+    steps.push({ thinking, thought: thought.length, skipped: thinking && !thought, read: Number(out.usage?.prompt_tokens) || 0, wrote: Number(out.usage?.completion_tokens) || 0, cached: Number(out.timings?.cache_n) || 0 });
+    const kept = thinkBack === true && thought ? { reasoning_content: m.reasoning_content } : {};
     const calls = (m.tool_calls || []).map((c) => { let a = {}, raw; try { a = JSON.parse(c.function?.arguments || '{}'); } catch { raw = c.function?.arguments; } return { function: { name: c.function?.name, arguments: a, ...(raw !== undefined ? { raw } : {}) } }; });
-    if (!calls.length && q.tools?.length) { const t = textCalls(m.content || '', new Set(q.tools.map((x) => x.function?.name))); if (t) return { role: 'assistant', content: t.text, tool_calls: t.calls }; }
-    return { role: 'assistant', content: m.content || '', tool_calls: calls.length ? calls : undefined };
+    if (!calls.length && q.tools?.length) { const t = textCalls(m.content || '', new Set(q.tools.map((x) => x.function?.name))); if (t) return { role: 'assistant', content: t.text, tool_calls: t.calls, ...kept }; }
+    return { role: 'assistant', content: m.content || '', tool_calls: calls.length ? calls : undefined, ...kept };
   },
   unloadAll: async () => [], loaded: async () => [], unload: async () => [], isLoaded: async () => true
 };
@@ -150,11 +163,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 console.log(`${jobs.length} jobs, loop helps ${plain ? 'OFF (--plain)' : 'on'}, ${url}`);
 for (const [i, j] of jobs.entries()) {
-  runs.length = 0; asks = 0; jobLog = [];
+  runs.length = 0; asks = 0; jobLog = []; steps = [];
   if (jobs.some((x) => x.own)) { for (const x of jobs) if (x.own) useCase(x.own, x === j); forgetLookupReady(); } // only this question's own pack is in use
   const t0 = Date.now();
   const session = `loop-${i}`;
-  const { jobId } = brain.enqueue(session, j.text);
+  const { jobId } = brain.enqueue(session, j.text, [], o.effort ? String(o.effort) : 'low');
   for (let k = 0; k < 6000; k++) { const s = brain.queue.find((x) => x.id === jobId)?.state; if (s === 'done' || s === 'failed') break; await wait(100); }
   const said = brain.session(session).filter((m) => m.role === 'assistant' && !m.tool_calls?.length).map((m) => String(m.content || '')).join(' ').trim();
   const used = runs.filter((r) => r.name !== 'use_tools');
@@ -165,7 +178,7 @@ for (const [i, j] of jobs.entries()) {
   const searches = runs.filter((r) => r.name === 'web_search').length, pages = runs.filter((r) => r.name === 'fetch_page').length;
   const lookups = runs.filter((r) => r.name === 'lookup').length, guard = jobLog.find((l) => /a guard stopped the tools|repeat calls skipped|came three times/.test(l)) || '';
   const found = j.answer ? said.toLowerCase().includes(j.answer.toLowerCase()) : null;
-  results.push({ job: j.job, text: j.text, group: j.group, reached, needs, complete, answered: Boolean(said), steps: asks, calls: runs.length, lookups, searches, pages, guard, found, secs: (Date.now() - t0) / 1000, tools: runs.map((r) => r.name), log: said ? [] : jobLog.slice(-8) });
+  results.push({ job: j.job, text: j.text, group: j.group, reached, needs, complete, answered: Boolean(said), steps: asks, calls: runs.length, lookups, searches, pages, guard, found, secs: (Date.now() - t0) / 1000, think: { steps: steps.length, thinking: steps.filter((x) => x.thinking).length, skipped: steps.filter((x) => x.skipped).length, laterSkipped: steps.slice(1).filter((x) => x.skipped).length, read: steps.reduce((a, x) => a + x.read, 0), wrote: steps.reduce((a, x) => a + x.wrote, 0), cached: steps.reduce((a, x) => a + x.cached, 0) }, tools: runs.map((r) => r.name), log: said ? [] : jobLog.slice(-8) });
   const r = results.at(-1);
   console.log(`${String(i + 1).padStart(3)} ${r.reached && r.needs ? 'OK  ' : 'MISS'} ${r.complete ? '' : '(incomplete call) '}${r.answered ? '' : '(no words) '}${r.found === false ? '(answer missing) ' : ''}${r.guard ? `(guard: ${r.guard.slice(0, 60)}) ` : ''}${j.text.slice(0, 60)} -> ${r.tools.join(',') || 'no tool'} (${r.steps} steps, ${r.secs.toFixed(1)} s)`);
 }
@@ -185,6 +198,9 @@ const lines = [
   `| Brain calls per job | ${(sum((r) => r.steps) / n).toFixed(2)} |`,
   `| Notes folded for a system-first template | ${strict ? `yes${refusals ? ' (found by a refusal)' : ' (read from the template)'}` : 'no'} |`,
   `| Seconds per job | ${(sum((r) => r.secs) / n).toFixed(1)} |`,
+  ...(thinkBack === null ? [] : [`| Thinking sent back (#202) | ${thinkBack ? 'on' : 'off'}, effort ${o.effort || 'low'} |`,
+    `| Steps that skipped thinking | ${sum((r) => r.think.skipped)}/${sum((r) => r.think.thinking)} (after a job's first step: ${sum((r) => r.think.laterSkipped)}/${sum((r) => Math.max(0, r.think.thinking - 1))}) |`,
+    `| Tokens written / read (cached) | ${sum((r) => r.think.wrote).toLocaleString('en')} / ${sum((r) => r.think.read).toLocaleString('en')} (${sum((r) => r.think.cached).toLocaleString('en')}) |`]),
   ...(web ? [`| Web | saved pages at ${web.base}: ${sum((r) => r.searches)} searches, ${sum((r) => r.pages)} pages read |`] : []),
   ...(packs.length || jobs.some((j) => j.own) ? [`| Packs | ${[...packs.map((p) => p.name), ...(jobs.some((j) => j.own) ? ['each question\'s own'] : [])].join(', ')} |`, `| Lookup calls per job | ${(sum((r) => r.lookups) / n).toFixed(1)} (most ${Math.max(0, ...results.map((r) => r.lookups))}) |`, `| A guard stopped the tools | ${sum((r) => (r.guard ? 1 : 0))} |`] : []),
   ...(results.some((r) => r.found !== null) ? [`| Answer words came back | ${sum((r) => (r.found ? 1 : 0))}/${results.filter((r) => r.found !== null).length} |`] : []), '',
@@ -192,7 +208,7 @@ const lines = [
   '## Misses', '', ...results.filter((r) => !(r.reached && r.needs)).map((r) => `- [${r.job}] "${r.text}" -> ${r.tools.join(', ') || 'no tool'}`),
   '', '## No words', '', ...results.filter((r) => !r.answered).flatMap((r) => [`- [${r.job}] "${r.text}" -> ${r.tools.join(', ') || 'no tool'} (${r.steps} steps)`, ...r.log.map((l) => `  - ${l}`)])
 ];
-const file = path.join(L.out, `loop-test-${plain ? 'plain-' : offList.length ? `off-${offList.join('-')}-` : ''}${stamp()}.md`);
+const file = path.join(L.out, `loop-test-${thinkBack === null ? '' : `think-${thinkBack ? 'on' : 'off'}-`}${plain ? 'plain-' : offList.length ? `off-${offList.join('-')}-` : ''}${stamp()}.md`);
 fs.writeFileSync(file, lines.join('\n') + '\n');
 fs.writeFileSync(file.replace(/\.md$/, '.json'), JSON.stringify(results, null, 1));
 console.log(`\n${lines.slice(4, lines.indexOf('## Misses')).filter(Boolean).join('\n')}\nReport: ${file}`);
