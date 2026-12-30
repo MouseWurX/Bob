@@ -171,15 +171,21 @@ const hiddenNotes = () => brain.session('main').filter((m) => m.role === 'system
 }
 { // Dec 28 (handoffs #186): a browser step that worked is progress, even when a "try again" page repeats its words
   const { browserStepWorked } = await import('../src/brain-run-on.js');
-  check('#186: a browser_act that worked counts; one that failed, or another tool, does not', browserStepWorked('browser_act', { text: 'Clicked 4. Page: Search' }) && !browserStepWorked('browser_act', { text: 'Error: no item 9' }) && !browserStepWorked('browser_act', { ok: false, text: 'x' }) && !browserStepWorked('web_search', { text: 'same' }));
+  const { BROWSER_ACT_ROUNDS } = await import('../src/brain-run-on.js');
+  check('#186: only a browser_act answer that starts "Done:" counts (Lightsmith 3df06432); a failed one, any other answer or another tool does not', browserStepWorked('browser_act', { text: 'Done: clicked 4. Now at the page: https://shop.test/search.' }) && !browserStepWorked('browser_act', { text: 'Clicked 4. Page: Search' }) && !browserStepWorked('browser_act', { text: 'Error: no item 9' }) && !browserStepWorked('browser_act', { ok: false, text: 'Done: x' }) && !browserStepWorked('web_search', { text: 'Done: same' }));
   reset();
   const handsWas = brain.cfg.hands; brain.cfg.hands = { enabled: true, browser: { on: true } };
-  toolImpl = () => ({ text: 'Please try again. Results: none yet.' });
-  const n = STALE_ROUNDS + 2;
-  script = [...Array.from({ length: n }, (_, i) => call('browser_act', { action: 'click', item: i + 1 })), (o) => ({ role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'Stopped early' })];
+  toolImpl = () => ({ text: 'Done: filled the form and pressed Search. Now at the page: Please try again. Results: none yet.' });
+  const n = BROWSER_ACT_ROUNDS + 2;
+  script = Array.from({ length: n + 1 }, (_, i) => (o) => (o.tools?.length && i < n ? call('browser_act', { action: 'click', item: i + 1 }) : { role: 'assistant', content: o.tools?.length ? 'Tools still there' : 'Stopped' }));
   await run('fill the form until the site answers');
-  check('#186: repeated "try again" pages after browser steps that worked keep the tools', ran.filter((r) => /browser_act/.test(r)).length === n && !events.some((e) => e.type === 'announce' && e.text === LOUD_LINES.stale), `ran ${ran.join(',')} tools ${seenTools.join(',')} logs ${logs.slice(0,8).join(' / ')}`);
+  check(`#186: "try again" pages after browser steps that worked keep the tools for ${BROWSER_ACT_ROUNDS} rounds after the last new page, then the tools end`, ran.filter((r) => /browser_act/.test(r)).length === BROWSER_ACT_ROUNDS + 1 && seenTools.at(-1) === 0 && events.some((e) => e.type === 'announce' && e.text === LOUD_LINES.stale), `ran ${ran.join(',')} tools ${seenTools.join(',')} logs ${logs.slice(0,8).join(' / ')}`);
   check('#186: and none of them counted as a repeat', !logs.some((l) => /browser_act gave the same result as before/.test(l)));
+  reset();
+  toolImpl = () => ({ text: 'Clicked. Please try again.' });
+  script = Array.from({ length: n + 1 }, (_, i) => (o) => (o.tools?.length && i < n ? call('browser_act', { action: 'click', item: i + 1 }) : { role: 'assistant', content: 'Stopped' }));
+  await run('fill the form until the site answers');
+  check('#186: an answer without "Done:" is no progress: the same words again are nothing new, and the tools end', seenTools.at(-1) === 0 && ran.length <= BROWSER_ACT_ROUNDS + 1, `ran ${ran.join(',')} tools ${seenTools.join(',')}`);
   // click Next, read, click Next: the second click is a new step, not "already done", and a read of a page that
   // is still loading is read again, not handed back as a repeat
   reset();

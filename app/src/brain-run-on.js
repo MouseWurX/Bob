@@ -57,8 +57,11 @@ import { settleOld } from './stale-asks.js';
 import { MAX_STEPS, GUEST_STEPS, loopSteps, borrowedLine, MAX_CALLS_PER_REPLY, HAND_TOOLS, repeatCheck, repeatNote, trailOf, REPEAT_STOP_LINE, REPEATS_THEN_ANSWER, ANSWER_NOW_NUDGE } from './brain.js';
 
 // Methods of the Brain class, put on it in its main file with the same rules as the methods written inside it.
-// a browser_act step that ran without an error (hands-browser.js): progress for the loop guard's nothing-new count
-export const browserStepWorked = (name, res) => name === 'browser_act' && res?.ok !== false && !/^Error:/.test(String(res?.text ?? ''));
+// a browser_act step that worked (hands-browser.js answers "Done: ..."): progress for the loop guard's nothing-new count.
+// Dec 29 (Lightsmith 3df06432, the same rule): only a "Done:" answer counts, and only for BROWSER_ACT_ROUNDS rounds in a
+// row that found nothing else new; then the tools end, so a site that never answers can't keep the job going.
+export const BROWSER_ACT_ROUNDS = 5;
+export const browserStepWorked = (name, res) => name === 'browser_act' && res?.ok !== false && /^Done:/.test(String(res?.text ?? ''));
 export const runOnParts = {
   async runOn(msgs, text, emit, signal, pics, job = null, sessionId = null, out = {}) {
     const user = { role: 'user', content: text, at: Date.now(), id: newMsgId() };
@@ -791,7 +794,7 @@ export const runOnParts = {
           if (!isReadOnly(c?.function?.name) && !isLook(c?.function?.name)) seen.clear(); }
         if (dropped.length) { this.log('tool', `one reply asked for the same call more than once; ran each once (${dropped.length} copies skipped)`); reply.tool_calls = keep; } }
       stage(ctx, 'acting', step, log, `${reply.tool_calls.length} call${reply.tool_calls.length === 1 ? '' : 's'}`);
-      const round = { ran: 0, fresh: 0, failed: 0 };
+      const round = { ran: 0, fresh: 0, failed: 0, acts: 0 };
       // Reliability 157: calls past the turn's ceiling are marked first, so neither the shared card nor the side-by-side
       // look-ups run them.
       { let room = CALLS_PER_TURN - (ctx.callsRun || 0); for (const c of reply.tool_calls) if (!c.bounce && room-- <= 0) c.capped = true; }
@@ -855,7 +858,8 @@ export const runOnParts = {
           // Dec 28 2026 (handoffs #186, found in Lightsmith's copy): a site that says "try again" shows the same page after the
           // form is filled again, so a browser step that worked counts as progress even when its words repeat (Models' 80
           // test jobs: 9 ended early without this, none with it)
-          if ((was === 'new' && !(name === 'lookup' && pastEnd(res.text))) || browserStepWorked(name, res)) round.fresh++;
+          if (was === 'new' && !(name === 'lookup' && pastEnd(res.text))) round.fresh++;
+          else if (browserStepWorked(name, res)) { round.fresh++; round.acts++; }
           // Lightsmith's own additions to a lookup reply: the question every 5th lookup, a count from the 40th
           if (name === 'lookup' && res && typeof res.text === 'string') { ctx.lookups = (ctx.lookups || 0) + 1; const extra = lookupAside(ctx.lookups, text); if (extra) res = { ...res, text: res.text + extra }; }
           if (/^Error:/.test(String(res.text))) round.failed++;
@@ -921,6 +925,9 @@ export const runOnParts = {
       }
       // Reliability 154, 155, 157, 159: no progress, going back and forth, too many calls, or every call failing twice:
       // the next round has no tools, with one line saying why.
+      // Dec 29 (Lightsmith 3df06432): rounds whose only progress was browser steps that worked; after BROWSER_ACT_ROUNDS in a row, the tools end
+      ctx.actOnly = round.fresh && round.fresh === round.acts ? (ctx.actOnly || 0) + 1 : 0;
+      if (!ctx.noTools && ctx.actOnly >= BROWSER_ACT_ROUNDS && wrapUp(ctx, msgs, 'stale', whoFor(), log)) { emit({ type: 'announce', text: loudLine('stale') }); this.log('warn', `a guard stopped the tools: ${BROWSER_ACT_ROUNDS} rounds of browser steps with nothing else new (${model || 'brain'}, step ${step + 1})`); }
       if (!ctx.noTools) { const why = ctx.capHit ? 'calls' : ctx.progress.round(round); if (why && wrapUp(ctx, msgs, why, whoFor(), log)) { emit({ type: 'announce', text: loudLine(why) }); this.log('warn', `a guard stopped the tools: ${why} (${model || 'brain'}, step ${step + 1})`); } }
       // 1.5.20: a picture or clip that was all the user asked for is shown with a short line, instead of loading the
       // brain back onto the card (6 s for the quick brain, 20-30 s for a big one) just to say "here it is".
