@@ -104,7 +104,7 @@ export const capFor = (ctxTokens, per = 3) => Math.max(RESULT_CAP, Math.min(RESU
 const SKIP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'what', 'from', 'have', 'does', 'into', 'about', 'your', 'you', 'can', 'are', 'how', 'why', 'when', 'where', 'which', 'there', 'please', 'tell', 'show', 'find', 'look', 'run', 'file', 'files']);
 // The ask's own words (the same idea as brain.js's askWords, kept here so this file needs nothing else).
 export const keyWords = (ask) => [...new Set(String(ask || '').toLowerCase().match(/[\p{L}\p{N}_.-]{3,}/gu) || [])].filter((w) => !SKIP.has(w)).slice(0, 24);
-export const PROBLEM_LINE = /\b(error|errors|failed|failure|fail|fatal|exception|traceback|panic|warning|warn|denied|refused|not found|cannot|can't|couldn't|undefined|null pointer|segfault|abort(?:ed)?|timed? ?out|assert(?:ion)?)\b|✗|✖|❌/i;
+export const PROBLEM_LINE = /\b(error|errors|failed|failure|fail|fatal|exception|traceback|panic|warning|warn|denied|refused|not found|cannot|can't|couldn't|undefined|null pointer|segfault|abort(?:ed)?|timed? ?out|assert(?:ion)?)\b|\b\w+(?:Error|Exception)\b|✗|✖|❌/i;
 export function capResult(text, cap = RESULT_CAP, { ask = '', saved = '' } = {}) {
   const s = String(text ?? '');
   if (s.length <= cap) return { text: s, cut: 0, kept: 0 };

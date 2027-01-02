@@ -192,12 +192,44 @@ function looseFind(out, find) {
   const hits = [...out.matchAll(re)];
   return hits.length ? { n: hits.length, at: hits[0][0], eol } : { n: 0 };
 }
+// Jan 2 2027 (handoffs #214, the Models project's check-loop trials): a miss shows the closest real lines word for word,
+// not only a line number, so the next try copies them instead of reading the file again. The place whose lines look most
+// like the find text wins (letter pairs shared, line by line); when two places fit equally, nothing is shown.
+const pairsOf = (l) => { const t = l.trim().replace(/\s+/g, ' ').toLowerCase(); const out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); if (t.length === 1) out.add(t); return out; };
+const likeness = (a, b) => { if (!a.size && !b.size) return 1; if (!a.size || !b.size) return 0; let n = 0; for (const x of a) if (b.has(x)) n++; return (2 * n) / (a.size + b.size); };
+export function closestLines(out, find, { maxLines = 40, maxChars = 4000 } = {}) {
+  const want = String(find).replace(/\r/g, '').split('\n');
+  while (want.length > 1 && !want.at(-1).trim()) want.pop();
+  while (want.length > 1 && !want[0].trim()) want.shift();
+  const lines = String(out).split(/\r?\n/);
+  const n = want.length;
+  if (!n || !lines.length || !want.some((l) => l.trim())) return null;
+  const w = want.map(pairsOf);
+  // Long files with a long find: only the first, middle and last lines are compared, so a miss stays quick.
+  const idx = lines.length * n > 400_000 ? [...new Set([0, Math.floor(n / 2), n - 1])] : want.map((_, j) => j);
+  const memo = new Map();
+  const lp = (i) => { let v = memo.get(i); if (!v) { v = pairsOf(lines[i]); memo.set(i, v); } return v; };
+  let best = -1, at = -1, tie = false;
+  for (let i = 0; i + Math.min(n, lines.length) <= lines.length; i++) {
+    let sc = 0;
+    for (const j of idx) sc += i + j < lines.length ? likeness(w[j], lp(i + j)) : 0;
+    if (sc > best + 1e-9) { best = sc; at = i; tie = false; } else if (Math.abs(sc - best) <= 1e-9) tie = true;
+  }
+  if (at < 0 || tie || best / idx.length < 0.5) return null;
+  const shown = lines.slice(at, at + Math.min(n, maxLines));
+  let text = shown.join('\n');
+  if (text.length > maxChars) text = text.slice(0, maxChars) + '\n[...]';
+  return { from: at + 1, to: at + shown.length, text };
+}
 function missHint(out, find) {
   const first = find.replace(/\r/g, '').split('\n').map((l) => l.trim()).find(Boolean);
   if (!first) return '';
   const lines = out.split(/\r?\n/);
   const at = lines.findIndex((l) => l.trim() === first);
-  if (at < 0) return ' Its first line isn\'t in the file either: read the file again (use find to jump to it) and copy the text exactly.';
+  const near = closestLines(out, find);
+  const quote = near ? ` The closest lines in the file are lines ${near.from} to ${near.to}, word for word:\n${near.text}\nCopy from these exactly (or read them again).` : '';
+  if (at < 0) return near ? ` Its first line isn't in the file either.${quote}` : ' Its first line isn\'t in the file either: read the file again (use find to jump to it) and copy the text exactly.';
+  if (near) return ` Its first line is at line ${at + 1}, but the lines after it are different.${quote}`;
   return ` Its first line is at line ${at + 1}, but the lines after it are different: read lines ${at + 1} to ${at + find.split('\n').length + 2} again and copy them exactly.`;
 }
 export function applyEdits(body, edits) {

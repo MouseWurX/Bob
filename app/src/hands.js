@@ -15,6 +15,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { insideAny, isInside, appDir } from './config.js';
+import { PROBLEM_LINE } from './tool-kinds.js';
+import { lockOn } from './lock.js';
 import { HANDS, LIMITS, handOn, handOffWhy, handsSettings, cleanHands, readOnlyRoots, freeOn, limitOn, handsHere, handsOs, computerWord, handHere } from './hands-settings.js';
 import { planFiles, planCard, applyFiles, undoJob, loadJournal, handsRoots, undoPreview, fileActions, GAP_ACTIONS } from './hands-files.js';
 import { planSort, sortSummary } from './sort-library.js';
@@ -119,14 +121,46 @@ function winSandbox(cfg, cmd, cwd) {
   return { sandboxExe: exe, env: { ...safeEnv(), TEMP: tmp, TMP: tmp } };
 }
 
-// Milestone 7: the run_command output cap is 25,000 chars. Over it, keep the first 5,000 and the
-// last 20,000 with a marker between, so compiler errors at the top and test summaries at the bottom survive.
-export const OUT_CAP = 25000, HEAD_KEEP = 5000, TAIL_KEEP = 20000;
-export function capOutput(text) {
+// Milestone 7: the run_command output cap is 25,000 chars. Jan 2 2027 (handoffs #214, the Models project's check-loop
+// trials): over it, the whole output is saved to a file first (the first line says where, so Bob can read or search the
+// rest), then the first 5,000 and the last 15,000 are kept, and in between up to 5,000 chars of the lines that look
+// like errors (error, failed, assert, traceback...), with their line numbers. Compiler errors at the top, failing
+// tests in the middle and the summary at the bottom all survive.
+export const OUT_CAP = 25000, HEAD_KEEP = 5000, TAIL_KEEP = 15000, ERR_KEEP = 5000;
+export function capOutput(text, { saved = '' } = {}) {
   const s = String(text ?? '');
   if (s.length <= OUT_CAP) return s;
-  const dropped = s.length - HEAD_KEEP - TAIL_KEEP;
-  return s.slice(0, HEAD_KEEP) + `\n... [truncated ${dropped} chars] ...\n` + s.slice(-TAIL_KEEP);
+  const mid = s.slice(HEAD_KEEP, s.length - TAIL_KEEP);
+  const picked = [];
+  let used = 0, n = 1 + (s.slice(0, HEAD_KEEP).match(/\n/g) || []).length;
+  for (const line of mid.split('\n')) {
+    if (line.trim() && PROBLEM_LINE.test(line)) {
+      const bit = `${n}: ${line.length > 300 ? line.slice(0, 300) + '…' : line}`;
+      if (used + bit.length + 1 > ERR_KEEP) break;
+      picked.push(bit); used += bit.length + 1;
+    }
+    n++;
+  }
+  const dropped = mid.length;
+  const pointer = saved ? `[Long output: ${s.length.toLocaleString('en')} characters. The whole of it is saved at ${saved}: read more with read_file and a line number, or search it with search_files.]\n` : '';
+  const gap = picked.length
+    ? `\n... [truncated ${dropped} chars; these ${picked.length} line${picked.length === 1 ? '' : 's'} from the cut part look like errors, with their line numbers:] ...\n${picked.join('\n')}\n... [end of the error lines] ...\n`
+    : `\n... [truncated ${dropped} chars] ...\n`;
+  return pointer + s.slice(0, HEAD_KEEP) + gap + s.slice(-TAIL_KEEP);
+}
+// The whole of a long command output, in inn\bob\run-output. Kept 3 days, at most 30 files. Not while the passcode
+// lock keeps chats locked on disk (a plain copy would get round it).
+export function saveRunOutput(cfg, id, text) {
+  try {
+    if (lockOn(cfg) || !cfg?.dataDir) return '';
+    const dir = path.join(cfg.dataDir, 'run-output');
+    fs.mkdirSync(dir, { recursive: true });
+    const old = fs.readdirSync(dir).filter((f) => f.endsWith('.txt')).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((x, y) => y.t - x.t);
+    old.forEach((x, i) => { if (i >= 29 || Date.now() - x.t > 3 * 86_400_000) { try { fs.unlinkSync(path.join(dir, x.f)); } catch {} } });
+    const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${String(id).replace(/[^\w-]/g, '_')}.txt`);
+    fs.writeFileSync(file, String(text));
+    return file;
+  } catch { return ''; }
 }
 
 // Runs an approved command: live output to the chat (emit), registered so Stop can reach it.
@@ -156,7 +190,7 @@ export async function runApproved(cfg, { cmd, args = [], cwd }, { emit = () => {
   emit({ type: 'run-end', runId: id, code: res.code, killed: res.killed, why: res.why, offline: Boolean(res.offline) });
   saveRun(cfg, { id, at: Date.now(), line: c.line, cwd, code: res.code, killed: res.killed || '', why: res.why || '' });
   log('hands', `run ended: ${c.line} -> ${res.why || (res.killed ? res.killed : `exit ${res.code}`)}`);
-  const tail = capOutput(res.out);
+  const tail = capOutput(res.out, { saved: String(res.out ?? '').length > OUT_CAP ? saveRunOutput(cfg, id, res.out) : '' });
   if (res.why) return `It didn't start: ${res.why}`;
   const netLine = commandNet(cfg) === 'off' ? (res.offline ? `\nIt ran without internet (${offlineWhy(cfg)})${offlineWay() === 'appcontainer' ? ', in a Windows sandbox that sees only the folder it ran in' : ''}. If it failed for want of the internet${offlineWay() === 'appcontainer' ? ' or of files in another folder' : ''}, say so: ${noInternetOn(cfg) ? 'the person can switch No internet off in Settings, Online services' : 'the person can turn on Web, or switch Strict offline commands off in Settings, Hands'}.` : `\n${OFFLINE_NOTE}`) : '';
   return `${res.killed === 'stopped' ? 'Stopped by the user.' : res.killed === 'timeout' ? `Stopped: it ran past the ${handsSettings(cfg).timeoutMin}-minute limit.` : `Finished with exit code ${res.code}${res.code === 0 ? ' (success)' : ''}.`}\nOutput (end):\n${tail || '(no output)'}${netLine}`;
