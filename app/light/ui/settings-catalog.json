@@ -4614,6 +4614,16 @@
       "was": "Whole on the card from GUPPI's table"
     },
     {
+      "key": "checkBeforeDone",
+      "section": "agent",
+      "advanced": false,
+      "label": "Check the work before done",
+      "description": "After a code change, not done until the project's tests pass. Never asks; says what still fails.",
+      "type": "switch",
+      "default": true,
+      "was": "Check the work before done"
+    },
+    {
       "key": "skills",
       "section": "agent",
       "advanced": false,

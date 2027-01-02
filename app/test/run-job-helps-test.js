@@ -343,6 +343,7 @@ const run = async (text, sid = 'main') => { const { jobId } = brain.enqueue(sid,
   const proj = path.join(innDir, 'proj'); fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
   fs.writeFileSync(path.join(proj, 'package.json'), '{"scripts":{"test":"node t.js"}}'); fs.writeFileSync(path.join(proj, 'src', 'a.js'), 'let a = 1;\n');
   brain.cfg.jobHelps = cleanJobHelps({ runTests: true }); brain.cfg.projects = { proj };
+  brain.cfg.checkBeforeDone = false; // this block tests the older Jobs help on its own (check-done.js has its own below)
   const offWas = brain.offTools; brain.offTools = () => new Set(); // the Run Hand on, for this turn
   brain.tools.run_command = { schema: { type: 'function', function: { name: 'run_command', description: 'Run', parameters: { type: 'object', properties: { cmd: { type: 'string' } }, required: ['cmd'] } } }, run: async () => 'Exit code 0. All passed.', summary: (a) => `run ${a.cmd}` };
   seen.length = 0; events.length = 0; autoYes = true;
@@ -350,6 +351,33 @@ const run = async (text, sid = 'main') => { const { jobId } = brain.enqueue(sid,
   await run('change a to 2 in my project src/a.js');
   check('he is asked to run the tests before he says done', seen.some((s) => s.messages.some((m) => m.role === 'system' && /Run its tests with run_command \(cmd "npm"/.test(m.content))));
   check('and his last word comes after the tests', /tests pass/.test(brain.session('main').at(-1).content));
+  delete brain.tools.run_command;
+  brain.offTools = offWas; autoYes = false;
+  delete brain.cfg.checkBeforeDone;
+}
+{
+  // Jan 2 2027 (handoffs #214): Check the work before done, on by default, in the real loop. A failed run doesn't count;
+  // after two more goes it gives way with a note and the job ends (never trapped, nothing asked).
+  const proj = path.join(innDir, 'proj2'); fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'package.json'), '{"scripts":{"test":"node t.js"}}'); fs.writeFileSync(path.join(proj, 'src', 'a.js'), 'let a = 1;\n');
+  brain.cfg.jobHelps = cleanJobHelps({}); brain.cfg.projects = { proj };
+  const offWas = brain.offTools; brain.offTools = () => new Set();
+  const results = [];
+  brain.tools.run_command = { schema: { type: 'function', function: { name: 'run_command', description: 'Run', parameters: { type: 'object', properties: { cmd: { type: 'string' } }, required: ['cmd'] } } }, run: async () => results.shift() || 'Finished with exit code 1.\nOutput (end):\nFAIL a.test.js: expected 2, got 1', summary: (a) => `run ${a.cmd}` };
+  seen.length = 0; events.length = 0; autoYes = true;
+  results.push('Finished with exit code 0 (success).\nOutput (end):\n1 passed');
+  script = [call('write_file', { path: path.join(proj, 'src', 'a.js'), content: 'let a = 2;\n' }), { role: 'assistant', content: 'Changed it.' }, call('run_command', { cmd: 'npm', args: ['test'], cwd: proj }), { role: 'assistant', content: 'Changed it, and the tests pass.' }];
+  await run('change a to 2 in my project src/a.js');
+  check('check before done: sent back to run the tests', seen.some((s) => s.messages.some((m) => m.role === 'system' && /you aren't done until the project's tests pass/.test(m.content))));
+  check('...his last word comes after the passing run', /tests pass/.test(brain.session('main').at(-1).content));
+  check('...and no note that it is unchecked', !events.some((e) => e.type === 'correction' && /Not checked as done/.test(e.text || '')));
+  seen.length = 0; events.length = 0;
+  script = [call('write_file', { path: path.join(proj, 'src', 'a.js'), content: 'let a = 3;\n' }), { role: 'assistant', content: 'Done.' }, call('run_command', { cmd: 'npm', args: ['test'], cwd: proj }), { role: 'assistant', content: 'Done.' }, call('run_command', { cmd: 'npm', args: ['test'], cwd: proj }), { role: 'assistant', content: 'Done.' }, { role: 'assistant', content: 'Should never be reached.' }];
+  await run('change a to 3 in my project src/a.js');
+  const nudges = seen.flatMap((s) => s.messages).filter((m) => m.role === 'system' && /you aren't done until the project's tests pass/.test(m.content));
+  check('tests keep failing: sent back at most twice', new Set(nudges.map((m) => m.content)).size === 2, String(new Set(nudges.map((m) => m.content)).size));
+  check('...then it gives way, saying what still fails', events.some((e) => e.type === 'correction' && /Not checked as done/.test(e.text || '') && /expected 2, got 1/.test(e.text || '')), JSON.stringify(events.filter((e) => e.type === 'correction')));
+  check('...and the job ends there', !brain.session('main').some((m) => /Should never be reached/.test(m.content || '')));
   delete brain.tools.run_command;
   brain.offTools = offWas; autoYes = false;
 }

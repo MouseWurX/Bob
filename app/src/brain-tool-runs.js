@@ -30,6 +30,7 @@ import { raceTimeout } from './hang-guard.js';
 import { lockOn } from './lock.js';
 import fs from 'node:fs';
 import { afterTool, afterTurn, verifyOutput } from './verify.js';
+import { checkDone, TRIES as CHECK_TRIES } from './check-done.js';
 import { groupsFor } from './toolbox.js';
 import { linkKey, APPROVAL_TIMEOUT_MS, NO_ANSWER_NOTE, fileBefore, traceStep } from './brain-words.js';
 import { houseGroupOfTool } from './brain.js';
@@ -359,6 +360,23 @@ export const toolRunParts = {
     if (planStep(ctx)) return false; // Max's plan step: the file or the action comes in the jobs after it (loop-guard.js)
     let v = null;
     try { v = afterTurn(ctx, reply?.content || ''); } catch (e) { this.brokenCheck(ctx, 'end-of-turn check', e); }
+    // Jan 2 2027 (handoffs #214): after a code change he isn't done until the project's tests pass (check-done.js).
+    // Only when nothing above sends him back already; at most TRIES more goes, then it gives way with a plain note.
+    if (!(v?.nudge && again && !ctx.ledger.nudged) && !ctx.job?.guest) {
+      let cd = null;
+      try { cd = checkDone({ cfg: this.cfg, ledger: ctx.ledger, usable: (n) => (typeof this.usable === 'function' ? this.usable(n) : true), ...(again ? {} : { noGo: true }) }); } catch (e) { this.brokenCheck(ctx, 'check before done', e); }
+      if (cd?.nudge && again) {
+        for (const g of cd.groups || []) if (groupsFor(this)[g]) ctx.loaded.add(g);
+        ctx.msgs.push({ role: 'system', content: cd.nudge, hidden: true });
+        ctx.testsNudged = true; // the older Jobs help (Run tests after code edits) needn't say it too
+        ctx.ledger.step('retry', { what: 'tests', why: 'code changed, tests not passed yet' }).done();
+        ctx.emit({ type: 'announce', text: '🧪 Code changed: running the tests before calling it done.' });
+        this.log('handoff', `code changed and the tests haven't passed; back to run them (${ctx.ledger.checkTries} of ${CHECK_TRIES})`);
+        ctx.emit({ type: 'token', text: '\n\n' });
+        return true;
+      }
+      if (cd?.note) v = { ...(v || {}), note: v?.note ? `${v.note} ${cd.note}` : cd.note };
+    }
     if (!v) return false;
     if (v.strike) { try { noteStrike(this, ctx, v.strike === 'claim' ? 'claims' : v.strike, v.note || v.nudge || ''); } catch {} }
     if (v.nudge && again && !ctx.ledger.nudged) {
